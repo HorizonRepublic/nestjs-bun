@@ -5,7 +5,6 @@ exact = false
 [test]
 coverage = true
 coverageReporter = ["text", "lcov"]
-coverageDir = "coverage"
 coverageThreshold = { lines = 0.9, functions = 0.9 }
 
 [run]
