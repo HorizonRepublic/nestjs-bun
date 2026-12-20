@@ -175,3 +175,10 @@ Bun ships current ECMAScript, and newer is not automatically faster: measure.
 - **Do** restore mocks after each test: `afterEach(() => jest.restoreAllMocks())`.
 - **Do** add tests with new code; coverage thresholds are checked automatically.
 - **Prefer** integration tests for infrastructure code and unit tests for pure logic and for error paths that integration tests cannot reach.
+- **Do** test behaviour through the public contract: inputs, returned values, HTTP responses, thrown errors. Never assert private state or the order of internal calls.
+  Why: such tests survive refactoring and fail only when behaviour breaks.
+- **Do** make sure a test can fail: break the code it covers once and watch it go red. A test that asserts only that a mock was called proves nothing.
+- **Prefer** real objects and small fakes over mocks; mock only boundaries such as the network, time and the file system.
+- **Do** apply [DRY](#dont-repeat-yourself) to tests: on the second occurrence, move setup, fixtures, builders and fakes into the project's `src/testing/` folder; helpers that several projects need go into a shared private package in `tools/`.
+  Why: test helpers grow fast, and a copy that drifts makes tests disagree about what valid input is.
+- **Do** keep each test readable on its own: the body shows Given, When and Then; plumbing hides behind helpers named after what they set up (`givenAppWithRoute()`), not how.
