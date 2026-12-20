@@ -111,6 +111,16 @@ Throughput and latency are the reason this project exists. A hot path is code th
 - **Do** keep object shapes stable: assign every field in the constructor, in the same order; **avoid** `delete` and adding fields later.
   Why: JavaScriptCore optimizes code for a known object structure and falls back when it changes.
 - **Prefer** Bun's native APIs over userland implementations and over Node.js compatibility APIs.
+- **Do** write code that also compiles well ahead of time (`bun build --compile --aot`): precise types, no code from strings, hot paths in plain classes without decorators. Decorated Nest classes are thin wrappers that delegate to them.
+  Why: AOT compiles typed code to machine code; decorated classes and untyped values fall back to slow paths, and a package build with legacy decorators ships no AOT sources.
+- **Do** read decorator metadata once, at bootstrap, and keep the result in fields or a `Map`; never call `Reflect.getMetadata` per request.
+  Why: a metadata lookup costs several times a `Map` lookup.
+- **Do** keep call sites monomorphic: a hot function receives objects of one shape.
+  Why: a call site that sees many shapes runs about 2 times slower, 3 times under AOT.
+- **Avoid** enabling global guards, pipes and interceptors by default in adapters; let applications opt in.
+  Why: each enhancer adds per-request work; together they cost 15–20% of throughput in our measurements.
+- **Prefer** precomputed `Response` objects for fixed endpoints such as health checks.
+- `try`/`catch` and getters cost nothing measurable on Bun 1.5; there is no need to avoid them.
 - **Prefer** specializing hot paths at startup: pick a ready-made implementation for the actual configuration once instead of branching on options per call. Generate code at build time if variants are many.
   Why: the hot path becomes a small function with no option checks.
 - **Avoid** `eval`, `new Function` and runtime transpiling in library code.

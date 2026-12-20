@@ -279,7 +279,14 @@
         "case": "kebabCase"
       }
     ],
-    "jest/require-to-throw-message": "error"
+    "jest/require-to-throw-message": "error",
+    "eslint/no-restricted-globals": [
+      "error",
+      {
+        "name": "Proxy",
+        "message": "Proxy is 9-12 times slower than a plain object on Bun; use a plain object or a class."
+      }
+    ]
   },
   "overrides": [
     {
