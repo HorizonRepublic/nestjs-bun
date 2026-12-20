@@ -1,16 +1,16 @@
 #!/usr/bin/env sh
-# Formatting and lint checks for staged files. Run `bun run format` / `bun run lint:fix` to fix.
+# Formatting and lint checks for staged files. Run `bun run lint:fix` to fix.
 set -eu
 
 staged=$(git diff --cached --name-only --diff-filter=ACMR)
 
 if [ -n "$staged" ]; then
-  echo "$staged" | xargs bunx oxfmt --check --no-error-on-unmatched-pattern
+  echo "$staged" | xargs bunx --bun oxfmt --check --no-error-on-unmatched-pattern
 
   code=$(echo "$staged" | { grep -E '\.(ts|tsx|mts|cts|js|mjs|cjs)$' || true; })
 
   if [ -n "$code" ]; then
-    echo "$code" | xargs bunx oxlint --type-aware --no-error-on-unmatched-pattern
+    echo "$code" | xargs bunx --bun oxlint --type-aware --no-error-on-unmatched-pattern
   fi
 fi
 

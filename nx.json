@@ -9,18 +9,13 @@
       "{workspaceRoot}/bunfig.toml",
       "{workspaceRoot}/package.json"
     ],
-    "production": [
-      "default",
-      "!{projectRoot}/**/*.spec.ts",
-      "!{projectRoot}/test/**/*",
-      "!{projectRoot}/tsconfig.spec.json"
-    ]
+    "production": ["default", "!{projectRoot}/**/__tests__/**/*", "!{projectRoot}/test/**/*"]
   },
   "targetDefaults": {
     "build": {
       "dependsOn": ["^build"],
       "inputs": ["production", "^production"],
-      "outputs": ["{projectRoot}/dist"],
+      "outputs": ["{workspaceRoot}/dist/{projectRoot}"],
       "cache": true
     },
     "test": {

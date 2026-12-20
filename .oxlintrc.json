@@ -1,7 +1,11 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "unicorn", "oxc", "import", "promise", "node", "jest"],
-  "jsPlugins": ["@stylistic/eslint-plugin", "eslint-plugin-prefer-arrow"],
+  "jsPlugins": [
+    "./tools/oxlint-plugin/src/index.ts",
+    "@stylistic/eslint-plugin",
+    "eslint-plugin-prefer-arrow"
+  ],
   "categories": {
     "correctness": "error",
     "suspicious": "error",
@@ -195,7 +199,11 @@
         "allowObjectStart": true,
         "allowObjectEnd": false,
         "allowArrayStart": true,
-        "allowArrayEnd": false
+        "allowArrayEnd": false,
+        "allowInterfaceStart": true,
+        "allowTypeStart": true,
+        "allowModuleStart": true,
+        "allowEnumStart": true
       }
     ],
     "@stylistic/padding-line-between-statements": [
@@ -245,7 +253,12 @@
         "prev": "*",
         "next": ["function", "class", "export"]
       }
-    ]
+    ],
+    "local/type-naming": "error",
+    "local/no-enum": "error",
+    "local/numeric-const-enum": "error",
+    "local/no-tracker-reference": "error",
+    "local/spec-location": "error"
   },
   "overrides": [
     {

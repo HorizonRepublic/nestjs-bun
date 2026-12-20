@@ -1,0 +1,58 @@
+# Contributing
+
+Thanks for helping. This file covers setup and workflow; code rules live in [CONVENTIONS.md](CONVENTIONS.md).
+
+Both files are short and explicit on purpose. Code is always read by people, so the rules optimize for reading, and they are precise enough for any tool you work with to follow. Use whatever tools help you; you are responsible for every line you submit.
+
+## Setup
+
+- Install [Bun](https://bun.com) 1.5 or newer. Node.js is not needed: every tool in this repository runs on Bun.
+- Run `bun install`. It also enables the git hooks in `.githooks/`.
+
+## Repository layout
+
+| Path     | Contents                                                             |
+| -------- | -------------------------------------------------------------------- |
+| `libs/`  | Published packages, `@nestjs-bun/*` (created with the first package) |
+| `apps/`  | Runnable applications: examples, benchmarks (created when needed)    |
+| `tools/` | Repository tooling, not published                                    |
+
+Each project is an Nx project. `bunx nx show projects` lists them, `bunx nx graph` shows how they depend on each other. Add every new project to `references` in the root `tsconfig.json` so `typecheck` covers it.
+
+## Commands
+
+| Command             | What it does                                                               |
+| ------------------- | -------------------------------------------------------------------------- |
+| `bun run lint`      | Check formatting (oxfmt), lint (oxlint, type-aware) and unused code (knip) |
+| `bun run lint:fix`  | Format and apply lint fixes                                                |
+| `bun run typecheck` | Type-check every project                                                   |
+| `bun run test`      | Run tests in every project                                                 |
+| `bun run build`     | Build every project                                                        |
+
+Before opening a pull request, `lint`, `typecheck`, `test` and `build` must pass.
+
+## Workflow
+
+1. Branch from `main`: `type/short-description`, for example `feat/websocket-backpressure`.
+2. Commit with [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): subject`.
+   - Types: `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `revert`, `deps`.
+   - Scope: the package name without its npm scope (`platform`, `redis`), or an area: `repo` for repository-wide changes, `ci`, `deps`.
+   - Subject: imperative mood, starts with a lower-case letter, no trailing period.
+   - `deps:` is only for runtime `dependencies` of a published package. Dev dependencies and CI updates are `chore(deps):`.
+   - Breaking change: `type(scope)!: subject` and a `BREAKING CHANGE:` footer with the migration.
+   - Allowed trailers: `BREAKING CHANGE`, `Refs`, `Closes`.
+3. Open a pull request using the template. Keep one logical change per pull request.
+4. Pull requests are squash-merged: the pull request title becomes the commit on `main`, so it follows the same format.
+
+## Git hooks
+
+`bun install` points git at `.githooks/`:
+
+- `pre-commit` checks formatting and lint of staged files.
+- `commit-msg` checks the Conventional Commits format and the allowed trailers.
+
+Do not bypass them with `--no-verify`; fix the reported issue instead (`bun run lint:fix`).
+
+## Performance work
+
+Performance is the main goal of this project. A change to a hot path comes with a benchmark; see [CONVENTIONS.md#performance](CONVENTIONS.md#performance).
