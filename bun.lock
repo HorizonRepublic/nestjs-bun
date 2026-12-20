@@ -54,6 +54,7 @@
         "@nestjs/platform-fastify": "^12.7.3",
         "@nestjs/platform-node": "^12.7.3",
         "@nestjs/testing": "^12.7.3",
+        "@repo/micro-bench": "workspace:*",
         "@types/supertest": "^7.2.1",
         "class-transformer": "^0.5.1",
         "class-validator": "^0.15.1",

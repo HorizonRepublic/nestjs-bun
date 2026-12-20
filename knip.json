@@ -22,6 +22,12 @@
         "entry": ["**/*.spec.ts"]
       }
     },
+    "libs/platform": {
+      "entry": ["bench/*.bench.ts"],
+      "bun": {
+        "entry": ["**/*.spec.ts"]
+      }
+    },
     "tools/micro-bench": {
       "entry": ["src/main.ts", "src/testing/fixtures/*.bench.ts"],
       "bun": {
