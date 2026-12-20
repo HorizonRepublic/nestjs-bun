@@ -62,8 +62,6 @@ DRY is about knowledge, not similar-looking lines: every fact, rule and decision
 - **Do** encapsulate state: members are `private` and `readonly` unless something outside needs them; no public mutable fields.
 - **Do** talk to direct collaborators only; avoid reaching through chains such as `a.b.c.do()`.
 - **Do** validate configuration in the constructor or at startup and fail fast.
-- **Prefer** module-level pure functions for stateless helpers, and injectable classes for anything with state, configuration or more than one implementation.
-  Why: pure functions cost nothing at runtime and inline well in hot paths; classes give state and substitution a home.
 - **Avoid** static mutable state and singletons outside dependency injection.
 
 ## Services and dependency injection
