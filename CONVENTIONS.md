@@ -8,7 +8,7 @@
 
 Code should read like a description of what it does.
 
-- **Do** give a condition with more than one operand a named boolean: `const isExpired = now > deadline && !renewed; if (isExpired) …`.
+- **Do** give a condition a named boolean when it has three or more operands, mixes `&&` and `||`, or its meaning is not obvious from the operands: `const canRetry = attempt < maxAttempts && isIdempotent && !aborted; if (canRetry) …`. A plain `a && b` stays inline.
   Why: the name states the intent; the reader does not have to evaluate the expression.
 - **Do** build nested calls, templates and `map`/`join` chains in named steps.
   Why: each step gets a name and can be read on its own.
@@ -16,7 +16,7 @@ Code should read like a description of what it does.
 
 ## Naming
 
-- **Do** use plain developer words. Methods are verbs: `buildHeaders`, not `headersOf`.
+- **Do** use plain developer words. Methods are verbs that name the action: `buildHeaders`, `fromConfig`.
 - **Avoid** the `I` prefix on interfaces and types.
   Why: TypeScript types are structural, so the name should say what a thing is for, not how it is declared. Name implementations by what distinguishes them: `SomeService` and `BunSomeService`.
 - **Do** use kebab-case file names with a role suffix, for example `*.module.ts`, `*.service.ts`, `*.adapter.ts`, `*.error.ts`, `*.spec.ts`. Files in `types/` are named by topic without a suffix.
@@ -29,7 +29,7 @@ Code should read like a description of what it does.
 - **Do** use `interface` for object shapes; lint enforces it.
 - **Do** name types instead of writing them inline in signatures and fields.
   Why: a named type is documented once, reused and easy to find.
-- **Do** model a finite set as an `as const` object with **numeric** values and a type of the same name; **avoid** `enum` and string values. Lint rejects `enum`, and rejects non-numeric values when the type sits next to the object, so keep the pair together in one `types/` file.
+- **Do** model an internal finite set (states, protocol codes, dispatch kinds) as an `as const` object with **numeric** values and a type of the same name; **avoid** `enum` and string values. Lint rejects `enum`, and rejects non-numeric values when the type sits next to the object, so keep the pair together in one `types/` file.
 
   ```ts
   const Transport = { Http: 0, WebSocket: 1 } as const;
@@ -38,8 +38,10 @@ Code should read like a description of what it does.
 
   Why: plain numbers, no compiler-generated enum code; numbers are smaller to store and send and compare as integers. For logs, map the value to a name where it is printed.
 
+- **Do** type values that users write in options by hand as a named union of string literals: `type Compression = 'gzip' | 'none'`.
+  Why: readable in configs, JSON and logs; option parsing is not a hot path. Map the string to an internal numeric value once, at startup.
+
 - **Avoid** `satisfies`; use an explicit type annotation. Use `satisfies` only when no annotation can express the type.
-- **Avoid** static factory methods such as `Some.of(…)` or `Some.from(…)`; use the constructor.
 
 ## Design
 
@@ -96,6 +98,8 @@ DRY is about knowledge, not similar-looking lines: every fact, rule and decision
 - **Do** put each error class in its own file: `errors/<name>.error.ts`.
 - **Avoid** `throw new Error(…)`: throw a specific error class.
   Why: callers can handle errors by class, and messages stay consistent.
+- **Do** write messages that say what failed and what to do next, with the identifiers needed to find the cause: `Route "GET /users/:id" is registered twice; remove one of the handlers.`
+- **Never** put secrets, tokens, header values or request bodies into error messages or logs.
 
 ## Comments and documentation
 
@@ -107,6 +111,13 @@ Code explains itself first; comments add what the code cannot say.
   Why: those references rot and mean nothing to a reader without access to them.
 - **Avoid** restating the code, history ("was", "used to") and decorative dividers.
 - **Do** use generic names in documentation examples (`SomeService`, `doSomething`); third-party API names stay real.
+
+## Logging
+
+- **Do** log through Nest's `Logger` with the class name as context.
+- **Avoid** logging in hot paths, except errors. Guard debug and verbose output with a level check so the message is not built when the level is off.
+  Why: formatting a log line allocates even when nothing is printed.
+- **Do** log events, not narration: one line per meaningful event (started, listening, connection lost), with identifiers, not payloads.
 
 ## Performance
 
@@ -122,7 +133,8 @@ Throughput and latency are the reason this project exists. A hot path is code th
 - **Do** consider native code (Rust through N-API, `bun:ffi`) for CPU-heavy work. Keep it only when a benchmark shows the gain is larger than the cost of crossing the boundary and converting data.
 - **Do** compare alternatives side by side: when a hot path has more than one reasonable implementation, benchmark them and keep the benchmark next to the code.
 - **Avoid** synchronous I/O outside of startup.
-- **Do** add a [mitata](https://github.com/evanwashere/mitata) benchmark with before and after numbers to a pull request that changes a hot path.
+- **Do** add or update a [mitata](https://github.com/evanwashere/mitata) benchmark in the project's `bench/` folder when a pull request changes a hot path.
+- Numbers from personal machines are for exploration only and are not comparable between people. Regressions are judged only by the benchmark job in CI on fixed hardware.
 
 ### Tools
 
@@ -155,6 +167,8 @@ Bun ships current ECMAScript, and newer is not automatically faster: measure.
 
 - **Do** export only through the package entry, `src/index.ts`, and the `exports` map in `package.json`. Deep imports are not supported.
 - **Do** mark a breaking change as described in [CONTRIBUTING.md](CONTRIBUTING.md#workflow) and explain the migration.
+- Versions follow [semver](https://semver.org). Before 1.0, a minor release may break the API and a patch release never does; every break comes with a migration note.
+- Packages support the Bun version in their `engines` field and every newer release. Raising the minimum Bun version is a breaking change.
 
 ## Testing
 
@@ -167,4 +181,5 @@ Bun ships current ECMAScript, and newer is not automatically faster: measure.
 - **Do** order tests inside a `describe`: happy path, edge cases, errors.
 - **Do** restore mocks after each test: `afterEach(() => jest.restoreAllMocks())`.
 - **Do** assert rejections with an explicit message or class: `await expect(promise).rejects.toThrow(SomeError)`.
+- **Do** keep at least 90% line and function coverage per package (`bun test --coverage`); new code comes with its tests.
 - **Prefer** integration tests for infrastructure code and unit tests for pure logic and for error paths that integration tests cannot reach.
