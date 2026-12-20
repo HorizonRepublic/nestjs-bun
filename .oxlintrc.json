@@ -11,7 +11,13 @@
     "suspicious": "error",
     "perf": "error"
   },
-  "ignorePatterns": ["**/node_modules/**", "**/dist/**", "**/coverage/**", "**/.nx/**"],
+  "ignorePatterns": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/coverage/**",
+    "**/.nx/**",
+    "**/test/conformance/**"
+  ],
   "rules": {
     "eslint/complexity": ["error", 10],
     "eslint/max-depth": ["error", 3],

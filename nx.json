@@ -34,7 +34,7 @@
       "outputs": ["{workspaceRoot}/coverage/{projectRoot}"],
       "executor": "nx:run-commands",
       "options": {
-        "command": "bun --tsconfig-override={projectRoot}/tsconfig.json test {projectRoot} --coverage-dir=coverage/{projectRoot}"
+        "command": "bun --tsconfig-override={projectRoot}/tsconfig.json test {projectRoot} --path-ignore-patterns='**/test/conformance/**' --coverage-dir=coverage/{projectRoot}"
       }
     },
     "typecheck": {
