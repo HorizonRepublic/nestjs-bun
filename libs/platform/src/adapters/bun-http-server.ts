@@ -1,5 +1,7 @@
 import { EventEmitter } from 'node:events';
 
+import { HttpStatus } from '@nestjs/common';
+
 import { ServerAlreadyListeningError } from '../errors/server-already-listening.error.ts';
 import type {
   BunHttpServerAddress,
@@ -13,6 +15,16 @@ import type { BunServer } from '../types/route.ts';
  * `net.Server` calls that Nest and supertest make.
  */
 export class BunHttpServer extends EventEmitter {
+  // The net.Server events that Nest and supertest listen for
+  private static readonly events = {
+    error: 'error',
+    listening: 'listening',
+    close: 'close',
+  } as const;
+
+  // Colons appear only in IPv6 addresses
+  private static readonly ipv6Marker = ':';
+
   private server: BunServer | null = null;
 
   public constructor(private readonly handlers: BunServeHandlers) {
@@ -29,7 +41,9 @@ export class BunHttpServer extends EventEmitter {
     callback?: ListenCallback,
   ): this {
     if (this.server !== null) {
-      queueMicrotask(() => this.emit('error', new ServerAlreadyListeningError()));
+      queueMicrotask(() =>
+        this.emit(BunHttpServer.events.error, new ServerAlreadyListeningError()),
+      );
 
       return this;
     }
@@ -41,13 +55,13 @@ export class BunHttpServer extends EventEmitter {
       this.server = this.serve(Number(port), hostname);
     } catch (error) {
       // net.Server reports bind errors asynchronously; Nest's listen() waits for that
-      queueMicrotask(() => this.emit('error', error));
+      queueMicrotask(() => this.emit(BunHttpServer.events.error, error));
 
       return this;
     }
 
     queueMicrotask(() => {
-      this.emit('listening');
+      this.emit(BunHttpServer.events.listening);
       onListening?.();
     });
 
@@ -59,7 +73,8 @@ export class BunHttpServer extends EventEmitter {
 
     if (server?.port === undefined || server.hostname === undefined) return null;
 
-    const family = server.hostname.includes(':') ? 'IPv6' : 'IPv4';
+    const isIpv6 = server.hostname.includes(BunHttpServer.ipv6Marker);
+    const family: BunHttpServerAddress['family'] = isIpv6 ? 'IPv6' : 'IPv4';
 
     return { address: server.hostname, family, port: server.port };
   }
@@ -94,7 +109,7 @@ export class BunHttpServer extends EventEmitter {
       fetch: (request, server) => handlers.fetch(request, server),
 
       // Errors outside Nest's exception layer: no stack trace leaves the server
-      error: () => new Response(null, { status: 500 }),
+      error: () => new Response(null, { status: HttpStatus.INTERNAL_SERVER_ERROR }),
     });
   }
 
@@ -103,7 +118,7 @@ export class BunHttpServer extends EventEmitter {
     callback: ((error?: Error) => void) | undefined,
   ): Promise<void> {
     await server.stop(true);
-    this.emit('close');
+    this.emit(BunHttpServer.events.close);
     callback?.();
   }
 }

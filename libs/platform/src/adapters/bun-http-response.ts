@@ -1,9 +1,14 @@
+import { HttpStatus } from '@nestjs/common';
+
+import { HttpHeader } from './utils/http-header.ts';
+import { MediaType } from './utils/media-type.ts';
+
 /**
  * Collects the status and headers Nest sets, then builds the one `Response` for the request.
  * `statusCode` is public because Nest and middleware assign it directly.
  */
 export class BunHttpResponse {
-  public statusCode = 200;
+  public statusCode: number = HttpStatus.OK;
   private headers: Headers | null = null;
   private result: Response | null = null;
   private resolveResult: ((response: Response) => void) | null = null;
@@ -30,18 +35,24 @@ export class BunHttpResponse {
     this.headers?.delete(name);
   }
 
+  /** A bare 500 for failures outside Nest's exception layer; no error detail leaves the server. */
+  public sendServerError(): void {
+    this.statusCode = HttpStatus.INTERNAL_SERVER_ERROR;
+    this.sendEmpty();
+  }
+
   public sendEmpty(): void {
     this.finish(new Response(null, this.buildInit()));
   }
 
   /** Plain text unless a content type was set, as `NodeAdapter` replies. */
   public sendText(text: string): void {
-    this.setDefaultContentType('text/plain; charset=utf-8');
+    this.setDefaultContentType(MediaType.plainText);
     this.finish(new Response(text, this.buildInit()));
   }
 
   public sendJson(value: unknown): void {
-    if (this.getHeader('content-type') === null) {
+    if (this.getHeader(HttpHeader.contentType) === null) {
       this.finish(Response.json(value, this.buildInit()));
 
       return;
@@ -51,13 +62,13 @@ export class BunHttpResponse {
   }
 
   public sendBytes(bytes: Uint8Array | ArrayBuffer | DataView): void {
-    this.setDefaultContentType('application/octet-stream');
+    this.setDefaultContentType(MediaType.octetStream);
     this.finish(new Response(bytes, this.buildInit()));
   }
 
   public redirect(statusCode: number, url: string): void {
     this.statusCode = statusCode;
-    this.setHeader('location', url);
+    this.setHeader(HttpHeader.location, url);
     this.finish(new Response(null, this.buildInit()));
   }
 
@@ -71,7 +82,9 @@ export class BunHttpResponse {
   }
 
   private setDefaultContentType(contentType: string): void {
-    if (this.getHeader('content-type') === null) this.setHeader('content-type', contentType);
+    if (this.getHeader(HttpHeader.contentType) === null) {
+      this.setHeader(HttpHeader.contentType, contentType);
+    }
   }
 
   private buildInit(): ResponseInit {

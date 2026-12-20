@@ -3,7 +3,7 @@ import { Controller, Get, HostParam } from '@nestjs/common';
 
 import request from 'supertest';
 
-import { givenApp } from '../src/testing/given-app.ts';
+import { TestingApp } from '../src/testing/testing-app.ts';
 
 @Controller({ host: ':tenant.example.com' })
 class TenantController {
@@ -17,7 +17,7 @@ describe('Host-based routing on BunAdapter', () => {
   let app: INestApplication;
 
   beforeAll(async () => {
-    app = await givenApp(TenantController);
+    app = await TestingApp.create(TenantController);
   });
 
   afterAll(async () => {

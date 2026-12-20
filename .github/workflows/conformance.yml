@@ -1,17 +1,30 @@
 name: Conformance
 
-# Manual only until BunAdapter is stable enough for the suite to gate pull requests
+# Not required: BunAdapter still fails unsupported cases; the control must pass
 on:
+  pull_request:
+    paths: &suite-inputs
+      - libs/platform/**
+      - tools/nest-conformance/**
+      - bun.lock
+      - .github/workflows/conformance.yml
+  push:
+    branches: [main]
+    paths: *suite-inputs
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: conformance-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   conformance:
     name: Conformance (${{ matrix.adapter }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
