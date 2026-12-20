@@ -11,3 +11,13 @@ coverage:
 comment:
   layout: 'condensed_header, condensed_files'
   require_changes: true
+
+# README badges reference these ids.
+component_management:
+  individual_components:
+    - component_id: platform
+      name: '@nestjs-bun/platform'
+      paths: ['libs/platform/**']
+    - component_id: oxlint-plugin
+      name: '@repo/oxlint-plugin'
+      paths: ['tools/oxlint-plugin/**']

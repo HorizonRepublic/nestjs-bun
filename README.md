@@ -6,7 +6,11 @@ NestJS adapters for Bun-native APIs, built for performance: HTTP on `Bun.serve`,
 
 ## Packages
 
-Packages are published under the `@nestjs-bun` scope. The first one, `@nestjs-bun/platform`, is an HTTP adapter on `Bun.serve`.
+Packages are published under the `@nestjs-bun` scope.
+
+| Package                                 | Description                 | Coverage                                                                                                                                                        |
+| --------------------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`@nestjs-bun/platform`](libs/platform) | HTTP adapter on `Bun.serve` | [![coverage](https://img.shields.io/codecov/c/github/HorizonRepublic/nestjs-bun/main?component=platform)](https://app.codecov.io/gh/HorizonRepublic/nestjs-bun) |
 
 ## Requirements
 
