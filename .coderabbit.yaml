@@ -1,0 +1,81 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# On request only: comment "@coderabbitai review" on a pull request.
+language: en-US
+tone_instructions: >-
+  Performance is the main goal. Prioritise correctness and per-request cost: allocations, object shapes, polymorphic call sites, extra awaits, AOT slow paths. Ask for a benchmark when a hot path changes. Skip style nits that lint already enforces.
+early_access: false
+
+reviews:
+  profile: assertive
+  request_changes_workflow: false
+
+  auto_review:
+    enabled: false
+    auto_incremental_review: false
+    drafts: false
+
+  # Review comments only.
+  high_level_summary: false
+  high_level_summary_in_walkthrough: false
+  review_status: false
+  review_details: false
+  collapse_walkthrough: true
+  changed_files_summary: false
+  sequence_diagrams: false
+  estimate_code_review_effort: false
+  assess_linked_issues: false
+  related_issues: false
+  related_prs: false
+  suggested_labels: false
+  suggested_reviewers: false
+  in_progress_fortune: false
+  poem: false
+
+  pre_merge_checks:
+    title:
+      mode: warning
+      requirements: >-
+        Conventional Commits as described in CONTRIBUTING.md: type(scope): subject,
+        imperative mood, lower-case start, no trailing period.
+    description:
+      mode: 'off'
+    issue_assessment:
+      mode: 'off'
+
+  path_filters:
+    - '!bun.lock'
+    - '!**/dist/**'
+    - '!**/coverage/**'
+
+  path_instructions:
+    - path: 'libs/**/src/**/*.ts'
+      instructions: >-
+        Published package code. Check it against CONVENTIONS.md, especially the
+        Performance section for code that runs per request: allocations, object
+        shapes, monomorphic call sites, no code from strings. Flag behaviour that
+        differs from the official NestJS platform packages without a stated reason.
+    - path: '**/*.spec.ts'
+      instructions: >-
+        Tests follow CONVENTIONS.md Testing: sut naming, Given/When/Then, happy path,
+        edge cases, then errors. Flag tests that cannot fail.
+
+  tools:
+    # Covered by CI.
+    biome:
+      enabled: false
+    eslint:
+      enabled: false
+    oxc:
+      enabled: false
+
+chat:
+  auto_reply: false
+  art: false
+
+knowledge_base:
+  code_guidelines:
+    filePatterns:
+      - CONVENTIONS.md
+      - CONTRIBUTING.md
+  learnings:
+    scope: local

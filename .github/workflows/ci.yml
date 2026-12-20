@@ -12,6 +12,12 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  CACHE_BRANCH: ${{ github.head_ref || github.ref_name }}
+  NX_CACHE_DIRECTORY: .nx/cache # default per-user dir is invisible to actions/cache
+  NX_WORKSPACE_DATA_DIRECTORY: .nx/workspace-data
+  NX_DB_NAME: ci # default name embeds the machine id
+
 jobs:
   check:
     name: Check
@@ -26,4 +32,16 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
-      - run: bun run check
+      - name: Cache Nx tasks and type-check state
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .nx/cache
+            .nx/workspace-data/ci-*.db
+            */*/node_modules/.cache/*.tsbuildinfo
+          key: nx-${{ runner.os }}-${{ env.CACHE_BRANCH }}-${{ github.sha }}
+          restore-keys: |
+            nx-${{ runner.os }}-${{ env.CACHE_BRANCH }}-
+            nx-${{ runner.os }}-main-
+
+      - run: bun run verify
