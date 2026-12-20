@@ -1,4 +1,4 @@
-import { calculateMedian, formatMarkdown, summarize } from '../report.ts';
+import { BenchReport } from '../report.ts';
 import type { BenchSample, BenchSamples } from '../types/result.ts';
 
 const givenSample = (requestsPerSecond: number): BenchSample => ({
@@ -17,25 +17,25 @@ const givenSamples = (): BenchSamples =>
     ['bun', new Map([['GET /json', [givenSample(180), givenSample(170), givenSample(176)]]])],
   ]);
 
-describe('calculateMedian', () => {
+describe('BenchReport.calculateMedian', () => {
   it('takes the middle value without reordering the input', () => {
     // Given
     const values = [3, 1, 2];
 
     // When / Then
-    expect(calculateMedian(values)).toBe(2);
+    expect(BenchReport.calculateMedian(values)).toBe(2);
     expect(values).toEqual([3, 1, 2]);
   });
 
   it('gives NaN for no values', () => {
-    expect(calculateMedian([])).toBeNaN();
+    expect(BenchReport.calculateMedian([])).toBeNaN();
   });
 });
 
-describe('summarize', () => {
+describe('BenchReport.summarize', () => {
   it('reports medians and throughput relative to the baseline', () => {
     // When
-    const rows = summarize(givenSamples(), 'bun-raw');
+    const rows = BenchReport.summarize(givenSamples(), 'bun-raw');
 
     // Then
     expect(rows).toEqual([
@@ -45,7 +45,7 @@ describe('summarize', () => {
   });
 });
 
-describe('summarize with failed requests', () => {
+describe('BenchReport.summarize with failed requests', () => {
   it('reports the worst round, so one failing round is not hidden by the median', () => {
     // Given
     const failing = { ...givenSample(200), errorResponses: 40 };
@@ -55,17 +55,20 @@ describe('summarize with failed requests', () => {
     ]);
 
     // When
-    const [row] = summarize(samples, 'bun-raw');
+    const [row] = BenchReport.summarize(samples, 'bun-raw');
 
     // Then
     expect(row?.errorResponses).toBe(40);
   });
 });
 
-describe('formatMarkdown', () => {
+describe('BenchReport.formatMarkdown', () => {
   it('renders one table row per target and route', () => {
     // When
-    const table = formatMarkdown(summarize(givenSamples(), 'bun-raw'), 'bun-raw');
+    const table = BenchReport.formatMarkdown(
+      BenchReport.summarize(givenSamples(), 'bun-raw'),
+      'bun-raw',
+    );
 
     // Then
     expect(table.split('\n')).toEqual([

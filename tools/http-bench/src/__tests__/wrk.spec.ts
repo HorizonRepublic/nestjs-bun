@@ -1,5 +1,5 @@
 import { WrkFailedError } from '../errors/wrk-failed.error.ts';
-import { parseWrkOutput, runWrk } from '../wrk.ts';
+import { Wrk } from '../wrk.ts';
 
 const report = `Running 8s test @ http://127.0.0.1:4000/json
   2 threads and 64 connections
@@ -17,9 +17,9 @@ Requests/sec: 197019.00
 Transfer/sec:     27.55MB
 `;
 
-describe('parseWrkOutput', () => {
+describe('Wrk.parse', () => {
   it('reads throughput, requests, failed requests and latency percentiles in microseconds', () => {
-    expect(parseWrkOutput(report)).toEqual({
+    expect(Wrk.parse(report)).toEqual({
       requestsPerSecond: 197019,
       requests: 1576152,
       errorResponses: 15,
@@ -35,12 +35,12 @@ describe('parseWrkOutput', () => {
       .replace('  Non-2xx or 3xx responses: 12\n', '');
 
     // When / Then
-    expect(parseWrkOutput(cleanReport).errorResponses).toBe(0);
+    expect(Wrk.parse(cleanReport).errorResponses).toBe(0);
   });
 
   it('gives NaN for numbers missing from a failed run', () => {
     // When
-    const result = parseWrkOutput('unable to connect to 127.0.0.1:4000 Connection refused');
+    const result = Wrk.parse('unable to connect to 127.0.0.1:4000 Connection refused');
 
     // Then
     expect(result.requestsPerSecond).toBeNaN();
@@ -48,7 +48,7 @@ describe('parseWrkOutput', () => {
   });
 });
 
-describe('runWrk', () => {
+describe('Wrk.run', () => {
   it('fails instead of reporting numbers when wrk cannot load the URL', async () => {
     // Given: nothing listens on port 1
     const options = {
@@ -60,6 +60,6 @@ describe('runWrk', () => {
     };
 
     // When / Then
-    await expect(runWrk(options)).rejects.toThrow(WrkFailedError);
+    await expect(Wrk.run(options)).rejects.toThrow(WrkFailedError);
   });
 });
