@@ -5,3 +5,7 @@ exact = false
 [test]
 coverageReporter = ["text", "lcov"]
 coverageDir = "coverage"
+
+[run]
+# Run package binaries with a node shebang on Bun instead of Node.js.
+bun = true

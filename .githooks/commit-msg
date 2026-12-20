@@ -1,0 +1,32 @@
+#!/usr/bin/env sh
+# Conventional Commits: type(scope)!: subject. Allowed trailers: BREAKING CHANGE, Refs, Closes.
+set -eu
+
+msg_file=$1
+subject=$(sed -n '/^[^#]/{p;q;}' "$msg_file")
+types='feat|fix|perf|refactor|docs|test|build|ci|chore|revert|deps'
+
+case "$subject" in
+  Merge\ *|Revert\ *|fixup!\ *|squash!\ *|amend!\ *) exit 0 ;;
+esac
+
+if ! printf '%s\n' "$subject" | grep -Eq "^($types)(\([a-z0-9][a-z0-9-]*\))?!?: [^ ].*[^.]$"; then
+  echo "commit-msg: subject must follow Conventional Commits: type(scope): subject" >&2
+  echo "  types: $(echo "$types" | tr '|' ' ')" >&2
+  echo "  got:   $subject" >&2
+  exit 1
+fi
+
+trailers=$(git interpret-trailers --parse "$msg_file" | grep -Eiv '^(BREAKING CHANGE|BREAKING-CHANGE|Refs|Closes): ' || true)
+
+if [ -n "$trailers" ]; then
+  echo "commit-msg: only BREAKING CHANGE, Refs and Closes trailers are allowed:" >&2
+  echo "$trailers" >&2
+  exit 1
+fi
+
+local_hook="$(git rev-parse --git-common-dir)/local-hooks/commit-msg"
+
+if [ -x "$local_hook" ]; then
+  exec "$local_hook" "$@"
+fi
