@@ -10,7 +10,7 @@ const isNumericLiteral = (node: ESTree.Node): boolean => {
   return isNumber || isNegativeNumber;
 };
 
-const constObjectOf = (node: ESTree.VariableDeclarator): ESTree.ObjectExpression | null => {
+const findConstObject = (node: ESTree.VariableDeclarator): ESTree.ObjectExpression | null => {
   const init = node.init;
 
   const isConstAssertion =
@@ -39,7 +39,7 @@ export const numericConstEnumRule: Rule = defineRule({
 
     return {
       VariableDeclarator: (node: ESTree.VariableDeclarator): void => {
-        const object = constObjectOf(node);
+        const object = findConstObject(node);
 
         if (object && node.id.type === 'Identifier') objects.set(node.id.name, object);
       },
