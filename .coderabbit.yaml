@@ -1,6 +1,5 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
-# Reviews run only on request: comment "@coderabbitai review" (new changes) or
-# "@coderabbitai full review" (whole pull request) on a pull request.
+# On request only: comment "@coderabbitai review" on a pull request.
 language: en-US
 tone_instructions: >-
   Performance is the main goal. Prioritise correctness and per-request cost: allocations, object shapes, polymorphic call sites, extra awaits, AOT slow paths. Ask for a benchmark when a hot path changes. Skip style nits that lint already enforces.
@@ -15,7 +14,7 @@ reviews:
     auto_incremental_review: false
     drafts: false
 
-  # Keep the output to review comments; pull request bodies are written by hand.
+  # Review comments only.
   high_level_summary: false
   high_level_summary_in_walkthrough: false
   review_status: false
@@ -61,7 +60,7 @@ reviews:
         edge cases, then errors. Flag tests that cannot fail.
 
   tools:
-    # oxlint, oxfmt and knip already run in CI with the repository configuration.
+    # Covered by CI.
     biome:
       enabled: false
     eslint:

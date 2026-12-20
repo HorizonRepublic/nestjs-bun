@@ -13,14 +13,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # Pull requests restore the newest cache of their own branch, then of main.
-  # GitHub never lets a pull request write into the cache scope of main.
+  # Restore order: own branch, then main.
   CACHE_BRANCH: ${{ github.head_ref || github.ref_name }}
-  # Inside a git checkout Nx keeps its cache and database in a per-user directory;
-  # pinning both inside the workspace lets actions/cache carry them between runs.
+  # Keep the Nx cache and database in the workspace, under a fixed name.
   NX_CACHE_DIRECTORY: .nx/cache
   NX_WORKSPACE_DATA_DIRECTORY: .nx/workspace-data
-  # The database file is named after the machine id unless a name is given.
   NX_DB_NAME: ci
 
 jobs:
@@ -37,8 +34,6 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
-      # Nx restores only artifacts listed in its database, so both are cached together.
-      # tsbuildinfo files let bun check skip unchanged projects.
       - name: Cache Nx tasks and type-check state
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
