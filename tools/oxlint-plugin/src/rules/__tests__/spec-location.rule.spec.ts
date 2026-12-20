@@ -1,7 +1,7 @@
 import { ruleTester as sut } from '../../testing/rule-tester.ts';
-import { specLocationRule } from '../spec-location.rule.ts';
+import { SpecLocationRule } from '../spec-location.rule.ts';
 
-sut.run('spec-location', specLocationRule, {
+sut.run('spec-location', SpecLocationRule.rule, {
   valid: [
     { code: 'export {};', filename: 'src/http/__tests__/router.spec.ts' },
     { code: 'export {};', filename: 'src/http/router.ts' },

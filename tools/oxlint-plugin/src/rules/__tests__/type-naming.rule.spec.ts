@@ -1,7 +1,7 @@
 import { ruleTester as sut } from '../../testing/rule-tester.ts';
-import { typeNamingRule } from '../type-naming.rule.ts';
+import { TypeNamingRule } from '../type-naming.rule.ts';
 
-sut.run('type-naming', typeNamingRule, {
+sut.run('type-naming', TypeNamingRule.rule, {
   valid: [
     'interface SomeOptions {}',
     'type SomeKind = number;',

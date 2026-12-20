@@ -1,7 +1,7 @@
 import { ruleTester as sut } from '../../testing/rule-tester.ts';
-import { noTrackerReferenceRule } from '../no-tracker-reference.rule.ts';
+import { NoTrackerReferenceRule } from '../no-tracker-reference.rule.ts';
 
-sut.run('no-tracker-reference', noTrackerReferenceRule, {
+sut.run('no-tracker-reference', NoTrackerReferenceRule.rule, {
   valid: [
     '// Keeps the socket open until the peer acknowledges the close frame.',
     '// UTF-8 input only.',
