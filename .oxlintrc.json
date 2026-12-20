@@ -313,7 +313,8 @@
     "typescript/no-extraneous-class": [
       "error",
       {
-        "allowWithDecorator": true
+        "allowWithDecorator": true,
+        "allowStaticOnly": true
       }
     ],
     "typescript/no-unsafe-class-instance-assignment": "off"
