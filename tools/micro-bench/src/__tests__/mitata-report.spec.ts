@@ -1,0 +1,32 @@
+import { InvalidBenchOutputError } from '../errors/invalid-bench-output.error.ts';
+import { MitataReport } from '../mitata-report.ts';
+import { MitataOutput } from '../testing/mitata-output.ts';
+
+describe('MitataReport.readMedians', () => {
+  it('reads the median of each benchmark by name', () => {
+    // When
+    const medians = MitataReport.readMedians(MitataOutput.build({ parse: 120.5, noop: 0.2 }));
+
+    // Then
+    expect(medians).toEqual(
+      new Map([
+        ['parse', 120.5],
+        ['noop', 0.2],
+      ]),
+    );
+  });
+
+  it('skips what is printed before the report', () => {
+    expect(MitataReport.readMedians(`warming up\n${MitataOutput.build({ parse: 1 })}`)).toEqual(
+      new Map([['parse', 1]]),
+    );
+  });
+
+  it.each([
+    'no report at all',
+    '{"benchmarks":"none"}',
+    '{"benchmarks":[{"alias":"parse","runs":[]}]}',
+  ])('rejects the output %s', (output) => {
+    expect(() => MitataReport.readMedians(output)).toThrow(InvalidBenchOutputError);
+  });
+});

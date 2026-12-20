@@ -20,6 +20,9 @@
       "path": "./tools/http-bench"
     },
     {
+      "path": "./tools/micro-bench"
+    },
+    {
       "path": "./tools/nest-conformance"
     },
     {

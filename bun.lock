@@ -74,6 +74,15 @@
         "bun-types": "^1.5.0",
       },
     },
+    "tools/micro-bench": {
+      "name": "@repo/micro-bench",
+      "dependencies": {
+        "mitata": "^1.0.34",
+      },
+      "devDependencies": {
+        "bun-types": "^1.5.0",
+      },
+    },
     "tools/nest-conformance": {
       "name": "@repo/nest-conformance",
       "devDependencies": {
@@ -384,6 +393,8 @@
     "@publint/pack": ["@publint/pack@0.1.7", "", { "dependencies": { "tinyexec": "^1.3.0" } }, "sha512-4EDEmvxWtgsCnnVeBvtFIFZtUhPPt1+bA9JrSwU4Sa//6oKtzCSlGGXYJr44OD9aGISymbieJ4mCKHUygUDU+g=="],
 
     "@repo/http-bench": ["@repo/http-bench@workspace:tools/http-bench"],
+
+    "@repo/micro-bench": ["@repo/micro-bench@workspace:tools/micro-bench"],
 
     "@repo/nest-conformance": ["@repo/nest-conformance@workspace:tools/nest-conformance"],
 
@@ -816,6 +827,8 @@
     "minimatch": ["minimatch@11.0.8", "", { "dependencies": { "@isaacs/nonrecursive-glob-match": "^1.1.0", "brace-expansion": "^5.0.12" } }, "sha512-nFQuYSTVrGvysVBps5Ih+0BdnYFN/Cj3C816r6+p7yK+FHrVLGE4O4N9AFwykrlNlvM2HYt+Rad1Uiro6h88Ig=="],
 
     "minimist": ["minimist@1.2.8", "", {}, "sha512-2yyAR8qBkN3YuheJanUpWC5U3bb5osDywNB8RzDVlDwDHbocAJveqqj1u8+SVD7jkWT4yvsHCpWqqWqAxb0zCA=="],
+
+    "mitata": ["mitata@1.0.34", "", {}, "sha512-Mc3zrtNBKIMeHSCQ0XqRLo1vbdIx1wvFV9c8NJAiyho6AjNfMY8bVhbS12bwciUdd1t4rj8099CH3N3NFahaUA=="],
 
     "mri": ["mri@1.2.0", "", {}, "sha512-tzzskb3bG8LvYGFF/mDTpq3jpI6Q9wc3LEmBaghu+DdCssd1FakN7Bc0hVNmEyGq1bq3RgfkCb3cmQLpNPOroA=="],
 
