@@ -9,17 +9,20 @@
   ],
   "scripts": {
     "prepare": "git config core.hooksPath .githooks",
-    "build": "nx run-many -t build",
-    "test": "nx run-many -t test",
-    "typecheck": "bun check -b",
+    "check": "bun run lint && bun run typecheck && nx run-many -t test build check-package",
     "lint": "oxfmt --check && oxlint --type-aware --no-error-on-unmatched-pattern && knip",
-    "lint:fix": "oxfmt && oxlint --type-aware --fix --no-error-on-unmatched-pattern"
+    "lint:fix": "oxfmt && oxlint --type-aware --fix --no-error-on-unmatched-pattern",
+    "typecheck": "bun check -b",
+    "test": "nx run-many -t test",
+    "build": "nx run-many -t build",
+    "check-package": "nx run-many -t check-package"
   },
   "engines": {
     "bun": ">=1.5.0"
   },
   "packageManager": "bun@1.5.0",
   "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.6",
     "@stylistic/eslint-plugin": "^6.1.0",
     "@types/node": "^26.6.12",
     "bun-types": "^1.5.0",
@@ -29,6 +32,7 @@
     "oxfmt": "^0.83.0",
     "oxlint": "^1.98.0",
     "oxlint-tsgolint": "^7.1.2000",
+    "publint": "^0.3.25",
     "typescript": "^7.1.2"
   }
 }
