@@ -89,6 +89,10 @@
           {
             "name": "https",
             "message": "Use Bun.serve / fetch."
+          },
+          {
+            "name": "bun:test",
+            "message": "Use the global test API (describe, it, expect, jest.fn) so the test lint rules can see it."
           }
         ]
       }
@@ -258,7 +262,24 @@
     "local/no-enum": "error",
     "local/numeric-const-enum": "error",
     "local/no-tracker-reference": "error",
-    "local/spec-location": "error"
+    "local/spec-location": "error",
+    "local/injected-value-import": "error",
+    "import/extensions": [
+      "error",
+      "always",
+      {
+        "ignorePackages": true
+      }
+    ],
+    "local/no-bare-error": "error",
+    "local/error-placement": "error",
+    "unicorn/filename-case": [
+      "error",
+      {
+        "case": "kebabCase"
+      }
+    ],
+    "jest/require-to-throw-message": "error"
   },
   "overrides": [
     {
