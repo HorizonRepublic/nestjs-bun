@@ -1,11 +1,5 @@
-import { RuleTester } from 'oxlint/plugins-dev';
-
+import { ruleTester as sut } from '../../testing/rule-tester.ts';
 import { noTrackerReferenceRule } from '../no-tracker-reference.rule.ts';
-
-RuleTester.describe = describe;
-RuleTester.it = it;
-
-const sut = new RuleTester({ languageOptions: { parserOptions: { lang: 'ts' } } });
 
 sut.run('no-tracker-reference', noTrackerReferenceRule, {
   valid: [

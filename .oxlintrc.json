@@ -309,6 +309,13 @@
       "rules": {
         "eslint/no-console": "off"
       }
+    },
+    {
+      "files": ["**/src/testing/**"],
+      "rules": {
+        "jest/valid-title": "off",
+        "jest/expect-expect": "off"
+      }
     }
   ]
 }
