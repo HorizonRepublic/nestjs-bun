@@ -3,6 +3,7 @@ import { BadRequestException, HttpStatus, RequestMethod, StreamableFile } from '
 import type { SecurityRequestHook, VersionValue } from '@nestjs/common/internal';
 import { AbstractHttpAdapter } from '@nestjs/core';
 
+import { BodyParser } from '../body-parser/body-parser.ts';
 import { InvalidJsonBodyError } from '../errors/invalid-json-body.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import type { ListenCallback } from '../types/http-server.ts';
@@ -20,8 +21,7 @@ import type {
 import { BunHttpRequest } from './bun-http-request.ts';
 import { BunHttpResponse } from './bun-http-response.ts';
 import { BunHttpServer } from './bun-http-server.ts';
-import { JsonRequestBody } from './utils/json-request-body.ts';
-import { ReplyBody } from './utils/reply-body.ts';
+import { Reply } from './utils/reply.ts';
 
 /**
  * NestJS HTTP adapter on `Bun.serve`.
@@ -170,9 +170,9 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     if (body === null || body === undefined) {
       response.sendEmpty();
-    } else if (ReplyBody.isBinary(body)) {
+    } else if (Reply.isBinary(body)) {
       response.sendBytes(body);
-    } else if (ReplyBody.isScalar(body)) {
+    } else if (Reply.isScalar(body)) {
       response.sendText(String(body));
     } else {
       response.sendJson(body);
@@ -314,8 +314,8 @@ export class BunAdapter extends AbstractHttpAdapter<
     const response = new BunHttpResponse();
 
     try {
-      if (this.parsesJsonBodies && JsonRequestBody.isPresent(webRequest)) {
-        request.body = await JsonRequestBody.read(webRequest);
+      if (this.parsesJsonBodies && BodyParser.hasJsonBody(webRequest)) {
+        request.body = await BodyParser.readJson(webRequest);
       }
 
       await handler(request, response, (error) => {

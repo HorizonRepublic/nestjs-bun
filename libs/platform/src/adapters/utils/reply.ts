@@ -1,5 +1,5 @@
 /** What kind of value a Nest handler returned, which decides how the reply is encoded. */
-export abstract class ReplyBody {
+export abstract class Reply {
   /** Strings, numbers, booleans and bigints go out as plain text. */
   public static isScalar(body: unknown): body is string | number | boolean | bigint {
     return (

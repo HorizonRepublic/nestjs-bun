@@ -18,7 +18,7 @@ export type NativeRequestMethods = {
 export type RouteParams = Bun.BunRequest['params'];
 
 /** Continues with the next handler, or with the error handler when given an error. */
-export type NextFunction = (error?: unknown) => void;
+type NextFunction = (error?: unknown) => void;
 
 /** A route or not-found handler that Nest registers. */
 export type RouteHandler = (

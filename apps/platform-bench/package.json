@@ -2,19 +2,6 @@
   "name": "@repo/platform-bench",
   "private": true,
   "type": "module",
-  "nx": {
-    "name": "platform-bench",
-    "targets": {
-      "bench": {
-        "executor": "nx:run-commands",
-        "cache": false,
-        "options": {
-          "cwd": "{projectRoot}",
-          "command": "bun src/bench.ts"
-        }
-      }
-    }
-  },
   "devDependencies": {
     "@nestjs-bun/platform": "workspace:*",
     "@nestjs/common": "^12.7.3",
