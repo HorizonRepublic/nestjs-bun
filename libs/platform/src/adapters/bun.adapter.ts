@@ -1,5 +1,5 @@
-import type { NestApplicationOptions, RequestMethod, VersioningOptions } from '@nestjs/common';
-import { BadRequestException, HttpStatus, StreamableFile } from '@nestjs/common';
+import type { NestApplicationOptions, VersioningOptions } from '@nestjs/common';
+import { BadRequestException, HttpStatus, RequestMethod, StreamableFile } from '@nestjs/common';
 import type { SecurityRequestHook, VersionValue } from '@nestjs/common/internal';
 import { AbstractHttpAdapter } from '@nestjs/core';
 
@@ -11,21 +11,17 @@ import type {
   ErrorHandler,
   NativeMethod,
   NativeMethodHandlers,
+  NativeRequestMethods,
   NativeRoutes,
   RouteHandler,
+  RouteMethods,
   RouteParams,
 } from '../types/route.ts';
 import { BunHttpRequest } from './bun-http-request.ts';
 import { BunHttpResponse } from './bun-http-response.ts';
 import { BunHttpServer } from './bun-http-server.ts';
-import { HttpMethod } from './utils/http-method.ts';
 import { JsonRequestBody } from './utils/json-request-body.ts';
 import { ReplyBody } from './utils/reply-body.ts';
-
-type RouteMethods = Partial<Record<NativeMethod, RouteHandler>>;
-
-// Static segments and `:name` segments: what Bun.serve matches the way Nest does
-const nativePath = /^\/$|^(?:\/(?::[A-Za-z_]\w*|[^/:*?{}()+]+))+$/;
 
 /**
  * NestJS HTTP adapter on `Bun.serve`.
@@ -45,6 +41,20 @@ export class BunAdapter extends AbstractHttpAdapter<
   // Where a handler registered without a path is mounted, as in Express
   private static readonly rootPath = '/';
 
+  // Static segments and `:name` segments: what Bun.serve matches the way Nest does
+  private static readonly nativePath = /^\/$|^(?:\/(?::[A-Za-z_]\w*|[^/:*?{}()+]+))+$/;
+
+  // Nest's methods that Bun.serve routes natively; the type ties each name to its value
+  private static readonly nativeMethods: NativeRequestMethods = {
+    GET: RequestMethod.GET,
+    POST: RequestMethod.POST,
+    PUT: RequestMethod.PUT,
+    DELETE: RequestMethod.DELETE,
+    PATCH: RequestMethod.PATCH,
+    HEAD: RequestMethod.HEAD,
+    OPTIONS: RequestMethod.OPTIONS,
+  };
+
   private readonly routes = new Map<string, RouteMethods>();
   private notFoundHandler: RouteHandler | null = null;
   private errorHandler: ErrorHandler | null = null;
@@ -60,35 +70,35 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   public override get(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register([HttpMethod.get], pathOrHandler, handler);
+    this.register([RequestMethod.GET], pathOrHandler, handler);
   }
 
   public override post(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register([HttpMethod.post], pathOrHandler, handler);
+    this.register([RequestMethod.POST], pathOrHandler, handler);
   }
 
   public override put(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register([HttpMethod.put], pathOrHandler, handler);
+    this.register([RequestMethod.PUT], pathOrHandler, handler);
   }
 
   public override delete(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register([HttpMethod.delete], pathOrHandler, handler);
+    this.register([RequestMethod.DELETE], pathOrHandler, handler);
   }
 
   public override patch(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register([HttpMethod.patch], pathOrHandler, handler);
+    this.register([RequestMethod.PATCH], pathOrHandler, handler);
   }
 
   public override head(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register([HttpMethod.head], pathOrHandler, handler);
+    this.register([RequestMethod.HEAD], pathOrHandler, handler);
   }
 
   public override options(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register([HttpMethod.options], pathOrHandler, handler);
+    this.register([RequestMethod.OPTIONS], pathOrHandler, handler);
   }
 
   public override all(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register(HttpMethod.all, pathOrHandler, handler);
+    this.register(Object.values(BunAdapter.nativeMethods), pathOrHandler, handler);
   }
 
   public override listen(
@@ -234,7 +244,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   private register(
-    methods: readonly NativeMethod[],
+    methods: readonly RequestMethod[],
     pathOrHandler: string | RouteHandler,
     handler: RouteHandler | undefined,
   ): void {
@@ -243,20 +253,30 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     if (routeHandler === undefined) return;
 
-    if (!nativePath.test(path)) throw new UnsupportedFeatureError(`Route path "${path}"`);
+    if (!BunAdapter.nativePath.test(path)) {
+      throw new UnsupportedFeatureError(`Route path "${path}"`);
+    }
 
-    const routeMethods = this.routes.get(path) ?? {};
+    const routeMethods: RouteMethods = this.routes.get(path) ?? new Map();
 
     for (const method of methods) {
+      const name = RequestMethod[method];
+
+      if (!BunAdapter.isNativeMethod(name)) throw new UnsupportedFeatureError(`Method ${name}`);
+
       // Host and version filters chain several handlers on one route through next()
-      if (routeMethods[method] !== undefined) {
-        throw new UnsupportedFeatureError(`Several handlers for "${method} ${path}"`);
+      if (routeMethods.has(name)) {
+        throw new UnsupportedFeatureError(`Several handlers for "${name} ${path}"`);
       }
 
-      routeMethods[method] = routeHandler;
+      routeMethods.set(name, routeHandler);
     }
 
     this.routes.set(path, routeMethods);
+  }
+
+  private static isNativeMethod(name: string): name is NativeMethod {
+    return Object.hasOwn(BunAdapter.nativeMethods, name);
   }
 
   private buildNativeRoutes(): NativeRoutes {
@@ -265,13 +285,9 @@ export class BunAdapter extends AbstractHttpAdapter<
     for (const [path, routeMethods] of this.routes) {
       const nativeMethods: NativeMethodHandlers = {};
 
-      for (const method of HttpMethod.all) {
-        const handler = routeMethods[method];
-
-        if (handler !== undefined) {
-          nativeMethods[method] = (request, server): Promise<Response> =>
-            this.handleRequest(handler, request, request.params, server);
-        }
+      for (const [method, handler] of routeMethods) {
+        nativeMethods[method] = (request, server): Promise<Response> =>
+          this.handleRequest(handler, request, request.params, server);
       }
 
       nativeRoutes[path] = nativeMethods;

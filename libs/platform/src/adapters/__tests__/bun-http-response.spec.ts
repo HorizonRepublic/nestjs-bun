@@ -1,3 +1,5 @@
+import { HttpStatus } from '@nestjs/common';
+
 import { BunHttpResponse } from '../bun-http-response.ts';
 
 describe('BunHttpResponse', () => {
@@ -9,7 +11,7 @@ describe('BunHttpResponse', () => {
 
   it('sends the status and headers it collected', async () => {
     // Given
-    sut.statusCode = 201;
+    sut.statusCode = HttpStatus.CREATED;
     sut.setHeader('x-one', '1');
     sut.appendHeader('set-cookie', 'a=1');
     sut.appendHeader('set-cookie', 'b=2');
@@ -20,7 +22,7 @@ describe('BunHttpResponse', () => {
     // Then
     const response = await sut.takeResult();
 
-    expect(response.status).toBe(201);
+    expect(response.status).toBe(HttpStatus.CREATED);
     expect(response.headers.get('x-one')).toBe('1');
     expect(response.headers.getSetCookie()).toEqual(['a=1', 'b=2']);
   });
