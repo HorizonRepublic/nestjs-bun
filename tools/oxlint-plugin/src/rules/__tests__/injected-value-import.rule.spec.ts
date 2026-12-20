@@ -1,7 +1,7 @@
 import { ruleTester as sut } from '../../testing/rule-tester.ts';
-import { injectedValueImportRule } from '../injected-value-import.rule.ts';
+import { InjectedValueImportRule } from '../injected-value-import.rule.ts';
 
-sut.run('injected-value-import', injectedValueImportRule, {
+sut.run('injected-value-import', InjectedValueImportRule.rule, {
   valid: [
     "import { Dep } from './dep'; @Injectable() class Some { constructor(private readonly dep: Dep) {} }",
     "import type { Options } from './options'; class Plain { constructor(options: Options) {} }",

@@ -1,7 +1,7 @@
 import { ruleTester as sut } from '../../testing/rule-tester.ts';
-import { errorPlacementRule } from '../error-placement.rule.ts';
+import { ErrorPlacementRule } from '../error-placement.rule.ts';
 
-sut.run('error-placement', errorPlacementRule, {
+sut.run('error-placement', ErrorPlacementRule.rule, {
   valid: [
     {
       code: 'export class RouteConflictError extends Error {}',
