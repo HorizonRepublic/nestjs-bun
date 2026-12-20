@@ -14,10 +14,9 @@ concurrency:
 
 env:
   CACHE_BRANCH: ${{ github.head_ref || github.ref_name }}
-  # Nx defaults to a per-user directory that actions/cache does not see.
-  NX_CACHE_DIRECTORY: .nx/cache
+  NX_CACHE_DIRECTORY: .nx/cache # default per-user dir is invisible to actions/cache
   NX_WORKSPACE_DATA_DIRECTORY: .nx/workspace-data
-  NX_DB_NAME: ci
+  NX_DB_NAME: ci # default name embeds the machine id
 
 jobs:
   check:
