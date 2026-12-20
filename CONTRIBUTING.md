@@ -15,7 +15,7 @@ Both files are short and explicit on purpose. Code is always read by people, so 
 | -------- | -------------------------------------------------------------------- |
 | `libs/`  | Published packages, `@nestjs-bun/*` (created with the first package) |
 | `apps/`  | Runnable applications: examples, benchmarks (created when needed)    |
-| `tools/` | Repository tooling, not published                                    |
+| `tools/` | Repository tooling: private `@repo/*` packages, never published      |
 
 Each project is an Nx project. `bunx nx show projects` lists them, `bunx nx graph` shows how they depend on each other. Add every new project to `references` in the root `tsconfig.json` so `typecheck` covers it.
 
@@ -25,7 +25,7 @@ Each project is an Nx project. `bunx nx show projects` lists them, `bunx nx grap
 | ------------------- | -------------------------------------------------------------------------- |
 | `bun run lint`      | Check formatting (oxfmt), lint (oxlint, type-aware) and unused code (knip) |
 | `bun run lint:fix`  | Format and apply lint fixes                                                |
-| `bun run typecheck` | Type-check every project                                                   |
+| `bun run typecheck` | Type-check every project with `bun check`                                  |
 | `bun run test`      | Run tests in every project                                                 |
 | `bun run build`     | Build every project                                                        |
 

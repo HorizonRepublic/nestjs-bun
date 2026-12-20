@@ -11,7 +11,7 @@
     "prepare": "git config core.hooksPath .githooks",
     "build": "nx run-many -t build",
     "test": "nx run-many -t test",
-    "typecheck": "tsc -b",
+    "typecheck": "bun check -b",
     "lint": "oxfmt --check && oxlint --type-aware --no-error-on-unmatched-pattern && knip",
     "lint:fix": "oxfmt && oxlint --type-aware --fix --no-error-on-unmatched-pattern"
   },
@@ -21,8 +21,8 @@
   "packageManager": "bun@1.5.0",
   "devDependencies": {
     "@stylistic/eslint-plugin": "^6.1.0",
-    "@types/bun": "^1.5.0",
     "@types/node": "^26.6.12",
+    "bun-types": "^1.5.0",
     "eslint-plugin-prefer-arrow": "^1.2.3",
     "knip": "^6.57.0",
     "nx": "^24.1.1",

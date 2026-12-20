@@ -20,12 +20,23 @@
     },
     "test": {
       "inputs": ["default", "^production"],
-      "cache": true
+      "cache": true,
+      "outputs": ["{workspaceRoot}/coverage/{projectRoot}"]
     },
     "typecheck": {
       "dependsOn": ["^typecheck"],
       "inputs": ["default", "^production"],
       "cache": true
     }
+  },
+  "analytics": false,
+  "parallel": 6,
+  "maxCacheSize": "2GB",
+  "tui": {
+    "enabled": false
+  },
+  "migrate": {
+    "createCommits": true,
+    "commitPrefix": "chore(deps): "
   }
 }

@@ -1,12 +1,15 @@
 {
-  "name": "@horizon-republic/oxlint-plugin",
+  "name": "@repo/oxlint-plugin",
   "private": true,
   "type": "module",
+  "nx": {
+    "name": "oxlint-plugin"
+  },
   "exports": {
     ".": "./src/index.ts"
   },
   "scripts": {
-    "test": "bun test"
+    "test": "bun test --config=../../bunfig.toml --coverage-dir=../../coverage/tools/oxlint-plugin"
   },
   "devDependencies": {
     "@oxlint/plugins": "^1.98.0",
