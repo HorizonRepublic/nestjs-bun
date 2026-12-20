@@ -286,7 +286,24 @@
         "name": "Proxy",
         "message": "Proxy is 9-12 times slower than a plain object on Bun; use a plain object or a class."
       }
-    ]
+    ],
+    "eslint/max-nested-callbacks": ["error", 3],
+    "eslint/max-lines-per-function": [
+      "warn",
+      {
+        "max": 50,
+        "skipBlankLines": true,
+        "skipComments": true
+      }
+    ],
+    "eslint/no-else-return": [
+      "error",
+      {
+        "allowElseIf": false
+      }
+    ],
+    "unicorn/no-lonely-if": "error",
+    "eslint/arrow-body-style": ["error", "as-needed"]
   },
   "overrides": [
     {
@@ -301,7 +318,9 @@
         "typescript/no-non-null-assertion": "off",
         "typescript/explicit-member-accessibility": "off",
         "eslint/no-shadow": "off",
-        "eslint/max-params": "off"
+        "eslint/max-params": "off",
+        "eslint/max-nested-callbacks": "off",
+        "eslint/max-lines-per-function": "off"
       }
     },
     {
