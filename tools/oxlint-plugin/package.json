@@ -2,12 +2,6 @@
   "name": "@repo/oxlint-plugin",
   "private": true,
   "type": "module",
-  "nx": {
-    "name": "oxlint-plugin",
-    "targets": {
-      "test": {}
-    }
-  },
   "exports": {
     ".": "./src/index.ts"
   },

@@ -2,27 +2,6 @@
   "name": "@repo/platform-example",
   "private": true,
   "type": "module",
-  "nx": {
-    "name": "platform-example",
-    "targets": {
-      "build": {
-        "options": {
-          "commands": [
-            "rm -rf \"$NX_WORKSPACE_ROOT/dist/{projectRoot}\"",
-            "bun build --compile --aot src/main.ts --outfile \"$NX_WORKSPACE_ROOT/dist/{projectRoot}/platform-example\""
-          ]
-        }
-      },
-      "test": {
-        "dependsOn": [
-          "build"
-        ],
-        "options": {
-          "command": "bun --config={projectRoot}/bunfig.toml --tsconfig-override={projectRoot}/tsconfig.json test {projectRoot}"
-        }
-      }
-    }
-  },
   "devDependencies": {
     "@nestjs-bun/platform": "workspace:*",
     "@nestjs/common": "^12.7.3",

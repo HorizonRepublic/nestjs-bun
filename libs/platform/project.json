@@ -1,0 +1,24 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "platform",
+  "targets": {
+    "build": {},
+    "test": {},
+    "check-package": {},
+    "conformance": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "{projectRoot}/test/conformance",
+        "command": "bun --tsconfig-override=http-adapters/tsconfig.json test --preload \"$NX_WORKSPACE_ROOT/tools/nest-conformance/src/preload.ts\" ."
+      },
+      "configurations": {
+        "node": {
+          "env": {
+            "NEST_CONFORMANCE_ADAPTER": "node"
+          }
+        }
+      }
+    }
+  }
+}
