@@ -19,7 +19,6 @@ jobs:
     env:
       NEST_CONFORMANCE_ADAPTER: ${{ matrix.adapter }}
       REPORT: conformance-${{ matrix.adapter }}
-      NO_COLOR: '1' # plain counts for the summary
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -32,6 +31,7 @@ jobs:
       - name: Run the suite
         # BunAdapter is expected to fail cases it does not support yet; the control must pass
         continue-on-error: ${{ matrix.adapter == 'bun' }}
+        shell: bash # with pipefail, so tee keeps the suite's exit code
         run: >-
           bunx nx run platform:conformance --output-style=static --
           --reporter=junit --reporter-outfile="$REPORT.xml" 2>&1 | tee "$REPORT.log"
@@ -39,13 +39,14 @@ jobs:
       - name: Summarize
         if: always()
         run: |
+          plain=$(sed 's/\x1b\[[0-9;]*m//g' "$REPORT.log")
           {
             echo "### Conformance on $NEST_CONFORMANCE_ADAPTER"
-            grep -E '^ *[0-9]+ (pass|fail|skip)|^Ran ' "$REPORT.log" || true
+            echo "$plain" | grep -E '^ *[0-9]+ (pass|fail|skip)|^Ran ' || true
             echo
             echo '<details><summary>Failing cases</summary>'
             echo
-            grep '^(fail)' "$REPORT.log" | sort -u || true
+            echo "$plain" | grep '^(fail)' | sort -u || true
             echo '</details>'
           } >> "$GITHUB_STEP_SUMMARY"
 

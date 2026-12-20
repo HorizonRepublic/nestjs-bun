@@ -1,3 +1,0 @@
-# Conformance runs measure behaviour, not coverage; the upstream specs expect a global vi
-[test]
-preload = ["./tools/nest-conformance/src/preload.ts"]

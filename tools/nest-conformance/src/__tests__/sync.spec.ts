@@ -76,6 +76,7 @@ describe('syncConformanceSuite', () => {
 
     expect(copied.toSorted()).toEqual([
       'LICENSE',
+      'Readme.md',
       'http-adapters',
       'http-adapters/e2e',
       'http-adapters/e2e/a.spec.ts',
