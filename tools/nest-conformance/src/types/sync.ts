@@ -19,3 +19,9 @@ export interface SyncManifest {
 
 /** Fetches a URL; `fetch` in production, a stub in tests. */
 export type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
+
+/** A file of the synced copy, relative to the output folder. */
+export interface SyncedFile {
+  relativePath: string;
+  content: string;
+}

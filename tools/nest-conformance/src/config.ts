@@ -2,23 +2,26 @@ import nestCorePackage from '@nestjs/core/package.json' with { type: 'json' };
 
 import type { SyncPlan } from './types/sync.ts';
 
-/** Environment variable that picks the adapter the synced suite runs: "bun" (default) or "node". */
-export const targetAdapterVariable = 'NEST_CONFORMANCE_ADAPTER';
+/** Where the conformance suite comes from and where its synced copy goes. */
+export abstract class ConformanceConfig {
+  /** Environment variable that picks the adapter the synced suite runs: "bun" (default) or "node". */
+  public static readonly targetAdapterVariable = 'NEST_CONFORMANCE_ADAPTER';
 
-/** Where upstream files come from. */
-export const upstreamSource = {
-  repository: 'nestjs/nest',
-  apiOrigin: 'https://api.github.com',
-  rawOrigin: 'https://raw.githubusercontent.com',
-  suiteRoot: 'integration',
-};
+  /** Where upstream files come from. */
+  public static readonly upstream = {
+    repository: 'nestjs/nest',
+    apiOrigin: 'https://api.github.com',
+    rawOrigin: 'https://raw.githubusercontent.com',
+    suiteRoot: 'integration',
+  };
 
-/** The suite of the installed @nestjs/core release, so a Renovate update of Nest moves it too. */
-export const defaultSyncPlan: SyncPlan = {
-  tag: `v${nestCorePackage.version}`,
-  folders: [
-    `${upstreamSource.suiteRoot}/http-adapters`,
-    `${upstreamSource.suiteRoot}/_support/listen-on-loopback.ts`,
-  ],
-  outputDirectory: 'libs/platform/test/conformance',
-};
+  /** The suite of the installed @nestjs/core release, so a Renovate update of Nest moves it too. */
+  public static readonly defaultPlan: SyncPlan = {
+    tag: `v${nestCorePackage.version}`,
+    folders: [
+      `${ConformanceConfig.upstream.suiteRoot}/http-adapters`,
+      `${ConformanceConfig.upstream.suiteRoot}/_support/listen-on-loopback.ts`,
+    ],
+    outputDirectory: 'libs/platform/test/conformance',
+  };
+}

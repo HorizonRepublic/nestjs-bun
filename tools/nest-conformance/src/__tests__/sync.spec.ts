@@ -2,14 +2,14 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { upstreamSource } from '../config.ts';
+import { ConformanceConfig } from '../config.ts';
 import { UnsafeUpstreamPathError } from '../errors/unsafe-upstream-path.error.ts';
 import { UpstreamFetchError } from '../errors/upstream-fetch.error.ts';
-import { syncConformanceSuite } from '../sync.ts';
+import { SuiteSync } from '../sync.ts';
 import type { Fetcher, SyncPlan } from '../types/sync.ts';
 
 const tag = 'v1.2.3';
-const { apiOrigin, rawOrigin, repository } = upstreamSource;
+const { apiOrigin, rawOrigin, repository } = ConformanceConfig.upstream;
 const treeUrl = `${apiOrigin}/repos/${repository}/git/trees/${tag}?recursive=1`;
 const rawUrl = (path: string): string => `${rawOrigin}/${repository}/${tag}/${path}`;
 
@@ -51,7 +51,7 @@ const suiteFiles = {
   'integration/other/ignored.ts': 'export {};\n',
 };
 
-describe('syncConformanceSuite', () => {
+describe('SuiteSync.run', () => {
   let outputDirectory: string;
   let plan: SyncPlan;
 
@@ -69,7 +69,7 @@ describe('syncConformanceSuite', () => {
 
   it('replaces the folder with the planned files, the license and a manifest', async () => {
     // When
-    const manifest = await syncConformanceSuite(plan, givenUpstream({ files: suiteFiles }));
+    const manifest = await SuiteSync.run(plan, givenUpstream({ files: suiteFiles }));
 
     // Then
     const copied = await readdir(outputDirectory, { recursive: true });
@@ -99,7 +99,7 @@ describe('syncConformanceSuite', () => {
     process.env['GITHUB_TOKEN'] = 'test-token';
 
     // When
-    await syncConformanceSuite(plan, upstream);
+    await SuiteSync.run(plan, upstream);
     delete process.env['GITHUB_TOKEN'];
 
     // Then
@@ -116,7 +116,7 @@ describe('syncConformanceSuite', () => {
     ],
   ])('keeps the previous copy and fails when %s', async (_case, fixture: UpstreamFixture) => {
     // When
-    const sync = syncConformanceSuite(plan, givenUpstream(fixture));
+    const sync = SuiteSync.run(plan, givenUpstream(fixture));
 
     // Then
     await expect(sync).rejects.toThrow(UpstreamFetchError);
@@ -128,7 +128,7 @@ describe('syncConformanceSuite', () => {
     const upstream = givenUpstream({ files: { 'integration/http-adapters/../../evil.ts': '' } });
 
     // When
-    const sync = syncConformanceSuite(plan, upstream);
+    const sync = SuiteSync.run(plan, upstream);
 
     // Then
     await expect(sync).rejects.toThrow(UnsafeUpstreamPathError);
