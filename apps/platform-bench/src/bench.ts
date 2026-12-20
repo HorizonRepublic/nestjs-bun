@@ -1,37 +1,13 @@
 import type { BenchConfig } from '@repo/http-bench';
 import { BenchReport, BenchRunner } from '@repo/http-bench';
 
-import { InvalidBenchSettingError } from './errors/invalid-bench-setting.error.ts';
-import { formatListenAddress } from './listen-address.ts';
+import { BenchSettings } from './bench-settings.ts';
+import { ListenAddressArgs } from './listen-address.ts';
 import type { ListenAddress } from './types/listen-address.ts';
-
-const readPositiveInteger = (name: string, fallback: number): number => {
-  const value = process.env[name];
-
-  if (value === undefined) return fallback;
-
-  const parsed = Number(value);
-
-  if (!Number.isInteger(parsed) || parsed < 1) {
-    throw new InvalidBenchSettingError(name, value, 'a whole number of 1 or more');
-  }
-
-  return parsed;
-};
-
-const readWrkDuration = (name: string, fallback: string): string => {
-  const value = process.env[name] ?? fallback;
-
-  if (!/^\d+[smh]$/.test(value)) {
-    throw new InvalidBenchSettingError(name, value, 'a duration such as 8s');
-  }
-
-  return value;
-};
 
 // Every server listens here; this is the only place the address is written
 const listenAddress: ListenAddress = { host: '127.0.0.1', port: 4000 };
-const addressArgs = formatListenAddress(listenAddress);
+const addressArgs = ListenAddressArgs.format(listenAddress);
 const appDirectory = `${import.meta.dir}/..`;
 const nest = (adapter: string): string[] => ['bun', 'src/main.ts', adapter, ...addressArgs];
 
@@ -40,9 +16,9 @@ const config: BenchConfig = {
   ...listenAddress,
   workingDirectory: appDirectory,
   baseline: 'bun-raw',
-  rounds: readPositiveInteger('ROUNDS', 3),
+  rounds: BenchSettings.readPositiveInteger('ROUNDS', 3),
   warmup: '3s',
-  duration: readWrkDuration('DURATION', '8s'),
+  duration: BenchSettings.readWrkDuration('DURATION', '8s'),
   threads: 2,
   connections: 64,
   targets: [

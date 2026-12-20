@@ -3,7 +3,7 @@ import { NestFactory } from '@nestjs/core';
 
 import { BenchModule } from './bench.module.ts';
 import { UnknownAdapterError } from './errors/unknown-adapter.error.ts';
-import { readListenAddress } from './listen-address.ts';
+import { ListenAddressArgs } from './listen-address.ts';
 
 // Each adapter is imported only when chosen, so no target pays for loading the others
 const adapters: Record<string, () => Promise<AbstractHttpAdapter>> = {
@@ -15,7 +15,7 @@ const adapters: Record<string, () => Promise<AbstractHttpAdapter>> = {
 
 // Arguments: <adapter> <host> <port>
 const adapterName = process.argv[2] ?? '';
-const address = readListenAddress(process.argv);
+const address = ListenAddressArgs.read(process.argv);
 const createAdapter = adapters[adapterName];
 
 if (createAdapter === undefined) throw new UnknownAdapterError(adapterName, Object.keys(adapters));

@@ -1,7 +1,10 @@
-import { readListenAddress } from './listen-address.ts';
+import { ListenAddressArgs } from './listen-address.ts';
 
 // The ceiling: the same routes on Bun.serve without Nest; arguments: <host> <port>
-const address = readListenAddress(process.argv);
+const address = ListenAddressArgs.read(process.argv);
+
+// Nest's HttpStatus would load @nestjs/common into the baseline and skew its memory
+const notFoundStatus = 404;
 
 Bun.serve({
   port: address.port,
@@ -19,5 +22,5 @@ Bun.serve({
     },
     '/echo': { POST: async (request) => Response.json(await request.json()) },
   },
-  fetch: () => new Response(null, { status: 404 }),
+  fetch: () => new Response(null, { status: notFoundStatus }),
 });

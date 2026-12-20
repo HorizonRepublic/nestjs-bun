@@ -1,11 +1,12 @@
 import { PortInUseError } from '../errors/port-in-use.error.ts';
 import { ServerNotListeningError } from '../errors/server-not-listening.error.ts';
 import { BenchRunner } from '../runner.ts';
+import { Loopback } from '../testing/loopback.ts';
 import type { BenchConfig, LoadGenerator } from '../types/config.ts';
 import type { WrkResult } from '../types/result.ts';
 
 const givenConfig = (port: number, command: string[]): BenchConfig => ({
-  host: '127.0.0.1',
+  host: Loopback.host,
   port,
   workingDirectory: import.meta.dir,
   baseline: 'target',
@@ -18,19 +19,10 @@ const givenConfig = (port: number, command: string[]): BenchConfig => ({
   routes: [{ name: 'GET /', path: '/' }],
 });
 
-const findFreePort = (): number => {
-  const probe = Bun.serve({ port: 0, fetch: () => new Response() });
-  const port = probe.port ?? 0;
-
-  void probe.stop(true);
-
-  return port;
-};
-
 const givenServerCommand = (port: number): string[] => [
   'bun',
   '-e',
-  `Bun.serve({ port: ${port}, hostname: '127.0.0.1', fetch: () => new Response('ok') })`,
+  `Bun.serve({ port: ${port}, hostname: '${Loopback.host}', fetch: () => new Response('ok') })`,
 ];
 
 const fakeResult: WrkResult = {
@@ -44,7 +36,7 @@ const fakeResult: WrkResult = {
 describe('BenchRunner.run', () => {
   it('warms up, measures each route and stops the server afterwards', async () => {
     // Given
-    const port = findFreePort();
+    const port = Loopback.findFreePort();
     const generateLoad = jest.fn<LoadGenerator>(() => Promise.resolve(fakeResult));
 
     // When
@@ -57,7 +49,7 @@ describe('BenchRunner.run', () => {
     const [sample] = samples.get('target')?.get('GET /') ?? [];
     const durations = generateLoad.mock.calls.map(([options]) => options.duration);
 
-    const portStillAnswers = await fetch(`http://127.0.0.1:${port}/`).then(
+    const portStillAnswers = await fetch(Loopback.buildOrigin(port)).then(
       () => true,
       () => false,
     );
@@ -71,7 +63,7 @@ describe('BenchRunner.run', () => {
 
   it('stops with an error when a target exits before it answers', async () => {
     // Given
-    const config = givenConfig(findFreePort(), ['bun', '-e', 'process.exit(3)']);
+    const config = givenConfig(Loopback.findFreePort(), ['bun', '-e', 'process.exit(3)']);
 
     // When
     const run = BenchRunner.run(config);
