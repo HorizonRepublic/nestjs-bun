@@ -2,61 +2,72 @@ import { WrkFailedError } from './errors/wrk-failed.error.ts';
 import type { WrkOptions } from './types/config.ts';
 import type { WrkResult } from './types/result.ts';
 
-const patterns = {
-  requestsPerSecond: /Requests\/sec:\s+([\d.]+)/,
-  requests: /(\d+) requests in/,
-  errorResponses: /Non-2xx or 3xx responses: (\d+)/,
-  socketErrors: /Socket errors: connect (\d+), read (\d+), write (\d+), timeout (\d+)/,
-  p50: /\s50%\s+([\d.]+)(us|ms|s)/,
-  p99: /\s99%\s+([\d.]+)(us|ms|s)/,
-};
+/** The wrk load generator: runs it and reads its text report. */
+export abstract class Wrk {
+  private static readonly patterns = {
+    requestsPerSecond: /Requests\/sec:\s+([\d.]+)/,
+    requests: /(\d+) requests in/,
+    errorResponses: /Non-2xx or 3xx responses: (\d+)/,
+    socketErrors: /Socket errors: connect (\d+), read (\d+), write (\d+), timeout (\d+)/,
+    p50: /\s50%\s+([\d.]+)(us|ms|s)/,
+    p99: /\s99%\s+([\d.]+)(us|ms|s)/,
+  };
 
-const unitToUs: Record<string, number> = { us: 1, ms: 1000, s: 1_000_000 };
+  private static readonly unitToUs: Record<string, number> = { us: 1, ms: 1000, s: 1_000_000 };
 
-/** Runs wrk once; fails when wrk exits with an error or completes no requests. */
-export const runWrk = async (options: WrkOptions): Promise<WrkResult> => {
-  const loadArgs = [`-t${options.threads}`, `-c${options.connections}`, `-d${options.duration}`];
-  const scriptArgs = options.script === undefined ? [] : ['-s', options.script];
+  /** Runs wrk once; fails when wrk exits with an error or completes no requests. */
+  public static async run(options: WrkOptions): Promise<WrkResult> {
+    const loadArgs = [`-t${options.threads}`, `-c${options.connections}`, `-d${options.duration}`];
+    const scriptArgs = options.script === undefined ? [] : ['-s', options.script];
 
-  const run = await Bun.$`wrk ${loadArgs} --latency ${scriptArgs} ${options.url}`.nothrow().quiet();
-  const output = run.text();
-  const result = parseWrkOutput(output);
+    const run = await Bun.$`wrk ${loadArgs} --latency ${scriptArgs} ${options.url}`
+      .nothrow()
+      .quiet();
 
-  if (run.exitCode !== 0 || !(result.requests > 0)) throw new WrkFailedError(options.url, output);
+    const output = run.text();
+    const result = Wrk.parse(output);
 
-  return result;
-};
+    if (run.exitCode !== 0 || !(result.requests > 0)) throw new WrkFailedError(options.url, output);
 
-/** Reads throughput, request count, failed requests and p50/p99 latency from wrk's text report. */
-export const parseWrkOutput = (output: string): WrkResult => ({
-  requestsPerSecond: readNumber(output, patterns.requestsPerSecond, Number.NaN),
-  requests: readNumber(output, patterns.requests, Number.NaN),
-  errorResponses: readNumber(output, patterns.errorResponses, 0) + countSocketErrors(output),
-  p50Us: readLatencyUs(output, patterns.p50),
-  p99Us: readLatencyUs(output, patterns.p99),
-});
+    return result;
+  }
 
-const readNumber = (output: string, pattern: RegExp, fallback: number): number => {
-  const match = pattern.exec(output);
-  const value = match?.[1];
+  /** Throughput, request count, failed requests and p50/p99 latency from wrk's text report. */
+  public static parse(output: string): WrkResult {
+    const { patterns } = Wrk;
 
-  return value === undefined ? fallback : Number(value);
-};
+    return {
+      requestsPerSecond: Wrk.readNumber(output, patterns.requestsPerSecond, Number.NaN),
+      requests: Wrk.readNumber(output, patterns.requests, Number.NaN),
+      errorResponses:
+        Wrk.readNumber(output, patterns.errorResponses, 0) + Wrk.countSocketErrors(output),
+      p50Us: Wrk.readLatencyUs(output, patterns.p50),
+      p99Us: Wrk.readLatencyUs(output, patterns.p99),
+    };
+  }
 
-const countSocketErrors = (output: string): number => {
-  const match = patterns.socketErrors.exec(output);
-  const counts = match?.slice(1) ?? [];
+  private static readNumber(output: string, pattern: RegExp, fallback: number): number {
+    const match = pattern.exec(output);
+    const value = match?.[1];
 
-  return counts.reduce((total, count) => total + Number(count), 0);
-};
+    return value === undefined ? fallback : Number(value);
+  }
 
-const readLatencyUs = (output: string, pattern: RegExp): number => {
-  const match = pattern.exec(output);
-  const [, value, unit] = match ?? [];
+  private static countSocketErrors(output: string): number {
+    const match = Wrk.patterns.socketErrors.exec(output);
+    const counts = match?.slice(1) ?? [];
 
-  if (value === undefined || unit === undefined) return Number.NaN;
+    return counts.reduce((total, count) => total + Number(count), 0);
+  }
 
-  const unitFactor = unitToUs[unit] ?? Number.NaN;
+  private static readLatencyUs(output: string, pattern: RegExp): number {
+    const match = pattern.exec(output);
+    const [, value, unit] = match ?? [];
 
-  return Number(value) * unitFactor;
-};
+    if (value === undefined || unit === undefined) return Number.NaN;
+
+    const unitFactor = Wrk.unitToUs[unit] ?? Number.NaN;
+
+    return Number(value) * unitFactor;
+  }
+}

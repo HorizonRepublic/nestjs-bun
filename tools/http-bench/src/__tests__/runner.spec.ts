@@ -1,6 +1,6 @@
 import { PortInUseError } from '../errors/port-in-use.error.ts';
 import { ServerNotListeningError } from '../errors/server-not-listening.error.ts';
-import { runBenchmark } from '../runner.ts';
+import { BenchRunner } from '../runner.ts';
 import type { BenchConfig, LoadGenerator } from '../types/config.ts';
 import type { WrkResult } from '../types/result.ts';
 
@@ -41,14 +41,17 @@ const fakeResult: WrkResult = {
   p99Us: 400,
 };
 
-describe('runBenchmark', () => {
+describe('BenchRunner.run', () => {
   it('warms up, measures each route and stops the server afterwards', async () => {
     // Given
     const port = findFreePort();
     const generateLoad = jest.fn<LoadGenerator>(() => Promise.resolve(fakeResult));
 
     // When
-    const samples = await runBenchmark(givenConfig(port, givenServerCommand(port)), generateLoad);
+    const samples = await BenchRunner.run(
+      givenConfig(port, givenServerCommand(port)),
+      generateLoad,
+    );
 
     // Then
     const [sample] = samples.get('target')?.get('GET /') ?? [];
@@ -71,7 +74,7 @@ describe('runBenchmark', () => {
     const config = givenConfig(findFreePort(), ['bun', '-e', 'process.exit(3)']);
 
     // When
-    const run = runBenchmark(config);
+    const run = BenchRunner.run(config);
 
     // Then
     await expect(run).rejects.toThrow(ServerNotListeningError);
@@ -84,7 +87,7 @@ describe('runBenchmark', () => {
     const config = givenConfig(occupant.port ?? 0, ['bun', '-e', '']);
 
     // When
-    const run = runBenchmark(config);
+    const run = BenchRunner.run(config);
 
     // Then
     await expect(run).rejects.toThrow(PortInUseError);

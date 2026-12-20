@@ -1,5 +1,5 @@
 import type { BenchConfig } from '@repo/http-bench';
-import { formatMarkdown, runBenchmark, summarize } from '@repo/http-bench';
+import { BenchReport, BenchRunner } from '@repo/http-bench';
 
 import { InvalidBenchSettingError } from './errors/invalid-bench-setting.error.ts';
 import { formatListenAddress } from './listen-address.ts';
@@ -59,6 +59,7 @@ const config: BenchConfig = {
   ],
 };
 
-const rows = summarize(await runBenchmark(config), config.baseline);
+const samples = await BenchRunner.run(config);
+const rows = BenchReport.summarize(samples, config.baseline);
 
-process.stdout.write(`${formatMarkdown(rows, config.baseline)}\n`);
+process.stdout.write(`${BenchReport.formatMarkdown(rows, config.baseline)}\n`);

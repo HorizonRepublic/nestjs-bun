@@ -3,129 +3,144 @@ import type { Subprocess } from 'bun';
 
 import { PortInUseError } from './errors/port-in-use.error.ts';
 import { ServerNotListeningError } from './errors/server-not-listening.error.ts';
-import { readCpuSeconds, readRssMb } from './process-stats.ts';
+import { ProcessStats } from './process-stats.ts';
 import type { BenchConfig, BenchRoute, BenchTarget, LoadGenerator } from './types/config.ts';
 import type { BenchSample, BenchSamples } from './types/result.ts';
-import { runWrk } from './wrk.ts';
+import { Wrk } from './wrk.ts';
 
-const startupTimeoutMs = 10_000;
-const shutdownTimeoutMs = 2000;
+/** Measures every target on every route, one server at a time. */
+export abstract class BenchRunner {
+  private static readonly startupTimeoutMs = 10_000;
+  private static readonly startupPollMs = 50;
+  private static readonly shutdownTimeoutMs = 2000;
+  private static readonly microsecondsPerSecond = 1_000_000;
 
-/** Measures every target on every route, one server at a time, for the configured rounds. */
-export const runBenchmark = async (
-  config: BenchConfig,
-  generateLoad: LoadGenerator = runWrk,
-): Promise<BenchSamples> => {
-  const samples: BenchSamples = new Map();
+  /** Runs the configured rounds; `generateLoad` is wrk unless a test replaces it. */
+  public static async run(
+    config: BenchConfig,
+    generateLoad: LoadGenerator = (options) => Wrk.run(options),
+  ): Promise<BenchSamples> {
+    const samples: BenchSamples = new Map();
 
-  for (let round = 1; round <= config.rounds; round++) {
-    for (const target of config.targets) {
-      const routeSamples = await measureTarget(config, target, generateLoad);
+    for (let round = 1; round <= config.rounds; round++) {
+      for (const target of config.targets) {
+        const routeSamples = await BenchRunner.measureTarget(config, target, generateLoad);
 
-      for (const [route, sample] of routeSamples) {
-        const byRoute = samples.get(target.name) ?? new Map<string, BenchSample[]>();
-        const previousSamples = byRoute.get(route) ?? [];
+        for (const [route, sample] of routeSamples) {
+          const byRoute = samples.get(target.name) ?? new Map<string, BenchSample[]>();
+          const previousSamples = byRoute.get(route) ?? [];
 
-        byRoute.set(route, [...previousSamples, sample]);
-        samples.set(target.name, byRoute);
-        console.error(`round ${round} ${target.name} ${route} ${JSON.stringify(sample)}`);
+          byRoute.set(route, [...previousSamples, sample]);
+          samples.set(target.name, byRoute);
+          console.error(`round ${round} ${target.name} ${route} ${JSON.stringify(sample)}`);
+        }
       }
     }
+
+    return samples;
   }
 
-  return samples;
-};
+  private static async measureTarget(
+    config: BenchConfig,
+    target: BenchTarget,
+    generateLoad: LoadGenerator,
+  ): Promise<Map<string, BenchSample>> {
+    // Anything already on the port would be measured in place of the target
+    if (await BenchRunner.isAnswering(config)) throw new PortInUseError(config.port);
 
-const measureTarget = async (
-  config: BenchConfig,
-  target: BenchTarget,
-  generateLoad: LoadGenerator,
-): Promise<Map<string, BenchSample>> => {
-  // Anything already on the port would be measured in place of the target
-  if (await isAnswering(config)) throw new PortInUseError(config.port);
+    const server = Bun.spawn(target.command, {
+      cwd: config.workingDirectory,
+      stdout: 'ignore',
+      stderr: 'inherit',
+    });
 
-  const server = Bun.spawn(target.command, {
-    cwd: config.workingDirectory,
-    stdout: 'ignore',
-    stderr: 'inherit',
-  });
+    const results = new Map<string, BenchSample>();
 
-  const results = new Map<string, BenchSample>();
+    try {
+      await BenchRunner.waitUntilListening(target.name, config, server);
 
-  try {
-    await waitUntilListening(target.name, config, server);
+      for (const route of config.routes) {
+        const sample = await BenchRunner.measureRoute(config, route, server.pid, generateLoad);
 
-    for (const route of config.routes) {
-      const sample = await measureRoute(config, route, server.pid, generateLoad);
-
-      results.set(route.name, sample);
-    }
-  } finally {
-    await stop(server);
-  }
-
-  return results;
-};
-
-const isAnswering = (config: BenchConfig): Promise<boolean> =>
-  fetch(`http://${config.host}:${config.port}/`).then(
-    () => true,
-    () => false,
-  );
-
-const waitUntilListening = async (
-  target: string,
-  config: BenchConfig,
-  server: Subprocess,
-): Promise<void> => {
-  const deadline = Date.now() + startupTimeoutMs;
-
-  while (Date.now() < deadline) {
-    if (server.exitCode !== null) {
-      throw new ServerNotListeningError(
-        target,
-        config.port,
-        `it exited with code ${server.exitCode}`,
-      );
+        results.set(route.name, sample);
+      }
+    } finally {
+      await BenchRunner.stop(server);
     }
 
-    if (await isAnswering(config)) return;
-
-    await Bun.sleep(50);
+    return results;
   }
 
-  throw new ServerNotListeningError(target, config.port, `no answer within ${startupTimeoutMs} ms`);
-};
+  private static isAnswering(config: BenchConfig): Promise<boolean> {
+    const url = BenchRunner.buildUrl(config, '/');
 
-const measureRoute = async (
-  config: BenchConfig,
-  route: BenchRoute,
-  pid: number,
-  generateLoad: LoadGenerator,
-): Promise<BenchSample> => {
-  const wrkOptions = {
-    url: `http://${config.host}:${config.port}${route.path}`,
-    threads: config.threads,
-    connections: config.connections,
-    script: route.script,
-  };
+    return fetch(url).then(
+      () => true,
+      () => false,
+    );
+  }
 
-  await generateLoad({ ...wrkOptions, duration: config.warmup });
+  private static async waitUntilListening(
+    target: string,
+    config: BenchConfig,
+    server: Subprocess,
+  ): Promise<void> {
+    const { startupTimeoutMs, startupPollMs } = BenchRunner;
+    const deadline = Date.now() + startupTimeoutMs;
 
-  const cpuBefore = await readCpuSeconds(pid);
-  const result = await generateLoad({ ...wrkOptions, duration: config.duration });
-  const cpuAfter = await readCpuSeconds(pid);
-  const rssMb = await readRssMb(pid);
-  const cpuUsPerRequest = ((cpuAfter - cpuBefore) * 1_000_000) / result.requests;
+    while (Date.now() < deadline) {
+      if (server.exitCode !== null) {
+        const reason = `it exited with code ${server.exitCode}`;
 
-  return { ...result, cpuUsPerRequest, rssMb };
-};
+        throw new ServerNotListeningError(target, config.port, reason);
+      }
 
-const stop = async (server: Subprocess): Promise<void> => {
-  server.kill('SIGTERM');
-  await Promise.race([server.exited, Bun.sleep(shutdownTimeoutMs)]);
-  server.kill('SIGKILL');
+      if (await BenchRunner.isAnswering(config)) return;
 
-  // The next target binds the same port, so the old process must be gone
-  await server.exited;
-};
+      await Bun.sleep(startupPollMs);
+    }
+
+    throw new ServerNotListeningError(
+      target,
+      config.port,
+      `no answer within ${startupTimeoutMs} ms`,
+    );
+  }
+
+  private static async measureRoute(
+    config: BenchConfig,
+    route: BenchRoute,
+    pid: number,
+    generateLoad: LoadGenerator,
+  ): Promise<BenchSample> {
+    const wrkOptions = {
+      url: BenchRunner.buildUrl(config, route.path),
+      threads: config.threads,
+      connections: config.connections,
+      script: route.script,
+    };
+
+    await generateLoad({ ...wrkOptions, duration: config.warmup });
+
+    const cpuBefore = await ProcessStats.readCpuSeconds(pid);
+    const result = await generateLoad({ ...wrkOptions, duration: config.duration });
+    const cpuAfter = await ProcessStats.readCpuSeconds(pid);
+    const rssMb = await ProcessStats.readRssMb(pid);
+    const cpuMicroseconds = (cpuAfter - cpuBefore) * BenchRunner.microsecondsPerSecond;
+
+    return { ...result, cpuUsPerRequest: cpuMicroseconds / result.requests, rssMb };
+  }
+
+  private static buildUrl(config: BenchConfig, path: string): string {
+    return `http://${config.host}:${config.port}${path}`;
+  }
+
+  private static async stop(server: Subprocess): Promise<void> {
+    server.kill('SIGTERM');
+    await Promise.race([server.exited, Bun.sleep(BenchRunner.shutdownTimeoutMs)]);
+    server.kill('SIGKILL');
+
+    // The next target binds the same port, so the old process must be gone
+    await server.exited;
+  }
+}
