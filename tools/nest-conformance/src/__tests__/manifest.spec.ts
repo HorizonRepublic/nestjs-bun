@@ -1,0 +1,25 @@
+import { buildManifest } from '../manifest.ts';
+
+describe('buildManifest', () => {
+  it('records the tag and the SHA-256 of every file, sorted by upstream path', () => {
+    // Given
+    const files = [
+      { path: 'integration/b.ts', content: 'b' },
+      { path: 'integration/a.ts', content: 'a' },
+    ];
+
+    // When
+    const manifest = buildManifest('v1.2.3', files);
+
+    // Then
+    expect(manifest).toEqual({
+      tag: 'v1.2.3',
+      files: {
+        'integration/a.ts': 'ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb',
+        'integration/b.ts': '3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d',
+      },
+    });
+
+    expect(Object.keys(manifest.files)).toEqual(['integration/a.ts', 'integration/b.ts']);
+  });
+});

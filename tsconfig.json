@@ -11,6 +11,9 @@
       "path": "./tools/http-bench"
     },
     {
+      "path": "./tools/nest-conformance"
+    },
+    {
       "path": "./tools/oxlint-plugin"
     }
   ]
