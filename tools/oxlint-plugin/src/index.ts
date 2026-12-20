@@ -1,11 +1,11 @@
 import { definePlugin } from '@oxlint/plugins';
 import type { Plugin } from '@oxlint/plugins';
 
-import { noEnumRule } from './rules/no-enum.rule';
-import { noTrackerReferenceRule } from './rules/no-tracker-reference.rule';
-import { numericConstEnumRule } from './rules/numeric-const-enum.rule';
-import { specLocationRule } from './rules/spec-location.rule';
-import { typeNamingRule } from './rules/type-naming.rule';
+import { noEnumRule } from './rules/no-enum.rule.ts';
+import { noTrackerReferenceRule } from './rules/no-tracker-reference.rule.ts';
+import { numericConstEnumRule } from './rules/numeric-const-enum.rule.ts';
+import { specLocationRule } from './rules/spec-location.rule.ts';
+import { typeNamingRule } from './rules/type-naming.rule.ts';
 
 /** Lint rules for conventions that oxlint does not cover. Registered as `local` in `.oxlintrc.json`. */
 const plugin: Plugin = definePlugin({

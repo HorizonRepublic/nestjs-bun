@@ -1,6 +1,6 @@
 import { RuleTester } from 'oxlint/plugins-dev';
 
-import { specLocationRule } from '../spec-location.rule';
+import { specLocationRule } from '../spec-location.rule.ts';
 
 RuleTester.describe = describe;
 RuleTester.it = it;

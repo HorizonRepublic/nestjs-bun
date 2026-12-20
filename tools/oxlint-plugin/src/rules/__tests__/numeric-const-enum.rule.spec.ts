@@ -1,6 +1,6 @@
 import { RuleTester } from 'oxlint/plugins-dev';
 
-import { numericConstEnumRule } from '../numeric-const-enum.rule';
+import { numericConstEnumRule } from '../numeric-const-enum.rule.ts';
 
 RuleTester.describe = describe;
 RuleTester.it = it;
