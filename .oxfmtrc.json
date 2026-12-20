@@ -14,7 +14,7 @@
   "proseWrap": "preserve",
   "embeddedLanguageFormatting": "auto",
   "sortPackageJson": false,
-  "ignorePatterns": ["bun.lock"],
+  "ignorePatterns": ["bun.lock", "**/test/conformance/**"],
   "sortImports": {
     "customGroups": [
       {

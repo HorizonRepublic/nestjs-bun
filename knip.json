@@ -16,5 +16,7 @@
         "entry": ["**/*.spec.ts"]
       }
     }
-  }
+  },
+  "ignore": ["**/test/conformance/**"],
+  "ignoreUnresolved": ["./tools/nest-conformance/src/preload.ts"]
 }
