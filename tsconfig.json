@@ -5,6 +5,12 @@
       "path": "./apps/platform-bench"
     },
     {
+      "path": "./apps/platform-example"
+    },
+    {
+      "path": "./apps/platform-example/test"
+    },
+    {
       "path": "./libs/platform"
     },
     {
