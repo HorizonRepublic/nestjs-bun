@@ -33,6 +33,17 @@
         "rxjs": "^7.8.2",
       },
     },
+    "apps/platform-example": {
+      "name": "@repo/platform-example",
+      "devDependencies": {
+        "@nestjs-bun/platform": "workspace:*",
+        "@nestjs/common": "^12.7.3",
+        "@nestjs/core": "^12.7.3",
+        "@repo/http-bench": "workspace:*",
+        "reflect-metadata": "^0.2.2",
+        "rxjs": "^7.8.2",
+      },
+    },
     "libs/platform": {
       "name": "@nestjs-bun/platform",
       "version": "0.0.0",
@@ -379,6 +390,8 @@
     "@repo/oxlint-plugin": ["@repo/oxlint-plugin@workspace:tools/oxlint-plugin"],
 
     "@repo/platform-bench": ["@repo/platform-bench@workspace:apps/platform-bench"],
+
+    "@repo/platform-example": ["@repo/platform-example@workspace:apps/platform-example"],
 
     "@sindresorhus/is": ["@sindresorhus/is@4.6.0", "", {}, "sha512-t09vSN3MdfsyCHoFcTRCH/iUtG7OJ0CsjzB8cjAmKc/va/kIgeDI/TxsigdncE/4be734m0cvIYwNaV4i2XqAw=="],
 

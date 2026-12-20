@@ -15,6 +15,12 @@
       "bun": {
         "entry": ["**/*.spec.ts"]
       }
+    },
+    "apps/platform-example": {
+      "entry": ["src/main.ts"],
+      "bun": {
+        "entry": ["**/*.spec.ts"]
+      }
     }
   },
   "ignore": ["**/test/conformance/**"]
