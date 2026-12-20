@@ -1,5 +1,5 @@
 import type { NestApplicationOptions, RequestMethod, VersioningOptions } from '@nestjs/common';
-import { BadRequestException, StreamableFile } from '@nestjs/common';
+import { BadRequestException, HttpStatus, StreamableFile } from '@nestjs/common';
 import type { SecurityRequestHook, VersionValue } from '@nestjs/common/internal';
 import { AbstractHttpAdapter } from '@nestjs/core';
 
@@ -18,18 +18,11 @@ import type {
 import { BunHttpRequest } from './bun-http-request.ts';
 import { BunHttpResponse } from './bun-http-response.ts';
 import { BunHttpServer } from './bun-http-server.ts';
+import { HttpMethod } from './utils/http-method.ts';
+import { JsonRequestBody } from './utils/json-request-body.ts';
+import { ReplyBody } from './utils/reply-body.ts';
 
 type RouteMethods = Partial<Record<NativeMethod, RouteHandler>>;
-
-const allMethods: readonly NativeMethod[] = [
-  'GET',
-  'POST',
-  'PUT',
-  'DELETE',
-  'PATCH',
-  'HEAD',
-  'OPTIONS',
-];
 
 // Static segments and `:name` segments: what Bun.serve matches the way Nest does
 const nativePath = /^\/$|^(?:\/(?::[A-Za-z_]\w*|[^/:*?{}()+]+))+$/;
@@ -46,6 +39,12 @@ export class BunAdapter extends AbstractHttpAdapter<
   BunHttpRequest,
   BunHttpResponse
 > {
+  // What integrations read through getType() to branch on the platform
+  private static readonly platformType = 'bun';
+
+  // Where a handler registered without a path is mounted, as in Express
+  private static readonly rootPath = '/';
+
   private readonly routes = new Map<string, RouteMethods>();
   private notFoundHandler: RouteHandler | null = null;
   private errorHandler: ErrorHandler | null = null;
@@ -61,35 +60,35 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   public override get(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register(['GET'], pathOrHandler, handler);
+    this.register([HttpMethod.get], pathOrHandler, handler);
   }
 
   public override post(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register(['POST'], pathOrHandler, handler);
+    this.register([HttpMethod.post], pathOrHandler, handler);
   }
 
   public override put(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register(['PUT'], pathOrHandler, handler);
+    this.register([HttpMethod.put], pathOrHandler, handler);
   }
 
   public override delete(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register(['DELETE'], pathOrHandler, handler);
+    this.register([HttpMethod.delete], pathOrHandler, handler);
   }
 
   public override patch(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register(['PATCH'], pathOrHandler, handler);
+    this.register([HttpMethod.patch], pathOrHandler, handler);
   }
 
   public override head(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register(['HEAD'], pathOrHandler, handler);
+    this.register([HttpMethod.head], pathOrHandler, handler);
   }
 
   public override options(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register(['OPTIONS'], pathOrHandler, handler);
+    this.register([HttpMethod.options], pathOrHandler, handler);
   }
 
   public override all(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register(allMethods, pathOrHandler, handler);
+    this.register(HttpMethod.all, pathOrHandler, handler);
   }
 
   public override listen(
@@ -109,7 +108,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   public override getType(): string {
-    return 'bun';
+    return BunAdapter.platformType;
   }
 
   public isRouteOrderSensitive(): boolean {
@@ -161,9 +160,9 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     if (body === null || body === undefined) {
       response.sendEmpty();
-    } else if (isBinaryBody(body)) {
+    } else if (ReplyBody.isBinary(body)) {
       response.sendBytes(body);
-    } else if (isScalarBody(body)) {
+    } else if (ReplyBody.isScalar(body)) {
       response.sendText(String(body));
     } else {
       response.sendJson(body);
@@ -239,7 +238,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     pathOrHandler: string | RouteHandler,
     handler: RouteHandler | undefined,
   ): void {
-    const path = typeof pathOrHandler === 'string' ? pathOrHandler : '/';
+    const path = typeof pathOrHandler === 'string' ? pathOrHandler : BunAdapter.rootPath;
     const routeHandler = typeof pathOrHandler === 'function' ? pathOrHandler : handler;
 
     if (routeHandler === undefined) return;
@@ -266,7 +265,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     for (const [path, routeMethods] of this.routes) {
       const nativeMethods: NativeMethodHandlers = {};
 
-      for (const method of allMethods) {
+      for (const method of HttpMethod.all) {
         const handler = routeMethods[method];
 
         if (handler !== undefined) {
@@ -282,7 +281,9 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   private handleUnmatched(webRequest: Request, server: BunServer): Promise<Response> {
-    if (this.notFoundHandler === null) return Promise.resolve(new Response(null, { status: 404 }));
+    if (this.notFoundHandler === null) {
+      return Promise.resolve(new Response(null, { status: HttpStatus.NOT_FOUND }));
+    }
 
     return this.handleRequest(this.notFoundHandler, webRequest, {}, server);
   }
@@ -297,8 +298,8 @@ export class BunAdapter extends AbstractHttpAdapter<
     const response = new BunHttpResponse();
 
     try {
-      if (this.parsesJsonBodies && hasJsonBody(webRequest)) {
-        request.body = await readJson(webRequest);
+      if (this.parsesJsonBodies && JsonRequestBody.isPresent(webRequest)) {
+        request.body = await JsonRequestBody.read(webRequest);
       }
 
       await handler(request, response, (error) => {
@@ -322,7 +323,7 @@ export class BunAdapter extends AbstractHttpAdapter<
         : this.handleError(error, request, response));
     } catch {
       // A failing continuation would otherwise leave the request without a response
-      sendServerError(response);
+      response.sendServerError();
     }
   }
 
@@ -338,7 +339,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     response: BunHttpResponse,
   ): Promise<void> {
     if (this.errorHandler === null) {
-      sendServerError(response);
+      response.sendServerError();
 
       return;
     }
@@ -348,28 +349,3 @@ export class BunAdapter extends AbstractHttpAdapter<
     });
   }
 }
-
-const sendServerError = (response: BunHttpResponse): void => {
-  response.statusCode = 500;
-  response.sendEmpty();
-};
-
-const isScalarBody = (body: unknown): body is string | number | boolean | bigint =>
-  typeof body === 'string' ||
-  typeof body === 'number' ||
-  typeof body === 'boolean' ||
-  typeof body === 'bigint';
-
-const isBinaryBody = (body: unknown): body is Uint8Array | ArrayBuffer | DataView =>
-  body instanceof Uint8Array || body instanceof ArrayBuffer || body instanceof DataView;
-
-const hasJsonBody = (request: Request): boolean =>
-  request.headers.get('content-type')?.startsWith('application/json') === true;
-
-const readJson = async (request: Request): Promise<unknown> => {
-  try {
-    return await request.json();
-  } catch (error) {
-    throw new InvalidJsonBodyError(error);
-  }
-};

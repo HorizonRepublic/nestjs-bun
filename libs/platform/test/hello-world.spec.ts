@@ -14,7 +14,7 @@ import {
 
 import request from 'supertest';
 
-import { givenApp } from '../src/testing/given-app.ts';
+import { TestingApp } from '../src/testing/testing-app.ts';
 
 @Controller()
 class HelloController {
@@ -65,7 +65,7 @@ describe('Hello world on BunAdapter', () => {
   let app: INestApplication;
 
   beforeAll(async () => {
-    app = await givenApp(HelloController);
+    app = await TestingApp.create(HelloController);
   });
 
   afterAll(async () => {
@@ -176,7 +176,7 @@ describe('Hello world on BunAdapter', () => {
 describe('BunAdapter listening on a port', () => {
   it('serves requests after app.listen()', async () => {
     // Given
-    const app = await givenApp(HelloController);
+    const app = await TestingApp.create(HelloController);
 
     await app.listen(0, '127.0.0.1');
 

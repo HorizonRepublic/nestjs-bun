@@ -4,7 +4,7 @@ import { All, Controller, Delete, Head, Options, Patch, Put, Res } from '@nestjs
 import request from 'supertest';
 
 import type { BunHttpResponse } from '../src/index.ts';
-import { givenApp } from '../src/testing/given-app.ts';
+import { TestingApp } from '../src/testing/testing-app.ts';
 
 @Controller('items')
 class ItemsController {
@@ -44,7 +44,7 @@ describe('HTTP methods on BunAdapter', () => {
   let app: INestApplication;
 
   beforeAll(async () => {
-    app = await givenApp(ItemsController);
+    app = await TestingApp.create(ItemsController);
   });
 
   afterAll(async () => {
