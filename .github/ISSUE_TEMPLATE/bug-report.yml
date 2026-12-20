@@ -1,0 +1,17 @@
+name: Bug report
+description: Something does not work as expected.
+labels: [bug]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead. A minimal reproduction helps the most.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Package, Bun and NestJS versions.
+      placeholder: '@nestjs-bun/platform 0.1.0, Bun 1.5.0, NestJS 12.7.3'

@@ -1,0 +1,22 @@
+# nestjs-bun
+
+NestJS adapters for Bun-native APIs, built for performance: HTTP on `Bun.serve`, WebSockets, an HTTP client on `fetch`, Redis on `Bun.redis` and more.
+
+> **Status:** early development. Nothing is published yet, and APIs will change.
+
+## Packages
+
+Packages are published under the `@nestjs-bun` scope. The first one, `@nestjs-bun/platform`, is an HTTP adapter on `Bun.serve`.
+
+## Requirements
+
+- [Bun](https://bun.com) 1.5 or newer
+- [NestJS](https://nestjs.com) 12
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and workflow and [CONVENTIONS.md](CONVENTIONS.md) for code rules. Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE)
