@@ -1,5 +1,5 @@
 import { PatchAnchorMissingError } from '../errors/patch-anchor-missing.error.ts';
-import { patchAdaptersModule, transformFile, useTargetAdapter } from '../transform.ts';
+import { SuiteTransform } from '../transform.ts';
 
 // Any tag works: the transform only names it in the header
 const tag = 'v1.2.3';
@@ -18,10 +18,10 @@ export function adapters(...names: AdapterName[]): [AdapterName][] {
 }
 `;
 
-describe('patchAdaptersModule', () => {
+describe('SuiteTransform.patchAdaptersModule', () => {
   it('builds the target adapter for the "node" cases and skips the other adapters', () => {
     // When
-    const patched = patchAdaptersModule(upstreamAdaptersModule);
+    const patched = SuiteTransform.patchAdaptersModule(upstreamAdaptersModule);
 
     // Then
     expect(patched).toContain("import { BunAdapter } from '@nestjs-bun/platform';");
@@ -39,11 +39,13 @@ describe('patchAdaptersModule', () => {
     const changedUpstream = upstreamAdaptersModule.replace('names.map', 'names.flatMap');
 
     // When / Then
-    expect(() => patchAdaptersModule(changedUpstream)).toThrow(PatchAnchorMissingError);
+    expect(() => SuiteTransform.patchAdaptersModule(changedUpstream)).toThrow(
+      PatchAnchorMissingError,
+    );
   });
 });
 
-describe('useTargetAdapter', () => {
+describe('SuiteTransform.useTargetAdapter', () => {
   it('builds the target adapter where a spec builds a NodeAdapter', () => {
     // Given
     const spec = [
@@ -52,7 +54,10 @@ describe('useTargetAdapter', () => {
     ].join('\n');
 
     // When
-    const patched = useTargetAdapter(spec, 'integration/http-adapters/e2e/request-options.spec.ts');
+    const patched = SuiteTransform.useTargetAdapter(
+      spec,
+      'integration/http-adapters/e2e/request-options.spec.ts',
+    );
 
     // Then
     expect(patched).toContain("import { TargetAdapter } from '../src/adapters.js';");
@@ -64,7 +69,10 @@ describe('useTargetAdapter', () => {
     const helper = "import { NodeAdapter } from '@nestjs/platform-node';\nnew NodeAdapter();";
 
     // When
-    const patched = useTargetAdapter(helper, 'integration/http-adapters/src/adapters-helper.ts');
+    const patched = SuiteTransform.useTargetAdapter(
+      helper,
+      'integration/http-adapters/src/adapters-helper.ts',
+    );
 
     // Then
     expect(patched).toContain("import { TargetAdapter } from './adapters.js';");
@@ -75,27 +83,29 @@ describe('useTargetAdapter', () => {
     const spec = "import { adapters } from '../src/adapters.js';";
 
     // When / Then
-    expect(useTargetAdapter(spec, 'integration/http-adapters/e2e/responses.spec.ts')).toBe(spec);
+    expect(
+      SuiteTransform.useTargetAdapter(spec, 'integration/http-adapters/e2e/responses.spec.ts'),
+    ).toBe(spec);
   });
 });
 
-describe('useTargetAdapter with an unusual construction', () => {
+describe('SuiteTransform.useTargetAdapter with an unusual construction', () => {
   it('fails instead of leaving a NodeAdapter it cannot rewrite', () => {
     // Given
     const spec =
       "import { NodeAdapter } from '@nestjs/platform-node';\nnew NodeAdapter<Options>({});";
 
     // When / Then
-    expect(() => useTargetAdapter(spec, 'integration/http-adapters/e2e/a.spec.ts')).toThrow(
-      PatchAnchorMissingError,
-    );
+    expect(() =>
+      SuiteTransform.useTargetAdapter(spec, 'integration/http-adapters/e2e/a.spec.ts'),
+    ).toThrow(PatchAnchorMissingError);
   });
 });
 
-describe('transformFile', () => {
+describe('SuiteTransform.transformFile', () => {
   it('heads TypeScript files with their upstream source and license', () => {
     // When
-    const copied = transformFile(
+    const copied = SuiteTransform.transformFile(
       { path: 'integration/http-adapters/e2e/responses.spec.ts', content: 'export {};\n' },
       tag,
     );
@@ -114,12 +124,12 @@ describe('transformFile', () => {
     };
 
     // When / Then
-    expect(transformFile(template, tag)).toBe('<p>{{name}}</p>');
+    expect(SuiteTransform.transformFile(template, tag)).toBe('<p>{{name}}</p>');
   });
 
   it('patches the adapters module', () => {
     // When
-    const copied = transformFile(
+    const copied = SuiteTransform.transformFile(
       { path: 'integration/http-adapters/src/adapters.ts', content: upstreamAdaptersModule },
       tag,
     );

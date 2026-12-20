@@ -1,82 +1,95 @@
 import { mkdir, rename, rm } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 
-import { upstreamSource } from './config.ts';
+import { ConformanceConfig } from './config.ts';
 import { UnsafeUpstreamPathError } from './errors/unsafe-upstream-path.error.ts';
-import { buildManifest } from './manifest.ts';
-import { transformFile } from './transform.ts';
-import type { Fetcher, SyncManifest, SyncPlan } from './types/sync.ts';
-import { fetchUpstreamFiles, fetchUpstreamLicense } from './upstream.ts';
+import { SuiteManifest } from './manifest.ts';
+import { SuiteTransform } from './transform.ts';
+import type { Fetcher, SyncedFile, SyncManifest, SyncPlan } from './types/sync.ts';
+import { UpstreamRepository } from './upstream.ts';
 
-interface SyncedFile {
-  relativePath: string;
-  content: string;
-}
+/** Copies the upstream suite into the repository. */
+export abstract class SuiteSync {
+  private static readonly licenseFile = 'LICENSE';
+  private static readonly manifestFile = 'manifest.json';
 
-/** Replaces the output folder with the planned upstream files, patched, plus license and manifest. */
-export const syncConformanceSuite = async (
-  plan: SyncPlan,
-  fetcher: Fetcher = fetch,
-): Promise<SyncManifest> => {
-  const [files, license] = await Promise.all([
-    fetchUpstreamFiles(plan, fetcher),
-    fetchUpstreamLicense(plan.tag, fetcher),
-  ]);
+  // Upstream fixtures send process.cwd()/Readme.md, and the suite runs from this folder
+  private static readonly readmeFile = 'Readme.md';
 
-  // Everything is prepared before the old copy is touched, so a failure leaves it as it was
-  const manifest = buildManifest(plan.tag, files);
+  private static readonly stagingSuffix = '.staging';
+  private static readonly parentDirectory = '..';
 
-  const syncedFiles: SyncedFile[] = [
-    ...files.map((upstreamFile) => ({
-      relativePath: toLocalPath(upstreamFile.path),
-      content: transformFile(upstreamFile, plan.tag),
-    })),
-    { relativePath: 'LICENSE', content: license },
+  /** Replaces the output folder with the planned upstream files, patched, plus license and manifest. */
+  public static async run(plan: SyncPlan, fetcher: Fetcher = fetch): Promise<SyncManifest> {
+    const [files, license] = await Promise.all([
+      UpstreamRepository.fetchFiles(plan, fetcher),
+      UpstreamRepository.fetchLicense(plan.tag, fetcher),
+    ]);
 
-    // Upstream fixtures send process.cwd()/Readme.md, and the suite runs from this folder
-    { relativePath: 'Readme.md', content: buildReadme(plan.tag) },
-    { relativePath: 'manifest.json', content: `${JSON.stringify(manifest, null, 2)}\n` },
-  ];
+    // Everything is prepared before the old copy is touched, so a failure leaves it as it was
+    const manifest = SuiteManifest.build(plan.tag, files);
 
-  await replaceFolder(plan.outputDirectory, syncedFiles);
+    const syncedFiles: SyncedFile[] = [
+      ...files.map((upstreamFile) => ({
+        relativePath: SuiteSync.toLocalPath(upstreamFile.path),
+        content: SuiteTransform.transformFile(upstreamFile, plan.tag),
+      })),
+      { relativePath: SuiteSync.licenseFile, content: license },
+      { relativePath: SuiteSync.readmeFile, content: SuiteSync.buildReadme(plan.tag) },
+      { relativePath: SuiteSync.manifestFile, content: `${JSON.stringify(manifest, null, 2)}\n` },
+    ];
 
-  return manifest;
-};
+    await SuiteSync.replaceFolder(plan.outputDirectory, syncedFiles);
 
-const buildReadme = (tag: string): string =>
-  [
-    '# NestJS adapter conformance suite',
-    '',
-    `Copied from ${upstreamSource.repository} ${tag} by \`bunx nx run nest-conformance:sync\`; do not edit.`,
-    '',
-    'Run it with `bunx nx run platform:conformance`, or `platform:conformance:node` for the control on NodeAdapter.',
-    '',
-  ].join('\n');
-
-const toLocalPath = (upstreamPath: string): string => {
-  const localPath = upstreamPath.slice(upstreamSource.suiteRoot.length + 1);
-  const resolved = relative('.', join('.', localPath));
-  const leavesFolder = resolved.startsWith('..') || isAbsolute(resolved);
-
-  if (leavesFolder || !upstreamPath.startsWith(`${upstreamSource.suiteRoot}/`)) {
-    throw new UnsafeUpstreamPathError(upstreamPath);
+    return manifest;
   }
 
-  return resolved;
-};
+  private static buildReadme(tag: string): string {
+    const { repository } = ConformanceConfig.upstream;
 
-const replaceFolder = async (outputDirectory: string, syncedFiles: SyncedFile[]): Promise<void> => {
-  const stagingDirectory = `${outputDirectory}.staging`;
+    return [
+      '# NestJS adapter conformance suite',
+      '',
+      `Copied from ${repository} ${tag} by \`bunx nx run nest-conformance:sync\`; do not edit.`,
+      '',
+      'Run it with `bunx nx run platform:conformance`, or `platform:conformance:node` for the control on NodeAdapter.',
+      '',
+    ].join('\n');
+  }
 
-  await rm(stagingDirectory, { recursive: true, force: true });
-  await Promise.all(syncedFiles.map((syncedFile) => writeSyncedFile(stagingDirectory, syncedFile)));
-  await rm(outputDirectory, { recursive: true, force: true });
-  await rename(stagingDirectory, outputDirectory);
-};
+  private static toLocalPath(upstreamPath: string): string {
+    const { suiteRoot } = ConformanceConfig.upstream;
+    const localPath = upstreamPath.slice(suiteRoot.length + 1);
+    const resolved = relative('.', join('.', localPath));
+    const leavesFolder = resolved.startsWith(SuiteSync.parentDirectory) || isAbsolute(resolved);
 
-const writeSyncedFile = async (directory: string, syncedFile: SyncedFile): Promise<void> => {
-  const filePath = join(directory, syncedFile.relativePath);
+    if (leavesFolder || !upstreamPath.startsWith(`${suiteRoot}/`)) {
+      throw new UnsafeUpstreamPathError(upstreamPath);
+    }
 
-  await mkdir(dirname(filePath), { recursive: true });
-  await Bun.write(filePath, syncedFile.content);
-};
+    return resolved;
+  }
+
+  private static async replaceFolder(
+    outputDirectory: string,
+    syncedFiles: SyncedFile[],
+  ): Promise<void> {
+    const stagingDirectory = `${outputDirectory}${SuiteSync.stagingSuffix}`;
+
+    await rm(stagingDirectory, { recursive: true, force: true });
+
+    await Promise.all(
+      syncedFiles.map((syncedFile) => SuiteSync.writeSyncedFile(stagingDirectory, syncedFile)),
+    );
+
+    await rm(outputDirectory, { recursive: true, force: true });
+    await rename(stagingDirectory, outputDirectory);
+  }
+
+  private static async writeSyncedFile(directory: string, syncedFile: SyncedFile): Promise<void> {
+    const filePath = join(directory, syncedFile.relativePath);
+
+    await mkdir(dirname(filePath), { recursive: true });
+    await Bun.write(filePath, syncedFile.content);
+  }
+}

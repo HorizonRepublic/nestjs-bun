@@ -1,6 +1,6 @@
-import { buildManifest } from '../manifest.ts';
+import { SuiteManifest } from '../manifest.ts';
 
-describe('buildManifest', () => {
+describe('SuiteManifest.build', () => {
   it('records the tag and the SHA-256 of every file, sorted by upstream path', () => {
     // Given
     const files = [
@@ -9,7 +9,7 @@ describe('buildManifest', () => {
     ];
 
     // When
-    const manifest = buildManifest('v1.2.3', files);
+    const manifest = SuiteManifest.build('v1.2.3', files);
 
     // Then
     expect(manifest).toEqual({
