@@ -2,6 +2,8 @@ import type { BenchConfig } from '@repo/http-bench';
 import { formatMarkdown, runBenchmark, summarize } from '@repo/http-bench';
 
 import { InvalidBenchSettingError } from './errors/invalid-bench-setting.error.ts';
+import { formatListenAddress } from './listen-address.ts';
+import type { ListenAddress } from './types/listen-address.ts';
 
 const readPositiveInteger = (name: string, fallback: number): number => {
   const value = process.env[name];
@@ -27,13 +29,15 @@ const readWrkDuration = (name: string, fallback: string): string => {
   return value;
 };
 
-const port = 4000;
+// Every server listens here; this is the only place the address is written
+const listenAddress: ListenAddress = { host: '127.0.0.1', port: 4000 };
+const addressArgs = formatListenAddress(listenAddress);
 const appDirectory = `${import.meta.dir}/..`;
-const nest = (adapter: string): string[] => ['bun', 'src/main.ts', adapter, String(port)];
+const nest = (adapter: string): string[] => ['bun', 'src/main.ts', adapter, ...addressArgs];
 
 // Two wrk threads and 64 connections load one server; medians of rounds damp the noise
 const config: BenchConfig = {
-  port,
+  ...listenAddress,
   workingDirectory: appDirectory,
   baseline: 'bun-raw',
   rounds: readPositiveInteger('ROUNDS', 3),
@@ -42,7 +46,7 @@ const config: BenchConfig = {
   threads: 2,
   connections: 64,
   targets: [
-    { name: 'bun-raw', command: ['bun', 'src/raw.ts', String(port)] },
+    { name: 'bun-raw', command: ['bun', 'src/raw.ts', ...addressArgs] },
     { name: 'bun', command: nest('bun') },
     { name: 'node', command: nest('node') },
     { name: 'express', command: nest('express') },

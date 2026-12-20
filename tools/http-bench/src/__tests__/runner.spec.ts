@@ -5,6 +5,7 @@ import type { BenchConfig, LoadGenerator } from '../types/config.ts';
 import type { WrkResult } from '../types/result.ts';
 
 const givenConfig = (port: number, command: string[]): BenchConfig => ({
+  host: '127.0.0.1',
   port,
   workingDirectory: import.meta.dir,
   baseline: 'target',

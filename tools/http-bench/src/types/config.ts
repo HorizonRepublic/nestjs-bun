@@ -13,8 +13,9 @@ export interface BenchRoute {
   script?: string;
 }
 
-/** Everything a benchmark run needs; targets are measured one at a time on `port`. */
+/** Everything a benchmark run needs; targets are measured one at a time on `host`:`port`. */
 export interface BenchConfig {
+  host: string;
   port: number;
   workingDirectory: string;
   targets: BenchTarget[];
