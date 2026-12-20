@@ -13,13 +13,22 @@
   "osvVulnerabilityAlerts": true,
   "lockFileMaintenance": {
     "enabled": true,
-    "schedule": ["before 6am on monday"]
+    "schedule": ["before 6am on monday"],
+    "automerge": true
   },
   "packageRules": [
     {
       "description": "Majors get a PR per package and are never merged without review",
       "matchUpdateTypes": ["major"],
       "groupName": null
+    },
+    {
+      "description": "Dev dependency minor and patch updates merge themselves once the Check workflow passes",
+      "matchDepTypes": ["devDependencies"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": true
     },
     {
       "description": "Peer ranges follow the latest major only: keep the range until a new major is out, then replace it",
