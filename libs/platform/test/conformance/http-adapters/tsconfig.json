@@ -1,6 +1,9 @@
 {
   "compilerOptions": {
-    "types": ["vitest/globals"],
+    "types": [
+      "bun-types",
+      "bun-types/test-globals"
+    ],
     "module": "commonjs",
     "declaration": false,
     "noImplicitAny": false,
@@ -12,27 +15,13 @@
     "target": "ES2023",
     "sourceMap": true,
     "allowJs": true,
-    "strictNullChecks": true,
-    "outDir": "./dist",
-    "paths": {
-      "@nestjs/common": ["../../packages/common"],
-      "@nestjs/common/*": ["../../packages/common/*"],
-      "@nestjs/core": ["../../packages/core"],
-      "@nestjs/core/*": ["../../packages/core/*"],
-      "@nestjs/microservices": ["../../packages/microservices"],
-      "@nestjs/microservices/*": ["../../packages/microservices/*"],
-      "@nestjs/websockets": ["../../packages/websockets"],
-      "@nestjs/websockets/*": ["../../packages/websockets/*"],
-      "@nestjs/testing": ["../../packages/testing"],
-      "@nestjs/testing/*": ["../../packages/testing/*"],
-      "@nestjs/platform-express": ["../../packages/platform-express"],
-      "@nestjs/platform-express/*": ["../../packages/platform-express/*"],
-      "@nestjs/platform-fastify": ["../../packages/platform-fastify"],
-      "@nestjs/platform-fastify/*": ["../../packages/platform-fastify/*"],
-      "@nestjs/platform-node": ["../../packages/platform-node"],
-      "@nestjs/platform-node/*": ["../../packages/platform-node/*"]
-    }
+    "strictNullChecks": true
   },
-  "include": ["src/**/*", "e2e/**/*"],
-  "exclude": ["node_modules"]
+  "include": [
+    "src/**/*",
+    "e2e/**/*"
+  ],
+  "exclude": [
+    "node_modules"
+  ]
 }
