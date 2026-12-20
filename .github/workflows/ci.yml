@@ -12,6 +12,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # Pull requests restore the newest cache of their own branch, then of main.
+  # GitHub never lets a pull request write into the cache scope of main.
+  CACHE_BRANCH: ${{ github.head_ref || github.ref_name }}
+
 jobs:
   check:
     name: Check
@@ -24,6 +29,27 @@ jobs:
         with:
           bun-version-file: package.json
 
+      - name: Cache Bun packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
       - run: bun install --frozen-lockfile
 
-      - run: bun run check
+      # Nx restores only artifacts listed in its database, so both are cached together.
+      # tsbuildinfo files let bun check skip unchanged projects.
+      - name: Cache Nx tasks and type-check state
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .nx/cache
+            .nx/workspace-data/machine-v6.db
+            */*/node_modules/.cache/*.tsbuildinfo
+          key: nx-${{ runner.os }}-${{ env.CACHE_BRANCH }}-${{ github.sha }}
+          restore-keys: |
+            nx-${{ runner.os }}-${{ env.CACHE_BRANCH }}-
+            nx-${{ runner.os }}-main-
+
+      - run: bun run verify

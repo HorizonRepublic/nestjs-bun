@@ -25,7 +25,7 @@ Every command runs through `bun run`. Per-project work (tests, builds, package c
 
 | Command                 | What it does                                                                      |
 | ----------------------- | --------------------------------------------------------------------------------- |
-| `bun run check`         | Everything CI runs: `lint`, `typecheck`, then `test`, `build` and `check-package` |
+| `bun run verify`        | Everything CI runs: `lint`, `typecheck`, then `test`, `build` and `check-package` |
 | `bun run lint`          | Check formatting (oxfmt), lint (oxlint, type-aware) and unused code (knip)        |
 | `bun run lint:fix`      | Format and apply lint fixes                                                       |
 | `bun run typecheck`     | Type-check every project with `bun check`                                         |
@@ -33,7 +33,7 @@ Every command runs through `bun run`. Per-project work (tests, builds, package c
 | `bun run build`         | Build every project                                                               |
 | `bun run check-package` | Build every package and check it with publint and `attw --profile esm-only`       |
 
-Before opening a pull request, `bun run check` must pass.
+Before opening a pull request, `bun run verify` must pass.
 
 ## Workflow
 
