@@ -1,0 +1,52 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:best-practices",
+    ":disableDependencyDashboard",
+    ":semanticCommitTypeAll(chore)",
+    "group:allNonMajor"
+  ],
+  "ignorePresets": [":pinDevDependencies"],
+  "labels": ["dependencies"],
+  "rangeStrategy": "bump",
+  "internalChecksFilter": "strict",
+  "osvVulnerabilityAlerts": true,
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 6am on monday"]
+  },
+  "packageRules": [
+    {
+      "description": "Majors get a PR per package and are never merged without review",
+      "matchUpdateTypes": ["major"],
+      "groupName": null
+    },
+    {
+      "description": "Peer ranges follow the latest major only: keep the range until a new major is out, then replace it",
+      "matchDepTypes": ["peerDependencies"],
+      "rangeStrategy": "replace"
+    },
+    {
+      "description": "Engine floors are raised by hand",
+      "matchDepTypes": ["engines"],
+      "enabled": false
+    },
+    {
+      "description": "Runtime dependencies of published packages: a separate commit type that releases a patch",
+      "matchDepTypes": ["dependencies"],
+      "matchFileNames": ["libs/**", "tools/**"],
+      "semanticCommitType": "deps",
+      "semanticCommitScope": null
+    },
+    {
+      "description": "Bun runtime, its types and the packageManager pin move together",
+      "matchPackageNames": ["bun", "@types/bun", "bun-types"],
+      "groupName": "bun"
+    },
+    {
+      "description": "Oxc toolchain moves together",
+      "matchPackageNames": ["oxlint", "oxlint-tsgolint", "oxfmt"],
+      "groupName": "oxc"
+    }
+  ]
+}
