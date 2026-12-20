@@ -19,6 +19,13 @@
           }
         }
       }
+    },
+    "bench": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "command": "bun tools/micro-bench/src/main.ts {projectRoot}/bench"
+      }
     }
   }
 }

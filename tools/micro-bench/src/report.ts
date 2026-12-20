@@ -4,6 +4,7 @@ import type { MeasuringOverhead, MicroBenchResult, MicroBenchRow } from './types
 export abstract class MicroBenchReport {
   private static readonly columns = ['file', 'benchmark', 'JIT ns', 'AOT ns', 'AOT / JIT'];
   private static readonly dividerCell = '---';
+  private static readonly noRatio = 'n/a';
 
   /** The table, then the measuring-loop cost that was subtracted from each file's rows. */
   public static formatMarkdown(result: MicroBenchResult): string {
@@ -33,8 +34,13 @@ export abstract class MicroBenchReport {
       row.name,
       row.jitNs.toFixed(1),
       row.aotNs.toFixed(1),
-      (row.aotNs / row.jitNs).toFixed(2),
+      MicroBenchReport.formatRatio(row),
     ];
+  }
+
+  // A row at the loop cost has no time of its own to compare
+  private static formatRatio(row: MicroBenchRow): string {
+    return row.jitNs > 0 ? (row.aotNs / row.jitNs).toFixed(2) : MicroBenchReport.noRatio;
   }
 
   private static toMarkdownRow(cells: string[]): string {
