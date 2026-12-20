@@ -1,5 +1,6 @@
 import {
   parseProcStatCpuSeconds,
+  parseProcStatusRssMb,
   parsePsCpuTime,
   parsePsRssMb,
   readCpuSeconds,
@@ -35,6 +36,16 @@ describe('parsePsCpuTime', () => {
   });
 });
 
+describe('parseProcStatusRssMb', () => {
+  it('reads VmRSS in kilobytes and converts it to megabytes', () => {
+    // Given
+    const status = 'Name:\tbun\nVmPeak:\t  204800 kB\nVmRSS:\t   76800 kB\nThreads:\t8\n';
+
+    // When / Then
+    expect(parseProcStatusRssMb(status)).toBe(75);
+  });
+});
+
 describe('parsePsRssMb', () => {
   it('converts kilobytes to megabytes', () => {
     expect(parsePsRssMb(' 76800\n')).toBe(75);
@@ -42,16 +53,20 @@ describe('parsePsRssMb', () => {
 });
 
 describe('reading a live process', () => {
-  it('reports CPU time and memory of the current process', async () => {
-    // When
-    const [cpuSeconds, rssMb] = await Promise.all([
-      readCpuSeconds(process.pid),
-      readRssMb(process.pid),
-    ]);
+  it('reports CPU time that grows while the process works', async () => {
+    // Given
+    const cpuBefore = await readCpuSeconds(process.pid);
+    const busyUntil = Date.now() + 50;
+
+    // When: keep the CPU busy for longer than one clock tick
+    while (Date.now() < busyUntil) Math.sqrt(Math.random());
 
     // Then
-    expect(cpuSeconds).toBeGreaterThan(0);
-    expect(rssMb).toBeGreaterThan(1);
+    expect(await readCpuSeconds(process.pid)).toBeGreaterThan(cpuBefore);
+  });
+
+  it('reports the memory of the current process', async () => {
+    expect(await readRssMb(process.pid)).toBeGreaterThan(1);
   });
 
   it('reads the clock tick rate once', async () => {
