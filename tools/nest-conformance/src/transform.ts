@@ -1,5 +1,6 @@
 import { posix } from 'node:path';
 
+import baseTsconfig from '../../../tsconfig.base.json' with { type: 'json' };
 import { ConformanceConfig } from './config.ts';
 import { PatchAnchorMissingError } from './errors/patch-anchor-missing.error.ts';
 import type { UpstreamFile } from './types/sync.ts';
@@ -7,6 +8,7 @@ import type { UpstreamFile } from './types/sync.ts';
 /** Patches upstream files so the suite runs on the target adapter. */
 export abstract class SuiteTransform {
   private static readonly adaptersModule = `${ConformanceConfig.upstream.suiteRoot}/http-adapters/src/adapters.ts`;
+  private static readonly suiteTsconfig = `${ConformanceConfig.upstream.suiteRoot}/http-adapters/tsconfig.json`;
   private static readonly nodeAdapterImport =
     "import { NodeAdapter } from '@nestjs/platform-node';";
 
@@ -17,6 +19,10 @@ export abstract class SuiteTransform {
 
   /** The synced copy of one upstream file: a source header, and the patches the harness needs. */
   public static transformFile(file: UpstreamFile, tag: string): string {
+    if (file.path === SuiteTransform.suiteTsconfig) {
+      return SuiteTransform.patchTsconfig(file.content);
+    }
+
     if (!file.path.endsWith('.ts')) return file.content;
 
     const { repository } = ConformanceConfig.upstream;
@@ -87,6 +93,29 @@ export abstract class SuiteTransform {
     }
 
     return targetImport + withTargetAdapter;
+  }
+
+  /** Points the suite's tsconfig at Bun's test globals; upstream paths lead into the Nest monorepo. */
+  public static patchTsconfig(source: string): string {
+    const tsconfig: unknown = JSON.parse(source);
+    const options = SuiteTransform.isRecord(tsconfig) ? tsconfig['compilerOptions'] : undefined;
+
+    if (!SuiteTransform.isRecord(tsconfig) || !SuiteTransform.isRecord(options)) {
+      throw new PatchAnchorMissingError(SuiteTransform.suiteTsconfig, 'compilerOptions');
+    }
+
+    const compilerOptions = {
+      ...options,
+      types: baseTsconfig.compilerOptions.types,
+      paths: undefined,
+      outDir: undefined, // nothing is emitted, and TypeScript 7 wants a rootDir with it
+    };
+
+    return `${JSON.stringify({ ...tsconfig, compilerOptions }, null, 2)}\n`;
+  }
+
+  private static isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
   }
 
   private static findAdaptersImportPath(path: string): string {

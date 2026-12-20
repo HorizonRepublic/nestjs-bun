@@ -138,3 +138,44 @@ describe('SuiteTransform.transformFile', () => {
     expect(copied).toContain('node: () => new TargetAdapter(),');
   });
 });
+
+describe('SuiteTransform.patchTsconfig', () => {
+  const upstreamTsconfig = JSON.stringify({
+    compilerOptions: {
+      types: ['vitest/globals'],
+      experimentalDecorators: true,
+      paths: { '@nestjs/core': ['../../packages/core'] },
+      outDir: './dist',
+    },
+    include: ['src/**/*'],
+  });
+
+  it('swaps Vitest globals for Bun test globals and drops the monorepo paths and outDir', () => {
+    // When
+    const patched = JSON.parse(SuiteTransform.patchTsconfig(upstreamTsconfig));
+
+    // Then
+    expect(patched).toEqual({
+      compilerOptions: {
+        types: ['bun-types', 'bun-types/test-globals'],
+        experimentalDecorators: true,
+      },
+      include: ['src/**/*'],
+    });
+  });
+
+  it('is applied when the suite tsconfig is copied', () => {
+    // When
+    const copied = SuiteTransform.transformFile(
+      { path: 'integration/http-adapters/tsconfig.json', content: upstreamTsconfig },
+      'v1.2.3',
+    );
+
+    // Then
+    expect(copied).toBe(SuiteTransform.patchTsconfig(upstreamTsconfig));
+  });
+
+  it('fails loudly when the upstream tsconfig has no compiler options', () => {
+    expect(() => SuiteTransform.patchTsconfig('{}')).toThrow(PatchAnchorMissingError);
+  });
+});
