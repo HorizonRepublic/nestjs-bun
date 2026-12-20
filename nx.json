@@ -29,5 +29,14 @@
       "cache": true
     }
   },
-  "analytics": false
+  "analytics": false,
+  "parallel": 6,
+  "maxCacheSize": "2GB",
+  "tui": {
+    "enabled": false
+  },
+  "migrate": {
+    "createCommits": true,
+    "commitPrefix": "chore(deps): "
+  }
 }
