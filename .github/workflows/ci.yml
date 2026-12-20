@@ -27,15 +27,31 @@ jobs:
       contents: read
       id-token: write # Codecov upload without a stored token
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Detect code changes
+        id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD" --paginate --jq '.files[].filename') || files='compare failed'
+          docs='^([^/]+\.md|\.github/ISSUE_TEMPLATE/.*|\.github/pull_request_template\.md|\.coderabbit\.yaml|codecov\.yml|renovate\.json|\.editorconfig)$'
+          code=$(printf '%s\n' "$files" | grep -vE "$docs" || true)
+          echo "code=$([ -n "$code" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - if: &code steps.changes.outputs.code == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - if: *code
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
 
-      - run: bun install --frozen-lockfile
+      - if: *code
+        run: bun install --frozen-lockfile
 
-      - name: Cache Nx tasks and type-check state
+      - if: *code
+        name: Cache Nx tasks and type-check state
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -47,9 +63,11 @@ jobs:
             nx-${{ runner.os }}-${{ env.CACHE_BRANCH }}-
             nx-${{ runner.os }}-main-
 
-      - run: bun run verify
+      - if: *code
+        run: bun run verify
 
-      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      - if: *code
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           directory: coverage
           plugins: noop # skip gcov, xcode and coverage.py lookups
