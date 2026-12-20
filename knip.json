@@ -11,7 +11,7 @@
       "entry": ["src/main.ts", "src/raw.ts"]
     },
     "tools/nest-conformance": {
-      "entry": ["src/main.ts", "src/preload.ts"],
+      "entry": ["src/main.ts", "src/preload.ts", "src/baseline-main.ts"],
       "bun": {
         "entry": ["**/*.spec.ts"]
       }

@@ -1,0 +1,21 @@
+{
+  "tag": "v12.7.3",
+  "passing": [
+    "http-adapters/e2e/body-parsers.spec.ts > limits > Body parsers (node) > should accept the limit 1tb",
+    "http-adapters/e2e/body-parsers.spec.ts > limits > Body parsers (node) > should accept the limit 2PB",
+    "http-adapters/e2e/body-parsers.spec.ts > limits > Body parsers (node) > should accept the limit Infinity",
+    "http-adapters/e2e/foreign-exception-filters.spec.ts > Global exception filters for another context (node) > should answer the HTTP errors a GraphQL-style filter returns",
+    "http-adapters/e2e/foreign-exception-filters.spec.ts > Global exception filters for another context (node) > should answer the HTTP errors an async RPC-style filter leaves",
+    "http-adapters/e2e/response-param.spec.ts > with a global pipe > Custom param decorators (node) > should give the handler what an async factory resolves to",
+    "http-adapters/e2e/response-param.spec.ts > with a global pipe > Custom param decorators (node) > should let the handler answer through the response a decorator gives it",
+    "http-adapters/e2e/response-param.spec.ts > with a global pipe > Custom param decorators (node) > should run no pipe on the response a decorator gives",
+    "http-adapters/e2e/response-param.spec.ts > with a global pipe > Custom param decorators (node) > should run the pipe on what an async factory resolves to",
+    "http-adapters/e2e/response-param.spec.ts > without a global pipe > Custom param decorators (node) > should give the handler what an async factory resolves to",
+    "http-adapters/e2e/response-param.spec.ts > without a global pipe > Custom param decorators (node) > should let the handler answer through the response a decorator gives it",
+    "http-adapters/e2e/response-param.spec.ts > without a global pipe > Custom param decorators (node) > should run no pipe on the response a decorator gives",
+    "http-adapters/e2e/responses.spec.ts > Binary bodies (node) > should send /buffer as application/octet-stream bytes",
+    "http-adapters/e2e/responses.spec.ts > Binary bodies (node) > should send /data-view as application/octet-stream bytes",
+    "http-adapters/e2e/responses.spec.ts > Redirects and res.send() (node) > should take the URL and status a @Redirect() handler returns",
+    "http-adapters/e2e/route-fall-through.spec.ts > with URI versioning > Falling through to less specific routes (node) > should route each version by its path"
+  ]
+}
