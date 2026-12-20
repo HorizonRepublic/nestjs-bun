@@ -1,4 +1,5 @@
 import { BenchFileFailedError } from '../errors/bench-file-failed.error.ts';
+import { InvalidBenchOutputError } from '../errors/invalid-bench-output.error.ts';
 import { MicroBench } from '../micro-bench.ts';
 import { MicroBenchReport } from '../report.ts';
 import { MicroBenchRunner } from '../runner.ts';
@@ -30,8 +31,8 @@ describe('MicroBenchRunner.run', () => {
   it('prints the rows and the subtracted loop cost', async () => {
     // Given
     const runFile = MitataOutput.fakeRunner(
-      { parse: 100, [overhead]: 0 },
-      { parse: 125, [overhead]: 5 },
+      { parse: 100, tiny: 0, [overhead]: 0 },
+      { parse: 125, tiny: 5, [overhead]: 5 },
     );
 
     // When
@@ -44,9 +45,25 @@ describe('MicroBenchRunner.run', () => {
       '| file | benchmark | JIT ns | AOT ns | AOT / JIT |',
       '| --- | --- | --- | --- | --- |',
       '| query.bench.ts | parse | 100.0 | 120.0 | 1.20 |',
+      '| query.bench.ts | tiny | 0.0 | 0.0 | n/a |',
       '',
       'query.bench.ts: measuring loop subtracted, JIT 0.0 ns, AOT 5.0 ns',
     ]);
+  });
+
+  it.each([
+    ['the measuring loop is missing', { parse: 1 }, { parse: 1, [overhead]: 0 }],
+    [
+      'the modes report different benchmarks',
+      { parse: 1, [overhead]: 0 },
+      { other: 1, [overhead]: 0 },
+    ],
+  ])('rejects a run where %s', async (_case, jit, aot) => {
+    const runFile = MitataOutput.fakeRunner(jit, aot);
+
+    await expect(MicroBenchRunner.run(['query.bench.ts'], runFile)).rejects.toThrow(
+      InvalidBenchOutputError,
+    );
   });
 });
 

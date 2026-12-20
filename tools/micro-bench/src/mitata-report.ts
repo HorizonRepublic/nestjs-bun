@@ -3,6 +3,9 @@ import type { MedianByName } from './types/result.ts';
 
 /** Reads the JSON report that `MicroBench.emit()` prints. */
 export abstract class MitataReport {
+  /** The line `MicroBench.emit()` prints right before the report. */
+  public static readonly marker = '--- micro-bench report ---';
+
   /** Median nanoseconds per benchmark name. */
   public static readMedians(output: string): MedianByName {
     const report: unknown = JSON.parse(MitataReport.extractJson(output));
@@ -23,14 +26,12 @@ export abstract class MitataReport {
     return medians;
   }
 
-  // Bun or a dependency may print before the report, so the JSON is cut out of the output
   private static extractJson(output: string): string {
-    const start = output.indexOf('{');
-    const end = output.lastIndexOf('}');
+    const markerAt = output.lastIndexOf(MitataReport.marker);
 
-    if (start === -1 || end < start) throw new InvalidBenchOutputError(output);
+    if (markerAt === -1) throw new InvalidBenchOutputError(output);
 
-    return output.slice(start, end + 1);
+    return output.slice(markerAt + MitataReport.marker.length);
   }
 
   private static readMedian(benchmark: unknown): { name: string; ns: number } | undefined {

@@ -1,5 +1,7 @@
 import { bench, do_not_optimize as doNotOptimize, run } from 'mitata';
 
+import { MitataReport } from './mitata-report.ts';
+
 /** What bench files call: mitata's `bench`, plus a report the runner can read. */
 export abstract class MicroBench {
   /** Name of the empty benchmark that shows what the measuring loop itself costs. */
@@ -15,6 +17,9 @@ export abstract class MicroBench {
     bench(MicroBench.overheadName, () => {
       doNotOptimize(0);
     });
+
+    // The marker lets the runner find the report among anything else the file prints
+    process.stdout.write(`\n${MitataReport.marker}\n`);
 
     await run({
       format: { json: { samples: false, debug: false } },

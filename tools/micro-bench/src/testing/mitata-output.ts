@@ -1,3 +1,4 @@
+import { MitataReport } from '../mitata-report.ts';
 import type { BenchFileRunner } from '../types/result.ts';
 
 /** mitata JSON reports for tests, in the shape `MicroBench.emit()` prints. */
@@ -8,7 +9,7 @@ export abstract class MitataOutput {
       runs: [{ stats: { p50 } }],
     }));
 
-    return JSON.stringify({ layout: [], benchmarks });
+    return `${MitataReport.marker}\n${JSON.stringify({ layout: [], benchmarks })}`;
   }
 
   /** A runner that answers every bench file with the given medians, without spawning anything. */

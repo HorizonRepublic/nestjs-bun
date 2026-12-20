@@ -16,16 +16,16 @@ describe('MitataReport.readMedians', () => {
     );
   });
 
-  it('skips what is printed before the report', () => {
-    expect(MitataReport.readMedians(`warming up\n${MitataOutput.build({ parse: 1 })}`)).toEqual(
-      new Map([['parse', 1]]),
-    );
+  it('skips what is printed before the report, braces included', () => {
+    expect(
+      MitataReport.readMedians(`logged { a: 1 }\n${MitataOutput.build({ parse: 1 })}`),
+    ).toEqual(new Map([['parse', 1]]));
   });
 
   it.each([
     'no report at all',
-    '{"benchmarks":"none"}',
-    '{"benchmarks":[{"alias":"parse","runs":[]}]}',
+    `${MitataReport.marker}\n{"benchmarks":"none"}`,
+    `${MitataReport.marker}\n{"benchmarks":[{"alias":"parse","runs":[]}]}`,
   ])('rejects the output %s', (output) => {
     expect(() => MitataReport.readMedians(output)).toThrow(InvalidBenchOutputError);
   });

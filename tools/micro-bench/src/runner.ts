@@ -2,14 +2,18 @@
 import { basename, dirname, join } from 'node:path';
 
 import { BenchFileFailedError } from './errors/bench-file-failed.error.ts';
+import { InvalidBenchOutputError } from './errors/invalid-bench-output.error.ts';
 import { MicroBench } from './micro-bench.ts';
 import { MitataReport } from './mitata-report.ts';
 import type { BenchFileRunner, MedianByName, MicroBenchResult } from './types/result.ts';
 
 /** Runs bench files under the JIT and as AOT executables, and lines up their medians. */
 export abstract class MicroBenchRunner {
-  /** Where the AOT executables of bench files are built, under the workspace root. */
-  public static readonly buildDirectory = 'node_modules/.cache/micro-bench';
+  /** Where the AOT executables of bench files are built. */
+  public static readonly buildDirectory: string = join(
+    import.meta.dir,
+    '../../../node_modules/.cache/micro-bench',
+  );
 
   public static async run(
     files: string[],
@@ -22,8 +26,10 @@ export abstract class MicroBenchRunner {
       const jit = MitataReport.readMedians(output.jit);
       const aot = MitataReport.readMedians(output.aot);
       const name = basename(file);
-      const jitOverhead = MicroBenchRunner.takeOverhead(jit);
-      const aotOverhead = MicroBenchRunner.takeOverhead(aot);
+      const jitOverhead = MicroBenchRunner.takeOverhead(jit, output.jit);
+      const aotOverhead = MicroBenchRunner.takeOverhead(aot, output.aot);
+
+      MicroBenchRunner.assertSameBenchmarks(jit, aot, output.aot);
 
       result.overheads.push({ file: name, jitNs: jitOverhead, aotNs: aotOverhead });
 
@@ -43,12 +49,21 @@ export abstract class MicroBenchRunner {
   }
 
   // The empty benchmark is the cost of the loop alone; it leaves the table and is taken out of every row
-  private static takeOverhead(medians: MedianByName): number {
-    const overhead = medians.get(MicroBench.overheadName) ?? 0;
+  private static takeOverhead(medians: MedianByName, output: string): number {
+    const overhead = medians.get(MicroBench.overheadName);
+
+    if (overhead === undefined) throw new InvalidBenchOutputError(output);
 
     medians.delete(MicroBench.overheadName);
 
     return overhead;
+  }
+
+  // Both modes must report the same benchmarks, or a row would compare nothing
+  private static assertSameBenchmarks(jit: MedianByName, aot: MedianByName, output: string): void {
+    const sameNames = jit.size === aot.size && [...jit.keys()].every((name) => aot.has(name));
+
+    if (!sameNames) throw new InvalidBenchOutputError(output);
   }
 
   // Noise can put a result under the loop cost; a time below zero means nothing
@@ -58,7 +73,7 @@ export abstract class MicroBenchRunner {
 
   private static async runBoth(file: string): Promise<{ jit: string; aot: string }> {
     const cwd = dirname(file);
-    const executable = join(process.cwd(), MicroBenchRunner.buildDirectory, basename(file, '.ts'));
+    const executable = join(MicroBenchRunner.buildDirectory, basename(file, '.ts'));
     const jit = await MicroBenchRunner.exec(file, 'run', ['bun', file], cwd);
 
     await MicroBenchRunner.exec(
