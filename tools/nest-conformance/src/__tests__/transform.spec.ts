@@ -61,10 +61,10 @@ describe('useTargetAdapter', () => {
 
   it('imports the target adapter relative to a module next to the adapters module', () => {
     // Given
-    const module = "import { NodeAdapter } from '@nestjs/platform-node';\nnew NodeAdapter();";
+    const helper = "import { NodeAdapter } from '@nestjs/platform-node';\nnew NodeAdapter();";
 
     // When
-    const patched = useTargetAdapter(module, 'integration/http-adapters/src/adapters-helper.ts');
+    const patched = useTargetAdapter(helper, 'integration/http-adapters/src/adapters-helper.ts');
 
     // Then
     expect(patched).toContain("import { TargetAdapter } from './adapters.js';");
@@ -76,6 +76,19 @@ describe('useTargetAdapter', () => {
 
     // When / Then
     expect(useTargetAdapter(spec, 'integration/http-adapters/e2e/responses.spec.ts')).toBe(spec);
+  });
+});
+
+describe('useTargetAdapter with an unusual construction', () => {
+  it('fails instead of leaving a NodeAdapter it cannot rewrite', () => {
+    // Given
+    const spec =
+      "import { NodeAdapter } from '@nestjs/platform-node';\nnew NodeAdapter<Options>({});";
+
+    // When / Then
+    expect(() => useTargetAdapter(spec, 'integration/http-adapters/e2e/a.spec.ts')).toThrow(
+      PatchAnchorMissingError,
+    );
   });
 });
 

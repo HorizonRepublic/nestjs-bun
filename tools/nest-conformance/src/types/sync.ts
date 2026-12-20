@@ -16,3 +16,6 @@ export interface SyncManifest {
   tag: string;
   files: Record<string, string>;
 }
+
+/** Fetches a URL; `fetch` in production, a stub in tests. */
+export type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
