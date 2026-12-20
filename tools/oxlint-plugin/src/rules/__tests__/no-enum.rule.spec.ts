@@ -1,6 +1,6 @@
 import { RuleTester } from 'oxlint/plugins-dev';
 
-import { noEnumRule } from '../no-enum.rule';
+import { noEnumRule } from '../no-enum.rule.ts';
 
 RuleTester.describe = describe;
 RuleTester.it = it;

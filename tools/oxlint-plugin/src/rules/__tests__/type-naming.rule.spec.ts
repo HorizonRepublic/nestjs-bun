@@ -1,6 +1,6 @@
 import { RuleTester } from 'oxlint/plugins-dev';
 
-import { typeNamingRule } from '../type-naming.rule';
+import { typeNamingRule } from '../type-naming.rule.ts';
 
 RuleTester.describe = describe;
 RuleTester.it = it;

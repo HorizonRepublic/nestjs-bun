@@ -4,7 +4,8 @@
     "outDir": "../../dist/tools/oxlint-plugin",
     "rootDir": "src",
     "types": ["bun-types", "bun-types/test-globals"],
-    "tsBuildInfoFile": "../../dist/tools/oxlint-plugin/tsconfig.tsbuildinfo"
+    "tsBuildInfoFile": "../../dist/tools/oxlint-plugin/tsconfig.tsbuildinfo",
+    "allowImportingTsExtensions": true
   },
   "include": ["src"]
 }

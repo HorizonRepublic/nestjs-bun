@@ -1,7 +1,7 @@
 import { defineRule } from '@oxlint/plugins';
 import type { Context, ESTree, Rule } from '@oxlint/plugins';
 
-import type { TypeNamingOptions } from '../types/rule-options';
+import type { TypeNamingOptions } from '../types/rule-options.ts';
 
 type NamedTypeNode = ESTree.TSInterfaceDeclaration | ESTree.TSTypeAliasDeclaration;
 

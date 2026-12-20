@@ -1,6 +1,6 @@
 import { RuleTester } from 'oxlint/plugins-dev';
 
-import { noTrackerReferenceRule } from '../no-tracker-reference.rule';
+import { noTrackerReferenceRule } from '../no-tracker-reference.rule.ts';
 
 RuleTester.describe = describe;
 RuleTester.it = it;
