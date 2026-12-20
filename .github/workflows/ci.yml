@@ -16,6 +16,12 @@ env:
   # Pull requests restore the newest cache of their own branch, then of main.
   # GitHub never lets a pull request write into the cache scope of main.
   CACHE_BRANCH: ${{ github.head_ref || github.ref_name }}
+  # Inside a git checkout Nx keeps its cache and database in a per-user directory;
+  # pinning both inside the workspace lets actions/cache carry them between runs.
+  NX_CACHE_DIRECTORY: .nx/cache
+  NX_WORKSPACE_DATA_DIRECTORY: .nx/workspace-data
+  # The database file is named after the machine id unless a name is given.
+  NX_DB_NAME: ci
 
 jobs:
   check:
@@ -45,7 +51,7 @@ jobs:
         with:
           path: |
             .nx/cache
-            .nx/workspace-data/machine-v6.db
+            .nx/workspace-data/ci-*.db
             */*/node_modules/.cache/*.tsbuildinfo
           key: nx-${{ runner.os }}-${{ env.CACHE_BRANCH }}-${{ github.sha }}
           restore-keys: |
