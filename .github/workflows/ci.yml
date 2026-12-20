@@ -13,9 +13,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # Restore order: own branch, then main.
   CACHE_BRANCH: ${{ github.head_ref || github.ref_name }}
-  # Keep the Nx cache and database in the workspace, under a fixed name.
+  # Nx defaults to a per-user directory that actions/cache does not see.
   NX_CACHE_DIRECTORY: .nx/cache
   NX_WORKSPACE_DATA_DIRECTORY: .nx/workspace-data
   NX_DB_NAME: ci
