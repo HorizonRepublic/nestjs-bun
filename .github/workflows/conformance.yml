@@ -40,9 +40,10 @@ jobs:
         # BunAdapter still fails cases it does not support; the baseline step judges its run
         continue-on-error: ${{ matrix.adapter == 'bun' }}
         shell: bash # with pipefail, so tee keeps the suite's exit code
+        # The report path is absolute because the suite runs from its own folder
         run: >-
           bunx nx run platform:conformance --output-style=static --
-          --reporter=junit --reporter-outfile="$REPORT.xml" 2>&1 | tee "$REPORT.log"
+          --reporter=junit --reporter-outfile="$PWD/$REPORT.xml" 2>&1 | tee "$REPORT.log"
 
       - name: Check against the baseline
         if: matrix.adapter == 'bun'
