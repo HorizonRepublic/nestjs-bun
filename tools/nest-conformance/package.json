@@ -12,6 +12,18 @@
         "options": {
           "command": "bun tools/nest-conformance/src/main.ts"
         }
+      },
+      "baseline": {
+        "executor": "nx:run-commands",
+        "cache": false,
+        "options": {
+          "command": "bun tools/nest-conformance/src/baseline-main.ts"
+        },
+        "configurations": {
+          "update": {
+            "args": "--update"
+          }
+        }
       }
     }
   },

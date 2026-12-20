@@ -10,8 +10,9 @@ import { UpstreamRepository } from './upstream.ts';
 
 /** Copies the upstream suite into the repository. */
 export abstract class SuiteSync {
+  public static readonly manifestFile = 'manifest.json';
+
   private static readonly licenseFile = 'LICENSE';
-  private static readonly manifestFile = 'manifest.json';
 
   // Upstream fixtures send process.cwd()/Readme.md, and the suite runs from this folder
   private static readonly readmeFile = 'Readme.md';

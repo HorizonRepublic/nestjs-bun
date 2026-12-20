@@ -1,16 +1,11 @@
 name: Conformance
 
-# Not required: BunAdapter still fails unsupported cases; the control must pass
+# BunAdapter must keep passing the cases in conformance-baseline.json; the control must pass
+# No path filter: a required check must report on every pull request
 on:
   pull_request:
-    paths: &suite-inputs
-      - libs/platform/**
-      - tools/nest-conformance/**
-      - bun.lock
-      - .github/workflows/conformance.yml
   push:
     branches: [main]
-    paths: *suite-inputs
   workflow_dispatch:
 
 permissions:
@@ -42,12 +37,17 @@ jobs:
       - run: bun install --frozen-lockfile
 
       - name: Run the suite
-        # BunAdapter is expected to fail cases it does not support yet; the control must pass
+        # BunAdapter still fails cases it does not support; the baseline step judges its run
         continue-on-error: ${{ matrix.adapter == 'bun' }}
         shell: bash # with pipefail, so tee keeps the suite's exit code
+        # The report path is absolute because the suite runs from its own folder
         run: >-
           bunx nx run platform:conformance --output-style=static --
-          --reporter=junit --reporter-outfile="$REPORT.xml" 2>&1 | tee "$REPORT.log"
+          --reporter=junit --reporter-outfile="$PWD/$REPORT.xml" 2>&1 | tee "$REPORT.log"
+
+      - name: Check against the baseline
+        if: matrix.adapter == 'bun'
+        run: bunx nx run nest-conformance:baseline --output-style=static -- --report "$PWD/$REPORT.xml"
 
       - name: Summarize
         if: always()

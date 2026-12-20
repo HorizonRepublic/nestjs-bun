@@ -1,0 +1,58 @@
+import { join } from 'node:path';
+
+import { ConformanceBaseline } from './baseline.ts';
+import { ConformanceConfig } from './config.ts';
+import { JunitReport } from './junit-report.ts';
+import { SuiteSync } from './sync.ts';
+import type { SyncManifest } from './types/sync.ts';
+
+// Arguments: [--report <JUnit XML of a BunAdapter run>] [--update]
+const workspaceRoot = join(import.meta.dir, '../../..');
+
+const { baselineAdapter, baselineFile, defaultPlan, localReportFile, targetAdapterVariable } =
+  ConformanceConfig;
+
+const baselinePath = join(workspaceRoot, baselineFile);
+const reportFlag = process.argv.indexOf('--report');
+const givenReport = reportFlag === -1 ? undefined : process.argv[reportFlag + 1];
+const reportPath = givenReport ?? join(workspaceRoot, localReportFile);
+
+// Without a report, run the suite on BunAdapter here; its failures are what the baseline checks
+if (givenReport === undefined) {
+  await Bun.$`bunx nx run platform:conformance --output-style=static -- --reporter=junit --reporter-outfile=${reportPath}`
+    .cwd(workspaceRoot)
+    .env({ ...process.env, [targetAdapterVariable]: baselineAdapter })
+    .nothrow()
+    .quiet();
+}
+
+const passing = JunitReport.readPassingCases(await Bun.file(reportPath).text());
+const manifestPath = join(workspaceRoot, defaultPlan.outputDirectory, SuiteSync.manifestFile);
+const manifest: SyncManifest = await Bun.file(manifestPath).json();
+
+if (process.argv.includes('--update')) {
+  await Bun.write(
+    baselinePath,
+    ConformanceBaseline.format(ConformanceBaseline.build(manifest.tag, passing)),
+  );
+
+  console.log(`Recorded ${passing.length} passing cases of nestjs/nest ${manifest.tag}.`);
+} else {
+  const baseline = ConformanceBaseline.parse(await Bun.file(baselinePath).text());
+  const diff = ConformanceBaseline.compare(baseline, passing);
+  const problems = ConformanceBaseline.describe(diff);
+
+  if (baseline.tag !== manifest.tag) {
+    problems.unshift(
+      `The baseline is for ${baseline.tag} but the suite is ${manifest.tag}; update it.`,
+    );
+  }
+
+  console.log(
+    problems.length === 0
+      ? `All ${baseline.passing.length} baseline cases pass.`
+      : problems.join('\n'),
+  );
+
+  process.exitCode = problems.length === 0 ? 0 : 1;
+}

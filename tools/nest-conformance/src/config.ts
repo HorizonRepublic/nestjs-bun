@@ -24,4 +24,13 @@ export abstract class ConformanceConfig {
     ],
     outputDirectory: 'libs/platform/test/conformance',
   };
+
+  /** The adapter the baseline tracks. */
+  public static readonly baselineAdapter = 'bun';
+
+  /** Cases BunAdapter passes; a case that stops passing fails the build. */
+  public static readonly baselineFile = 'libs/platform/test/conformance-baseline.json';
+
+  /** Where a local baseline run writes the suite's JUnit report. */
+  public static readonly localReportFile = 'node_modules/.cache/conformance/bun.xml';
 }
