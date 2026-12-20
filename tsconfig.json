@@ -8,6 +8,9 @@
       "path": "./libs/platform"
     },
     {
+      "path": "./libs/platform/test"
+    },
+    {
       "path": "./tools/http-bench"
     },
     {
