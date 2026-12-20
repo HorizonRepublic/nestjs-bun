@@ -1,0 +1,70 @@
+import type { ClientAddressLookup } from '../../types/request.ts';
+import { BunHttpRequest } from '../bun-http-request.ts';
+
+const givenRequest = (url: string, headers: Record<string, string> = {}): BunHttpRequest => {
+  const server: ClientAddressLookup = {
+    requestIP: (): Bun.SocketAddress => ({ address: '10.0.0.7', family: 'IPv4', port: 5000 }),
+  };
+
+  return new BunHttpRequest(new Request(url, { headers }), { id: '1' }, server);
+};
+
+describe('BunHttpRequest', () => {
+  it('exposes the method, route parameters and client address', () => {
+    // When
+    const sut = givenRequest('http://localhost/users/1');
+
+    // Then
+    expect(sut.method).toBe('GET');
+    expect(sut.params).toEqual({ id: '1' });
+    expect(sut.ip).toBe('10.0.0.7');
+  });
+
+  it('exposes the path and query string without the origin as url and originalUrl', () => {
+    // When
+    const sut = givenRequest('http://localhost:3000/users/1?q=abc');
+
+    // Then
+    expect(sut.url).toBe('/users/1?q=abc');
+    expect(sut.originalUrl).toBe('/users/1?q=abc');
+  });
+
+  it('parses the query string', () => {
+    // When
+    const sut = givenRequest('http://localhost/search?q=bun&page=2');
+
+    // Then
+    expect(sut.query).toEqual({ q: 'bun', page: '2' });
+  });
+
+  it('gives an empty query when the URL has none', () => {
+    expect(givenRequest('http://localhost/users').query).toEqual({});
+  });
+
+  it('exposes headers with lower-case names', () => {
+    // When
+    const sut = givenRequest('http://localhost/', { 'X-Request-Id': 'abc' });
+
+    // Then
+    expect(sut.headers['x-request-id']).toBe('abc');
+  });
+
+  it.each([
+    ['example.com:3000', 'example.com'],
+    ['example.com', 'example.com'],
+    ['[::1]:3000', '[::1]'],
+    ['[::1]', '[::1]'],
+  ])('reads the hostname from the Host header %s', (host, expected) => {
+    expect(givenRequest('http://localhost/', { host }).hostname).toBe(expected);
+  });
+
+  it('has no hostname without a Host header', () => {
+    // Given
+    const sut = givenRequest('http://localhost/');
+
+    sut.webRequest.headers.delete('host');
+
+    // When / Then
+    expect(sut.hostname).toBeUndefined();
+  });
+});

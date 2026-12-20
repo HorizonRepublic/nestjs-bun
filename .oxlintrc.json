@@ -303,7 +303,14 @@
       }
     ],
     "unicorn/no-lonely-if": "error",
-    "eslint/arrow-body-style": ["error", "as-needed"]
+    "eslint/arrow-body-style": ["error", "as-needed"],
+    "typescript/no-extraneous-class": [
+      "error",
+      {
+        "allowWithDecorator": true
+      }
+    ],
+    "typescript/no-unsafe-class-instance-assignment": "off"
   },
   "overrides": [
     {
