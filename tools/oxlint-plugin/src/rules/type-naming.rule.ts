@@ -11,7 +11,7 @@ const interfacePrefix = /^I[A-Z][a-z]/;
 const isTypeNamingOptions = (value: unknown): value is TypeNamingOptions =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const allowListOf = (value: unknown): string[] => {
+const readAllowList = (value: unknown): string[] => {
   const allow = isTypeNamingOptions(value) ? value.allow : undefined;
 
   return Array.isArray(allow) ? allow.filter((name) => typeof name === 'string') : [];
@@ -31,7 +31,7 @@ export const typeNamingRule: Rule = defineRule({
     ],
   },
   create: (context: Context) => {
-    const allowed = new Set(allowListOf(context.options[0]));
+    const allowed = new Set(readAllowList(context.options[0]));
 
     const check = (node: NamedTypeNode): void => {
       const name = node.id.name;

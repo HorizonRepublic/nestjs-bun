@@ -3,7 +3,7 @@ import type { Context, ESTree, Rule } from '@oxlint/plugins';
 
 type ConstructorParameter = ESTree.MethodDefinition['value']['params'][number];
 
-const typeNameOf = (parameter: ConstructorParameter): string | null => {
+const readTypeName = (parameter: ConstructorParameter): string | null => {
   const target = parameter.type === 'TSParameterProperty' ? parameter.parameter : parameter;
   const annotation = 'typeAnnotation' in target ? target.typeAnnotation?.typeAnnotation : undefined;
 
@@ -45,7 +45,7 @@ export const injectedValueImportRule: Rule = defineRule({
         if (node.kind !== 'constructor' || !isDecoratedClass) return;
 
         for (const parameter of node.value.params) {
-          const name = typeNameOf(parameter);
+          const name = readTypeName(parameter);
 
           if (name === null || !typeOnly.has(name)) continue;
 
