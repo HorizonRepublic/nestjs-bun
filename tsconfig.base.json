@@ -30,7 +30,8 @@
     "useDefineForClassFields": true,
     "noUncheckedSideEffectImports": true,
     "allowUnreachableCode": false,
-    "allowUnusedLabels": false
+    "allowUnusedLabels": false,
+    "tsBuildInfoFile": "${configDir}/node_modules/.cache/tsconfig.tsbuildinfo"
   },
   "include": ["${configDir}/src"]
 }
