@@ -13,3 +13,4 @@ Do not open a public issue. Report it privately through [GitHub security advisor
 - its potential impact
 
 You will get an acknowledgment within 48 hours, and a fix is targeted within 7 days of confirmation.
+
