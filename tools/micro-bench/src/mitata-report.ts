@@ -8,7 +8,7 @@ export abstract class MitataReport {
 
   /** Median nanoseconds per benchmark name. */
   public static readMedians(output: string): MedianByName {
-    const report: unknown = JSON.parse(MitataReport.extractJson(output));
+    const report = MitataReport.parseJson(MitataReport.extractJson(output), output);
     const benchmarks = MitataReport.isRecord(report) ? report['benchmarks'] : undefined;
 
     if (!Array.isArray(benchmarks)) throw new InvalidBenchOutputError(output);
@@ -18,7 +18,10 @@ export abstract class MitataReport {
     for (const benchmark of benchmarks) {
       const median = MitataReport.readMedian(benchmark);
 
-      if (median === undefined) throw new InvalidBenchOutputError(output);
+      // A repeated name would silently keep only its last result
+      if (median === undefined || medians.has(median.name)) {
+        throw new InvalidBenchOutputError(output);
+      }
 
       medians.set(median.name, median.ns);
     }
@@ -26,12 +29,22 @@ export abstract class MitataReport {
     return medians;
   }
 
+  // A JSON string cannot hold a raw newline, so a benchmark name cannot fake this boundary
   private static extractJson(output: string): string {
-    const markerAt = output.lastIndexOf(MitataReport.marker);
+    const boundary = `\n${MitataReport.marker}\n`;
+    const boundaryAt = output.lastIndexOf(boundary);
 
-    if (markerAt === -1) throw new InvalidBenchOutputError(output);
+    if (boundaryAt === -1) throw new InvalidBenchOutputError(output);
 
-    return output.slice(markerAt + MitataReport.marker.length);
+    return output.slice(boundaryAt + boundary.length);
+  }
+
+  private static parseJson(json: string, output: string): unknown {
+    try {
+      return JSON.parse(json);
+    } catch {
+      throw new InvalidBenchOutputError(output);
+    }
   }
 
   private static readMedian(benchmark: unknown): { name: string; ns: number } | undefined {

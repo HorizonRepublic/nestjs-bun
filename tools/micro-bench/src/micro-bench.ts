@@ -18,12 +18,11 @@ export abstract class MicroBench {
       doNotOptimize(0);
     });
 
-    // The marker lets the runner find the report among anything else the file prints
-    process.stdout.write(`\n${MitataReport.marker}\n`);
-
     await run({
       format: { json: { samples: false, debug: false } },
-      print: (text: string) => process.stdout.write(text),
+
+      // The marker goes right before the report, after anything the benchmarks printed
+      print: (text: string) => process.stdout.write(`\n${MitataReport.marker}\n${text}`),
     });
   }
 }

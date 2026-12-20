@@ -24,9 +24,20 @@ describe('MitataReport.readMedians', () => {
 
   it.each([
     'no report at all',
-    `${MitataReport.marker}\n{"benchmarks":"none"}`,
-    `${MitataReport.marker}\n{"benchmarks":[{"alias":"parse","runs":[]}]}`,
+    `\n${MitataReport.marker}\n{"benchmarks":"none"}`,
+    `\n${MitataReport.marker}\n{"benchmarks":[{"alias":"parse","runs":[]}]}`,
+    `\n${MitataReport.marker}\n{"benchmarks":[`,
+    MitataOutput.buildFromEntries([
+      ['parse', 1],
+      ['parse', 2],
+    ]),
   ])('rejects the output %s', (output) => {
     expect(() => MitataReport.readMedians(output)).toThrow(InvalidBenchOutputError);
+  });
+
+  it('is not fooled by a benchmark named like the marker', () => {
+    expect(MitataReport.readMedians(MitataOutput.build({ [MitataReport.marker]: 3 }))).toEqual(
+      new Map([[MitataReport.marker, 3]]),
+    );
   });
 });
