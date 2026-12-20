@@ -12,11 +12,8 @@
     "build": "nx run-many -t build",
     "test": "nx run-many -t test",
     "typecheck": "tsc -b",
-    "lint": "oxlint --type-aware --no-error-on-unmatched-pattern",
-    "lint:fix": "oxlint --type-aware --fix --no-error-on-unmatched-pattern",
-    "format": "oxfmt",
-    "format:check": "oxfmt --check",
-    "knip": "knip"
+    "lint": "oxfmt --check && oxlint --type-aware --no-error-on-unmatched-pattern && knip",
+    "lint:fix": "oxfmt && oxlint --type-aware --fix --no-error-on-unmatched-pattern"
   },
   "engines": {
     "bun": ">=1.5.0"

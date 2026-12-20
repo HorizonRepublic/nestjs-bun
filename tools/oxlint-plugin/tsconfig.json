@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "../../dist/tools/oxlint-plugin",
+    "rootDir": "src",
+    "types": ["bun-types", "bun-types/test-globals"],
+    "tsBuildInfoFile": "../../dist/tools/oxlint-plugin/tsconfig.tsbuildinfo"
+  },
+  "include": ["src"]
+}

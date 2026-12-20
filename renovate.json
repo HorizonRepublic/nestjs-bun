@@ -34,7 +34,7 @@
     {
       "description": "Runtime dependencies of published packages: a separate commit type that releases a patch",
       "matchDepTypes": ["dependencies"],
-      "matchFileNames": ["libs/**", "tools/**"],
+      "matchFileNames": ["libs/**"],
       "semanticCommitType": "deps",
       "semanticCommitScope": null
     },

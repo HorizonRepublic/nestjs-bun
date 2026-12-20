@@ -21,4 +21,4 @@ Other groups: Performance, Refactor, Docs, Tests, Build, CI, Chore, Bumps.
 
 <!-- Optional: breaking changes, migration steps, risks, the file to read first. Delete the section if empty. -->
 
-<!-- PR title: type(scope): subject, e.g. feat(core): add graceful shutdown. It becomes the squash commit. -->
+<!-- PR title: type(scope): subject, e.g. feat(platform): add graceful shutdown. It becomes the squash commit. -->
