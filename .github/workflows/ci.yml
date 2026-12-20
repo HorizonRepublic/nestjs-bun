@@ -17,6 +17,9 @@ env:
   NX_CACHE_DIRECTORY: .nx/cache # default per-user dir is invisible to actions/cache
   NX_WORKSPACE_DATA_DIRECTORY: .nx/workspace-data
   NX_DB_NAME: ci # default name embeds the machine id
+  # Range for nx affected; a push compares with the previous head of the branch
+  NX_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+  NX_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
   check:
@@ -41,6 +44,8 @@ jobs:
 
       - if: &code steps.changes.outputs.code == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # nx affected needs the merge base
 
       - if: *code
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -64,7 +69,17 @@ jobs:
             nx-${{ runner.os }}-main-
 
       - if: *code
-        run: bun run verify
+        run: bun run lint
+
+      - if: *code
+        run: bun run typecheck
+
+      # Every project's coverage must reach Codecov; unchanged projects come from the Nx cache
+      - if: *code
+        run: bunx nx run-many -t test
+
+      - if: *code
+        run: bunx nx affected -t build check-package
 
       - if: *code
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
