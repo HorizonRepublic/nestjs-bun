@@ -1,0 +1,17 @@
+{
+  "name": "@repo/http-bench",
+  "private": true,
+  "type": "module",
+  "nx": {
+    "name": "http-bench",
+    "targets": {
+      "test": {}
+    }
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "devDependencies": {
+    "bun-types": "^1.5.0"
+  }
+}

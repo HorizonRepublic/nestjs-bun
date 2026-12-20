@@ -5,6 +5,9 @@
       "path": "./libs/platform"
     },
     {
+      "path": "./tools/http-bench"
+    },
+    {
       "path": "./tools/oxlint-plugin"
     }
   ]
