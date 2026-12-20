@@ -16,7 +16,17 @@
       "dependsOn": ["^build"],
       "inputs": ["production", "^production"],
       "outputs": ["{workspaceRoot}/dist/{projectRoot}"],
-      "cache": true
+      "cache": true,
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{projectRoot}",
+        "commands": [
+          "rm -rf \"$NX_WORKSPACE_ROOT/dist/{projectRoot}\"",
+          "bun build --library --target=bun --outdir=\"$NX_WORKSPACE_ROOT/dist/{projectRoot}\" src/index.ts",
+          "cp \"$NX_WORKSPACE_ROOT/LICENSE\" \"$NX_WORKSPACE_ROOT/dist/{projectRoot}/LICENSE\""
+        ],
+        "parallel": false
+      }
     },
     "test": {
       "inputs": ["default", "^production"],
@@ -27,6 +37,22 @@
       "dependsOn": ["^typecheck"],
       "inputs": ["default", "^production"],
       "cache": true
+    },
+    "check-package": {
+      "dependsOn": ["build"],
+      "inputs": ["production", "^production"],
+      "cache": true,
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "dist/{projectRoot}",
+        "commands": [
+          "bun pm pack --quiet --filename package.tgz",
+          "publint run package.tgz --strict",
+          "attw package.tgz --profile esm-only",
+          "rm package.tgz"
+        ],
+        "parallel": false
+      }
     }
   },
   "analytics": false,

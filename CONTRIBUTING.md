@@ -11,25 +11,29 @@ Both files are short and explicit on purpose. Code is always read by people, so 
 
 ## Repository layout
 
-| Path     | Contents                                                             |
-| -------- | -------------------------------------------------------------------- |
-| `libs/`  | Published packages, `@nestjs-bun/*` (created with the first package) |
-| `apps/`  | Runnable applications: examples, benchmarks (created when needed)    |
-| `tools/` | Repository tooling: private `@repo/*` packages, never published      |
+| Path     | Contents                                                          |
+| -------- | ----------------------------------------------------------------- |
+| `libs/`  | Published packages, `@nestjs-bun/*`                               |
+| `apps/`  | Runnable applications: examples, benchmarks (created when needed) |
+| `tools/` | Repository tooling: private `@repo/*` packages, never published   |
 
 Each project is an Nx project. `bunx nx show projects` lists them, `bunx nx graph` shows how they depend on each other. Add every new project to `references` in the root `tsconfig.json` so `typecheck` covers it.
 
 ## Commands
 
-| Command             | What it does                                                               |
-| ------------------- | -------------------------------------------------------------------------- |
-| `bun run lint`      | Check formatting (oxfmt), lint (oxlint, type-aware) and unused code (knip) |
-| `bun run lint:fix`  | Format and apply lint fixes                                                |
-| `bun run typecheck` | Type-check every project with `bun check`                                  |
-| `bun run test`      | Run tests in every project                                                 |
-| `bun run build`     | Build every project                                                        |
+Every command runs through `bun run`. Per-project work (tests, builds, package checks) goes through Nx, which caches it and runs projects in dependency order; repository-wide tools (formatting, lint, type-check) run once over the whole tree.
 
-Before opening a pull request, `lint`, `typecheck`, `test` and `build` must pass.
+| Command                 | What it does                                                                      |
+| ----------------------- | --------------------------------------------------------------------------------- |
+| `bun run check`         | Everything CI runs: `lint`, `typecheck`, then `test`, `build` and `check-package` |
+| `bun run lint`          | Check formatting (oxfmt), lint (oxlint, type-aware) and unused code (knip)        |
+| `bun run lint:fix`      | Format and apply lint fixes                                                       |
+| `bun run typecheck`     | Type-check every project with `bun check`                                         |
+| `bun run test`          | Run tests in every project                                                        |
+| `bun run build`         | Build every project                                                               |
+| `bun run check-package` | Build every package and check it with publint and `attw --profile esm-only`       |
+
+Before opening a pull request, `bun run check` must pass.
 
 ## Workflow
 
