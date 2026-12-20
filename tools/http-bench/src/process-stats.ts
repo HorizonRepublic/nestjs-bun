@@ -1,25 +1,30 @@
 import { readFile } from 'node:fs/promises';
 
-// Linux /proc has clock-tick resolution; ps there rounds to seconds. macOS ps has 10 ms
-const procRoot = '/proc';
-
 // Field numbers of /proc/<pid>/stat as proc(5) counts them, from 1
 const stateField = 3;
 const userTimeField = 14;
 const systemTimeField = 15;
 
+// ps rounds CPU time to whole seconds on Linux, so Linux reads clock ticks from /proc
+const isLinux = process.platform === 'linux';
+
 let ticksPerSecond: Promise<number> | undefined;
 
 /** CPU time (user + system) a process has used so far, in seconds. */
-export const readCpuSeconds = async (pid: number): Promise<number> => {
-  const statLine = await readProcFile(pid, 'stat');
+export const readCpuSeconds = (pid: number): Promise<number> =>
+  isLinux ? readProcCpuSeconds(pid, '/proc') : readPsCpuSeconds(pid);
 
-  if (statLine !== null) {
-    const tickRate = await readTicksPerSecond();
+/** CPU seconds from /proc/<pid>/stat under `procRoot`. */
+export const readProcCpuSeconds = async (pid: number, procRoot: string): Promise<number> => {
+  // Bun.file reads /proc files as empty, because they report a size of 0
+  const statLine = await readFile(`${procRoot}/${pid}/stat`, 'utf8');
+  const tickRate = await readTicksPerSecond();
 
-    return parseProcStatCpuSeconds(statLine, tickRate);
-  }
+  return parseProcStatCpuSeconds(statLine, tickRate);
+};
 
+/** CPU seconds as ps reports them; 10 ms resolution on macOS. */
+export const readPsCpuSeconds = async (pid: number): Promise<number> => {
   const psTime = await Bun.$`ps -o time= -p ${pid}`.text();
 
   return parsePsCpuTime(psTime);
@@ -27,10 +32,6 @@ export const readCpuSeconds = async (pid: number): Promise<number> => {
 
 /** Resident memory of a process, in megabytes. */
 export const readRssMb = async (pid: number): Promise<number> => {
-  const statusText = await readProcFile(pid, 'status');
-
-  if (statusText !== null) return parseProcStatusRssMb(statusText);
-
   const psRss = await Bun.$`ps -o rss= -p ${pid}`.text();
 
   return parsePsRssMb(psRss);
@@ -54,14 +55,6 @@ export const parseProcStatCpuSeconds = (stat: string, tickRate: number): number 
   return (userTicks + systemTicks) / tickRate;
 };
 
-/** Megabytes from the VmRSS line of /proc/<pid>/status, which is in kilobytes. */
-export const parseProcStatusRssMb = (status: string): number => {
-  const match = /^VmRSS:\s+(\d+) kB$/m.exec(status);
-  const kilobytes = Number(match?.[1] ?? Number.NaN);
-
-  return kilobytes / 1024;
-};
-
 /** CPU seconds from ps `time` output such as "1:02.34" or "01:02:03". */
 export const parsePsCpuTime = (time: string): number =>
   time
@@ -71,7 +64,3 @@ export const parsePsCpuTime = (time: string): number =>
 
 /** Megabytes from ps `rss` output, which is in kilobytes. */
 export const parsePsRssMb = (rss: string): number => Number(rss.trim()) / 1024;
-
-// Bun.file reads /proc files as empty, because they report a size of 0; null off Linux
-const readProcFile = (pid: number, name: string): Promise<string | null> =>
-  readFile(`${procRoot}/${pid}/${name}`, 'utf8').catch(() => null);

@@ -1,9 +1,14 @@
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import {
   parseProcStatCpuSeconds,
-  parseProcStatusRssMb,
   parsePsCpuTime,
   parsePsRssMb,
   readCpuSeconds,
+  readProcCpuSeconds,
+  readPsCpuSeconds,
   readRssMb,
   readTicksPerSecond,
 } from '../process-stats.ts';
@@ -36,16 +41,6 @@ describe('parsePsCpuTime', () => {
   });
 });
 
-describe('parseProcStatusRssMb', () => {
-  it('reads VmRSS in kilobytes and converts it to megabytes', () => {
-    // Given
-    const status = 'Name:\tbun\nVmPeak:\t  204800 kB\nVmRSS:\t   76800 kB\nThreads:\t8\n';
-
-    // When / Then
-    expect(parseProcStatusRssMb(status)).toBe(75);
-  });
-});
-
 describe('parsePsRssMb', () => {
   it('converts kilobytes to megabytes', () => {
     expect(parsePsRssMb(' 76800\n')).toBe(75);
@@ -63,6 +58,32 @@ describe('reading a live process', () => {
 
     // Then
     expect(await readCpuSeconds(process.pid)).toBeGreaterThan(cpuBefore);
+  });
+
+  it('reads CPU time through ps on every platform', async () => {
+    // When: Linux ps reports whole seconds, so a young process may show 0
+    const cpuSeconds = await readPsCpuSeconds(process.pid);
+
+    // Then
+    expect(Number.isFinite(cpuSeconds)).toBe(true);
+    expect(cpuSeconds).toBeGreaterThanOrEqual(0);
+  });
+
+  it('reads CPU time from a /proc stat file', async () => {
+    // Given: a /proc-like tree with utime 250 and stime 50 ticks
+    const procRoot = await mkdtemp(join(tmpdir(), 'proc-'));
+    const stat = '4242 (bun) S 1 4242 4242 0 -1 4194560 100 0 0 0 250 50 0 0 20 0 8 0';
+
+    await mkdir(join(procRoot, '4242'));
+    await Bun.write(join(procRoot, '4242', 'stat'), stat);
+
+    // When
+    const cpuSeconds = await readProcCpuSeconds(4242, procRoot);
+
+    // Then
+    expect(cpuSeconds).toBeCloseTo(300 / (await readTicksPerSecond()));
+
+    await rm(procRoot, { recursive: true });
   });
 
   it('reports the memory of the current process', async () => {
