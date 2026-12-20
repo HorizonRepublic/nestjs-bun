@@ -31,7 +31,11 @@
     "test": {
       "inputs": ["default", "^production"],
       "cache": true,
-      "outputs": ["{workspaceRoot}/coverage/{projectRoot}"]
+      "outputs": ["{workspaceRoot}/coverage/{projectRoot}"],
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "bun test {projectRoot} --coverage-dir=coverage/{projectRoot}"
+      }
     },
     "typecheck": {
       "dependsOn": ["^typecheck"],

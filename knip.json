@@ -1,4 +1,11 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignoreDependencies": ["@arethetypeswrong/cli", "publint"]
+  "ignoreDependencies": ["@arethetypeswrong/cli", "publint"],
+  "workspaces": {
+    "{libs,tools,apps}/*": {
+      "bun": {
+        "entry": ["**/*.spec.ts"]
+      }
+    }
+  }
 }
