@@ -1,0 +1,52 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 100,
+  "tabWidth": 2,
+  "useTabs": false,
+  "semi": true,
+  "singleQuote": true,
+  "quoteProps": "as-needed",
+  "trailingComma": "all",
+  "bracketSpacing": true,
+  "bracketSameLine": false,
+  "arrowParens": "always",
+  "endOfLine": "lf",
+  "proseWrap": "preserve",
+  "embeddedLanguageFormatting": "auto",
+  "sortPackageJson": false,
+  "ignorePatterns": ["bun.lock"],
+  "sortImports": {
+    "customGroups": [
+      {
+        "groupName": "bun",
+        "elementNamePattern": ["bun", "bun:*"]
+      },
+      {
+        "groupName": "nest",
+        "elementNamePattern": ["@nestjs/**"]
+      },
+      {
+        "groupName": "workspace",
+        "elementNamePattern": ["@nestjs-bun/**", "@horizon-republic/**"]
+      }
+    ],
+    "groups": [
+      "builtin",
+      "bun",
+      "nest",
+      "external",
+      "workspace",
+      ["parent", "sibling", "index"],
+      "unknown"
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["*.md"],
+      "options": {
+        "singleQuote": false,
+        "embeddedLanguageFormatting": "off"
+      }
+    }
+  ]
+}

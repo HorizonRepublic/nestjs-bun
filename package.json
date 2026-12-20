@@ -4,20 +4,34 @@
   "type": "module",
   "workspaces": [
     "apps/*",
-    "libs/*"
+    "libs/*",
+    "tools/*"
   ],
   "scripts": {
+    "prepare": "git config core.hooksPath .githooks",
     "build": "nx run-many -t build",
     "test": "nx run-many -t test",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "lint": "oxlint --type-aware --no-error-on-unmatched-pattern",
+    "lint:fix": "oxlint --type-aware --fix --no-error-on-unmatched-pattern",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "knip": "knip"
   },
   "engines": {
     "bun": ">=1.5.0"
   },
   "packageManager": "bun@1.5.0",
   "devDependencies": {
+    "@stylistic/eslint-plugin": "^6.1.0",
     "@types/bun": "^1.5.0",
+    "@types/node": "^26.6.12",
+    "eslint-plugin-prefer-arrow": "^1.2.3",
+    "knip": "^6.57.0",
     "nx": "^24.1.1",
+    "oxfmt": "^0.83.0",
+    "oxlint": "^1.98.0",
+    "oxlint-tsgolint": "^7.1.2000",
     "typescript": "^7.1.2"
   }
 }
