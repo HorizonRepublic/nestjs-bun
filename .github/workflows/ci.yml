@@ -52,5 +52,6 @@ jobs:
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           directory: coverage
+          plugins: noop # skip gcov, xcode and coverage.py lookups
           use_oidc: ${{ !github.event.pull_request.head.repo.fork }} # forks get no OIDC token
           fail_ci_if_error: false
