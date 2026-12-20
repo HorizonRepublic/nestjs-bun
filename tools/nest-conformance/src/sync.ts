@@ -32,6 +32,9 @@ export const syncConformanceSuite = async (
       content: transformFile(upstreamFile, plan.tag),
     })),
     { relativePath: 'LICENSE', content: license },
+
+    // Upstream fixtures send process.cwd()/Readme.md, and the suite runs from this folder
+    { relativePath: 'Readme.md', content: buildReadme(plan.tag) },
     { relativePath: 'manifest.json', content: `${JSON.stringify(manifest, null, 2)}\n` },
   ];
 
@@ -39,6 +42,16 @@ export const syncConformanceSuite = async (
 
   return manifest;
 };
+
+const buildReadme = (tag: string): string =>
+  [
+    '# NestJS adapter conformance suite',
+    '',
+    `Copied from ${upstreamSource.repository} ${tag} by \`bunx nx run nest-conformance:sync\`; do not edit.`,
+    '',
+    'Run it with `bunx nx run platform:conformance`, or `platform:conformance:node` for the control on NodeAdapter.',
+    '',
+  ].join('\n');
 
 const toLocalPath = (upstreamPath: string): string => {
   const localPath = upstreamPath.slice(upstreamSource.suiteRoot.length + 1);

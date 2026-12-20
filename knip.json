@@ -17,6 +17,5 @@
       }
     }
   },
-  "ignore": ["**/test/conformance/**"],
-  "ignoreUnresolved": ["./tools/nest-conformance/src/preload.ts"]
+  "ignore": ["**/test/conformance/**"]
 }

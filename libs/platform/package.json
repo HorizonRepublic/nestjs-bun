@@ -38,7 +38,8 @@
         "executor": "nx:run-commands",
         "cache": false,
         "options": {
-          "command": "bun --config=tools/nest-conformance/bunfig.toml --tsconfig-override=libs/platform/test/conformance/http-adapters/tsconfig.json test libs/platform/test/conformance"
+          "cwd": "{projectRoot}/test/conformance",
+          "command": "bun --tsconfig-override=http-adapters/tsconfig.json test --preload \"$NX_WORKSPACE_ROOT/tools/nest-conformance/src/preload.ts\" ."
         },
         "configurations": {
           "node": {
