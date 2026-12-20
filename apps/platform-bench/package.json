@@ -1,0 +1,29 @@
+{
+  "name": "@repo/platform-bench",
+  "private": true,
+  "type": "module",
+  "nx": {
+    "name": "platform-bench",
+    "targets": {
+      "bench": {
+        "executor": "nx:run-commands",
+        "cache": false,
+        "options": {
+          "cwd": "{projectRoot}",
+          "command": "bun src/bench.ts"
+        }
+      }
+    }
+  },
+  "devDependencies": {
+    "@nestjs-bun/platform": "workspace:*",
+    "@nestjs/common": "^12.7.3",
+    "@nestjs/core": "^12.7.3",
+    "@nestjs/platform-express": "^12.7.3",
+    "@nestjs/platform-fastify": "^12.7.3",
+    "@nestjs/platform-node": "^12.7.3",
+    "@repo/http-bench": "workspace:*",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  }
+}
