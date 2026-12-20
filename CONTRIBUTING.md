@@ -46,6 +46,7 @@ Before opening a pull request, `bun run verify` must pass.
    - Breaking change: `type(scope)!: subject` and a `BREAKING CHANGE:` footer with the migration.
    - Allowed trailers: `BREAKING CHANGE`, `Refs`, `Closes`.
 3. Open a pull request using the template. Keep one logical change per pull request.
+   - Keep it under 25 changed files, not counting `bun.lock`; split larger work into a series. Small pull requests get reviewed faster and more thoroughly.
 4. Pull requests are squash-merged: the pull request title becomes the commit on `main`, so it follows the same format.
 
 ## Git hooks
