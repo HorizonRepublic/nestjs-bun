@@ -1,0 +1,23 @@
+{
+  "name": "nestjs-bun",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "libs/*"
+  ],
+  "scripts": {
+    "build": "nx run-many -t build",
+    "test": "nx run-many -t test",
+    "typecheck": "tsc -b"
+  },
+  "engines": {
+    "bun": ">=1.5.0"
+  },
+  "packageManager": "bun@1.5.0",
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "nx": "^24.1.1",
+    "typescript": "^7.1.2"
+  }
+}

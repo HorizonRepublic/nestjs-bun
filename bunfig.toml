@@ -1,0 +1,7 @@
+[install]
+linker = "isolated"
+exact = false
+
+[test]
+coverageReporter = ["text", "lcov"]
+coverageDir = "coverage"
