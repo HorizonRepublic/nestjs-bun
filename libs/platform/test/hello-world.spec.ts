@@ -10,10 +10,12 @@ import {
   Post,
   Query,
   Redirect,
+  HttpStatus,
 } from '@nestjs/common';
 
 import request from 'supertest';
 
+import { Loopback } from '../src/testing/loopback.ts';
 import { TestingApp } from '../src/testing/testing-app.ts';
 
 @Controller()
@@ -42,7 +44,7 @@ class HelloController {
   }
 
   @Get('empty')
-  @HttpCode(204)
+  @HttpCode(HttpStatus.NO_CONTENT)
   public empty(): void {}
 
   @Get('header')
@@ -52,7 +54,7 @@ class HelloController {
   }
 
   @Get('redirect')
-  @Redirect('https://nestjs.com', 301)
+  @Redirect('https://nestjs.com', HttpStatus.MOVED_PERMANENTLY)
   public redirect(): void {}
 
   @Get('ip')
@@ -77,7 +79,7 @@ describe('Hello world on BunAdapter', () => {
     const response = await request(app.getHttpServer()).get('/');
 
     // Then
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(HttpStatus.OK);
     expect(response.headers['content-type']).toBe('text/plain; charset=utf-8');
     expect(response.text).toBe('Hello World!');
   });
@@ -87,7 +89,7 @@ describe('Hello world on BunAdapter', () => {
     const response = await request(app.getHttpServer()).get('/json');
 
     // Then
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(HttpStatus.OK);
     expect(response.headers['content-type']).toStartWith('application/json');
     expect(response.body).toEqual({ message: 'Hello World!' });
   });
@@ -108,7 +110,7 @@ describe('Hello world on BunAdapter', () => {
     const response = await request(app.getHttpServer()).post('/echo').send(payload);
 
     // Then
-    expect(response.status).toBe(201);
+    expect(response.status).toBe(HttpStatus.CREATED);
     expect(response.body).toEqual(payload);
   });
 
@@ -117,7 +119,7 @@ describe('Hello world on BunAdapter', () => {
     const response = await request(app.getHttpServer()).get('/empty');
 
     // Then
-    expect(response.status).toBe(204);
+    expect(response.status).toBe(HttpStatus.NO_CONTENT);
     expect(response.text).toBe('');
   });
 
@@ -134,7 +136,7 @@ describe('Hello world on BunAdapter', () => {
     const response = await request(app.getHttpServer()).get('/redirect');
 
     // Then
-    expect(response.status).toBe(301);
+    expect(response.status).toBe(HttpStatus.MOVED_PERMANENTLY);
     expect(response.headers['location']).toBe('https://nestjs.com');
   });
 
@@ -143,7 +145,7 @@ describe('Hello world on BunAdapter', () => {
     const response = await request(app.getHttpServer()).get('/ip');
 
     // Then
-    expect(response.body.ip).toMatch(/127\.0\.0\.1$/);
+    expect(response.body.ip).toEndWith(Loopback.host);
   });
 
   it("answers an unknown route with Nest's 404 body", async () => {
@@ -151,10 +153,10 @@ describe('Hello world on BunAdapter', () => {
     const response = await request(app.getHttpServer()).get('/missing');
 
     // Then
-    expect(response.status).toBe(404);
+    expect(response.status).toBe(HttpStatus.NOT_FOUND);
 
     expect(response.body).toEqual({
-      statusCode: 404,
+      statusCode: HttpStatus.NOT_FOUND,
       message: 'Cannot GET /missing',
       error: 'Not Found',
     });
@@ -168,7 +170,7 @@ describe('Hello world on BunAdapter', () => {
       .send('{"broken":');
 
     // Then
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(HttpStatus.BAD_REQUEST);
     expect(response.body.error).toBe('Bad Request');
   });
 });
@@ -178,7 +180,7 @@ describe('BunAdapter listening on a port', () => {
     // Given
     const app = await TestingApp.create(HelloController);
 
-    await app.listen(0, '127.0.0.1');
+    await app.listen(0, Loopback.host);
 
     // When
     const response = await fetch(`${await app.getUrl()}/json`);

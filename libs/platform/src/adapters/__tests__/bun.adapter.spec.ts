@@ -4,10 +4,12 @@ import {
   StreamableFile,
   VERSION_NEUTRAL,
   VersioningType,
+  HttpStatus,
 } from '@nestjs/common';
 
 import { InvalidJsonBodyError } from '../../errors/invalid-json-body.error.ts';
 import { UnsupportedFeatureError } from '../../errors/unsupported-feature.error.ts';
+import { Loopback } from '../../testing/loopback.ts';
 import { BunHttpResponse } from '../bun-http-response.ts';
 import { BunAdapter } from '../bun.adapter.ts';
 
@@ -85,13 +87,9 @@ describe('BunAdapter', () => {
       next(new TypeError('boom'));
     });
 
-    await new Promise<void>((resolve) => {
-      sut.listen(0, '127.0.0.1', () => {
-        resolve();
-      });
-    });
+    await Loopback.listen(sut.getHttpServer());
 
-    const origin = `http://127.0.0.1:${sut.getHttpServer().address()?.port}`;
+    const origin = Loopback.buildOrigin(sut.getHttpServer());
 
     // When
     const responses = await Promise.all([fetch(`${origin}/throws`), fetch(`${origin}/next-error`)]);
@@ -99,7 +97,11 @@ describe('BunAdapter', () => {
     // Then
     const bodies = await Promise.all(responses.map((response) => response.text()));
 
-    expect(responses.map((response) => response.status)).toEqual([500, 500]);
+    expect(responses.map((response) => response.status)).toEqual([
+      HttpStatus.INTERNAL_SERVER_ERROR,
+      HttpStatus.INTERNAL_SERVER_ERROR,
+    ]);
+
     expect(bodies).toEqual(['', '']);
 
     await sut.close();
@@ -135,19 +137,18 @@ describe('BunAdapter', () => {
       next(new TypeError('boom'));
     });
 
-    await new Promise<void>((resolve) => {
-      sut.listen(0, '127.0.0.1', () => {
-        resolve();
-      });
-    });
+    await Loopback.listen(sut.getHttpServer());
 
-    const origin = `http://127.0.0.1:${sut.getHttpServer().address()?.port}`;
+    const origin = Loopback.buildOrigin(sut.getHttpServer());
 
     // When
     const responses = await Promise.all([fetch(`${origin}/next`), fetch(`${origin}/next-error`)]);
 
     // Then
-    expect(responses.map((response) => response.status)).toEqual([500, 500]);
+    expect(responses.map((response) => response.status)).toEqual([
+      HttpStatus.INTERNAL_SERVER_ERROR,
+      HttpStatus.INTERNAL_SERVER_ERROR,
+    ]);
 
     await sut.close();
   });

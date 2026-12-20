@@ -1,5 +1,15 @@
 import type { INestApplication } from '@nestjs/common';
-import { All, Controller, Delete, Head, Options, Patch, Put, Res } from '@nestjs/common';
+import {
+  All,
+  Controller,
+  Delete,
+  Head,
+  HttpStatus,
+  Options,
+  Patch,
+  Put,
+  Res,
+} from '@nestjs/common';
 
 import request from 'supertest';
 
@@ -76,7 +86,7 @@ describe('HTTP methods on BunAdapter', () => {
     const response = await request(app.getHttpServer()).head('/items/probe');
 
     // Then
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(HttpStatus.OK);
     expect(response.headers['x-probe']).toBe('yes');
   });
 

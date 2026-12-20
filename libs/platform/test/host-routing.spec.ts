@@ -1,5 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
-import { Controller, Get, HostParam } from '@nestjs/common';
+import { Controller, Get, HostParam, HttpStatus } from '@nestjs/common';
 
 import request from 'supertest';
 
@@ -39,6 +39,6 @@ describe('Host-based routing on BunAdapter', () => {
     const response = await request(app.getHttpServer()).get('/whoami').set('host', 'other.org');
 
     // Then
-    expect(response.status).toBe(404);
+    expect(response.status).toBe(HttpStatus.NOT_FOUND);
   });
 });
