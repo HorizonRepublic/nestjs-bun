@@ -1,0 +1,117 @@
+import { PatchAnchorMissingError } from '../errors/patch-anchor-missing.error.ts';
+import { patchAdaptersModule, transformFile, useTargetAdapter } from '../transform.ts';
+
+// Any tag works: the transform only names it in the header
+const tag = 'v1.2.3';
+
+const upstreamAdaptersModule = `import { NodeAdapter } from '@nestjs/platform-node';
+
+export type AdapterName = 'express' | 'node';
+
+const factories = {
+  express: () => new ExpressAdapter(),
+  node: () => new NodeAdapter(),
+};
+
+export function adapters(...names: AdapterName[]): [AdapterName][] {
+  return names.map(name => [name]);
+}
+`;
+
+describe('patchAdaptersModule', () => {
+  it('builds the target adapter for the "node" cases and skips the other adapters', () => {
+    // When
+    const patched = patchAdaptersModule(upstreamAdaptersModule);
+
+    // Then
+    expect(patched).toContain("import { BunAdapter } from '@nestjs-bun/platform';");
+
+    expect(patched).toContain(
+      "export const TargetAdapter = process.env['NEST_CONFORMANCE_ADAPTER'] === 'node' ? NodeAdapter : BunAdapter;",
+    );
+
+    expect(patched).toContain('node: () => new TargetAdapter(),');
+    expect(patched).toContain("return names.filter(name => name === 'node').map(name => [name]);");
+  });
+
+  it('fails when upstream no longer has the code it patches', () => {
+    // Given
+    const changedUpstream = upstreamAdaptersModule.replace('names.map', 'names.flatMap');
+
+    // When / Then
+    expect(() => patchAdaptersModule(changedUpstream)).toThrow(PatchAnchorMissingError);
+  });
+});
+
+describe('useTargetAdapter', () => {
+  it('builds the target adapter where a spec builds a NodeAdapter', () => {
+    // Given
+    const spec = [
+      "import { NodeAdapter } from '@nestjs/platform-node';",
+      'const adapter = new NodeAdapter({ trustProxy: true });',
+    ].join('\n');
+
+    // When
+    const patched = useTargetAdapter(spec, 'integration/http-adapters/e2e/request-options.spec.ts');
+
+    // Then
+    expect(patched).toContain("import { TargetAdapter } from '../src/adapters.js';");
+    expect(patched).toContain('const adapter = new TargetAdapter({ trustProxy: true });');
+  });
+
+  it('imports the target adapter relative to a module next to the adapters module', () => {
+    // Given
+    const module = "import { NodeAdapter } from '@nestjs/platform-node';\nnew NodeAdapter();";
+
+    // When
+    const patched = useTargetAdapter(module, 'integration/http-adapters/src/adapters-helper.ts');
+
+    // Then
+    expect(patched).toContain("import { TargetAdapter } from './adapters.js';");
+  });
+
+  it('leaves a file that builds no NodeAdapter unchanged', () => {
+    // Given
+    const spec = "import { adapters } from '../src/adapters.js';";
+
+    // When / Then
+    expect(useTargetAdapter(spec, 'integration/http-adapters/e2e/responses.spec.ts')).toBe(spec);
+  });
+});
+
+describe('transformFile', () => {
+  it('heads TypeScript files with their upstream source and license', () => {
+    // When
+    const copied = transformFile(
+      { path: 'integration/http-adapters/e2e/responses.spec.ts', content: 'export {};\n' },
+      tag,
+    );
+
+    // Then
+    expect(copied).toBe(
+      '// Copied from nestjs/nest v1.2.3, integration/http-adapters/e2e/responses.spec.ts. MIT License, see LICENSE.\nexport {};\n',
+    );
+  });
+
+  it('copies other files as they are', () => {
+    // Given
+    const template = {
+      path: 'integration/http-adapters/src/views/templates/index.tpl',
+      content: '<p>{{name}}</p>',
+    };
+
+    // When / Then
+    expect(transformFile(template, tag)).toBe('<p>{{name}}</p>');
+  });
+
+  it('patches the adapters module', () => {
+    // When
+    const copied = transformFile(
+      { path: 'integration/http-adapters/src/adapters.ts', content: upstreamAdaptersModule },
+      tag,
+    );
+
+    // Then
+    expect(copied).toContain('node: () => new TargetAdapter(),');
+  });
+});

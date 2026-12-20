@@ -1,0 +1,18 @@
+/** A file of the upstream NestJS repository at the synced tag. */
+export interface UpstreamFile {
+  path: string;
+  content: string;
+}
+
+/** Where the synced copy goes and which upstream folders it takes. */
+export interface SyncPlan {
+  tag: string;
+  folders: string[];
+  outputDirectory: string;
+}
+
+/** Upstream path and SHA-256 of every copied file, so updates show up as a diff. */
+export interface SyncManifest {
+  tag: string;
+  files: Record<string, string>;
+}
