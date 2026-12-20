@@ -1,3 +1,4 @@
+import { ServerAlreadyListeningError } from '../../errors/server-already-listening.error.ts';
 import type { BunServeHandlers } from '../../types/http-server.ts';
 import { BunHttpServer } from '../bun-http-server.ts';
 
@@ -84,6 +85,24 @@ describe('BunHttpServer', () => {
 
   it('calls back at once when closed without listening', async () => {
     await expect(close(new BunHttpServer(handlers))).resolves.toBeUndefined();
+  });
+
+  it('emits "error" when asked to listen again and keeps serving', async () => {
+    // Given
+    const sut = new BunHttpServer(handlers);
+
+    await listen(sut, 0);
+
+    const port = sut.address()?.port;
+
+    // When
+    const failure = listen(sut, 0);
+
+    // Then
+    await expect(failure).rejects.toThrow(ServerAlreadyListeningError);
+    expect(sut.address()?.port).toBe(port);
+
+    await close(sut);
   });
 
   it('emits "error" when the port is taken', async () => {

@@ -80,7 +80,7 @@ export class BunHttpResponse {
     return headers === null ? { status: this.statusCode } : { status: this.statusCode, headers };
   }
 
-  // Only the first response counts, as on Node, where headers cannot be sent twice.
+  // Only the first response counts, as headers cannot be sent twice on Node
   private finish(response: Response): void {
     if (this.result !== null) return;
 

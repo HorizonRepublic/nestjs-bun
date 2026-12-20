@@ -32,8 +32,10 @@ export class BunHttpRequest {
   public get url(): string {
     if (this.cachedUrl === undefined) {
       const absolute = this.webRequest.url;
+      const hostStart = absolute.indexOf('//') + 2;
+      const pathStart = absolute.indexOf('/', hostStart);
 
-      this.cachedUrl = absolute.slice(absolute.indexOf('/', absolute.indexOf('//') + 2));
+      this.cachedUrl = absolute.slice(pathStart);
     }
 
     return this.cachedUrl;
@@ -68,9 +70,9 @@ export class BunHttpRequest {
 
     if (host === null) return undefined;
 
-    const portStart = host.startsWith('[')
-      ? host.indexOf(':', host.indexOf(']'))
-      : host.indexOf(':');
+    // An IPv6 host has colons inside its brackets; the port colon follows them
+    const portSearchStart = host.startsWith('[') ? host.indexOf(']') : 0;
+    const portStart = host.indexOf(':', portSearchStart);
 
     return portStart === -1 ? host : host.slice(0, portStart);
   }

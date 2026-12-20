@@ -31,7 +31,7 @@ const allMethods: readonly NativeMethod[] = [
   'OPTIONS',
 ];
 
-// Static segments and whole-segment `:name` parameters: the forms Bun.serve matches like Nest does.
+// Static segments and `:name` segments: what Bun.serve matches the way Nest does
 const nativePath = /^\/$|^(?:\/(?::[A-Za-z_]\w*|[^/:*?{}()+]+))+$/;
 
 /**
@@ -124,7 +124,9 @@ export class BunAdapter extends AbstractHttpAdapter<
     this.notFoundHandler = handler;
   }
 
-  public override registerParserMiddleware(): void {
+  public override registerParserMiddleware(_prefix?: string, rawBody?: boolean): void {
+    if (rawBody === true) throw new UnsupportedFeatureError('rawBody');
+
     this.parsesJsonBodies = true;
   }
 
@@ -246,7 +248,14 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     const routeMethods = this.routes.get(path) ?? {};
 
-    for (const method of methods) routeMethods[method] = routeHandler;
+    for (const method of methods) {
+      // Host and version filters chain several handlers on one route through next()
+      if (routeMethods[method] !== undefined) {
+        throw new UnsupportedFeatureError(`Several handlers for "${method} ${path}"`);
+      }
+
+      routeMethods[method] = routeHandler;
+    }
 
     this.routes.set(path, routeMethods);
   }
@@ -293,7 +302,7 @@ export class BunAdapter extends AbstractHttpAdapter<
       }
 
       await handler(request, response, (error) => {
-        this.continueAfter(error, request, response);
+        void this.continueAfter(error, request, response);
       });
     } catch (error) {
       await this.handleError(error, request, response);
@@ -302,14 +311,23 @@ export class BunAdapter extends AbstractHttpAdapter<
     return response.takeResult();
   }
 
-  private continueAfter(error: unknown, request: BunHttpRequest, response: BunHttpResponse): void {
-    if (error !== undefined) {
-      void this.handleError(error, request, response);
-
-      return;
+  private async continueAfter(
+    error: unknown,
+    request: BunHttpRequest,
+    response: BunHttpResponse,
+  ): Promise<void> {
+    try {
+      await (error === undefined
+        ? this.handleNotFound(request, response)
+        : this.handleError(error, request, response));
+    } catch {
+      // A failing continuation would otherwise leave the request without a response
+      sendServerError(response);
     }
+  }
 
-    void this.notFoundHandler?.(request, response, () => {
+  private async handleNotFound(request: BunHttpRequest, response: BunHttpResponse): Promise<void> {
+    await this.notFoundHandler?.(request, response, () => {
       response.sendEmpty();
     });
   }
@@ -320,8 +338,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     response: BunHttpResponse,
   ): Promise<void> {
     if (this.errorHandler === null) {
-      response.statusCode = 500;
-      response.sendEmpty();
+      sendServerError(response);
 
       return;
     }
@@ -331,6 +348,11 @@ export class BunAdapter extends AbstractHttpAdapter<
     });
   }
 }
+
+const sendServerError = (response: BunHttpResponse): void => {
+  response.statusCode = 500;
+  response.sendEmpty();
+};
 
 const isScalarBody = (body: unknown): body is string | number | boolean | bigint =>
   typeof body === 'string' ||

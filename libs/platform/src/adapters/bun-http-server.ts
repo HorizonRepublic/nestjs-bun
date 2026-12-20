@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 
+import { ServerAlreadyListeningError } from '../errors/server-already-listening.error.ts';
 import type {
   BunHttpServerAddress,
   BunServeHandlers,
@@ -27,13 +28,19 @@ export class BunHttpServer extends EventEmitter {
     hostnameOrCallback?: string | ListenCallback,
     callback?: ListenCallback,
   ): this {
+    if (this.server !== null) {
+      queueMicrotask(() => this.emit('error', new ServerAlreadyListeningError()));
+
+      return this;
+    }
+
     const hostname = typeof hostnameOrCallback === 'string' ? hostnameOrCallback : undefined;
     const onListening = typeof hostnameOrCallback === 'function' ? hostnameOrCallback : callback;
 
     try {
       this.server = this.serve(Number(port), hostname);
     } catch (error) {
-      // net.Server reports bind errors as an async 'error' event; NestApplication.listen() waits for it
+      // net.Server reports bind errors asynchronously; Nest's listen() waits for that
       queueMicrotask(() => this.emit('error', error));
 
       return this;
@@ -86,7 +93,7 @@ export class BunHttpServer extends EventEmitter {
       routes: handlers.buildRoutes(),
       fetch: (request, server) => handlers.fetch(request, server),
 
-      // Last resort for errors outside Nest's exception layer: no stack trace leaves the server
+      // Errors outside Nest's exception layer: no stack trace leaves the server
       error: () => new Response(null, { status: 500 }),
     });
   }

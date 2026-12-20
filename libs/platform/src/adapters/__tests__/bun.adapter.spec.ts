@@ -105,6 +105,53 @@ describe('BunAdapter', () => {
     await sut.close();
   });
 
+  it('fails fast on several handlers for one route, which host and version filters need', () => {
+    // Given
+    sut.get('/whoami', noop);
+
+    // When / Then
+    expect(() => {
+      sut.get('/whoami', noop);
+    }).toThrow(new UnsupportedFeatureError('Several handlers for "GET /whoami"'));
+  });
+
+  it('fails fast on rawBody, which it does not keep yet', () => {
+    expect(() => {
+      sut.registerParserMiddleware(undefined, true);
+    }).toThrow(new UnsupportedFeatureError('rawBody'));
+  });
+
+  it('answers 500 when the handler that next() continues with fails', async () => {
+    // Given
+    sut.initHttpServer({});
+    sut.setErrorHandler(() => Promise.reject(new TypeError('error handler failed')));
+    sut.setNotFoundHandler(() => Promise.reject(new TypeError('not-found handler failed')));
+
+    sut.get('/next', (_request, _response, next) => {
+      next();
+    });
+
+    sut.get('/next-error', (_request, _response, next) => {
+      next(new TypeError('boom'));
+    });
+
+    await new Promise<void>((resolve) => {
+      sut.listen(0, '127.0.0.1', () => {
+        resolve();
+      });
+    });
+
+    const origin = `http://127.0.0.1:${sut.getHttpServer().address()?.port}`;
+
+    // When
+    const responses = await Promise.all([fetch(`${origin}/next`), fetch(`${origin}/next-error`)]);
+
+    // Then
+    expect(responses.map((response) => response.status)).toEqual([500, 500]);
+
+    await sut.close();
+  });
+
   it('accepts static paths and whole-segment parameters', () => {
     expect(() => {
       sut.get('/', noop);
