@@ -1,9 +1,11 @@
-// The ceiling: the same routes on Bun.serve without Nest
-const port = Number(process.argv[2] ?? 4000);
+import { readListenAddress } from './listen-address.ts';
+
+// The ceiling: the same routes on Bun.serve without Nest; arguments: <host> <port>
+const address = readListenAddress(process.argv);
 
 Bun.serve({
-  port,
-  hostname: '127.0.0.1',
+  port: address.port,
+  hostname: address.host,
   development: false,
   routes: {
     '/': { GET: () => new Response('ok') },

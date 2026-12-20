@@ -42,7 +42,7 @@ const measureTarget = async (
   generateLoad: LoadGenerator,
 ): Promise<Map<string, BenchSample>> => {
   // Anything already on the port would be measured in place of the target
-  if (await isAnswering(config.port)) throw new PortInUseError(config.port);
+  if (await isAnswering(config)) throw new PortInUseError(config.port);
 
   const server = Bun.spawn(target.command, {
     cwd: config.workingDirectory,
@@ -53,7 +53,7 @@ const measureTarget = async (
   const results = new Map<string, BenchSample>();
 
   try {
-    await waitUntilListening(target.name, config.port, server);
+    await waitUntilListening(target.name, config, server);
 
     for (const route of config.routes) {
       const sample = await measureRoute(config, route, server.pid, generateLoad);
@@ -67,30 +67,34 @@ const measureTarget = async (
   return results;
 };
 
-const isAnswering = (port: number): Promise<boolean> =>
-  fetch(`http://127.0.0.1:${port}/`).then(
+const isAnswering = (config: BenchConfig): Promise<boolean> =>
+  fetch(`http://${config.host}:${config.port}/`).then(
     () => true,
     () => false,
   );
 
 const waitUntilListening = async (
   target: string,
-  port: number,
+  config: BenchConfig,
   server: Subprocess,
 ): Promise<void> => {
   const deadline = Date.now() + startupTimeoutMs;
 
   while (Date.now() < deadline) {
     if (server.exitCode !== null) {
-      throw new ServerNotListeningError(target, port, `it exited with code ${server.exitCode}`);
+      throw new ServerNotListeningError(
+        target,
+        config.port,
+        `it exited with code ${server.exitCode}`,
+      );
     }
 
-    if (await isAnswering(port)) return;
+    if (await isAnswering(config)) return;
 
     await Bun.sleep(50);
   }
 
-  throw new ServerNotListeningError(target, port, `no answer within ${startupTimeoutMs} ms`);
+  throw new ServerNotListeningError(target, config.port, `no answer within ${startupTimeoutMs} ms`);
 };
 
 const measureRoute = async (
@@ -100,7 +104,7 @@ const measureRoute = async (
   generateLoad: LoadGenerator,
 ): Promise<BenchSample> => {
   const wrkOptions = {
-    url: `http://127.0.0.1:${config.port}${route.path}`,
+    url: `http://${config.host}:${config.port}${route.path}`,
     threads: config.threads,
     connections: config.connections,
     script: route.script,
