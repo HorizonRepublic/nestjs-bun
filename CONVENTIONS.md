@@ -45,6 +45,8 @@ DRY is about knowledge, not similar-looking lines: every fact, rule and decision
 - **Do** extract on the second occurrence of the same knowledge: a constant, a message, a type, a validation rule, a piece of protocol logic.
 - **Do** keep a single source of truth and derive the rest: types from `as const` objects, option defaults from one object, error messages from the error class.
 - **Do** put shared code in the lowest module that all its users already depend on; never copy it into a sibling.
+- **Never** hardcode a value that something else owns. A dependency version or release tag is read from the installed package (`package.json`); a port, host, path or URL lives in one named constant or config and is passed to whatever needs it. No literal copies, no repeated defaults.
+  Why: Renovate and people update the owner; a copy goes stale without anyone noticing. Test fixtures are the only exception.
 - **Avoid** merging code that only looks alike but changes for different reasons.
   Why: a shared abstraction over unrelated knowledge couples modules that should evolve apart.
 
