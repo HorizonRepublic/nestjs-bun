@@ -23,6 +23,9 @@ jobs:
     name: Check
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # Codecov upload without a stored token
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -45,3 +48,10 @@ jobs:
             nx-${{ runner.os }}-main-
 
       - run: bun run verify
+
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          directory: coverage
+          plugins: noop # skip gcov, xcode and coverage.py lookups
+          use_oidc: ${{ !github.event.pull_request.head.repo.fork }} # forks get no OIDC token
+          fail_ci_if_error: false
