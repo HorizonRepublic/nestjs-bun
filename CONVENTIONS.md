@@ -31,6 +31,9 @@ Code should read like a description of what it does.
 - **Do** type values that users write in options by hand as a named union of string literals: `type Compression = 'gzip' | 'none'`.
   Why: readable in configs, JSON and logs; option parsing is not a hot path. Map the string to an internal numeric value once, at startup.
 
+- **Do** derive types that describe Bun's values from Bun's own declarations (`Bun.SocketAddress`, `Pick<Bun.Server<undefined>, 'requestIP'>`, `ReturnType<Headers['toJSON']>`) instead of declaring look-alikes.
+  Why: when Bun changes a type, the type check fails at once instead of our copy drifting silently.
+
 - **Avoid** `satisfies`; use an explicit type annotation. Use `satisfies` only when no annotation can express the type.
 
 ## Design

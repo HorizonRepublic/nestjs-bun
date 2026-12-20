@@ -1,0 +1,194 @@
+import {
+  BadRequestException,
+  RequestMethod,
+  StreamableFile,
+  VERSION_NEUTRAL,
+  VersioningType,
+} from '@nestjs/common';
+
+import { InvalidJsonBodyError } from '../../errors/invalid-json-body.error.ts';
+import { UnsupportedFeatureError } from '../../errors/unsupported-feature.error.ts';
+import { BunHttpResponse } from '../bun-http-response.ts';
+import { BunAdapter } from '../bun.adapter.ts';
+
+const noop = (): void => {};
+
+describe('BunAdapter', () => {
+  let sut: BunAdapter;
+
+  beforeEach(() => {
+    sut = new BunAdapter();
+  });
+
+  it('identifies its platform as "bun"', () => {
+    expect(sut.getType()).toBe('bun');
+  });
+
+  it('matches routes by specificity, not by registration order', () => {
+    expect(sut.isRouteOrderSensitive()).toBe(false);
+  });
+
+  it('maps an invalid JSON body to BadRequestException', () => {
+    // Given
+    const error = new InvalidJsonBodyError(new SyntaxError('Unexpected end of JSON input'));
+
+    // When
+    const mapped = sut.mapException(error);
+
+    // Then
+    expect(mapped).toBeInstanceOf(BadRequestException);
+    expect(mapped).toHaveProperty('cause', error);
+  });
+
+  it('leaves other errors to the exception filters unchanged', () => {
+    // Given
+    const error = new SyntaxError('thrown by a handler');
+
+    // When / Then
+    expect(sut.mapException(error)).toBe(error);
+  });
+
+  it('ends a response with a message as plain text', async () => {
+    // Given
+    const response = new BunHttpResponse();
+
+    // When
+    sut.end(response, 'bye');
+
+    // Then
+    const result = await response.takeResult();
+
+    expect(await result.text()).toBe('bye');
+  });
+
+  it('reads, sets and appends response headers', () => {
+    // Given
+    const response = new BunHttpResponse();
+
+    // When
+    sut.setHeader(response, 'x-one', '1');
+    sut.appendHeader(response, 'x-one', '2');
+
+    // Then
+    expect(sut.getHeader(response, 'x-one')).toBe('1, 2');
+  });
+
+  it('answers 500 without a body when a handler fails before Nest installs its error handler', async () => {
+    // Given
+    sut.initHttpServer({});
+
+    sut.get('/throws', () => {
+      throw new TypeError('boom');
+    });
+
+    sut.get('/next-error', (_request, _response, next) => {
+      next(new TypeError('boom'));
+    });
+
+    await new Promise<void>((resolve) => {
+      sut.listen(0, '127.0.0.1', () => {
+        resolve();
+      });
+    });
+
+    const origin = `http://127.0.0.1:${sut.getHttpServer().address()?.port}`;
+
+    // When
+    const responses = await Promise.all([fetch(`${origin}/throws`), fetch(`${origin}/next-error`)]);
+
+    // Then
+    const bodies = await Promise.all(responses.map((response) => response.text()));
+
+    expect(responses.map((response) => response.status)).toEqual([500, 500]);
+    expect(bodies).toEqual(['', '']);
+
+    await sut.close();
+  });
+
+  it('accepts static paths and whole-segment parameters', () => {
+    expect(() => {
+      sut.get('/', noop);
+      sut.get('/users/:id/posts/:postId', noop);
+      sut.post('/v1/users', noop);
+    }).not.toThrow();
+  });
+
+  it.each(['/files/*path', '/files/{*path}', '/users{/:id}', '/:file{.:ext}', '/report.:lang'])(
+    'rejects the path %s, which Bun.serve cannot route natively yet',
+    (path) => {
+      expect(() => {
+        sut.get(path, noop);
+      }).toThrow(new UnsupportedFeatureError(`Route path "${path}"`));
+    },
+  );
+
+  it.each([
+    [
+      'app.use()',
+      (adapter: BunAdapter): void => {
+        adapter.use();
+      },
+    ],
+    [
+      'middleware',
+      (adapter: BunAdapter): void => {
+        adapter.createMiddlewareFactory(RequestMethod.GET);
+      },
+    ],
+    [
+      'security hooks',
+      (adapter: BunAdapter): void => {
+        adapter.registerSecurityHook(() => undefined);
+      },
+    ],
+    [
+      'CORS',
+      (adapter: BunAdapter): void => {
+        adapter.enableCors();
+      },
+    ],
+    [
+      'static assets',
+      (adapter: BunAdapter): void => {
+        adapter.useStaticAssets();
+      },
+    ],
+    [
+      'view engines',
+      (adapter: BunAdapter): void => {
+        adapter.setViewEngine();
+      },
+    ],
+    [
+      'rendering',
+      (adapter: BunAdapter): void => {
+        adapter.render();
+      },
+    ],
+    [
+      'version filters',
+      (adapter: BunAdapter): void => {
+        adapter.applyVersionFilter(noop, VERSION_NEUTRAL, {
+          type: VersioningType.HEADER,
+          header: 'x-version',
+        });
+      },
+    ],
+    [
+      'httpsOptions',
+      (adapter: BunAdapter): void => {
+        adapter.initHttpServer({ httpsOptions: {} });
+      },
+    ],
+    [
+      'StreamableFile replies',
+      (adapter: BunAdapter): void => {
+        adapter.reply(new BunHttpResponse(), new StreamableFile(new Uint8Array()));
+      },
+    ],
+  ])('fails fast on %s, which it does not support yet', (_feature, act) => {
+    expect(() => {
+      act(sut);
+    }).toThrow(UnsupportedFeatureError);
+  });
+});
