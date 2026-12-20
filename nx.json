@@ -20,7 +20,8 @@
     },
     "test": {
       "inputs": ["default", "^production"],
-      "cache": true
+      "cache": true,
+      "outputs": ["{workspaceRoot}/coverage/{projectRoot}"]
     },
     "typecheck": {
       "dependsOn": ["^typecheck"],

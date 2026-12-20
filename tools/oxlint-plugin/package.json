@@ -9,7 +9,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "test": "bun test --config=../../bunfig.toml"
+    "test": "bun test --config=../../bunfig.toml --coverage-dir=../../coverage/tools/oxlint-plugin"
   },
   "devDependencies": {
     "@oxlint/plugins": "^1.98.0",
