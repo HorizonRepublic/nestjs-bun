@@ -6,6 +6,9 @@
       "bun": {
         "entry": ["**/*.spec.ts"]
       }
+    },
+    "apps/platform-bench": {
+      "entry": ["src/bench.ts", "src/main.ts", "src/raw.ts"]
     }
   }
 }
