@@ -12,10 +12,10 @@ import { MicroBenchRunner } from './runner.ts';
 const folder = resolve(process.argv[2] ?? '.');
 const jsonPath = CliOptions.read(process.argv, '--json', 'results/head.json');
 const filter = CliOptions.read(process.argv, '--filter', 'router');
-const budget = CliOptions.read(process.argv, '--budget', '100');
+const budget = CliOptions.readPositiveNumber(process.argv, '--budget', '100');
 
 // Bench files read it at start, both under the JIT and as AOT executables
-if (budget !== undefined) process.env[MicroBench.budgetVariable] = budget;
+if (budget !== undefined) process.env[MicroBench.budgetVariable] = String(budget);
 
 const pattern = new Glob('*.bench.ts');
 

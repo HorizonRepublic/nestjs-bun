@@ -28,6 +28,13 @@ export abstract class MicroBench {
     MicroBench.benchmarks.push({ name, fn });
   }
 
+  /** Measuring time per benchmark: what the runner set, or the default. */
+  public static readBudgetMs(): number {
+    const budget = Number(process.env[MicroBench.budgetVariable]);
+
+    return budget > 0 ? budget : MicroBench.defaultBudgetMs;
+  }
+
   /** Warms and measures every added benchmark, then prints the JSON report; call it last. */
   public static async emit(): Promise<void> {
     MicroBench.warm();
@@ -59,11 +66,5 @@ export abstract class MicroBench {
     for (const { fn } of MicroBench.benchmarks) {
       for (let call = 0; call < MicroBench.warmupCalls; call++) fn();
     }
-  }
-
-  private static readBudgetMs(): number {
-    const budget = Number(process.env[MicroBench.budgetVariable]);
-
-    return budget > 0 ? budget : MicroBench.defaultBudgetMs;
   }
 }

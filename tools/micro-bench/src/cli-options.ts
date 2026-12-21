@@ -1,3 +1,4 @@
+import { InvalidOptionValueError } from './errors/invalid-option-value.error.ts';
 import { MissingOptionValueError } from './errors/missing-option-value.error.ts';
 
 /** Reads "--name value" options of the bench commands. */
@@ -18,5 +19,22 @@ export abstract class CliOptions {
     }
 
     return value;
+  }
+
+  /** Like read(), for a number above zero; anything else throws. */
+  public static readPositiveNumber(
+    argv: readonly string[],
+    flag: string,
+    example: string,
+  ): number | undefined {
+    const value = CliOptions.read(argv, flag, example);
+
+    if (value === undefined) return undefined;
+
+    const number = Number(value);
+
+    if (!(number > 0)) throw new InvalidOptionValueError(flag, value, example);
+
+    return number;
   }
 }
