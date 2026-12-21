@@ -48,16 +48,19 @@ export class BunHttpRequest {
 
   /** Path and query string, without the origin. */
   public get url(): string {
-    if (this.cachedUrl === undefined) {
-      const absolute = this.webRequest.url;
-      const separator = BunHttpRequest.authorityStart;
-      const hostStart = absolute.indexOf(separator) + separator.length;
-      const pathStart = absolute.indexOf(BunHttpRequest.pathStart, hostStart);
-
-      this.cachedUrl = absolute.slice(pathStart);
-    }
+    this.cachedUrl ??= BunHttpRequest.readTarget(this.webRequest.url);
 
     return this.cachedUrl;
+  }
+
+  /** Path and query of a request URL; without a usable Host, Bun gives them alone. */
+  public static readTarget(url: string): string {
+    if (url.startsWith(BunHttpRequest.pathStart)) return url;
+
+    const separator = BunHttpRequest.authorityStart;
+    const hostStart = url.indexOf(separator) + separator.length;
+
+    return url.slice(url.indexOf(BunHttpRequest.pathStart, hostStart));
   }
 
   public get originalUrl(): string {

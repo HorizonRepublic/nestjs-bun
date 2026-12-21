@@ -1,8 +1,10 @@
 import { MicroBench } from '@repo/micro-bench';
 import FindMyWay from 'find-my-way';
 
+import { RouteLadder } from '../src/router/route-ladder.ts';
 import { RoutePath } from '../src/router/route-path.ts';
 import { RouteTable } from '../src/router/route-table.ts';
+import type { LadderRung } from '../src/types/router.ts';
 
 // A small API plus a generated large one
 const table = new RouteTable();
@@ -136,6 +138,50 @@ MicroBench.add('trailing slash /users/:id/', () => {
 
 MicroBench.add('find-my-way: trailing slash /users/:id/', () => {
   MicroBench.keep(findMyWay.find('GET', trailingSlash()));
+});
+
+// The check every request runs before the table: the rung's raw segments against the URL
+const twoSegments: LadderRung = { path: '/:p1/:p2', names: ['p1', 'p2'], endsWithSlash: false };
+
+const sixSegments: LadderRung = {
+  path: '/:p1/:p2/:p3/:p4/:p5/:p6',
+  names: ['p1', 'p2', 'p3', 'p4', 'p5', 'p6'],
+  endsWithSlash: false,
+};
+
+const userParams = ids.map((id) => ({ p1: 'users', p2: id }));
+
+const commentParams = ids.map((id, index) => ({
+  p1: 'users',
+  p2: id,
+  p3: 'posts',
+  p4: String(index),
+  p5: 'comments',
+  p6: id,
+}));
+
+// Own inputs, so the table rows keep their call sites to themselves
+const userPath = buildInputs((id) => `/users/${id}`);
+const commentPath = buildInputs((id, index) => `/users/${id}/posts/${index}/comments/${id}`);
+const escaped = buildInputs((id) => `/users/%7B${id}%7D`);
+const escapedParams = ids.map((id) => ({ p1: 'users', p2: `{${id}}` }));
+
+MicroBench.add('ladder check: /users/:id', () => {
+  const path = userPath();
+
+  MicroBench.keep(RouteLadder.wasNormalized(path, twoSegments, userParams[round] ?? {}));
+});
+
+MicroBench.add('ladder check: six segments', () => {
+  const path = commentPath();
+
+  MicroBench.keep(RouteLadder.wasNormalized(path, sixSegments, commentParams[round] ?? {}));
+});
+
+MicroBench.add('ladder check: escaped segment', () => {
+  const path = escaped();
+
+  MicroBench.keep(RouteLadder.wasNormalized(path, twoSegments, escapedParams[round] ?? {}));
 });
 
 await MicroBench.emit();

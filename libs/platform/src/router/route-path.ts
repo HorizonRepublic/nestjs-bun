@@ -8,10 +8,6 @@ export abstract class RoutePath {
   private static readonly maxExpandedGroups = 6;
   private static readonly anyParamName = '_';
 
-  // What Bun.serve reads as a parameter name, and segment text it matches literally
-  private static readonly nativeParamName = /^[A-Za-z_]\w*$/;
-  private static readonly nativeSegmentText = /^[^:*?{}()+%]+$/;
-
   /** Whether expand() may take the path apart; platform-node stops expanding past this many groups. */
   public static canExpand(path: string): boolean {
     return RoutePath.countGroups(parse(path).tokens) <= RoutePath.maxExpandedGroups;
@@ -32,20 +28,6 @@ export abstract class RoutePath {
     return [...byShape.values()];
   }
 
-  /** Whether Bun.serve matches an expanded path as Nest does: literal and whole-segment parameter segments only. */
-  public static isNative(path: TokenData): boolean {
-    // The part before the first "/" is empty: expand() adds the leading slash
-    const [, ...segments] = RoutePath.splitSegments(path.tokens);
-    const isRoot = segments.length === 1 && segments[0]?.length === 0;
-
-    return isRoot || segments.every((segment) => RoutePath.isNativeSegment(segment));
-  }
-
-  /** The pattern Bun.serve takes for a native path, such as "/users/:id". */
-  public static toNative(path: TokenData): string {
-    return stringify(path);
-  }
-
   /** Segments of an expanded path after its leading "/"; "/" gives one empty one. */
   public static toSegments(path: TokenData): Token[][] {
     // The part before the first "/" is empty: expand() adds the leading slash
@@ -59,6 +41,16 @@ export abstract class RoutePath {
     const segments = RoutePath.toSegments(path);
 
     return segments.length > 1 && segments.at(-1)?.length === 0;
+  }
+
+  /** Whether a request can reach an expanded path: no empty segment and at most maxSegments. */
+  public static isReachable(path: TokenData, maxSegments: number): boolean {
+    const segments = RoutePath.toSegments(RoutePath.trimSlash(path));
+    const isRoot = segments.length <= 1;
+
+    return (
+      isRoot || (segments.length <= maxSegments && segments.every((segment) => segment.length > 0))
+    );
   }
 
   /** An expanded path without its final "/": "/admin/" gives "/admin". */
@@ -157,15 +149,5 @@ export abstract class RoutePath {
     } else {
       segment.push({ type: 'text', value });
     }
-  }
-
-  private static isNativeSegment(segment: Token[]): boolean {
-    const [token, ...others] = segment;
-
-    if (token === undefined || others.length > 0) return false;
-
-    if (token.type === 'text') return RoutePath.nativeSegmentText.test(token.value);
-
-    return token.type === 'param' && RoutePath.nativeParamName.test(token.name);
   }
 }
