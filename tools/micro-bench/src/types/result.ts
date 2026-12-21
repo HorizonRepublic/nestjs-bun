@@ -24,3 +24,9 @@ export type MedianByName = Map<string, number>;
 
 /** Runs one bench file in both modes; the real one spawns processes, tests pass a fake. */
 export type BenchFileRunner = (file: string) => Promise<{ jit: string; aot: string }>;
+
+/** One benchmark of a bench file: its name and the function measured. */
+export interface Benchmark {
+  name: string;
+  fn(this: void): unknown;
+}
