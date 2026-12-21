@@ -69,7 +69,7 @@ export abstract class QueryCorpus {
       `${longKey}=${pair}${noSeparator}`,
     ]);
 
-    return [...perPair, ...QueryCorpus.buildThresholds()];
+    return [...perPair, ...QueryCorpus.buildThresholds(), ...QueryCorpus.buildMixedValues()];
   }
 
   // Lengths around 128 with a first pair around 16 characters, on both sides of each threshold
@@ -82,5 +82,29 @@ export abstract class QueryCorpus {
         return (first + rest).slice(0, length);
       }),
     );
+  }
+
+  // Values with both "+" and "%XX" decode in one pass, up to 2048 characters
+  private static buildMixedValues(): string[] {
+    const mixed = [
+      'caf%C3%A9+x',
+      '%F0%9F%98%80+%41',
+      '%EF%BB%BF+a',
+      '%C3%28+a',
+      '%ed%a0%80+',
+      '%C0%80+a',
+      '+%E0%A4%A',
+      '%2+a',
+      '\u00e9+%41',
+      '\uD800+%41',
+      '%00+%7F+%80',
+    ];
+
+    const boundary = [2046, 2047, 2048, 2049].flatMap((length) => [
+      `q=${'a+%41'.repeat(length).slice(0, length)}`,
+      `q=${'%C3%A9+'.repeat(length).slice(0, length)}`,
+    ]);
+
+    return [...mixed.map((value) => `q=${value}&b=${value}`), ...boundary];
   }
 }

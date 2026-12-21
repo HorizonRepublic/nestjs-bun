@@ -38,7 +38,11 @@ export abstract class QueryString {
   private static readonly longInput = 128;
   private static readonly longPair = 16;
 
-  private static readonly plusPattern = /\+/g;
+  // Throws where decodeURIComponent throws; keeps a leading BOM as decodeURIComponent does
+  private static readonly fatalDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
+  // Scratch space for decodeBytes, shared by all calls; longer values decode natively
+  private static readonly bytes = new Uint8Array(2048);
 
   /** req.query of a request: a plain {} without a query, as NodeAdapter gives, else parse(). */
   public static parseRequestQuery(query: string): Record<string, unknown> {
@@ -177,16 +181,61 @@ export abstract class QueryString {
     else existing.push(value);
   }
 
-  // Native decodeURIComponent is faster on JavaScriptCore than a JavaScript UTF-8 decoder
+  // One pass to bytes for "+" and "%XX": replace(/\+/g) costs ~10 ns per "+" on JavaScriptCore
   private static decode(text: string, hasPercent: boolean, hasPlus: boolean): string {
-    const spaced = hasPlus ? text.replace(QueryString.plusPattern, ' ') : text;
+    if (!hasPlus) return QueryString.decodePercent(text);
+    if (!hasPercent) return text.replaceAll('+', ' ');
 
-    if (!hasPercent) return spaced;
+    return QueryString.decodeBytes(text) ?? QueryString.decodePercent(text.replaceAll('+', ' '));
+  }
+
+  // Native decodeURIComponent is faster on JavaScriptCore than a JavaScript UTF-8 decoder
+  private static decodePercent(text: string): string {
+    try {
+      return decodeURIComponent(text);
+    } catch {
+      return text;
+    }
+  }
+
+  // decodeURIComponent after "+" to space, in one pass; undefined for long or non-ASCII text
+  private static decodeBytes(text: string): string | undefined {
+    const length = text.length;
+    const bytes = QueryString.bytes;
+
+    if (length > bytes.length) return undefined;
+
+    let size = 0;
+
+    for (let index = 0; index < length; index++) {
+      const code = text.charCodeAt(index);
+
+      if (code === 37) {
+        const high = index + 2 < length ? QueryString.hexValue(text.charCodeAt(index + 1)) : -1;
+        const low = high === -1 ? -1 : QueryString.hexValue(text.charCodeAt(index + 2));
+
+        // A broken escape makes decodeURIComponent throw: the text stays, "+" as spaces
+        if (low === -1) return text.replaceAll('+', ' ');
+
+        bytes[size++] = (high << 4) | low;
+        index += 2;
+      } else if (code === 43) bytes[size++] = 32;
+      else if (code < 128) bytes[size++] = code;
+      else return undefined;
+    }
 
     try {
-      return decodeURIComponent(spaced);
+      return QueryString.fatalDecoder.decode(bytes.subarray(0, size));
     } catch {
-      return spaced;
+      return text.replaceAll('+', ' ');
     }
+  }
+
+  private static hexValue(code: number): number {
+    if (code >= 48 && code <= 57) return code - 48;
+
+    const lower = code | 32;
+
+    return lower >= 97 && lower <= 102 ? lower - 87 : -1;
   }
 }
