@@ -12,8 +12,6 @@ export class RouteNode {
   private static readonly mixShift = 15;
   private static readonly emptySlot = 0;
 
-  // A chain of one node is no shorter than the usual step
-  private static readonly minChain = 2;
   private static readonly slash = 47;
   private static readonly separator = '/';
 
@@ -28,6 +26,9 @@ export class RouteNode {
 
   /** Something besides static children matches here, so a static match keeps a way back. */
   public dynamic = false;
+
+  /** Whether a segment can lead further down; a node with a wildcard alone needs no scan. */
+  public canDescend = false;
 
   /** Keys of the run of single static children below, joined by "/" to compare them at once. */
   public chainText = '';
@@ -82,10 +83,9 @@ export class RouteNode {
   public linkChain(): void {
     const texts: string[] = [];
     const end = RouteNode.followRun(this, texts);
-    const isChain = texts.length >= RouteNode.minChain;
 
-    this.chainText = isChain ? texts.join(RouteNode.separator) : '';
-    this.chainEnd = isChain ? end : null;
+    this.chainText = texts.join(RouteNode.separator);
+    this.chainEnd = texts.length > 0 ? end : null;
   }
 
   // Collects the keys down from start while each node has one static child and nothing dynamic

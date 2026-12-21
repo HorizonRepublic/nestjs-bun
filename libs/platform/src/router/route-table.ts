@@ -242,107 +242,111 @@ export class RouteTable {
         node = node.chainEnd;
         continue;
       } else {
-        // One pass finds the segment end, hashes it for the static children and spots escapes
-        let end = position;
-        let hash = 0;
-        let isEscaped = false;
+        if (node.canDescend) {
+          // One pass finds the segment end, hashes it for the static children and spots escapes
+          let end = position;
+          let hash = 0;
+          let isEscaped = false;
 
-        for (; end < length; end++) {
-          const code = path.charCodeAt(end);
+          for (; end < length; end++) {
+            const code = path.charCodeAt(end);
 
-          if (code === RouteTable.slash) break;
+            if (code === RouteTable.slash) break;
 
-          hash = RouteNode.hashStep(hash, code);
-          isEscaped ||= code === RouteTable.percentCode;
-        }
-
-        // Stage 0: the static child, then in-segment patterns, then the param
-        if (stage === 0) {
-          stage = 1;
-
-          let child = node.findStatic(path, position, end, RouteNode.spreadHash(hash));
-
-          // Static text sent encoded, matched as platform-node's routing path decodes it
-          if (child === undefined && isEscaped && node.keys.length > 0) {
-            child = node.statics.get(RouteTable.decodeSegment(path.slice(position, end)));
+            hash = RouteNode.hashStep(hash, code);
+            isEscaped ||= code === RouteTable.percentCode;
           }
 
-          if (child !== undefined) {
-            if (node.dynamic) {
-              stackNodes[depth] = node;
-              stackPositions[depth] = position;
-              stackCounts[depth] = count;
-              stackStages[depth] = 1;
-              depth++;
+          // Stage 0: the static child, then in-segment patterns, then the param
+          if (stage === 0) {
+            stage = 1;
+
+            let child = node.findStatic(path, position, end, RouteNode.spreadHash(hash));
+
+            // Static text sent encoded, matched as platform-node's routing path decodes it
+            if (child === undefined && isEscaped && node.keys.length > 0) {
+              child = node.statics.get(RouteTable.decodeSegment(path.slice(position, end)));
             }
 
-            node = child;
+            if (child !== undefined) {
+              if (node.dynamic) {
+                stackNodes[depth] = node;
+                stackPositions[depth] = position;
+                stackCounts[depth] = count;
+                stackStages[depth] = 1;
+                depth++;
+              }
+
+              node = child;
+              position = end + 1;
+              stage = 0;
+              continue;
+            }
+          }
+
+          let next: RouteNode | null = null;
+          let found = -1;
+
+          while (next === null && stage <= node.mixed.length) {
+            const candidate = node.mixed[stage - 1];
+
+            stage++;
+
+            if (candidate === undefined) continue;
+
+            found = this.matchSegment(candidate.texts, path, position, end, count, isEscaped);
+
+            if (found >= 0) {
+              next = candidate.next;
+            } else if (found === RouteTable.tooLong) {
+              // As find-my-way has one tree per method, only a route of this method gives 414
+              exceeded ||= candidate.next.methods.has(method);
+            }
+          }
+
+          if (next === null && stage === node.mixed.length + 1) {
+            stage++;
+
+            const param = node.param;
+
+            if (param !== null && end > position) {
+              // Counted in decoded characters, as platform-node does; most params never decode
+              const isTooLong =
+                end - position > this.maxParamLength &&
+                RouteTable.measureDecoded(path.slice(position, end)) > this.maxParamLength;
+
+              if (isTooLong) {
+                exceeded ||= param.methods.has(method);
+              } else {
+                starts[count] = position;
+                ends[count] = end;
+                escapes[count] = isEscaped ? 1 : 0;
+                found = count + 1;
+                next = param;
+              }
+            }
+          }
+
+          if (next !== null) {
+            stackNodes[depth] = node;
+            stackPositions[depth] = position;
+            stackCounts[depth] = count;
+            stackStages[depth] = stage;
+            depth++;
+            node = next;
             position = end + 1;
+            count = found;
             stage = 0;
             continue;
           }
-        }
-
-        let next: RouteNode | null = null;
-        let found = -1;
-
-        while (next === null && stage <= node.mixed.length) {
-          const candidate = node.mixed[stage - 1];
-
-          stage++;
-
-          if (candidate === undefined) continue;
-
-          found = this.matchSegment(candidate.texts, path, position, end, count, isEscaped);
-
-          if (found >= 0) {
-            next = candidate.next;
-          } else if (found === RouteTable.tooLong) {
-            // As find-my-way has one tree per method, only a route of this method gives 414
-            exceeded ||= candidate.next.methods.has(method);
-          }
-        }
-
-        if (next === null && stage === node.mixed.length + 1) {
-          stage++;
-
-          const param = node.param;
-
-          if (param !== null && end > position) {
-            // Counted in decoded characters, as platform-node does; most params never decode
-            const isTooLong =
-              end - position > this.maxParamLength &&
-              RouteTable.measureDecoded(path.slice(position, end)) > this.maxParamLength;
-
-            if (isTooLong) {
-              exceeded ||= param.methods.has(method);
-            } else {
-              starts[count] = position;
-              ends[count] = end;
-              escapes[count] = isEscaped ? 1 : 0;
-              found = count + 1;
-              next = param;
-            }
-          }
-        }
-
-        if (next !== null) {
-          stackNodes[depth] = node;
-          stackPositions[depth] = position;
-          stackCounts[depth] = count;
-          stackStages[depth] = stage;
-          depth++;
-          node = next;
-          position = end + 1;
-          count = found;
-          stage = 0;
-          continue;
         }
 
         const wildcard = node.wildcard?.get(method);
 
         // The wildcard takes the rest, a final "/" included, but never an empty rest
         if (wildcard !== undefined && position < path.length) {
+          if (count === 0) return RouteTable.finishWildcard(wildcard, path, position);
+
           starts[count] = position;
           ends[count] = path.length;
 
@@ -555,6 +559,8 @@ export class RouteTable {
     node: RouteNode,
     step: Exclude<RouteStep, { kind: typeof RouteStepKind.Wildcard }>,
   ): RouteNode {
+    node.canDescend = true;
+
     if (step.kind === RouteStepKind.Mixed) return this.descendMixed(node, step.texts);
 
     if (step.kind === RouteStepKind.Param) {
@@ -714,6 +720,15 @@ export class RouteTable {
         params[name] = escapes[index] === 1 ? RouteTable.decodeEscaped(value) : value;
       }
     }
+
+    return { handler: entry.handler, params, entry };
+  }
+
+  // The wildcard as the only param, straight from the path instead of through the buffers
+  private static finishWildcard(entry: RouteEntry, path: string, start: number): RouteMatch {
+    const params: RouteParams = Object.create(null);
+
+    params[entry.paramNames[0] ?? ''] = RouteTable.splitWildcard(path, start, path.length);
 
     return { handler: entry.handler, params, entry };
   }
