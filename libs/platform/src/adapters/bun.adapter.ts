@@ -6,6 +6,7 @@ import { AbstractHttpAdapter } from '@nestjs/core';
 import { BodyParser } from '../body-parser/body-parser.ts';
 import { InvalidJsonBodyError } from '../errors/invalid-json-body.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
+import { RoutePath } from '../router/route-path.ts';
 import type { ListenCallback } from '../types/http-server.ts';
 import type {
   BunServer,
@@ -40,9 +41,6 @@ export class BunAdapter extends AbstractHttpAdapter<
 
   // Where a handler registered without a path is mounted, as in Express
   private static readonly rootPath = '/';
-
-  // Static segments and `:name` segments: what Bun.serve matches the way Nest does
-  private static readonly nativePath = /^\/$|^(?:\/(?::[A-Za-z_]\w*|[^/:*?{}()+]+))+$/;
 
   // Nest's methods that Bun.serve routes natively; the type ties each name to its value
   private static readonly nativeMethods: NativeRequestMethods = {
@@ -253,26 +251,51 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     if (routeHandler === undefined) return;
 
-    if (!BunAdapter.nativePath.test(path)) {
+    // Paths Bun.serve cannot match like Nest need the JavaScript router of a later step
+    if (!RoutePath.canExpand(path)) throw new UnsupportedFeatureError(`Route path "${path}"`);
+
+    const variants = RoutePath.expand(path);
+
+    if (!variants.every((variant) => RoutePath.isNative(variant))) {
       throw new UnsupportedFeatureError(`Route path "${path}"`);
     }
 
-    const routeMethods: RouteMethods = this.routes.get(path) ?? new Map();
+    const nativePaths = variants.map((variant) => RoutePath.toNative(variant));
+    const names = methods.map((method) => BunAdapter.readNativeMethod(method));
 
-    for (const method of methods) {
-      const name = RequestMethod[method];
-
-      if (!BunAdapter.isNativeMethod(name)) throw new UnsupportedFeatureError(`Method ${name}`);
-
-      // Host and version filters chain several handlers on one route through next()
-      if (routeMethods.has(name)) {
-        throw new UnsupportedFeatureError(`Several handlers for "${name} ${path}"`);
-      }
-
-      routeMethods.set(name, routeHandler);
+    // Every variant is checked before any is stored, so a failed registration leaves no part behind
+    for (const nativePath of nativePaths) {
+      BunAdapter.assertFree(this.routes.get(nativePath), names, nativePath);
     }
 
-    this.routes.set(path, routeMethods);
+    for (const nativePath of nativePaths) {
+      const routeMethods: RouteMethods = this.routes.get(nativePath) ?? new Map();
+
+      for (const name of names) routeMethods.set(name, routeHandler);
+
+      this.routes.set(nativePath, routeMethods);
+    }
+  }
+
+  private static readNativeMethod(method: RequestMethod): NativeMethod {
+    const name = RequestMethod[method];
+
+    if (!BunAdapter.isNativeMethod(name)) throw new UnsupportedFeatureError(`Method ${name}`);
+
+    return name;
+  }
+
+  // Host and version filters chain several handlers on one route through next()
+  private static assertFree(
+    routeMethods: RouteMethods | undefined,
+    names: readonly NativeMethod[],
+    path: string,
+  ): void {
+    const taken = names.find((name) => routeMethods?.has(name) === true);
+
+    if (taken !== undefined) {
+      throw new UnsupportedFeatureError(`Several handlers for "${taken} ${path}"`);
+    }
   }
 
   private static isNativeMethod(name: string): name is NativeMethod {
