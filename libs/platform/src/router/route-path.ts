@@ -46,6 +46,35 @@ export abstract class RoutePath {
     return stringify(path);
   }
 
+  /** Segments of an expanded path after its leading "/"; "/" gives one empty one. */
+  public static toSegments(path: TokenData): Token[][] {
+    // The part before the first "/" is empty: expand() adds the leading slash
+    const [, ...segments] = RoutePath.splitSegments(path.tokens);
+
+    return segments;
+  }
+
+  /** Whether an expanded path other than "/" ends with "/", as "/admin/" of "/admin/{*path}". */
+  public static endsWithSlash(path: TokenData): boolean {
+    const segments = RoutePath.toSegments(path);
+
+    return segments.length > 1 && segments.at(-1)?.length === 0;
+  }
+
+  /** An expanded path without its final "/": "/admin/" gives "/admin". */
+  public static trimSlash(path: TokenData): TokenData {
+    const last = path.tokens.at(-1);
+
+    if (last?.type !== 'text' || !last.value.endsWith(RoutePath.separator)) return path;
+
+    const tokens = path.tokens.slice(0, -1);
+    const value = last.value.slice(0, -RoutePath.separator.length);
+
+    if (value !== '') tokens.push({ type: 'text', value });
+
+    return new TokenData(tokens, path.originalPath);
+  }
+
   private static countGroups(tokens: Token[]): number {
     return tokens.reduce(
       (count, token) =>
@@ -117,8 +146,17 @@ export abstract class RoutePath {
     return segments;
   }
 
+  // Adjacent text joins one token, so "/files{.json}" gives the single segment "files.json"
   private static pushText(segment: Token[] | undefined, value: string): void {
-    if (value !== '') segment?.push({ type: 'text', value });
+    if (value === '' || segment === undefined) return;
+
+    const last = segment.at(-1);
+
+    if (last?.type === 'text') {
+      segment[segment.length - 1] = { type: 'text', value: last.value + value };
+    } else {
+      segment.push({ type: 'text', value });
+    }
   }
 
   private static isNativeSegment(segment: Token[]): boolean {

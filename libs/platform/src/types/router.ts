@@ -1,0 +1,55 @@
+import type { TokenData } from 'path-to-regexp';
+
+import type { RouteTable } from '../router/route-table.ts';
+import type { RouteHandler, RouteParams } from './route.ts';
+
+/** A route as registered: its methods and the group-free paths it stands for. */
+export interface Route {
+  /** When it was added; the order next() goes through the routes. */
+  readonly order: number;
+  readonly methods: readonly string[];
+  readonly variants: readonly TokenData[];
+  readonly handler: RouteHandler;
+}
+
+/** A route with paths that end with "/", which a table of its own matches without it. */
+export interface BareRoute {
+  readonly route: Route;
+  readonly table: RouteTable;
+}
+
+/** One path of a route in the table, with the param names it declares. */
+export interface RouteEntry {
+  readonly handler: RouteHandler;
+  readonly paramNames: readonly string[];
+  readonly endsWithWildcard: boolean;
+  readonly route: Route;
+
+  /** Lacks an optional group and has text next to a param, so a fuller path may fit too. */
+  readonly isShortened: boolean;
+
+  /** Where it is stored, shared with routes that differ only in methods or param names. */
+  readonly slots: MethodSlots;
+}
+
+/** What a lookup found: the handler and its decoded parameters. */
+export interface RouteMatch {
+  readonly handler: RouteHandler;
+  readonly params: RouteParams;
+  readonly entry: RouteEntry;
+}
+
+/** The first route of one path by request method. */
+export type MethodSlots = Map<string, RouteEntry>;
+
+/** What a segment of a route path holds; Mixed is text and params (":name.:ext"). */
+export const RouteStepKind = { Text: 0, Mixed: 1, Param: 2, Wildcard: 3 } as const;
+
+export type RouteStepKind = (typeof RouteStepKind)[keyof typeof RouteStepKind];
+
+/** One segment of a route path, as the route trie branches on it. */
+export type RouteStep =
+  | { readonly kind: typeof RouteStepKind.Text; readonly text: string }
+  | { readonly kind: typeof RouteStepKind.Mixed; readonly texts: readonly string[] }
+  | { readonly kind: typeof RouteStepKind.Param }
+  | { readonly kind: typeof RouteStepKind.Wildcard };

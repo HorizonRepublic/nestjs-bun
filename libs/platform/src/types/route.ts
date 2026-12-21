@@ -14,8 +14,8 @@ export type NativeRequestMethods = {
   readonly [Name in NativeMethod]: (typeof RequestMethod)[Name];
 };
 
-/** Route parameters by name, as Bun.serve passes them. */
-export type RouteParams = Bun.BunRequest['params'];
+/** Route parameters by name; a wildcard gives the segments it took. */
+export type RouteParams = Record<string, string | string[]>;
 
 /** Continues with the next handler, or with the error handler when given an error. */
 type NextFunction = (error?: unknown) => void;
