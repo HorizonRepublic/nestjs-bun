@@ -27,6 +27,7 @@ jobs:
     timeout-minutes: 30
     env:
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      BENCH_BUDGET_MS: 1000 # longer than the local default: CI numbers decide on regressions
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,10 +50,10 @@ jobs:
       - name: Bench the base
         id: base
         continue-on-error: true # base bench files may predate the runner of this pull request
-        run: bun tools/micro-bench/src/main.ts "$RUNNER_TEMP/base/libs/platform/bench" --json "$RUNNER_TEMP/results/base.json"
+        run: bun tools/micro-bench/src/main.ts "$RUNNER_TEMP/base/libs/platform/bench" --json "$RUNNER_TEMP/results/base.json" --budget "$BENCH_BUDGET_MS"
 
       - name: Bench the pull request
-        run: bun tools/micro-bench/src/main.ts libs/platform/bench --json "$RUNNER_TEMP/results/head.json"
+        run: bun tools/micro-bench/src/main.ts libs/platform/bench --json "$RUNNER_TEMP/results/head.json" --budget "$BENCH_BUDGET_MS"
 
       - name: Report a base that could not be benchmarked
         if: steps.base.outcome != 'success'

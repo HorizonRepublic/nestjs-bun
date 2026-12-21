@@ -94,7 +94,13 @@ export abstract class MicroBenchRunner {
     command: string[],
     cwd: string,
   ): Promise<string> {
-    const run = await Bun.$`${command}`.cwd(cwd).nothrow().quiet();
+    // Explicit, so a budget set after start reaches the bench process
+    const run = await Bun.$`${command}`
+      .cwd(cwd)
+      .env({ ...process.env })
+      .nothrow()
+      .quiet();
+
     const output = run.text();
 
     if (run.exitCode !== 0) {

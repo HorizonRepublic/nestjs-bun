@@ -86,6 +86,25 @@ describe('MicroBenchRunner.run on real bench files', () => {
   );
 
   it(
+    'passes the measuring budget to the JIT run and the AOT executable',
+    async () => {
+      // Given
+      process.env[MicroBench.budgetVariable] = '7';
+
+      // When
+      try {
+        const result = await MicroBenchRunner.run([`${fixtures}/budget.bench.ts`]);
+
+        // Then
+        expect(result.rows.map((row) => row.name)).toEqual(['budget 7']);
+      } finally {
+        delete process.env[MicroBench.budgetVariable];
+      }
+    },
+    buildTimeoutMs,
+  );
+
+  it(
     'fails with the step and output of a bench file that throws',
     async () => {
       await expect(MicroBenchRunner.run([`${fixtures}/broken.bench.ts`])).rejects.toThrow(
