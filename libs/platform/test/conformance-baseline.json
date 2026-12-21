@@ -16,6 +16,8 @@
     "http-adapters/e2e/responses.spec.ts > Binary bodies (node) > should send /buffer as application/octet-stream bytes",
     "http-adapters/e2e/responses.spec.ts > Binary bodies (node) > should send /data-view as application/octet-stream bytes",
     "http-adapters/e2e/responses.spec.ts > Redirects and res.send() (node) > should take the URL and status a @Redirect() handler returns",
-    "http-adapters/e2e/route-fall-through.spec.ts > with URI versioning > Falling through to less specific routes (node) > should route each version by its path"
+    "http-adapters/e2e/route-fall-through.spec.ts > with URI versioning > Falling through to less specific routes (node) > should route each version by its path",
+    "http-adapters/e2e/wildcard-routes.spec.ts > an optional group as the path of a RouterModule route > Wildcard and optional routes (node) > should match the routes of a child module with and without the group",
+    "http-adapters/e2e/wildcard-routes.spec.ts > an optional group as the path of a RouterModule route > Wildcard and optional routes (node) > should match the routes of the module with and without the group"
   ]
 }

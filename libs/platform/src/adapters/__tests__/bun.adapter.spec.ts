@@ -117,6 +117,23 @@ describe('BunAdapter', () => {
     }).toThrow(new UnsupportedFeatureError('Several handlers for "GET /whoami"'));
   });
 
+  it('stores no variant of a path whose registration fails', () => {
+    // Given
+    sut.get('/items', noop);
+
+    // When
+    const registerBoth = (): void => {
+      sut.get('/items{/:id}', noop);
+    };
+
+    // Then
+    expect(registerBoth).toThrow(new UnsupportedFeatureError('Several handlers for "GET /items"'));
+
+    expect(() => {
+      sut.get('/items/:id', noop);
+    }).not.toThrow();
+  });
+
   it('fails fast on rawBody, which it does not keep yet', () => {
     expect(() => {
       sut.registerParserMiddleware(undefined, true);
@@ -153,22 +170,26 @@ describe('BunAdapter', () => {
     await sut.close();
   });
 
-  it('accepts static paths and whole-segment parameters', () => {
+  it('accepts static paths, whole-segment parameters and optional groups of them', () => {
     expect(() => {
       sut.get('/', noop);
       sut.get('/users/:id/posts/:postId', noop);
       sut.post('/v1/users', noop);
+      sut.get('/items{/:id}', noop);
     }).not.toThrow();
   });
 
-  it.each(['/files/*path', '/files/{*path}', '/users{/:id}', '/:file{.:ext}', '/report.:lang'])(
-    'rejects the path %s, which Bun.serve cannot route natively yet',
-    (path) => {
-      expect(() => {
-        sut.get(path, noop);
-      }).toThrow(new UnsupportedFeatureError(`Route path "${path}"`));
-    },
-  );
+  it.each([
+    '/files/*path',
+    '/files/{*path}',
+    '/:file{.:ext}',
+    '/report.:lang',
+    '/a{/b}{/c}{/d}{/e}{/f}{/g}{/h}',
+  ])('rejects the path %s, which Bun.serve cannot route natively yet', (path) => {
+    expect(() => {
+      sut.get(path, noop);
+    }).toThrow(new UnsupportedFeatureError(`Route path "${path}"`));
+  });
 
   it.each([
     [
