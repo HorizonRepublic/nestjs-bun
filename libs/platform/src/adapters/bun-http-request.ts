@@ -1,6 +1,8 @@
+import type { QueryParser } from '../types/options.ts';
 import type { ClientAddressLookup, RequestHeaders } from '../types/request.ts';
 import type { RouteParams } from '../types/route.ts';
 import { HttpHeader } from './utils/http-header.ts';
+import { QueryString } from './utils/query.ts';
 
 /**
  * The request Nest handlers receive: the Web `Request` plus the fields Nest reads and writes.
@@ -21,17 +23,24 @@ export class BunHttpRequest {
   public body: unknown;
   public hosts: RouteParams | undefined;
   private readonly server: ClientAddressLookup;
+  private readonly parseQuery: QueryParser;
   private cachedUrl: string | undefined;
-  private cachedQuery: Record<string, string> | undefined;
+  private cachedQuery: Record<string, unknown> | undefined;
   private cachedHeaders: RequestHeaders | undefined;
 
-  public constructor(webRequest: Request, params: RouteParams, server: ClientAddressLookup) {
+  public constructor(
+    webRequest: Request,
+    params: RouteParams,
+    server: ClientAddressLookup,
+    parseQuery: QueryParser = (query) => QueryString.parseRequestQuery(query),
+  ) {
     this.webRequest = webRequest;
     this.method = webRequest.method;
     this.params = params;
     this.body = undefined;
     this.hosts = undefined;
     this.server = server;
+    this.parseQuery = parseQuery;
     this.cachedUrl = undefined;
     this.cachedQuery = undefined;
     this.cachedHeaders = undefined;
@@ -55,16 +64,21 @@ export class BunHttpRequest {
     return this.url;
   }
 
-  public get query(): Record<string, string> {
+  /** The parsed query string; flat by default, or what the adapter's querystringParser returns. */
+  public get query(): Record<string, unknown> {
     if (this.cachedQuery === undefined) {
       const url = this.url;
       const queryStart = url.indexOf(BunHttpRequest.queryStart);
 
-      this.cachedQuery =
-        queryStart === -1 ? {} : Object.fromEntries(new URLSearchParams(url.slice(queryStart + 1)));
+      this.cachedQuery = this.parseQuery(queryStart === -1 ? '' : url.slice(queryStart + 1));
     }
 
     return this.cachedQuery;
+  }
+
+  /** Nest code may replace the query, as on NodeAdapter's request. */
+  public set query(value: Record<string, unknown>) {
+    this.cachedQuery = value;
   }
 
   /** Header names in lower case. */

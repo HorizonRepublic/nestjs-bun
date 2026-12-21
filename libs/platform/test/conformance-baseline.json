@@ -6,6 +6,8 @@
     "http-adapters/e2e/body-parsers.spec.ts > limits > Body parsers (node) > should accept the limit Infinity",
     "http-adapters/e2e/foreign-exception-filters.spec.ts > Global exception filters for another context (node) > should answer the HTTP errors a GraphQL-style filter returns",
     "http-adapters/e2e/foreign-exception-filters.spec.ts > Global exception filters for another context (node) > should answer the HTTP errors an async RPC-style filter leaves",
+    "http-adapters/e2e/request-options.spec.ts > Adapter options for requests (node) > should leave the query string flat by default",
+    "http-adapters/e2e/request-options.spec.ts > Adapter options for requests (node) > should parse nested objects and arrays in the query string with the parser it is given",
     "http-adapters/e2e/response-param.spec.ts > with a global pipe > Custom param decorators (node) > should give the handler what an async factory resolves to",
     "http-adapters/e2e/response-param.spec.ts > with a global pipe > Custom param decorators (node) > should let the handler answer through the response a decorator gives it",
     "http-adapters/e2e/response-param.spec.ts > with a global pipe > Custom param decorators (node) > should run no pipe on the response a decorator gives",

@@ -4,10 +4,12 @@ import type { SecurityRequestHook, VersionValue } from '@nestjs/common/internal'
 import { AbstractHttpAdapter } from '@nestjs/core';
 
 import { BodyParser } from '../body-parser/body-parser.ts';
+import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.error.ts';
 import { InvalidJsonBodyError } from '../errors/invalid-json-body.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import { RoutePath } from '../router/route-path.ts';
 import type { ListenCallback } from '../types/http-server.ts';
+import type { BunAdapterOptions, QueryParser } from '../types/options.ts';
 import type {
   BunServer,
   ErrorHandler,
@@ -22,6 +24,7 @@ import type {
 import { BunHttpRequest } from './bun-http-request.ts';
 import { BunHttpResponse } from './bun-http-response.ts';
 import { BunHttpServer } from './bun-http-server.ts';
+import { QueryString } from './utils/query.ts';
 import { Reply } from './utils/reply.ts';
 
 /**
@@ -53,10 +56,18 @@ export class BunAdapter extends AbstractHttpAdapter<
     OPTIONS: RequestMethod.OPTIONS,
   };
 
+  private readonly parseQuery: QueryParser;
   private readonly routes = new Map<string, RouteMethods>();
   private notFoundHandler: RouteHandler | null = null;
   private errorHandler: ErrorHandler | null = null;
   private parsesJsonBodies = false;
+
+  public constructor(options: BunAdapterOptions = {}) {
+    super();
+
+    // Chosen once, so the request path never branches on options
+    this.parseQuery = BunAdapter.readQueryParser(options.querystringParser);
+  }
 
   public override initHttpServer(options: NestApplicationOptions): void {
     if (options.httpsOptions !== undefined) throw new UnsupportedFeatureError('httpsOptions');
@@ -298,6 +309,20 @@ export class BunAdapter extends AbstractHttpAdapter<
     }
   }
 
+  private static readQueryParser(parser: unknown): QueryParser {
+    if (parser === undefined) return (query) => QueryString.parseRequestQuery(query);
+
+    if (typeof parser !== 'function') {
+      throw new InvalidAdapterOptionError(
+        'querystringParser',
+        `got ${typeof parser}`,
+        'a function that takes the query string',
+      );
+    }
+
+    return (query) => parser(query);
+  }
+
   private static isNativeMethod(name: string): name is NativeMethod {
     return Object.hasOwn(BunAdapter.nativeMethods, name);
   }
@@ -333,7 +358,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     params: RouteParams,
     server: BunServer,
   ): Promise<Response> {
-    const request = new BunHttpRequest(webRequest, params, server);
+    const request = new BunHttpRequest(webRequest, params, server, this.parseQuery);
     const response = new BunHttpResponse();
 
     try {
