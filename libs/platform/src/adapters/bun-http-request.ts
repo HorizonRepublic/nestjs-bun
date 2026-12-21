@@ -2,6 +2,7 @@ import type { QueryParser } from '../types/options.ts';
 import type { ClientAddressLookup, RequestHeaders } from '../types/request.ts';
 import type { RouteParams } from '../types/route.ts';
 import { HttpHeader } from './utils/http-header.ts';
+import { QueryString } from './utils/query.ts';
 
 /**
  * The request Nest handlers receive: the Web `Request` plus the fields Nest reads and writes.
@@ -31,7 +32,7 @@ export class BunHttpRequest {
     webRequest: Request,
     params: RouteParams,
     server: ClientAddressLookup,
-    parseQuery: QueryParser,
+    parseQuery: QueryParser = (query) => QueryString.parseRequestQuery(query),
   ) {
     this.webRequest = webRequest;
     this.method = webRequest.method;

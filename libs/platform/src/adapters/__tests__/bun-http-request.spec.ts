@@ -57,6 +57,15 @@ describe('BunHttpRequest', () => {
     expect(Object.getPrototypeOf(sut.query)).toBe(Object.prototype);
   });
 
+  it('parses the query with the built-in parser when no parser is given', () => {
+    // Given
+    const server = { requestIP: (): null => null };
+    const sut = new BunHttpRequest(new Request('http://localhost/?a=1&a=2'), {}, server);
+
+    // Then
+    expect(sut.query).toEqual({ a: ['1', '2'] });
+  });
+
   it('lets code replace the query', () => {
     // Given
     const sut = givenRequest('http://localhost/search?q=a');

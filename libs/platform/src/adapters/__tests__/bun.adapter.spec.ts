@@ -46,13 +46,15 @@ describe('BunAdapter', () => {
 
     await Loopback.listen(adapter.getHttpServer());
 
-    // When
-    await fetch(`${Loopback.buildOrigin(adapter.getHttpServer())}/search?a[b]=1`);
+    try {
+      // When
+      await fetch(`${Loopback.buildOrigin(adapter.getHttpServer())}/search?a[b]=1`);
 
-    // Then
-    expect(seen).toEqual({ raw: 'a[b]=1' });
-
-    await adapter.close();
+      // Then
+      expect(seen).toEqual({ raw: 'a[b]=1' });
+    } finally {
+      await adapter.close();
+    }
   });
 
   it('rejects a querystringParser that is not a function', () => {
