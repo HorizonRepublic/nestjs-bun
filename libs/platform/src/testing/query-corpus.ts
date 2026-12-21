@@ -44,6 +44,43 @@ export abstract class QueryCorpus {
       ),
     );
 
-    return ['', '&', '=', '==', 'a=1&a=2&a=3', ...pairs, ...twoPairs];
+    return [
+      '',
+      '&',
+      '=',
+      '==',
+      'a=1&a=2&a=3',
+      ...pairs,
+      ...twoPairs,
+      ...QueryCorpus.buildLong(pairs),
+    ];
+  }
+
+  // Inputs past 128 characters take the indexOf path when the first pair is longer than 16
+  private static buildLong(pairs: string[]): string[] {
+    const filler = pairs.slice(0, 24).join('&');
+    const longKey = 'tracking_parameter_name';
+    const noSeparator = filler.replaceAll('&', '%26');
+
+    const perPair = pairs.flatMap((pair) => [
+      `${longKey}=${pair}&${filler}`,
+      `${pair}&${filler}&${longKey}=${pair}`,
+      `${longKey}=1&&${pair}&${filler}&`,
+      `${longKey}=${pair}${noSeparator}`,
+    ]);
+
+    return [...perPair, ...QueryCorpus.buildThresholds()];
+  }
+
+  // Lengths around 128 with a first pair around 16 characters, on both sides of each threshold
+  private static buildThresholds(): string[] {
+    return [15, 16, 17].flatMap((firstPair) =>
+      [126, 127, 128, 129].map((length) => {
+        const first = `${'k'.repeat(firstPair - 2)}=1`;
+        const rest = `&b=${'v+%41'.repeat(length)}`;
+
+        return (first + rest).slice(0, length);
+      }),
+    );
   }
 }

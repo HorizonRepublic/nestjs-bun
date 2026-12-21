@@ -29,112 +29,157 @@
  * DEALINGS IN THE SOFTWARE.
  */
 
+// oxlint-disable complexity, max-depth -- the scan stays in one function: a helper per pair costs a call
 import type { ParsedQuery } from '../../types/query.ts';
 
 /** Query strings parsed as NodeAdapter does by default: flat, without a prototype. */
 export abstract class QueryString {
-  // Character codes the single pass looks for
-  private static readonly ampersand = 38;
-  private static readonly equalsSign = 61;
-  private static readonly plus = 43;
-  private static readonly percent = 37;
+  // indexOf wins on long pairs, charCodeAt on short ones; long input + long first pair
+  private static readonly longInput = 128;
+  private static readonly longPair = 16;
 
   private static readonly plusPattern = /\+/g;
-  private static readonly space = ' ';
 
   /** req.query of a request: a plain {} without a query, as NodeAdapter gives, else parse(). */
   public static parseRequestQuery(query: string): Record<string, unknown> {
     return query.length === 0 ? {} : QueryString.parse(query);
   }
 
-  /** Parses "a=1&a=2&b" into { a: ['1', '2'], b: '' } in one pass (fast-querystring's algorithm). */
+  /** Parses "a=1&a=2&b" into { a: ['1', '2'], b: '' } as fast-querystring does. */
   public static parse(input: string): ParsedQuery {
-    const result: ParsedQuery = Object.create(null);
-    const { ampersand, equalsSign, plus, percent } = QueryString;
-    let pairStart = -1;
-    let equalsAt = -1;
-    let keyHasPercent = false;
-    let valueHasPercent = false;
-    let keyHasPlus = false;
-    let valueHasPlus = false;
+    const length = input.length;
 
-    for (let index = 0; index <= input.length; index++) {
-      // The end of the text closes the last pair like an "&"
-      const code = index === input.length ? ampersand : input.charCodeAt(index);
-      const inValue = equalsAt > pairStart;
+    if (length >= QueryString.longInput) {
+      const firstEnd = input.indexOf('&');
 
-      if (code === ampersand) {
-        QueryString.addPair(
-          result,
-          input,
-          pairStart,
-          equalsAt,
-          index,
-          keyHasPercent,
-          valueHasPercent,
-          keyHasPlus,
-          valueHasPlus,
-        );
-
-        pairStart = index;
-        equalsAt = index;
-        keyHasPercent = false;
-        valueHasPercent = false;
-        keyHasPlus = false;
-        valueHasPlus = false;
-      } else if (code === equalsSign) {
-        // A second "=" belongs to the value; it is decoded like fast-querystring does
-        if (inValue) valueHasPercent = true;
-        else equalsAt = index;
-      } else if (code === plus) {
-        if (inValue) valueHasPlus = true;
-        else keyHasPlus = true;
-      } else if (code === percent) {
-        if (inValue) valueHasPercent = true;
-        else keyHasPercent = true;
+      if (firstEnd === -1 || firstEnd > QueryString.longPair) {
+        return QueryString.parseLong(input);
       }
+    }
+
+    // charCodeAt loops: the key up to "=" or "&", then the value up to "&"
+    const result: ParsedQuery = Object.create(null);
+    let start = 0;
+
+    while (start < length) {
+      let index = start;
+      let code = 0;
+      let keyHasPercent = false;
+      let keyHasPlus = false;
+
+      for (; index < length; index++) {
+        code = input.charCodeAt(index);
+
+        if (code === 61 || code === 38) break;
+        if (code === 37) keyHasPercent = true;
+        else if (code === 43) keyHasPlus = true;
+      }
+
+      if (index < length && code === 61) {
+        const equalsAt = index;
+        let valueHasPercent = false;
+        let valueHasPlus = false;
+
+        // A second "=" is plain text of the value
+        for (index++; index < length; index++) {
+          code = input.charCodeAt(index);
+
+          if (code === 38) break;
+          if (code === 37) valueHasPercent = true;
+          else if (code === 43) valueHasPlus = true;
+        }
+
+        let key = input.slice(start, equalsAt);
+        let value = input.slice(equalsAt + 1, index);
+
+        // decode() holds a try block: call it only when there is work
+        if (keyHasPercent || keyHasPlus) key = QueryString.decode(key, keyHasPercent, keyHasPlus);
+
+        if (valueHasPercent || valueHasPlus) {
+          value = QueryString.decode(value, valueHasPercent, valueHasPlus);
+        }
+
+        QueryString.add(result, key, value);
+      } else if (index > start) {
+        let key = input.slice(start, index);
+
+        if (keyHasPercent || keyHasPlus) key = QueryString.decode(key, keyHasPercent, keyHasPlus);
+
+        QueryString.add(result, key, '');
+      }
+
+      start = index + 1;
     }
 
     return result;
   }
 
-  // oxlint-disable-next-line max-params -- the flags of one pair, passed without allocating an object per pair
-  private static addPair(
-    result: ParsedQuery,
-    input: string,
-    pairStart: number,
-    equalsAt: number,
-    pairEnd: number,
-    keyHasPercent: boolean,
-    valueHasPercent: boolean,
-    keyHasPlus: boolean,
-    valueHasPlus: boolean,
-  ): void {
-    const hasValue = equalsAt > pairStart;
-    const rawKey = input.slice(pairStart + 1, hasValue ? equalsAt : pairEnd);
+  // Native indexOf for "&" and "=", and forward-only cursors for "%" and "+"
+  private static parseLong(input: string): ParsedQuery {
+    const result: ParsedQuery = Object.create(null);
+    const length = input.length;
+    let equalsAt = -1;
+    let percentAt = QueryString.find(input, '%', 0);
+    let plusAt = QueryString.find(input, '+', 0);
+    let start = 0;
 
-    if (!hasValue && rawKey.length === 0) return;
+    while (start < length) {
+      const end = QueryString.find(input, '&', start);
 
-    const key = QueryString.decode(rawKey, keyHasPercent, keyHasPlus);
+      if (equalsAt < start) equalsAt = QueryString.find(input, '=', start);
 
-    const value = hasValue
-      ? QueryString.decode(input.slice(equalsAt + 1, pairEnd), valueHasPercent, valueHasPlus)
-      : '';
+      const hasValue = equalsAt < end;
+      const keyEnd = hasValue ? equalsAt : end;
 
+      if (hasValue || keyEnd > start) {
+        if (percentAt < start) percentAt = QueryString.find(input, '%', start);
+        if (plusAt < start) plusAt = QueryString.find(input, '+', start);
+
+        let key = input.slice(start, keyEnd);
+
+        if (percentAt < keyEnd || plusAt < keyEnd) {
+          key = QueryString.decode(key, percentAt < keyEnd, plusAt < keyEnd);
+        }
+
+        let value = '';
+
+        if (hasValue) {
+          if (percentAt < equalsAt) percentAt = QueryString.find(input, '%', equalsAt);
+          if (plusAt < equalsAt) plusAt = QueryString.find(input, '+', equalsAt);
+          value = input.slice(equalsAt + 1, end);
+
+          if (percentAt < end || plusAt < end) {
+            value = QueryString.decode(value, percentAt < end, plusAt < end);
+          }
+        }
+
+        QueryString.add(result, key, value);
+      }
+
+      start = end + 1;
+    }
+
+    return result;
+  }
+
+  // indexOf with the end of the text instead of -1, so positions compare directly
+  private static find(input: string, text: string, from: number): number {
+    const at = input.indexOf(text, from);
+
+    return at === -1 ? input.length : at;
+  }
+
+  private static add(result: ParsedQuery, key: string, value: string): void {
     const existing = result[key];
 
-    if (existing === undefined) {
-      result[key] = value;
-    } else if (Array.isArray(existing)) {
-      existing.push(value);
-    } else {
-      result[key] = [existing, value];
-    }
+    if (existing === undefined) result[key] = value;
+    else if (typeof existing === 'string') result[key] = [existing, value];
+    else existing.push(value);
   }
 
   // Native decodeURIComponent is faster on JavaScriptCore than a JavaScript UTF-8 decoder
   private static decode(text: string, hasPercent: boolean, hasPlus: boolean): string {
-    const spaced = hasPlus ? text.replace(QueryString.plusPattern, QueryString.space) : text;
+    const spaced = hasPlus ? text.replace(QueryString.plusPattern, ' ') : text;
 
     if (!hasPercent) return spaced;
 

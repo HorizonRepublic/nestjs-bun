@@ -11,6 +11,12 @@ const inputs = {
   'a=1&a=2&a=3': 'a=1&a=2&a=3',
   encoded: 'q=caf%C3%A9&name=John+Doe',
   '10 params': 'a=1&b=2&c=3&d=4&e=5&f=6&g=7&h=8&i=9&j=10',
+  'long, long first pair': `utm_source_campaign=${'x'.repeat(40)}&${Array.from({ length: 12 }, (_, index) => `p${index}=v${index}`).join('&')}`,
+  'long, short first pair': Array.from(
+    { length: 24 },
+    (_, index) => `k${index}=value${index}`,
+  ).join('&'),
+  'long encoded value': `q=${'caf%C3%A9+'.repeat(20)}`,
 };
 
 const parsers = {
