@@ -1,0 +1,56 @@
+import { HttpStatus } from '@nestjs/common';
+
+import { RequestBodyError } from '../errors/request-body.error.ts';
+
+/** Decodes body bytes; a leading byte order mark is dropped. */
+export abstract class Charset {
+  public static readonly utf8 = 'utf-8';
+
+  private static readonly utf16 = 'utf-16';
+  private static readonly utf16BigEndian = 'utf-16be';
+  private static readonly utf16LittleEndian = 'utf-16le';
+
+  private static readonly utf16SampleBytes = 200;
+
+  private static readonly utf8Decoder = new TextDecoder();
+
+  /** Throws a 415 for a charset TextDecoder does not know. */
+  public static decode(bytes: Uint8Array, charset: string): string {
+    if (charset === Charset.utf8) return Charset.utf8Decoder.decode(bytes);
+
+    const label = charset === Charset.utf16 ? Charset.detectUtf16(bytes) : charset;
+
+    return Charset.createDecoder(label).decode(bytes);
+  }
+
+  public static buildUnsupportedError(charset: string): RequestBodyError {
+    return new RequestBodyError(
+      HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+      `unsupported charset "${charset.toUpperCase()}"`,
+    );
+  }
+
+  private static createDecoder(label: string): TextDecoder {
+    try {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- any label may come in; an unknown one throws
+      return new TextDecoder(label as Bun.Encoding);
+    } catch {
+      throw Charset.buildUnsupportedError(label);
+    }
+  }
+
+  // The byte order mark decides, or else which byte of the first ASCII characters is zero
+  private static detectUtf16(bytes: Uint8Array): string {
+    if (bytes[0] === 0xff && bytes[1] === 0xfe) return Charset.utf16LittleEndian;
+    if (bytes[0] === 0xfe && bytes[1] === 0xff) return Charset.utf16BigEndian;
+
+    const end = Math.min(bytes.length - 1, Charset.utf16SampleBytes);
+    let balance = 0;
+
+    for (let index = 0; index < end; index += 2) {
+      balance += Number(bytes[index] === 0) - Number(bytes[index + 1] === 0);
+    }
+
+    return balance > 0 ? Charset.utf16BigEndian : Charset.utf16LittleEndian;
+  }
+}

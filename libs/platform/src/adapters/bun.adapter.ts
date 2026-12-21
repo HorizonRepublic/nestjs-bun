@@ -9,10 +9,10 @@ import {
 import type { SecurityRequestHook, VersionValue } from '@nestjs/common/internal';
 import { AbstractHttpAdapter } from '@nestjs/core';
 
-import { BodyParser } from '../body-parser/body-parser.ts';
+import { JsonBodyParser } from '../body-parser/json-body-parser.ts';
 import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.error.ts';
-import { InvalidJsonBodyError } from '../errors/invalid-json-body.error.ts';
 import { MalformedPathError } from '../errors/malformed-path.error.ts';
+import { RequestBodyError } from '../errors/request-body.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import { RouteLadder } from '../router/route-ladder.ts';
 import { RoutePath } from '../router/route-path.ts';
@@ -200,8 +200,14 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   public override mapException(error: unknown): unknown {
-    if (error instanceof InvalidJsonBodyError || error instanceof MalformedPathError) {
-      return new BadRequestException(error.message, { cause: error });
+    const isBadRequest =
+      error instanceof MalformedPathError ||
+      (error instanceof RequestBodyError && error.statusCode === HttpStatus.BAD_REQUEST);
+
+    if (isBadRequest) return new BadRequestException(error.message, { cause: error });
+
+    if (error instanceof RequestBodyError) {
+      return new HttpException(error.message, error.statusCode, { cause: error });
     }
 
     return error;
@@ -473,9 +479,10 @@ export class BunAdapter extends AbstractHttpAdapter<
     };
 
     try {
-      if (this.parsesJsonBodies && BodyParser.hasJsonBody(webRequest)) {
-        request.body = await BodyParser.readJson(webRequest);
-      }
+      const body = this.parsesJsonBodies ? JsonBodyParser.read(webRequest) : null;
+
+      // Only a request with a body pays for an await
+      if (body !== null) request.body = await body;
 
       await first.handler(request, response, next);
     } catch (error) {
