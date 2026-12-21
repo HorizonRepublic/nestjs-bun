@@ -35,6 +35,6 @@ describe('QueryString.parse', () => {
 
     // Then
     expect(Object.getPrototypeOf(sut)).toBeNull();
-    expect({ ...sut }).toEqual({ ...parseFastQuery(input) });
+    expect(Object.entries(sut)).toEqual(Object.entries(parseFastQuery(input)));
   });
 });

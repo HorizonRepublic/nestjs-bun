@@ -105,6 +105,20 @@ export abstract class QueryCorpus {
       `q=${'%C3%A9+'.repeat(length).slice(0, length)}`,
     ]);
 
-    return [...mixed.map((value) => `q=${value}&b=${value}`), ...boundary];
+    // Whole escapes that end exactly at 2047, 2048 and 2049 characters decode or fall back
+    const euro = `+${'%E2%82%AC'.repeat(227)}`;
+
+    const exact = [
+      '%41+'.repeat(512),
+      `${'%41+'.repeat(512)}a`,
+      `${euro}abc`,
+      `${euro}abcd`,
+      `${euro}abcde`,
+
+      // Mostly plain text, so the bytes would overflow the buffer past 2048 characters
+      ...[2048, 2049, 2052].map((length) => `${'a'.repeat(length - 4)}+%41`),
+    ].map((value) => `q=${value}`);
+
+    return [...mixed.map((value) => `q=${value}&b=${value}`), ...boundary, ...exact];
   }
 }
