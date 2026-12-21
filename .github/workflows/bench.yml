@@ -1,0 +1,66 @@
+name: Bench
+
+# Not required: shared runners are noisy, so a red run means look, not reject
+on:
+  pull_request:
+    paths:
+      - libs/platform/src/**
+      - libs/platform/package.json
+      - package.json
+      - '**/tsconfig*.json'
+      - libs/platform/bench/**
+      - tools/micro-bench/**
+      - bun.lock
+      - .github/workflows/bench.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    name: Bench (base vs pull request)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the base commit is benchmarked from a worktree
+          persist-credentials: false # untrusted pull request code runs after this
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+
+      - run: bun install --frozen-lockfile
+
+      - name: Prepare the base
+        run: |
+          git worktree add "$RUNNER_TEMP/base" "$BASE_SHA"
+          (cd "$RUNNER_TEMP/base" && bun install --frozen-lockfile)
+          mkdir -p "$RUNNER_TEMP/results"
+
+      # One runner and the PR's Bun for both sides: a Bun upgrade shows no change
+      - name: Bench the base
+        id: base
+        continue-on-error: true # base bench files may predate the runner of this pull request
+        run: bun tools/micro-bench/src/main.ts "$RUNNER_TEMP/base/libs/platform/bench" --json "$RUNNER_TEMP/results/base.json"
+
+      - name: Bench the pull request
+        run: bun tools/micro-bench/src/main.ts libs/platform/bench --json "$RUNNER_TEMP/results/head.json"
+
+      - name: Report a base that could not be benchmarked
+        if: steps.base.outcome != 'success'
+        run: echo 'The base could not be benchmarked with the runner of this pull request.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Compare
+        if: steps.base.outcome == 'success'
+        shell: bash # with pipefail, so tee keeps the comparison's exit code
+        run: |
+          echo '### Micro benchmarks: base vs pull request (ns, medians)' >> "$GITHUB_STEP_SUMMARY"
+          bun tools/micro-bench/src/compare-main.ts "$RUNNER_TEMP/results/base.json" "$RUNNER_TEMP/results/head.json" | tee -a "$GITHUB_STEP_SUMMARY"
