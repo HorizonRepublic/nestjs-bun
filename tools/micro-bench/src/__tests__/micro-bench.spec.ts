@@ -2,9 +2,11 @@ import { MicroBench } from '../micro-bench.ts';
 import { MitataReport } from '../mitata-report.ts';
 
 describe('MicroBench.emit', () => {
-  it('prints a report with every added benchmark and the measuring loop', async () => {
+  it('warms every benchmark, then reports each one and the measuring loop', async () => {
     // Given
     const printed: string[] = [];
+    let secondCalls = 0;
+    let secondCallsSeenByFirst = 0;
 
     const write = jest.spyOn(process.stdout, 'write').mockImplementation((text) => {
       printed.push(String(text));
@@ -12,8 +14,12 @@ describe('MicroBench.emit', () => {
       return true;
     });
 
-    MicroBench.add('add', () => {
-      MicroBench.keep(1 + 1);
+    MicroBench.add('first', () => {
+      secondCallsSeenByFirst = Math.max(secondCallsSeenByFirst, secondCalls);
+    });
+
+    MicroBench.add('second', () => {
+      secondCalls++;
     });
 
     // When
@@ -26,6 +32,7 @@ describe('MicroBench.emit', () => {
     // Then
     const medians = MitataReport.readMedians(printed.join(''));
 
-    expect([...medians.keys()]).toEqual(['add', MicroBench.overheadName]);
+    expect([...medians.keys()]).toEqual(['first', 'second', MicroBench.overheadName]);
+    expect(secondCallsSeenByFirst).toBeGreaterThanOrEqual(MicroBench.warmupCalls);
   }, 60_000);
 });
