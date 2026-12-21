@@ -7,9 +7,12 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 
+import { InvalidAdapterOptionError } from '../../errors/invalid-adapter-option.error.ts';
 import { InvalidJsonBodyError } from '../../errors/invalid-json-body.error.ts';
 import { UnsupportedFeatureError } from '../../errors/unsupported-feature.error.ts';
 import { Loopback } from '../../testing/loopback.ts';
+import type { BunAdapterOptions } from '../../types/options.ts';
+import type { BunHttpRequest } from '../bun-http-request.ts';
 import { BunHttpResponse } from '../bun-http-response.ts';
 import { BunAdapter } from '../bun.adapter.ts';
 
@@ -24,6 +27,41 @@ describe('BunAdapter', () => {
 
   it('identifies its platform as "bun"', () => {
     expect(sut.getType()).toBe('bun');
+  });
+
+  it('parses the query string with the querystringParser it was given', async () => {
+    // Given
+    const adapter = new BunAdapter({
+      querystringParser: (query: string): Record<string, unknown> => ({ raw: query }),
+    });
+
+    let seen: unknown;
+
+    adapter.initHttpServer({});
+
+    adapter.get('/search', (request: BunHttpRequest, response: BunHttpResponse) => {
+      seen = request.query;
+      response.sendEmpty();
+    });
+
+    await Loopback.listen(adapter.getHttpServer());
+
+    // When
+    await fetch(`${Loopback.buildOrigin(adapter.getHttpServer())}/search?a[b]=1`);
+
+    // Then
+    expect(seen).toEqual({ raw: 'a[b]=1' });
+
+    await adapter.close();
+  });
+
+  it('rejects a querystringParser that is not a function', () => {
+    // Plain JavaScript callers can pass anything
+    const options: BunAdapterOptions = {};
+
+    Reflect.set(options, 'querystringParser', 'qs');
+
+    expect(() => new BunAdapter(options)).toThrow(InvalidAdapterOptionError);
   });
 
   it('matches routes by specificity, not by registration order', () => {

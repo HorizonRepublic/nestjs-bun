@@ -1,12 +1,15 @@
 import type { ClientAddressLookup } from '../../types/request.ts';
 import { BunHttpRequest } from '../bun-http-request.ts';
+import { QueryString } from '../utils/query.ts';
 
 const givenRequest = (url: string, headers: Record<string, string> = {}): BunHttpRequest => {
   const server: ClientAddressLookup = {
     requestIP: (): Bun.SocketAddress => ({ address: '10.0.0.7', family: 'IPv4', port: 5000 }),
   };
 
-  return new BunHttpRequest(new Request(url, { headers }), { id: '1' }, server);
+  return new BunHttpRequest(new Request(url, { headers }), { id: '1' }, server, (query) =>
+    QueryString.parseRequestQuery(query),
+  );
 };
 
 describe('BunHttpRequest', () => {
@@ -37,8 +40,32 @@ describe('BunHttpRequest', () => {
     expect(sut.query).toEqual({ q: 'bun', page: '2' });
   });
 
-  it('gives an empty query when the URL has none', () => {
-    expect(givenRequest('http://localhost/users').query).toEqual({});
+  it('keeps every value of a repeated key, as NodeAdapter does', () => {
+    // Given
+    const sut = givenRequest('http://localhost/search?tag=a&tag=b');
+
+    // Then
+    expect(sut.query).toEqual({ tag: ['a', 'b'] });
+  });
+
+  it('gives a plain empty object when the URL has no query, as NodeAdapter does', () => {
+    // Given
+    const sut = givenRequest('http://localhost/users');
+
+    // Then
+    expect(sut.query).toEqual({});
+    expect(Object.getPrototypeOf(sut.query)).toBe(Object.prototype);
+  });
+
+  it('lets code replace the query', () => {
+    // Given
+    const sut = givenRequest('http://localhost/search?q=a');
+
+    // When
+    sut.query = { q: 'b' };
+
+    // Then
+    expect(sut.query).toEqual({ q: 'b' });
   });
 
   it('exposes headers with lower-case names', () => {
