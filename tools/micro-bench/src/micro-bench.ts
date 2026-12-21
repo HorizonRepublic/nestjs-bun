@@ -23,7 +23,7 @@ export abstract class MicroBench {
   private static readonly nsPerMs = 1_000_000;
   private static readonly benchmarks: Benchmark[] = [];
 
-  /** Adds a benchmark: a synchronous function without parameters, warmed by emit(). */
+  /** Adds a benchmark: a function without parameters, warmed by emit(); a promise is awaited. */
   public static add(name: string, fn: () => unknown): void {
     MicroBench.benchmarks.push({ name, fn });
   }
@@ -37,7 +37,7 @@ export abstract class MicroBench {
 
   /** Warms and measures every added benchmark, then prints the JSON report; call it last. */
   public static async emit(): Promise<void> {
-    MicroBench.warm();
+    await MicroBench.warm();
 
     const minCpuTime = MicroBench.readBudgetMs() * MicroBench.nsPerMs;
 
@@ -62,9 +62,10 @@ export abstract class MicroBench {
   }
 
   // Every benchmark runs before any is measured, so no slot measures a cold heap
-  private static warm(): void {
+  private static async warm(): Promise<void> {
     for (const { fn } of MicroBench.benchmarks) {
-      for (let call = 0; call < MicroBench.warmupCalls; call++) fn();
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time, as they are measured
+      for (let call = 0; call < MicroBench.warmupCalls; call++) await fn();
     }
   }
 }
