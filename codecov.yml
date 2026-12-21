@@ -8,9 +8,7 @@ coverage:
       default:
         target: 90% # same bar as bunfig.toml
 
-comment:
-  layout: 'condensed_header, condensed_files'
-  require_changes: true
+comment: false # coverage shows in the status checks; PR comments were noise
 
 # README badges reference these ids.
 component_management:
