@@ -39,6 +39,9 @@ export interface RouteMatch {
   readonly entry: RouteEntry;
 }
 
+/** What answers a request: a route, or the handler of a failed lookup. */
+export type FoundHandler = Pick<RouteMatch, 'handler' | 'params'>;
+
 /** The first route of one path by request method. */
 export type MethodSlots = Map<string, RouteEntry>;
 
@@ -53,3 +56,15 @@ export type RouteStep =
   | { readonly kind: typeof RouteStepKind.Mixed; readonly texts: readonly string[] }
   | { readonly kind: typeof RouteStepKind.Param }
   | { readonly kind: typeof RouteStepKind.Wildcard };
+
+/** A Bun.serve route of the ladder: its pattern and the names of its segments. */
+export interface LadderRung {
+  readonly path: string;
+  readonly names: readonly string[];
+
+  /** Matches only a path that ends with "/". */
+  readonly endsWithSlash: boolean;
+}
+
+/** The segments a rung matched, as Bun.serve decoded them from the raw target. */
+export type RungParams = Readonly<Record<string, string>>;

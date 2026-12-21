@@ -1,26 +1,26 @@
 import type { NestApplicationOptions, VersioningOptions } from '@nestjs/common';
-import { BadRequestException, HttpStatus, RequestMethod, StreamableFile } from '@nestjs/common';
+import {
+  BadRequestException,
+  HttpException,
+  HttpStatus,
+  RequestMethod,
+  StreamableFile,
+} from '@nestjs/common';
 import type { SecurityRequestHook, VersionValue } from '@nestjs/common/internal';
 import { AbstractHttpAdapter } from '@nestjs/core';
 
 import { BodyParser } from '../body-parser/body-parser.ts';
 import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.error.ts';
 import { InvalidJsonBodyError } from '../errors/invalid-json-body.error.ts';
+import { MalformedPathError } from '../errors/malformed-path.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
+import { RouteLadder } from '../router/route-ladder.ts';
 import { RoutePath } from '../router/route-path.ts';
+import { RouteTable } from '../router/route-table.ts';
 import type { ListenCallback } from '../types/http-server.ts';
 import type { BunAdapterOptions, QueryParser } from '../types/options.ts';
-import type {
-  BunServer,
-  ErrorHandler,
-  NativeMethod,
-  NativeMethodHandlers,
-  NativeRequestMethods,
-  NativeRoutes,
-  RouteHandler,
-  RouteMethods,
-  RouteParams,
-} from '../types/route.ts';
+import type { BunServer, ErrorHandler, NativeRoutes, RouteHandler } from '../types/route.ts';
+import type { FoundHandler, LadderRung, RungParams } from '../types/router.ts';
 import { BunHttpRequest } from './bun-http-request.ts';
 import { BunHttpResponse } from './bun-http-response.ts';
 import { BunHttpServer } from './bun-http-server.ts';
@@ -44,20 +44,22 @@ export class BunAdapter extends AbstractHttpAdapter<
 
   // Where a handler registered without a path is mounted, as in Express
   private static readonly rootPath = '/';
+  private static readonly queryStart = '?';
+  private static readonly paramTooLongMessage = 'Route parameter too long';
 
-  // Nest's methods that Bun.serve routes natively; the type ties each name to its value
-  private static readonly nativeMethods: NativeRequestMethods = {
-    GET: RequestMethod.GET,
-    POST: RequestMethod.POST,
-    PUT: RequestMethod.PUT,
-    DELETE: RequestMethod.DELETE,
-    PATCH: RequestMethod.PATCH,
-    HEAD: RequestMethod.HEAD,
-    OPTIONS: RequestMethod.OPTIONS,
-  };
+  // What all() registers: every method Nest names, as the table takes any method
+  private static readonly everyMethod: readonly RequestMethod[] = Object.values(
+    RequestMethod,
+  ).filter(
+    (value): value is RequestMethod => typeof value === 'number' && value !== RequestMethod.ALL,
+  );
+
+  // The fetch fallback has no rung, so nothing shows its raw segments
+  private static readonly noParams: RungParams = {};
 
   private readonly parseQuery: QueryParser;
-  private readonly routes = new Map<string, RouteMethods>();
+  private readonly table: RouteTable;
+  private readonly maxPathSegments: number;
   private notFoundHandler: RouteHandler | null = null;
   private errorHandler: ErrorHandler | null = null;
   private parsesJsonBodies = false;
@@ -67,14 +69,17 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     // Chosen once, so the request path never branches on options
     this.parseQuery = BunAdapter.readQueryParser(options.querystringParser);
+    this.table = new RouteTable(BunAdapter.readMaxParamLength(options.maxParamLength));
+    this.maxPathSegments = BunAdapter.readMaxPathSegments(options.maxPathSegments);
   }
 
   public override initHttpServer(options: NestApplicationOptions): void {
     if (options.httpsOptions !== undefined) throw new UnsupportedFeatureError('httpsOptions');
 
     this.httpServer = new BunHttpServer({
-      buildRoutes: (): NativeRoutes => this.buildNativeRoutes(),
-      fetch: (request, server): Promise<Response> => this.handleUnmatched(request, server),
+      buildRoutes: (): NativeRoutes => this.buildRoutes(),
+      fetch: (request, server): Promise<Response> =>
+        this.handleTable(request, server, null, BunAdapter.noParams),
     });
   }
 
@@ -107,7 +112,43 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   public override all(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register(Object.values(BunAdapter.nativeMethods), pathOrHandler, handler);
+    this.register(BunAdapter.everyMethod, pathOrHandler, handler);
+  }
+
+  public override search(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
+    this.register([RequestMethod.SEARCH], pathOrHandler, handler);
+  }
+
+  public override query(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
+    this.register([RequestMethod.QUERY], pathOrHandler, handler);
+  }
+
+  public override propfind(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
+    this.register([RequestMethod.PROPFIND], pathOrHandler, handler);
+  }
+
+  public override proppatch(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
+    this.register([RequestMethod.PROPPATCH], pathOrHandler, handler);
+  }
+
+  public override mkcol(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
+    this.register([RequestMethod.MKCOL], pathOrHandler, handler);
+  }
+
+  public override copy(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
+    this.register([RequestMethod.COPY], pathOrHandler, handler);
+  }
+
+  public override move(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
+    this.register([RequestMethod.MOVE], pathOrHandler, handler);
+  }
+
+  public override lock(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
+    this.register([RequestMethod.LOCK], pathOrHandler, handler);
+  }
+
+  public override unlock(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
+    this.register([RequestMethod.UNLOCK], pathOrHandler, handler);
   }
 
   public override listen(
@@ -149,7 +190,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   public override mapException(error: unknown): unknown {
-    if (error instanceof InvalidJsonBodyError) {
+    if (error instanceof InvalidJsonBodyError || error instanceof MalformedPathError) {
       return new BadRequestException(error.message, { cause: error });
     }
 
@@ -262,51 +303,20 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     if (routeHandler === undefined) return;
 
-    // Paths Bun.serve cannot match like Nest need the JavaScript router of a later step
+    // Past six groups NodeAdapter falls back to path-to-regexp, not ported yet
     if (!RoutePath.canExpand(path)) throw new UnsupportedFeatureError(`Route path "${path}"`);
 
+    const names = methods.map((method) => RequestMethod[method]);
     const variants = RoutePath.expand(path);
 
-    if (!variants.every((variant) => RoutePath.isNative(variant))) {
-      throw new UnsupportedFeatureError(`Route path "${path}"`);
+    // Refused here rather than answered 404 on every request
+    if (!variants.some((variant) => RoutePath.isReachable(variant, this.maxPathSegments))) {
+      throw new UnsupportedFeatureError(
+        `Route path "${path}" with an empty segment or more than maxPathSegments (${this.maxPathSegments})`,
+      );
     }
 
-    const nativePaths = variants.map((variant) => RoutePath.toNative(variant));
-    const names = methods.map((method) => BunAdapter.readNativeMethod(method));
-
-    // Every variant is checked before any is stored, so a failed registration leaves no part behind
-    for (const nativePath of nativePaths) {
-      BunAdapter.assertFree(this.routes.get(nativePath), names, nativePath);
-    }
-
-    for (const nativePath of nativePaths) {
-      const routeMethods: RouteMethods = this.routes.get(nativePath) ?? new Map();
-
-      for (const name of names) routeMethods.set(name, routeHandler);
-
-      this.routes.set(nativePath, routeMethods);
-    }
-  }
-
-  private static readNativeMethod(method: RequestMethod): NativeMethod {
-    const name = RequestMethod[method];
-
-    if (!BunAdapter.isNativeMethod(name)) throw new UnsupportedFeatureError(`Method ${name}`);
-
-    return name;
-  }
-
-  // Host and version filters chain several handlers on one route through next()
-  private static assertFree(
-    routeMethods: RouteMethods | undefined,
-    names: readonly NativeMethod[],
-    path: string,
-  ): void {
-    const taken = names.find((name) => routeMethods?.has(name) === true);
-
-    if (taken !== undefined) {
-      throw new UnsupportedFeatureError(`Several handlers for "${taken} ${path}"`);
-    }
+    this.table.add(names, variants, routeHandler);
   }
 
   private static readQueryParser(parser: unknown): QueryParser {
@@ -323,42 +333,113 @@ export class BunAdapter extends AbstractHttpAdapter<
     return (query) => parser(query);
   }
 
-  private static isNativeMethod(name: string): name is NativeMethod {
-    return Object.hasOwn(BunAdapter.nativeMethods, name);
-  }
+  private static readMaxParamLength(length: unknown): number {
+    if (length === undefined) return RouteTable.defaultMaxParamLength;
 
-  private buildNativeRoutes(): NativeRoutes {
-    const nativeRoutes: NativeRoutes = {};
-
-    for (const [path, routeMethods] of this.routes) {
-      const nativeMethods: NativeMethodHandlers = {};
-
-      for (const [method, handler] of routeMethods) {
-        nativeMethods[method] = (request, server): Promise<Response> =>
-          this.handleRequest(handler, request, request.params, server);
-      }
-
-      nativeRoutes[path] = nativeMethods;
+    // As NodeAdapter checks it: NaN and anything below 1 would reject every parameter
+    if (typeof length !== 'number' || !(length >= 1)) {
+      throw new InvalidAdapterOptionError(
+        'maxParamLength',
+        `got ${typeof length === 'number' ? length : typeof length}`,
+        'a number greater than 0',
+      );
     }
 
-    return nativeRoutes;
+    return length;
   }
 
-  private handleUnmatched(webRequest: Request, server: BunServer): Promise<Response> {
+  private static readMaxPathSegments(count: unknown): number {
+    if (count === undefined) return RouteLadder.defaultMaxPathSegments;
+
+    const isCount =
+      typeof count === 'number' &&
+      Number.isInteger(count) &&
+      count >= 1 &&
+      count <= RouteLadder.highestMaxPathSegments;
+
+    if (!isCount) {
+      throw new InvalidAdapterOptionError(
+        'maxPathSegments',
+        `got ${typeof count === 'number' ? count : typeof count}`,
+        `an integer from 1 to ${RouteLadder.highestMaxPathSegments}`,
+      );
+    }
+
+    return count;
+  }
+
+  // Every request reaches the table; Bun.serve matches the rungs only for raw segments
+  private buildRoutes(): NativeRoutes {
+    const routes: NativeRoutes = {};
+
+    for (const rung of RouteLadder.listRungs(this.maxPathSegments)) {
+      routes[rung.path] = (request, server): Promise<Response> =>
+        this.handleTable(request, server, rung, request.params);
+    }
+
+    return routes;
+  }
+
+  // Without a rung Bun.serve may have normalized the URL unseen, so it is a 404
+  private handleTable(
+    webRequest: Request,
+    server: BunServer,
+    rung: LadderRung | null,
+    params: RungParams,
+  ): Promise<Response> {
+    const found = this.lookUp(webRequest, rung, params);
+
+    if (found !== null) return this.handleRequest(found, webRequest, server);
+
     if (this.notFoundHandler === null) {
       return Promise.resolve(new Response(null, { status: HttpStatus.NOT_FOUND }));
     }
 
-    return this.handleRequest(this.notFoundHandler, webRequest, {}, server);
+    return this.handleRequest({ handler: this.notFoundHandler, params: {} }, webRequest, server);
+  }
+
+  // A path the table cannot decode or route still goes through Nest's exception layer
+  private lookUp(
+    webRequest: Request,
+    rung: LadderRung | null,
+    params: RungParams,
+  ): FoundHandler | null {
+    try {
+      const target = BunHttpRequest.readTarget(webRequest.url);
+      const path = BunAdapter.cutQuery(target);
+
+      // NodeAdapter answers 400 before it looks for a route
+      RouteTable.assertDecodable(target, path);
+
+      // NodeAdapter routes the raw target, which a normalized URL may no longer be
+      if (rung === null || RouteLadder.wasNormalized(path, rung, params)) return null;
+
+      const match = this.table.lookup(webRequest.method, path);
+
+      return match === RouteTable.paramTooLong
+        ? { handler: BunAdapter.answerParamTooLong, params: {} }
+        : match;
+    } catch (error) {
+      return { handler: () => Promise.reject(error), params: {} };
+    }
+  }
+
+  private static answerParamTooLong(this: void): never {
+    throw new HttpException(BunAdapter.paramTooLongMessage, HttpStatus.URI_TOO_LONG);
+  }
+
+  private static cutQuery(target: string): string {
+    const queryStart = target.indexOf(BunAdapter.queryStart);
+
+    return queryStart === -1 ? target : target.slice(0, queryStart);
   }
 
   private async handleRequest(
-    handler: RouteHandler,
+    found: FoundHandler,
     webRequest: Request,
-    params: RouteParams,
     server: BunServer,
   ): Promise<Response> {
-    const request = new BunHttpRequest(webRequest, params, server, this.parseQuery);
+    const request = new BunHttpRequest(webRequest, found.params, server, this.parseQuery);
     const response = new BunHttpResponse();
 
     try {
@@ -366,7 +447,7 @@ export class BunAdapter extends AbstractHttpAdapter<
         request.body = await BodyParser.readJson(webRequest);
       }
 
-      await handler(request, response, (error) => {
+      await found.handler(request, response, (error) => {
         void this.continueAfter(error, request, response);
       });
     } catch (error) {
@@ -392,7 +473,14 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   private async handleNotFound(request: BunHttpRequest, response: BunHttpResponse): Promise<void> {
-    await this.notFoundHandler?.(request, response, () => {
+    if (this.notFoundHandler === null) {
+      response.statusCode = HttpStatus.NOT_FOUND;
+      response.sendEmpty();
+
+      return;
+    }
+
+    await this.notFoundHandler(request, response, () => {
       response.sendEmpty();
     });
   }

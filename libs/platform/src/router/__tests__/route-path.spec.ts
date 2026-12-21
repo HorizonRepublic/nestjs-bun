@@ -31,30 +31,3 @@ describe('RoutePath.expand', () => {
     expect(RoutePath.canExpand('/a{/b}{/c}{/d}{/e}{/f}{/g}{/h}')).toBe(false);
   });
 });
-
-describe('RoutePath.isNative', () => {
-  it.each(['/', '/users', '/users/:id/posts/:postId', '/v1.2/users', '/a/:b_c'])(
-    'routes %s natively',
-    (path) => {
-      expect(RoutePath.expand(path).every((variant) => RoutePath.isNative(variant))).toBe(true);
-    },
-  );
-
-  it.each([
-    '/files/*path',
-    '/:file{.:ext}',
-    '/report.:lang',
-    '/users/',
-    '/caf%C3%A9',
-    '/:"quoted name"',
-    '/a//b',
-  ])('leaves %s to the JavaScript router', (path) => {
-    expect(RoutePath.expand(path).some((variant) => !RoutePath.isNative(variant))).toBe(true);
-  });
-
-  it('gives Bun.serve the pattern of a native path', () => {
-    const [variant] = RoutePath.expand('/users/:id');
-
-    expect(variant === undefined ? undefined : RoutePath.toNative(variant)).toBe('/users/:id');
-  });
-});
