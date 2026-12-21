@@ -39,8 +39,12 @@ export interface RouteMatch {
   readonly entry: RouteEntry;
 }
 
-/** What answers a request: a route, or the handler of a failed lookup. */
-export type FoundHandler = Pick<RouteMatch, 'handler' | 'params'>;
+/** What answers a request first; without an entry it is no route, so next() has none to try. */
+export interface FirstHandler {
+  readonly handler: RouteHandler;
+  readonly params: RouteParams;
+  readonly entry: RouteEntry | null;
+}
 
 /** The first route of one path by request method. */
 export type MethodSlots = Map<string, RouteEntry>;

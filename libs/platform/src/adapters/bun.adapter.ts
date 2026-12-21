@@ -19,8 +19,14 @@ import { RoutePath } from '../router/route-path.ts';
 import { RouteTable } from '../router/route-table.ts';
 import type { ListenCallback } from '../types/http-server.ts';
 import type { BunAdapterOptions, QueryParser } from '../types/options.ts';
-import type { BunServer, ErrorHandler, NativeRoutes, RouteHandler } from '../types/route.ts';
-import type { FoundHandler, LadderRung, RungParams } from '../types/router.ts';
+import type {
+  BunServer,
+  ErrorHandler,
+  NativeRoutes,
+  NextFunction,
+  RouteHandler,
+} from '../types/route.ts';
+import type { FirstHandler, LadderRung, RouteMatch, RungParams } from '../types/router.ts';
 import { BunHttpRequest } from './bun-http-request.ts';
 import { BunHttpResponse } from './bun-http-response.ts';
 import { BunHttpServer } from './bun-http-server.ts';
@@ -46,6 +52,10 @@ export class BunAdapter extends AbstractHttpAdapter<
   private static readonly rootPath = '/';
   private static readonly queryStart = '?';
   private static readonly paramTooLongMessage = 'Route parameter too long';
+
+  // next('router') skips the other routes, as in Express; next('route') is a plain next()
+  private static readonly skipRouter = 'router';
+  private static readonly skipRoute = 'route';
 
   // What all() registers: every method Nest names, as the table takes any method
   private static readonly everyMethod: readonly RequestMethod[] = Object.values(
@@ -387,15 +397,19 @@ export class BunAdapter extends AbstractHttpAdapter<
     rung: LadderRung | null,
     params: RungParams,
   ): Promise<Response> {
-    const found = this.lookUp(webRequest, rung, params);
+    const first = this.lookUp(webRequest, rung, params);
 
-    if (found !== null) return this.handleRequest(found, webRequest, server);
+    if (first !== null) return this.handleRequest(first, webRequest, server);
 
     if (this.notFoundHandler === null) {
       return Promise.resolve(new Response(null, { status: HttpStatus.NOT_FOUND }));
     }
 
-    return this.handleRequest({ handler: this.notFoundHandler, params: {} }, webRequest, server);
+    return this.handleRequest(
+      { handler: this.notFoundHandler, params: {}, entry: null },
+      webRequest,
+      server,
+    );
   }
 
   // A path the table cannot decode or route still goes through Nest's exception layer
@@ -403,7 +417,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     webRequest: Request,
     rung: LadderRung | null,
     params: RungParams,
-  ): FoundHandler | null {
+  ): FirstHandler | null {
     try {
       const target = BunHttpRequest.readTarget(webRequest.url);
       const path = BunAdapter.cutQuery(target);
@@ -417,10 +431,10 @@ export class BunAdapter extends AbstractHttpAdapter<
       const match = this.table.lookup(webRequest.method, path);
 
       return match === RouteTable.paramTooLong
-        ? { handler: BunAdapter.answerParamTooLong, params: {} }
+        ? { handler: BunAdapter.answerParamTooLong, params: {}, entry: null }
         : match;
     } catch (error) {
-      return { handler: () => Promise.reject(error), params: {} };
+      return { handler: () => Promise.reject(error), params: {}, entry: null };
     }
   }
 
@@ -435,40 +449,97 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   private async handleRequest(
-    found: FoundHandler,
+    first: FirstHandler,
     webRequest: Request,
     server: BunServer,
   ): Promise<Response> {
-    const request = new BunHttpRequest(webRequest, found.params, server, this.parseQuery);
+    const request = new BunHttpRequest(webRequest, first.params, server, this.parseQuery);
     const response = new BunHttpResponse();
+    let rest: Iterator<RouteMatch, void> | null = null;
+
+    // An error ends routing for good: a next() after it must not reach another route
+    let isOver = false;
+
+    const endRouting = (): void => {
+      isOver = true;
+    };
+
+    const next = (error?: unknown): void => {
+      if (isOver) return;
+
+      isOver = BunAdapter.endsRouting(error);
+      rest ??= this.listRest(first, request);
+      void this.continueAfter(error, request, response, rest, next, endRouting);
+    };
 
     try {
       if (this.parsesJsonBodies && BodyParser.hasJsonBody(webRequest)) {
         request.body = await BodyParser.readJson(webRequest);
       }
 
-      await found.handler(request, response, (error) => {
-        void this.continueAfter(error, request, response);
-      });
+      await first.handler(request, response, next);
     } catch (error) {
+      endRouting();
       await this.handleError(error, request, response);
     }
 
     return response.takeResult();
   }
 
+  private listRest(first: FirstHandler, request: BunHttpRequest): Iterator<RouteMatch, void> {
+    if (first.entry === null) return [].values();
+
+    return this.table.listRest(request.method, BunAdapter.cutQuery(request.url), first.entry);
+  }
+
   private async continueAfter(
     error: unknown,
     request: BunHttpRequest,
     response: BunHttpResponse,
+    rest: Iterator<RouteMatch, void>,
+    next: NextFunction,
+    endRouting: () => void,
   ): Promise<void> {
     try {
-      await (error === undefined
-        ? this.handleNotFound(request, response)
-        : this.handleError(error, request, response));
+      const isOver = BunAdapter.endsRouting(error);
+
+      if (isOver && error !== BunAdapter.skipRouter) {
+        await this.handleError(error, request, response);
+
+        return;
+      }
+
+      const match = isOver ? undefined : rest.next().value;
+
+      if (match === undefined) {
+        await this.handleNotFound(request, response);
+      } else {
+        request.params = match.params;
+        await this.runNext(match.handler, request, response, next, endRouting);
+      }
     } catch {
       // A failing continuation would otherwise leave the request without a response
       response.sendServerError();
+    }
+  }
+
+  // As in Express, a falsy value is no error: callbacks pass on their null
+  private static endsRouting(error: unknown): boolean {
+    return Boolean(error) && error !== BunAdapter.skipRoute;
+  }
+
+  private async runNext(
+    handler: RouteHandler,
+    request: BunHttpRequest,
+    response: BunHttpResponse,
+    next: NextFunction,
+    endRouting: () => void,
+  ): Promise<void> {
+    try {
+      await handler(request, response, next);
+    } catch (error) {
+      endRouting();
+      await this.handleError(error, request, response);
     }
   }
 
