@@ -19,7 +19,9 @@ export class BunHttpRequest {
 
   public readonly webRequest: Request;
   public readonly method: string;
-  public readonly params: RouteParams;
+
+  /** Those of the route now running: each route that next() reaches sets its own. */
+  public params: RouteParams;
   public body: unknown;
   public hosts: RouteParams | undefined;
   private readonly server: ClientAddressLookup;

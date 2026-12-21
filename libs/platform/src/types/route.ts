@@ -8,7 +8,7 @@ export type BunServer = Bun.Server<undefined>;
 export type RouteParams = Record<string, string | string[]>;
 
 /** Continues with the next handler, or with the error handler when given an error. */
-type NextFunction = (error?: unknown) => void;
+export type NextFunction = (error?: unknown) => void;
 
 /** A route or not-found handler that Nest registers. */
 export type RouteHandler = (

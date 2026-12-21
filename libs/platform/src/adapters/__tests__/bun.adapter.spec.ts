@@ -988,3 +988,188 @@ describe('BunAdapter routing parity with NodeAdapter', () => {
     });
   });
 });
+
+// Answers for one host only, as Nest wraps the handlers of a controller with a host
+const answerForHost =
+  (host: string, name: string): RouteHandler =>
+  (request, response, next) => {
+    if (request.hostname === host) {
+      response.sendJson({ name, params: request.params });
+    } else {
+      next();
+    }
+  };
+
+const callNext =
+  (error?: unknown): RouteHandler =>
+  (_request, _response, next) => {
+    next(error);
+  };
+
+describe('BunAdapter when a handler calls next()', () => {
+  let sut: BunAdapter;
+
+  const listen = async (): Promise<string> => {
+    await Loopback.listen(sut.getHttpServer());
+
+    return Loopback.buildOrigin(sut.getHttpServer());
+  };
+
+  beforeEach(() => {
+    sut = new BunAdapter();
+    sut.initHttpServer({});
+    sut.setNotFoundHandler(answerWith(HttpStatus.NOT_FOUND));
+
+    sut.setErrorHandler((_error, _request, response) => {
+      response.statusCode = HttpStatus.BAD_GATEWAY;
+      response.sendEmpty();
+    });
+  });
+
+  afterEach(async () => {
+    await sut.close();
+  });
+
+  it.each([
+    ['a.test', '/users/1', { name: 'a', params: { id: '1' } }],
+    ['b.test', '/users/1', { name: 'b', params: { name: '1' } }],
+    ['a.test', '/users/me', { name: 'a', params: { id: 'me' } }],
+    ['c.test', '/users/me', { name: 'c', params: {} }],
+  ])('serves %s%s with the route of that host', async (host, path, expected) => {
+    // Given
+    sut.get('/users/:id', answerForHost('a.test', 'a'));
+    sut.get('/users/:name', answerForHost('b.test', 'b'));
+    sut.get('/users/me', answerForHost('c.test', 'c'));
+
+    const origin = await listen();
+
+    // When
+    const response = await fetch(`${origin}${path}`, { headers: { host } });
+
+    // Then
+    expect(await response.json()).toEqual(expected);
+  });
+
+  it('answers 404 once every matching route called next()', async () => {
+    // Given
+    sut.get('/users/:id', answerForHost('a.test', 'a'));
+    sut.get('/users/me', answerForHost('c.test', 'c'));
+
+    const origin = await listen();
+
+    // When
+    const response = await fetch(`${origin}/users/me`, { headers: { host: 'x.test' } });
+
+    // Then
+    expect(response.status).toBe(HttpStatus.NOT_FOUND);
+  });
+
+  it.each<[label: string, error: unknown, status: number]>([
+    ['nothing', undefined, HttpStatus.OK],
+    ['null, as callbacks pass on', null, HttpStatus.OK],
+    ['"route"', 'route', HttpStatus.OK],
+    ['"router"', 'router', HttpStatus.NOT_FOUND],
+    ['an error', new TypeError('boom'), HttpStatus.BAD_GATEWAY],
+  ])('continues as Express does after next() with %s', async (_label, error, expected) => {
+    // Given
+    sut.get('/users/me', callNext(error));
+    sut.get('/users/:id', answerWith(HttpStatus.OK));
+
+    const origin = await listen();
+
+    // When
+    const response = await fetch(`${origin}/users/me`);
+
+    // Then
+    expect(response.status).toBe(expected);
+  });
+
+  it('hands the error of a route it continued with to the error handler', async () => {
+    // Given
+    sut.get('/users/me', callNext());
+    sut.get('/users/:id', () => Promise.reject(new TypeError('boom')));
+
+    const origin = await listen();
+
+    // When
+    const response = await fetch(`${origin}/users/me`);
+
+    // Then
+    expect(response.status).toBe(HttpStatus.BAD_GATEWAY);
+  });
+
+  it.each<[label: string, first: RouteHandler, status: number]>([
+    [
+      'an error passed on',
+      (_request, _response, next): void => {
+        next(new TypeError('boom'));
+        next();
+      },
+      HttpStatus.BAD_GATEWAY,
+    ],
+    [
+      'next("router")',
+      (_request, _response, next): void => {
+        next('router');
+        next();
+      },
+      HttpStatus.NOT_FOUND,
+    ],
+    [
+      'a throw',
+      (_request, _response, next): void => {
+        queueMicrotask(next);
+        throw new TypeError('boom');
+      },
+      HttpStatus.BAD_GATEWAY,
+    ],
+  ])('reaches no other route by next() after %s', async (_label, first, expected) => {
+    // Given: a slow error handler leaves time for the route behind the guard to answer
+    let reached = 0;
+
+    sut.setErrorHandler(async (_error, _request, response) => {
+      await Bun.sleep(5);
+      response.statusCode = HttpStatus.BAD_GATEWAY;
+      response.sendEmpty();
+    });
+
+    sut.get('/admin/:id', first);
+    sut.get('/skipped/:id', callNext());
+    sut.get('/skipped/{*rest}', first);
+
+    sut.get('/:area/:id', (_request, response) => {
+      reached++;
+      response.sendText('secret');
+    });
+
+    const origin = await listen();
+
+    // When
+    const direct = await fetch(`${origin}/admin/7`);
+    const afterNext = await fetch(`${origin}/skipped/7`);
+
+    // Then
+    expect([direct.status, afterNext.status, reached]).toEqual([expected, expected, 0]);
+  });
+
+  it('answers 404 when the last route calls next() and no not-found handler is set', async () => {
+    // Given
+    const bare = new BunAdapter();
+
+    bare.initHttpServer({});
+    bare.get('/a', callNext());
+    await Loopback.listen(bare.getHttpServer());
+
+    try {
+      // When
+      const response = await fetch(`${Loopback.buildOrigin(bare.getHttpServer())}/a`, {
+        signal: AbortSignal.timeout(1000),
+      });
+
+      // Then
+      expect(response.status).toBe(HttpStatus.NOT_FOUND);
+    } finally {
+      await bare.close();
+    }
+  });
+});
