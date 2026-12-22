@@ -35,6 +35,7 @@ export class MiddlewareRun {
   }
 
   public start(): void {
+    this.response.isInMiddleware = true;
     this.runFrom(0);
   }
 
@@ -51,6 +52,7 @@ export class MiddlewareRun {
       const layer = this.layers[index];
 
       if (layer === undefined) {
+        this.response.isInMiddleware = false;
         this.exits.pass(this.path);
 
         return;

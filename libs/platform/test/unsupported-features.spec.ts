@@ -264,6 +264,31 @@ describe('Unsupported features on BunAdapter, in a request', () => {
     expect(listErrors()).toContain('Reading the request as a stream');
   });
 
+  it.each([
+    [
+      'the response',
+      (_incoming: BunHttpRequest, response: BunHttpResponse): unknown => response.on('close'),
+    ],
+    ['the request', (incoming: BunHttpRequest): unknown => incoming.on('close')],
+  ])('keeps the process when middleware listens to %s in a callback', async (_name, listen) => {
+    // Given: an error in a callback would end the process
+    app.use((incoming: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
+      setTimeout(() => {
+        listen(incoming, response);
+        next();
+      }, 1);
+    });
+
+    await app.init();
+
+    // When
+    const { status } = await request(app.getHttpServer()).get('/health');
+
+    // Then
+    expect(status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+    expect(checked).not.toHaveBeenCalled();
+  });
+
   it.each(['close', 'aborted'])(
     'runs no route when a guard waits for "%s" of the request',
     async (event) => {
@@ -504,6 +529,13 @@ describe('Unsupported features on BunAdapter, in a request', () => {
       response.end('YQ==', 'BASE64', done);
     });
 
+    // Wrappers written in JavaScript pass on a missing callback as null
+    app.use('/null', (_request: unknown, response: BunHttpResponse) => {
+      // @ts-expect-error -- the types do not allow it
+      response.end('a', undefined, null);
+      done();
+    });
+
     app.use('/unknown', (_request: unknown, response: BunHttpResponse) => {
       response.end('a', 'none', done);
     });
@@ -518,6 +550,7 @@ describe('Unsupported features on BunAdapter, in a request', () => {
     expect(await read('/text')).toBe('a');
     expect(await read('/encoded')).toBe('a');
     expect(await read('/unknown')).toBe('a');
-    expect(done).toHaveBeenCalledTimes(4);
+    expect(await read('/null')).toBe('a');
+    expect(done).toHaveBeenCalledTimes(5);
   });
 });

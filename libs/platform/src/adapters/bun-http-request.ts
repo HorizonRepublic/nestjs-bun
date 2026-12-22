@@ -1,4 +1,3 @@
-import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import { RouteTable } from '../router/route-table.ts';
 import type { QueryParser } from '../types/options.ts';
 import type { RequestHeaders, RequestServer } from '../types/request.ts';
@@ -21,8 +20,7 @@ export class BunHttpRequest {
   private static readonly ipv6HostEnd = ']';
   private static readonly portSeparator = ':';
 
-  // What an application waits for itself; pipe() and body parsers begin with other events
-  private static readonly lastEvents: ReadonlySet<unknown> = new Set(['close', 'aborted']);
+  private static readonly streamFeature = 'Reading the request as a stream';
 
   private static readonly http = 'http';
   private static readonly https = 'https';
@@ -251,17 +249,14 @@ export class BunHttpRequest {
     return [];
   }
 
-  // An error keeps the route from running when a guard waits for the client to leave
   private refuseListener(event: string | undefined): this {
-    if (!this.res.headersSent && BunHttpRequest.lastEvents.has(event)) {
-      throw new UnsupportedFeatureError(`The "${event}" event of the request`);
-    }
+    this.res.refuseListener(BunHttpRequest.streamFeature, event);
 
-    return this.refuseStream();
+    return this;
   }
 
   private refuseStream(): this {
-    this.res.refuse('Reading the request as a stream');
+    this.res.refuse(BunHttpRequest.streamFeature);
 
     return this;
   }

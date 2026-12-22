@@ -22,8 +22,12 @@ export class BunHttpResponse {
   private static readonly defaultEncodings: ReadonlySet<string> = new Set(['utf8', 'utf-8']);
   private static readonly encodedText = 'text/plain';
 
-  // What an application waits for itself; pipe() begins with other events
-  private static readonly lastEvents: ReadonlySet<unknown> = new Set(['finish', 'close']);
+  // What a guard or a handler waits for before it goes on; pipe() begins with other events
+  private static readonly lastEvents: ReadonlySet<unknown> = new Set([
+    'finish',
+    'close',
+    'aborted',
+  ]);
   private static readonly lowestStatus: number = HttpStatus.OK;
   private static readonly highestStatus = 599;
 
@@ -48,6 +52,9 @@ export class BunHttpResponse {
   private resolveResult: ((response: Response) => void) | null = null;
   private cachedLocals: Record<string, unknown> | undefined = undefined;
   private wasRefused = false;
+
+  /** While middleware runs, a refusal needs no error: nothing after it runs anyway. */
+  public isInMiddleware = false;
 
   public constructor(public readonly req: BunHttpRequest) {}
 
@@ -220,7 +227,7 @@ export class BunHttpResponse {
     // Not a search over the three: most calls have none, and the array would cost each of them
     if (typeof body === 'function') queueMicrotask(body);
     else if (typeof encoding === 'function') queueMicrotask(encoding);
-    else if (callback !== undefined) queueMicrotask(callback);
+    else if (typeof callback === 'function') queueMicrotask(callback);
 
     return this;
   }
@@ -321,9 +328,11 @@ export class BunHttpResponse {
     // Nothing is written in parts
   }
 
-  // An error keeps the route from running, as the client gets a 500 and may repeat the request
-  private refuseListener(feature: string, event: string | undefined): this {
-    if (!this.headersSent && BunHttpResponse.lastEvents.has(event)) {
+  /** Refuses with an error in a guard, so the route does not run: the client may repeat the request. */
+  public refuseListener(feature: string, event: string | undefined): this {
+    const isInRoute = !this.isInMiddleware && !this.headersSent;
+
+    if (isInRoute && BunHttpResponse.lastEvents.has(event)) {
       throw new UnsupportedFeatureError(feature);
     }
 
