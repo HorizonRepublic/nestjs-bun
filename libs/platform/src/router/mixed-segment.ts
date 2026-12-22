@@ -1,11 +1,23 @@
+import { EmptyParams } from '../types/router.ts';
 import type { RouteNode } from './route-node.ts';
 
 /** Text around params in one segment (":name.:ext"); one more text than params. */
 export class MixedSegment {
+  // find-my-way only takes such text after a param; platform-node matches the rest on its own
+  private static readonly textAfterParam = /^(?:[-.][^*?(]*)?$/;
+
+  /** Whether a param may match nothing, which then ends the lookup. */
+  public readonly allowsEmpty: boolean;
+
   public constructor(
     public readonly texts: readonly string[],
     public readonly next: RouteNode,
-  ) {}
+    emptyParams: EmptyParams,
+  ) {
+    this.allowsEmpty =
+      emptyParams === EmptyParams.EndLookup &&
+      texts.slice(1).every((text) => MixedSegment.textAfterParam.test(text));
+  }
 
   /** Above 0 when this one is tried first: longer leading text, then longer final text. */
   public compareTo(other: MixedSegment): number {

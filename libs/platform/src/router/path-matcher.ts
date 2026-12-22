@@ -4,6 +4,7 @@ import { noop } from 'rxjs';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import type { RouteParams } from '../types/route.ts';
 import type { Route } from '../types/router.ts';
+import { EmptyParams } from '../types/router.ts';
 import { RoutePath } from './route-path.ts';
 import { RoutePattern } from './route-pattern.ts';
 import { RouteTable } from './route-table.ts';
@@ -24,7 +25,7 @@ export class PathMatcher {
   private static readonly finalSlashes = /\/+$/;
 
   // No limit: a long parameter must not switch a middleware off
-  private readonly table = new RouteTable(Infinity);
+  private readonly table = new RouteTable(Infinity, EmptyParams.Refuse);
   private readonly patterns: readonly RoutePattern[];
 
   public constructor(givenPath: string, coversSubPaths: boolean) {

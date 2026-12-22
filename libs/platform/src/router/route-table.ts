@@ -11,7 +11,7 @@ import type {
   RouteMatch,
   RouteStep,
 } from '../types/router.ts';
-import { RouteStepKind } from '../types/router.ts';
+import { EmptyParams, RouteStepKind } from '../types/router.ts';
 import { MixedSegment } from './mixed-segment.ts';
 import { RouteNode } from './route-node.ts';
 import { RoutePath } from './route-path.ts';
@@ -97,7 +97,10 @@ export class RouteTable {
   /** find-my-way's default, as on platform-node, so both answer 414 alike. */
   public static readonly defaultMaxParamLength: number = 100;
 
-  public constructor(public readonly maxParamLength: number = RouteTable.defaultMaxParamLength) {}
+  public constructor(
+    public readonly maxParamLength: number = RouteTable.defaultMaxParamLength,
+    private readonly emptyParams: EmptyParams = EmptyParams.EndLookup,
+  ) {}
 
   /** Adds a route by its expanded paths; one that shares a path runs once the first calls next(). */
   public add(
@@ -112,6 +115,12 @@ export class RouteTable {
   public lookup(method: string, path: string): RouteMatch | typeof RouteTable.paramTooLong | null {
     let found = this.search(method, path);
 
+    if (found !== null && found !== RouteTable.paramTooLong) {
+      const { entry } = found;
+
+      if (entry.allowsEmpty && this.lacksParam(entry)) return this.matchFilled(method, path, entry);
+    }
+
     if (this.bareRoutes.length > 0 && path.charCodeAt(path.length - 1) === RouteTable.slash) {
       found = this.preferBare(method, path, found);
     }
@@ -121,6 +130,42 @@ export class RouteTable {
     const isFinal = !found.entry.isShortened || this.routes.length === 1;
 
     return isFinal ? found : this.readOwnParams(method, path, found);
+  }
+
+  // By position, as a repeated name hides the empty one
+  private lacksParam({ paramNames }: RouteEntry): boolean {
+    for (let index = 0; index < paramNames.length; index++) {
+      const end = this.ends[index];
+
+      const isEmpty =
+        end === RouteTable.decodedValue ? this.values[index] === '' : this.starts[index] === end;
+
+      if (isEmpty) return true;
+    }
+
+    return false;
+  }
+
+  // A miss, not a less specific route, whose middleware may exclude such a path; only the
+  // same routes may still match, without an optional group ("/.env" of "/:name{.:ext}")
+  private matchFilled(
+    method: string,
+    path: string,
+    { slots }: RouteEntry,
+  ): RouteMatch | typeof RouteTable.paramTooLong | null {
+    let missed: typeof RouteTable.paramTooLong | null = null;
+
+    for (const entry of RouteTable.selectActive(this.entriesBySlots.get(slots) ?? [], method)) {
+      const own = this.findSolo(entry.route).lookup(method, path);
+
+      if (own === RouteTable.paramTooLong) {
+        missed = own;
+      } else if (own !== null) {
+        return { handler: entry.handler, params: own.params, entry };
+      }
+    }
+
+    return missed;
   }
 
   // Another route can rank "/:name.:ext" above the fuller "/:name.:locale.:ext" of the same route
@@ -194,7 +239,7 @@ export class RouteTable {
     const decoded = isEscaped ? RouteTable.decodeEscaped(text) : null;
 
     const ways = node.mixed
-      .filter(({ texts }) => this.matchSegment(texts, path, position, end, 0, decoded) >= 0)
+      .filter((mixed) => this.matchSegment(mixed, path, position, end, 0, decoded) >= 0)
       .map(({ next }) => next);
 
     if (child !== undefined) ways.push(child);
@@ -304,7 +349,7 @@ export class RouteTable {
 
             if (candidate === undefined) continue;
 
-            found = this.matchSegment(candidate.texts, path, position, end, count, decoded);
+            found = this.matchSegment(candidate, path, position, end, count, decoded);
 
             if (found >= 0) {
               next = candidate.next;
@@ -417,7 +462,7 @@ export class RouteTable {
 
     if (known !== undefined) return known;
 
-    const table = new RouteTable(this.maxParamLength);
+    const table = new RouteTable(this.maxParamLength, EmptyParams.Refuse);
 
     table.insert(route, route.variants);
     this.soloTables.set(route, table);
@@ -438,7 +483,7 @@ export class RouteTable {
     );
 
     if (closed.length > 0 && bare.length > 0) {
-      const table = new RouteTable(this.maxParamLength);
+      const table = new RouteTable(this.maxParamLength, EmptyParams.Refuse);
 
       table.insert(route, bare);
       this.bareRoutes.push({ route, table });
@@ -468,6 +513,7 @@ export class RouteTable {
       handler: route.handler,
       paramNames: pattern.paramNames,
       endsWithWildcard: pattern.endsWithWildcard,
+      allowsEmpty: pattern.hasMixedSegment && this.emptyParams === EmptyParams.EndLookup,
       route,
       isShortened,
       slots,
@@ -599,7 +645,7 @@ export class RouteTable {
 
     if (existing !== undefined) return existing.next;
 
-    const mixed = new MixedSegment(texts, new RouteNode());
+    const mixed = new MixedSegment(texts, new RouteNode(), this.emptyParams);
 
     known.set(key, mixed);
     this.mixedByNode.set(node, known);
@@ -630,7 +676,7 @@ export class RouteTable {
 
   // Matches the decoded text of an escaped segment and keeps its params decoded, as find-my-way does
   private matchSegment(
-    texts: readonly string[],
+    mixed: MixedSegment,
     path: string,
     position: number,
     end: number,
@@ -639,8 +685,8 @@ export class RouteTable {
   ): number {
     const found =
       decoded === null
-        ? this.matchMixed(texts, path, position, end, count)
-        : this.matchMixed(texts, decoded, 0, decoded.length, count);
+        ? this.matchMixed(mixed, path, position, end, count)
+        : this.matchMixed(mixed, decoded, 0, decoded.length, count);
 
     for (let index = count; index < found; index++) {
       const start = this.starts[index] ?? 0;
@@ -663,27 +709,38 @@ export class RouteTable {
 
   // Right to left, so earlier params take what is left, as find-my-way does
   private matchMixed(
-    texts: readonly string[],
+    mixed: MixedSegment,
     path: string,
     position: number,
     end: number,
     count: number,
   ): number {
+    const { texts, allowsEmpty } = mixed;
+    const least = allowsEmpty ? 0 : 1;
     const params = texts.length - 1;
     const lead = texts[0] ?? '';
     const tail = texts[params] ?? '';
     const left = position + lead.length;
     let right = end - tail.length;
 
-    if (right <= left) return RouteTable.noMatch;
+    if (right < left + least) return RouteTable.noMatch;
     if (lead.length > 0 && !path.startsWith(lead, position)) return RouteTable.noMatch;
     if (tail.length > 0 && !path.startsWith(tail, right)) return RouteTable.noMatch;
 
     for (let index = params - 1; index >= 1; index--) {
       const separator = texts[index] ?? '';
-      const at = path.lastIndexOf(separator, right - 1 - separator.length);
 
-      if (at <= left) return RouteTable.noMatch;
+      const at = allowsEmpty
+        ? RouteTable.findSeparator(
+            path,
+            separator,
+            left,
+            right,
+            index === 1 && separator.length > 1,
+          )
+        : RouteTable.findFilledSeparator(path, separator, left, right);
+
+      if (at === RouteTable.noMatch) return RouteTable.noMatch;
 
       this.starts[count + index] = at + separator.length;
       this.ends[count + index] = right;
@@ -694,6 +751,41 @@ export class RouteTable {
     this.ends[count] = right;
 
     return count + params;
+  }
+
+  // As in find-my-way: the last one, but the first param takes the least ("a" of "a---" for ":x--:y")
+  private static findSeparator(
+    path: string,
+    separator: string,
+    left: number,
+    right: number,
+    mayOverlap: boolean,
+  ): number {
+    const last = right - separator.length;
+    const at = last < left ? RouteTable.noMatch : path.lastIndexOf(separator, last);
+
+    if (at < left) return RouteTable.noMatch;
+    if (!mayOverlap) return at;
+
+    // Only an overlapping one may come earlier, or the next param would hold a separator
+    return path.indexOf(separator, Math.max(at - separator.length + 1, left));
+  }
+
+  // As in path-to-regexp: text on both sides, and a param holds no separator but may be one
+  private static findFilledSeparator(
+    path: string,
+    separator: string,
+    left: number,
+    right: number,
+  ): number {
+    const last = right - separator.length;
+    const at = last <= left ? RouteTable.noMatch : path.lastIndexOf(separator, last - 1);
+
+    if (at <= left) return RouteTable.noMatch;
+
+    const isRepeated = last - at > separator.length && path.startsWith(separator, last);
+
+    return isRepeated ? RouteTable.noMatch : at;
   }
 
   private finish(entry: RouteEntry, path: string, count: number): RouteMatch {
