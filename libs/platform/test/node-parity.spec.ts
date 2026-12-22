@@ -1,3 +1,5 @@
+import { connect } from 'node:net';
+
 import { All, Controller, Get, HttpStatus, Logger, Module, Req } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
@@ -38,6 +40,10 @@ const askForKey = (
 ): void => {
   if (incoming.headers['x-key'] === undefined) response.status(HttpStatus.UNAUTHORIZED).end();
   else next();
+};
+
+const sendId = (incoming: BunHttpRequest, response: BunHttpResponse): void => {
+  response.send(incoming.params['id']);
 };
 
 @Module({ controllers: [ItemsController] })
@@ -82,11 +88,40 @@ describe('What Node code expects of BunAdapter', () => {
     expect(headers).toHaveProperty('content-type', 'application/json; charset=utf-8');
   });
 
-  it('keeps the headers of one JSON answer out of the next', async () => {
+  it('leaves no JSON type to the error of a value that cannot be sent', async () => {
     // Given
+    const loop: Record<string, unknown> = {};
+
+    loop['loop'] = loop;
+
+    app.use((_incoming: unknown, response: BunHttpResponse) => {
+      response.set('x-a', '1');
+
+      try {
+        response.json(loop);
+      } catch {
+        response.send('failed');
+      }
+    });
+
+    // When
+    const { headers } = await read('/items');
+
+    // Then
+    expect(headers).toHaveProperty('content-type', 'text/plain; charset=utf-8');
+  });
+
+  it('keeps what one JSON answer is told out of the next', async () => {
+    // Given: a listener that comes too late to change anything
+    const refused: string[] = [];
+
     app.use('/items', (_incoming: unknown, response: BunHttpResponse, next: NextFunction) => {
       response.on('finish', () => {
-        expect(response.getHeader('content-type')).toContain('json');
+        try {
+          response.setHeader('x-late', '1');
+        } catch (error) {
+          refused.push(String(error));
+        }
       });
 
       next();
@@ -95,15 +130,11 @@ describe('What Node code expects of BunAdapter', () => {
     await read('/items');
 
     // When
-    const { headers } = await read('/none');
+    const { headers } = await read('/seen');
 
     // Then
-    expect(Object.keys(headers).toSorted()).toEqual([
-      'connection',
-      'content-length',
-      'content-type',
-      'date',
-    ]);
+    expect(refused).toEqual([expect.stringContaining('already sent')]);
+    expect(headers).not.toHaveProperty('x-late');
   });
 
   it('refuses a header without a value', async () => {
@@ -180,9 +211,7 @@ describe('What Node code expects of BunAdapter', () => {
 
   it('runs every handler a route is given, as next() calls them', async () => {
     // Given
-    adapter.get('/files/:id', askForKey, (incoming, response) => {
-      response.send(incoming.params['id']);
-    });
+    adapter.get('/files/:id', [askForKey, sendId]);
 
     // When
     const refused = await read('/files/7');
@@ -255,6 +284,71 @@ describe('What Node code expects of BunAdapter', () => {
       expect(status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
       expect(handled).not.toHaveBeenCalled();
     });
+
+    it('keep the middleware of a route they send a request to', async () => {
+      // Given
+      app.use('/items', (_incoming: unknown, response: BunHttpResponse) => {
+        response.status(HttpStatus.UNAUTHORIZED).end();
+      });
+
+      adapter.setOnRequestHook((incoming, _response, done) => {
+        incoming.url = '/items';
+        done();
+      });
+
+      // When
+      const { status } = await read('/seen');
+
+      // Then
+      expect(status).toBe(HttpStatus.UNAUTHORIZED);
+      expect(handled).not.toHaveBeenCalled();
+    });
+
+    it('send a request to another route also without middleware', async () => {
+      // Given
+      adapter.setOnRequestHook((incoming, _response, done) => {
+        incoming.url = '/items';
+        done();
+      });
+
+      // When
+      const { body } = await read('/seen');
+
+      // Then
+      expect(body).toEqual({ items: [] });
+    });
+
+    // In real time, as only Bun knows when it cuts a connection: it looks every four seconds
+    it('have the time they need, and leave no connection without a limit', async () => {
+      // Given
+      app.getHttpServer().keepAliveTimeout = 1000;
+
+      adapter.setOnRequestHook((incoming, response, done) => {
+        if (incoming.url === '/slow') {
+          setTimeout(done, 6000);
+        } else {
+          response.end('hook');
+          done();
+        }
+      });
+
+      await app.listen(0, Loopback.host);
+
+      const port = Number(new URL(await app.getUrl()).port);
+      const isClosed = Promise.withResolvers<void>();
+      const client = connect(port, Loopback.host);
+
+      client.on('close', isClosed.resolve).resume();
+      client.write('GET /quick HTTP/1.1\r\nHost: x\r\n\r\n');
+
+      // When
+      const slow = await RawHttp.send(port, 'GET /slow HTTP/1.1\r\nHost: x');
+
+      await isClosed.promise;
+
+      // Then
+      expect(RawHttp.readStatus(slow)).toBe(HttpStatus.NOT_FOUND);
+    }, 20_000);
 
     it('log what fails after the answer', async () => {
       // Given

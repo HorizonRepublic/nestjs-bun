@@ -192,20 +192,20 @@ export class BunHttpResponse extends ResponseStream {
   public json(value?: unknown): this {
     const isPlain =
       typeof value === 'object' &&
+      this.headers === null &&
       !this.isHeadWritten &&
       !this.isWrapped() &&
-      !this.hasHeader(HttpHeader.contentType) &&
       !this.forbidsBody();
 
     if (isPlain) {
       this.assertStatus();
-      this.headers?.set(HttpHeader.contentType, MediaType.jsonUtf8);
-
-      const { statusCode: status, headers } = this;
 
       // Bun's own type has no space before the charset, unlike all of Node's
-      this.finish(Response.json(value, { status, headers: headers ?? BunHttpResponse.onlyJson }));
+      this.finish(
+        Response.json(value, { status: this.statusCode, headers: BunHttpResponse.onlyJson }),
+      );
     } else {
+      // Made first: a value that cannot be sent must not leave its type to the error
       this.sendBody(JSON.stringify(value), MediaType.jsonUtf8);
     }
 

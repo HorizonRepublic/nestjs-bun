@@ -21,6 +21,9 @@ export type RouteHandler = (
   next: NextFunction,
 ) => unknown;
 
+/** The handlers of one route, also in lists as Express takes them. */
+export type RouteHandlers = readonly (RouteHandler | readonly RouteHandler[])[];
+
 /** Nest's global exception layer. */
 export type ErrorHandler = (
   error: unknown,
