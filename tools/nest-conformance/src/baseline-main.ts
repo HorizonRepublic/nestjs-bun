@@ -19,6 +19,9 @@ const reportPath = givenReport ?? join(workspaceRoot, localReportFile);
 
 // Without a report, run the suite on BunAdapter here; its failures are what the baseline checks
 if (givenReport === undefined) {
+  // An old report would be judged when the suite fails to start
+  await Bun.$`rm -f ${reportPath}`;
+
   await Bun.$`bunx nx run platform:conformance --output-style=static -- --reporter=junit --reporter-outfile=${reportPath}`
     .cwd(workspaceRoot)
     .env({ ...process.env, [targetAdapterVariable]: baselineAdapter })

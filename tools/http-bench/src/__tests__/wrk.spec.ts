@@ -1,4 +1,3 @@
-import { WrkFailedError } from '../errors/wrk-failed.error.ts';
 import { Wrk } from '../wrk.ts';
 
 const report = `Running 8s test @ http://127.0.0.1:4000/json
@@ -48,8 +47,8 @@ describe('Wrk.parse', () => {
   });
 });
 
-describe('Wrk.run', () => {
-  it('fails instead of reporting numbers when wrk cannot load the URL', async () => {
+describe.skipIf(Bun.which('wrk') === null)('Wrk.run', () => {
+  it('fails with the reason of wrk when it cannot load the URL', async () => {
     // Given: nothing listens on port 1
     const options = {
       url: 'http://127.0.0.1:1/',
@@ -60,6 +59,6 @@ describe('Wrk.run', () => {
     };
 
     // When / Then
-    await expect(Wrk.run(options)).rejects.toThrow(WrkFailedError);
+    await expect(Wrk.run(options)).rejects.toThrow(/Connection refused/);
   });
 });

@@ -74,7 +74,8 @@ export abstract class BenchRunner {
   private static isAnswering(config: BenchConfig): Promise<boolean> {
     const url = BenchRunner.buildUrl(config, '/');
 
-    return fetch(url).then(
+    // A server may accept the connection and never answer
+    return fetch(url, { signal: AbortSignal.timeout(BenchRunner.startupTimeoutMs) }).then(
       () => true,
       () => false,
     );

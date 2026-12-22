@@ -37,11 +37,6 @@
         "command": "bun --tsconfig-override={projectRoot}/tsconfig.json test {projectRoot} --path-ignore-patterns='**/test/conformance/**' --coverage-dir=coverage/{projectRoot}"
       }
     },
-    "typecheck": {
-      "dependsOn": ["^typecheck"],
-      "inputs": ["default", "^production"],
-      "cache": true
-    },
     "check-package": {
       "dependsOn": ["build"],
       "inputs": ["production", "^production"],

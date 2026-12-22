@@ -27,7 +27,10 @@ export abstract class Wrk {
     const output = run.text();
     const result = Wrk.parse(output);
 
-    if (run.exitCode !== 0 || !(result.requests > 0)) throw new WrkFailedError(options.url, output);
+    if (run.exitCode !== 0 || !(result.requests > 0)) {
+      // wrk names the reason on stderr
+      throw new WrkFailedError(options.url, `${output}${run.stderr.toString()}`);
+    }
 
     return result;
   }

@@ -27,7 +27,7 @@
       },
       {
         "groupName": "workspace",
-        "elementNamePattern": ["@nestjs-bun/**", "@horizon-republic/**"]
+        "elementNamePattern": ["@nestjs-bun/**", "@repo/**"]
       }
     ],
     "groups": [

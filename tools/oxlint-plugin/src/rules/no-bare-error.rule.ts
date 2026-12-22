@@ -13,7 +13,7 @@ export abstract class NoBareErrorRule {
         const argument = node.argument;
 
         const isPlainError =
-          argument.type === 'NewExpression' &&
+          (argument.type === 'NewExpression' || argument.type === 'CallExpression') &&
           argument.callee.type === 'Identifier' &&
           argument.callee.name === 'Error';
 
