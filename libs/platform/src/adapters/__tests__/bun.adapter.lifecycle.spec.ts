@@ -188,7 +188,7 @@ describe('BunAdapter lifecycle', () => {
     sut = new BunAdapter({ shutdownTimeout: 200 });
 
     await listen((_request, response) => {
-      response.sendBytes(answer);
+      response.send(answer);
       started.resolve();
     });
 
@@ -230,7 +230,7 @@ describe('BunAdapter lifecycle', () => {
     const origin = await listen(async (_request, response) => {
       started.resolve();
       await Bun.sleep(100);
-      response.sendText('done');
+      response.send('done');
     });
 
     const pending = fetch(origin);
