@@ -7,6 +7,8 @@ import type { Response } from 'supertest';
 
 import { BunAdapter } from '../src/adapters/bun.adapter.ts';
 import type { BunHttpRequest, BunHttpResponse, NestBunApplication } from '../src/index.ts';
+import { Loopback } from '../src/testing/loopback.ts';
+import { RawHttp } from '../src/testing/raw-http.ts';
 
 type Options = CorsOptions | CorsOptionsDelegate<BunHttpRequest>;
 
@@ -41,13 +43,12 @@ describe('CORS on BunAdapter', () => {
   let app: NestBunApplication;
 
   afterEach(async () => {
+    jest.restoreAllMocks();
     await app.close();
   });
 
   // Also options the types refuse, as an unset variable gives them
-  const start = async (
-    cors: Options | { origin: CorsOptions['origin'] | undefined } | true,
-  ): Promise<void> => {
+  const start = async (cors: Options | { origin: unknown } | true): Promise<void> => {
     app = await NestFactory.create<NestBunApplication>(ItemsModule, new BunAdapter(), {
       logger: false,
     });
@@ -210,7 +211,133 @@ describe('CORS on BunAdapter', () => {
     });
   });
 
+  it('adds to the Vary header of earlier middleware once', async () => {
+    // Given
+    app = await NestFactory.create<NestBunApplication>(ItemsModule, new BunAdapter(), {
+      logger: false,
+    });
+
+    app.use((_request: unknown, response: BunHttpResponse, next: () => void) => {
+      response.set('vary', 'Accept-Encoding, origin');
+      next();
+    });
+
+    app.enableCors({ origin: true });
+    await app.init();
+
+    // When
+    const { headers } = await ask(site);
+
+    // Then
+    expect(headers).toHaveProperty('vary', 'Accept-Encoding, origin');
+  });
+
+  it('names no origin to a request without one, and no methods outside of a preflight', async () => {
+    // Given
+    await start({ origin: true });
+
+    // When
+    const { headers } = await request(app.getHttpServer()).get('/items');
+
+    // Then
+    expect(headers).not.toHaveProperty('access-control-allow-origin');
+    expect(headers).not.toHaveProperty('access-control-allow-methods');
+  });
+
+  it('allows credentials only when they are true', async () => {
+    // Given
+    await start({ origin: site });
+
+    // When
+    const { headers } = await ask(site);
+
+    // Then
+    expect(headers).not.toHaveProperty('access-control-allow-credentials');
+  });
+
+  describe('options only JavaScript lets through', () => {
+    it.each([
+      ['a String object', { origin: Object(site) }, site],
+      ['a list of String objects', { origin: [Object(site)] }, undefined],
+      ['null', { origin: null }, undefined],
+    ])('allows no other origin for %s', async (_kind, options, expected) => {
+      // Given
+      await start(options);
+
+      // When
+      const { headers } = await ask(other);
+
+      // Then
+      expect(headers['access-control-allow-origin']).toBe(expected);
+    });
+
+    it('keeps to the older name of allowedHeaders', async () => {
+      // Given
+      const older: object = { headers: ['x-a', 'x-b'] };
+
+      await start(older);
+
+      // When
+      const { headers } = await preflight({ 'access-control-request-headers': 'x-z' });
+
+      // Then
+      expect(headers).toHaveProperty('access-control-allow-headers', 'x-a,x-b');
+    });
+
+    it('takes false for an option that is not set', async () => {
+      // Given
+      const unset: object = { allowedHeaders: false, exposedHeaders: false, maxAge: false };
+
+      await start(unset);
+
+      // When
+      const { headers } = await preflight({ 'access-control-request-headers': 'x-z' });
+
+      // Then
+      expect(headers).toHaveProperty('access-control-allow-headers', 'x-z');
+      expect(headers).not.toHaveProperty('access-control-expose-headers');
+      expect(headers).not.toHaveProperty('access-control-max-age');
+    });
+  });
+
+  it('follows a list of origins the application replaces', async () => {
+    // Given
+    const options: CorsOptions = { origin: [site] };
+
+    await start(options);
+    options.origin = [other];
+
+    // When
+    const [former, present] = [await ask(site), await ask(other)];
+
+    // Then
+    expect(former.headers).not.toHaveProperty('access-control-allow-origin');
+    expect(present.headers).toHaveProperty('access-control-allow-origin', other);
+  });
+
   describe('a function of the application', () => {
+    it('keeps the process when it allows an origin no header can carry', async () => {
+      // Given: Bun lets the DEL character through, and the callback runs outside of our calls
+      await start({
+        origin: (_origin, callback): void => {
+          setTimeout(() => {
+            callback(null, true);
+          }, 1);
+        },
+      });
+
+      await app.listen(0, Loopback.host);
+
+      const port = Number(new URL(await app.getUrl()).port);
+
+      // When
+      const sut = await RawHttp.send(port, 'GET /items HTTP/1.1\r\nHost: x\r\nOrigin: a\x7fb');
+
+      // Then
+      expect(RawHttp.readStatus(sut)).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+      expect((await ask(site)).status).toBe(HttpStatus.OK);
+    });
+
     it('may choose the options for each request', async () => {
       // Given
       await start((incoming, callback) => {
@@ -255,6 +382,20 @@ describe('CORS on BunAdapter', () => {
       expect(status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
     });
 
+    it('may leave the options out', async () => {
+      // Given
+      await start((_incoming, callback) => {
+        // @ts-expect-error -- as JavaScript allows
+        callback(null, null);
+      });
+
+      // When
+      const { headers } = await ask(site);
+
+      // Then
+      expect(headers).toHaveProperty('access-control-allow-origin', '*');
+    });
+
     it('is taken by its first answer; a later error is logged', async () => {
       // Given
       const errors = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
@@ -273,7 +414,6 @@ describe('CORS on BunAdapter', () => {
       // Then
       expect(headers).toHaveProperty('access-control-allow-origin', site);
       expect(errors).toHaveBeenCalledTimes(1);
-      errors.mockRestore();
     });
   });
 });

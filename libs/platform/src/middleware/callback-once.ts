@@ -23,7 +23,13 @@ export abstract class CallbackOnce {
       }
 
       isDone = true;
-      done(error, value);
+
+      // In a callback of the application nothing would catch it, and the process would end
+      try {
+        done(error, value);
+      } catch (failure) {
+        done(CallbackOnce.toError(failure));
+      }
     };
 
     const result = ask(argument, answer);
@@ -36,7 +42,11 @@ export abstract class CallbackOnce {
     try {
       await result;
     } catch (error) {
-      answer(error instanceof Error ? error : new CorsCallbackError());
+      answer(CallbackOnce.toError(error));
     }
+  }
+
+  private static toError(error: unknown): Error {
+    return error instanceof Error ? error : new CorsCallbackError();
   }
 }

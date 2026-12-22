@@ -1,3 +1,5 @@
+import { types } from 'node:util';
+
 import { HttpStatus, RequestMethod } from '@nestjs/common';
 import type { CorsOptions } from '@nestjs/common';
 
@@ -24,42 +26,60 @@ export class CorsPolicy {
     optionsSuccessStatus: HttpStatus.NO_CONTENT,
   };
 
-  private readonly options: CorsOptions;
-
   /** On every answer. */
   private readonly fixed: readonly FixedHeader[];
 
   /** On the answer to a preflight only. */
   private readonly fixedPreflight: readonly FixedHeader[];
+  private readonly reflectsHeaders: boolean;
+  private readonly preflightStatus: number;
+  private readonly options: CorsOptions;
 
-  public constructor(options: CorsOptions = {}) {
-    // An origin that is set to undefined turns CORS off, as in the package
-    this.options = { ...CorsPolicy.defaults, ...options };
+  public constructor(given?: CorsOptions | null) {
+    this.options = given ?? {};
 
-    const { credentials, exposedHeaders, methods, allowedHeaders, maxAge } = this.options;
+    const { options } = this;
+    const { methods, optionsSuccessStatus } = { ...CorsPolicy.defaults, ...options };
+
+    // The package still takes the older name, and ignoring it would allow every header
+    const legacyHeaders = CorsPolicy.readLegacyHeaders(options);
+    const allowedHeaders = [options.allowedHeaders, legacyHeaders].find(Boolean);
+
+    this.reflectsHeaders = !allowedHeaders;
+    this.preflightStatus = optionsSuccessStatus ?? HttpStatus.NO_CONTENT;
 
     this.fixed = CorsPolicy.listFixed([
-      [HttpHeader.allowCredentials, credentials === true ? 'true' : ''],
-      [HttpHeader.exposeHeaders, exposedHeaders],
+      [HttpHeader.allowCredentials, options.credentials === true ? 'true' : ''],
+      [HttpHeader.exposeHeaders, options.exposedHeaders],
     ]);
 
     this.fixedPreflight = CorsPolicy.listFixed([
       [HttpHeader.allowMethods, methods],
       [HttpHeader.allowHeaders, allowedHeaders],
-      [HttpHeader.maxAge, maxAge],
+      [HttpHeader.maxAge, typeof options.maxAge === 'number' ? String(options.maxAge) : ''],
     ]);
   }
 
+  private static readLegacyHeaders(options: object): string | undefined {
+    const headers: unknown = Reflect.get(options, 'headers');
+
+    if (Array.isArray(headers)) return headers.join(',');
+
+    return typeof headers === 'string' ? headers : undefined;
+  }
+
   private static listFixed(
-    headers: readonly (readonly [string, string | string[] | number | undefined])[],
+    headers: readonly (readonly [string, string | string[] | undefined])[],
   ): FixedHeader[] {
+    // False is what `isEnabled && [...]` leaves
     return headers
-      .map(([name, value]): FixedHeader => [name, String(value ?? '')])
+      .map(([name, value]): FixedHeader => [name, value ? String(value) : ''])
       .filter(([, value]) => value !== '');
   }
 
   public apply(request: BunHttpRequest, response: BunHttpResponse, next: NextFunction): void {
-    const { origin } = this.options;
+    // Read each time: an application may replace its list. Set to undefined, it turns CORS off
+    const { origin } = Object.hasOwn(this.options, 'origin') ? this.options : CorsPolicy.defaults;
 
     if (typeof origin !== 'function') {
       this.answer(origin, request, response, next);
@@ -81,13 +101,17 @@ export class CorsPolicy {
     response: BunHttpResponse,
     next: NextFunction,
   ): void {
-    if (origin === undefined || origin === false || origin === '') {
+    if (!origin) {
       next();
 
       return;
     }
 
-    CorsPolicy.allowOrigin(origin, request, response);
+    // oxlint-disable-next-line typescript/no-unnecessary-type-conversion -- the types know no String object
+    const allowed = types.isStringObject(origin) ? String(origin) : origin;
+
+    CorsPolicy.allowOrigin(allowed, request, response);
+
     CorsPolicy.setHeaders(response, this.fixed);
 
     if (request.method.toUpperCase() === CorsPolicy.preflightMethod) {
@@ -126,7 +150,8 @@ export class CorsPolicy {
     // Not test(): with the "g" flag it would remember the last request
     if (allowed instanceof RegExp) return origin.search(allowed) !== -1;
 
-    return typeof allowed === 'string' ? origin === allowed : allowed;
+    // Nothing but true: a String object would let everyone in
+    return allowed === true || origin === allowed;
   }
 
   private static setHeaders(response: BunHttpResponse, headers: readonly FixedHeader[]): void {
@@ -138,12 +163,10 @@ export class CorsPolicy {
     response: BunHttpResponse,
     next: NextFunction,
   ): void {
-    const { allowedHeaders = '', preflightContinue, optionsSuccessStatus } = this.options;
-
     CorsPolicy.setHeaders(response, this.fixedPreflight);
 
     // Not set: whatever the browser asks for
-    if (allowedHeaders === '') {
+    if (this.reflectsHeaders) {
       const asked = request.headers[HttpHeader.requestHeaders] ?? '';
 
       VaryHeader.add(response, 'Access-Control-Request-Headers');
@@ -151,12 +174,12 @@ export class CorsPolicy {
       if (asked !== '') response.setHeader(HttpHeader.allowHeaders, asked);
     }
 
-    if (preflightContinue === true) {
+    if (this.options.preflightContinue) {
       next();
 
       return;
     }
 
-    response.status(optionsSuccessStatus ?? HttpStatus.NO_CONTENT).end();
+    response.status(this.preflightStatus).end();
   }
 }
