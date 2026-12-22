@@ -23,6 +23,9 @@ export class BunHttpServer extends EventEmitter {
     close: 'close',
   } as const;
 
+  // EventEmitter's own, sent before a listener is added
+  private static readonly newListener = 'newListener';
+
   /** Seconds a connection may wait between requests, or for the client to take an answer. */
   public static readonly idleTimeout = 10;
 
@@ -44,6 +47,16 @@ export class BunHttpServer extends EventEmitter {
 
   public constructor(private readonly handlers: BunServeHandlers) {
     super();
+    this.on(BunHttpServer.newListener, BunHttpServer.assertEmitted);
+  }
+
+  // Others would wait forever: WebSocket gateways listen for "upgrade"
+  private static assertEmitted(this: void, event: string | symbol): void {
+    const emitted: readonly unknown[] = Object.values(BunHttpServer.events);
+
+    if (emitted.includes(event)) return;
+
+    throw new UnsupportedFeatureError(`The "${String(event)}" event of the HTTP server`);
   }
 
   public get listening(): boolean {

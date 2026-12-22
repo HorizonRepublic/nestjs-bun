@@ -192,6 +192,63 @@ export class BunHttpRequest {
     return Object.hasOwn(this.headers, lowerCaseName) ? this.headers[lowerCaseName] : undefined;
   }
 
+  /** Not supported yet: multer and busboy read an upload as a stream; the request gets a 500. */
+  public on(): this {
+    return this.refuseStream();
+  }
+
+  /** Not supported yet, like `on()` and the rest of a stream below. */
+  public once(): this {
+    return this.refuseStream();
+  }
+
+  public addListener(): this {
+    return this.refuseStream();
+  }
+
+  public pipe<Destination>(destination: Destination): Destination {
+    this.refuseStream();
+
+    return destination;
+  }
+
+  public read(): null {
+    this.refuseStream();
+
+    return null;
+  }
+
+  public resume(): this {
+    return this.refuseStream();
+  }
+
+  /** Nothing is attached, so there is nothing to undo. */
+  public unpipe(): this {
+    return this;
+  }
+
+  public pause(): this {
+    return this;
+  }
+
+  public destroy(): this {
+    return this;
+  }
+
+  public removeListener(): this {
+    return this;
+  }
+
+  public listeners(): unknown[] {
+    return [];
+  }
+
+  private refuseStream(): this {
+    this.res.refuse('Reading the request as a stream');
+
+    return this;
+  }
+
   /** Same as `get()`. */
   public header(name: string): string | string[] | undefined {
     return this.get(name);

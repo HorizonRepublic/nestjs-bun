@@ -1,10 +1,10 @@
-import { HttpStatus } from '@nestjs/common';
+import { HttpStatus, Logger } from '@nestjs/common';
 
 import { InvalidHeaderValueError } from '../errors/invalid-header-value.error.ts';
 import { InvalidStatusCodeError } from '../errors/invalid-status-code.error.ts';
 import { ResponseAlreadySentError } from '../errors/response-already-sent.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
-import type { BinaryBody, HeaderValue } from '../types/response.ts';
+import type { BinaryBody, EndCallback, HeaderValue } from '../types/response.ts';
 import type { BunHttpRequest } from './bun-http-request.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { MediaType } from './utils/media-type.ts';
@@ -18,6 +18,12 @@ import { Reply } from './utils/reply.ts';
  * Why: it only collects the status and headers; the first reply builds the one `Response`.
  */
 export class BunHttpResponse {
+  private static readonly logger = new Logger(BunHttpResponse.name);
+  private static readonly defaultEncodings: ReadonlySet<string> = new Set(['utf8', 'utf-8']);
+  private static readonly encodedText = 'text/plain';
+
+  // What an application waits for itself; pipe() begins with other events
+  private static readonly lastEvents: ReadonlySet<unknown> = new Set(['finish', 'close']);
   private static readonly lowestStatus: number = HttpStatus.OK;
   private static readonly highestStatus = 599;
 
@@ -41,6 +47,7 @@ export class BunHttpResponse {
   private result: Response | null = null;
   private resolveResult: ((response: Response) => void) | null = null;
   private cachedLocals: Record<string, unknown> | undefined = undefined;
+  private wasRefused = false;
 
   public constructor(public readonly req: BunHttpRequest) {}
 
@@ -150,6 +157,10 @@ export class BunHttpResponse {
     return headers.get(name) ?? undefined;
   }
 
+  public getHeaderNames(): string[] {
+    return [...(this.readHeaders()?.keys() ?? [])];
+  }
+
   public hasHeader(name: string): boolean {
     return this.readHeaders()?.has(name) ?? false;
   }
@@ -198,9 +209,141 @@ export class BunHttpResponse {
       .send(Reply.nameStatus(statusCode));
   }
 
-  /** Does nothing after a reply, so it is safe as a last resort. */
-  public end(body?: string | BinaryBody): this {
-    return this.headersSent ? this : this.send(body);
+  /** Does nothing after a reply, so it is safe as a last resort. Takes the arguments of Node's. */
+  public end(
+    body?: string | BinaryBody | EndCallback,
+    encoding?: string | EndCallback,
+    callback?: EndCallback,
+  ): this {
+    const onSent = [body, encoding, callback].find((argument) => typeof argument === 'function');
+
+    if (!this.headersSent) this.sendLast(typeof body === 'function' ? undefined : body, encoding);
+    if (onSent !== undefined) queueMicrotask(onSent);
+
+    return this;
+  }
+
+  private sendLast(
+    body: string | BinaryBody | undefined,
+    encoding: string | EndCallback | undefined,
+  ): void {
+    const isEncoded =
+      typeof encoding === 'string' &&
+      Buffer.isEncoding(encoding) &&
+      !BunHttpResponse.defaultEncodings.has(encoding.toLowerCase());
+
+    // No charset for a type that is not set: the bytes are not UTF-8
+    if (typeof body === 'string' && isEncoded) {
+      this.sendBody(Buffer.from(body, encoding), BunHttpResponse.encodedText);
+    } else {
+      this.send(body);
+    }
+  }
+
+  /** Whether a library got a 500 for something unsupported, so nothing else may run. */
+  public get isRefused(): boolean {
+    return this.wasRefused;
+  }
+
+  /** As in Node, for libraries that ask before they wait for the end. */
+  public get finished(): boolean {
+    return this.headersSent;
+  }
+
+  /** Not supported yet, like every method of a stream below; the request gets a 500. */
+  public on(event?: string): this {
+    return this.refuseListener('response.on()', event);
+  }
+
+  public once(event?: string): this {
+    return this.refuseListener('response.once()', event);
+  }
+
+  public addListener(): this {
+    return this.refuse('response.addListener()');
+  }
+
+  public prependListener(): this {
+    return this.refuse('response.prependListener()');
+  }
+
+  public write(): boolean {
+    this.refuse('response.write()');
+
+    // The source goes on to its end instead of waiting for a "drain"
+    return true;
+  }
+
+  public writeHead(): this {
+    return this.refuse('response.writeHead()');
+  }
+
+  public flushHeaders(): void {
+    this.refuse('response.flushHeaders()');
+  }
+
+  public setTimeout(): this {
+    return this.refuse('response.setTimeout()');
+  }
+
+  public destroy(): this {
+    return this.refuse('response.destroy()');
+  }
+
+  /** Nothing listens, so there is nothing to do. */
+  public removeListener(): this {
+    return this;
+  }
+
+  public off(): this {
+    return this;
+  }
+
+  public removeAllListeners(): this {
+    return this;
+  }
+
+  public listenerCount(): number {
+    return 0;
+  }
+
+  public emit(): boolean {
+    return false;
+  }
+
+  public cork(): void {
+    // Nothing is written in parts
+  }
+
+  public uncork(): void {
+    // Nothing is written in parts
+  }
+
+  // An error keeps the route from running, as the client gets a 500 and may repeat the request
+  private refuseListener(feature: string, event: string | undefined): this {
+    if (!this.headersSent && BunHttpResponse.lastEvents.has(event)) {
+      throw new UnsupportedFeatureError(feature);
+    }
+
+    return this.refuse(feature);
+  }
+
+  /**
+   * Answers 500 and logs what is missing; whatever the library does next has no effect.
+   *
+   * Why: it often runs in a callback, where an error would end the process.
+   */
+  public refuse(feature: string): this {
+    if (this.headersSent) return this;
+
+    BunHttpResponse.logger.error(new UnsupportedFeatureError(feature));
+
+    // Such as "Cache-Control: max-age" of a file: nobody may keep the error
+    this.headers = null;
+    this.sendServerError();
+    this.wasRefused = true;
+
+    return this;
   }
 
   /** Redirects with a 302 unless a status comes first. */
@@ -227,6 +370,15 @@ export class BunHttpResponse {
     this.end();
   }
 
+  /** Answers with a bare 500 even when a library broke the response object. */
+  public static abandon(response: BunHttpResponse): void {
+    try {
+      response.sendServerError();
+    } catch {
+      response.resolveResult?.(new Response(null, { status: HttpStatus.INTERNAL_SERVER_ERROR }));
+    }
+  }
+
   /** The response, once a handler sends it. */
   public takeResult(): Promise<Response> {
     return new Promise((resolve) => {
@@ -242,6 +394,8 @@ export class BunHttpResponse {
   }
 
   private openHeaders(): Headers {
+    // Written to and forgotten
+    if (this.wasRefused) return new Headers();
     if (this.result !== null) throw new ResponseAlreadySentError();
 
     this.headers ??= new Headers();
@@ -312,10 +466,18 @@ export class BunHttpResponse {
   }
 
   private finish(response: Response): void {
+    if (this.wasRefused) return;
     if (this.result !== null) throw new ResponseAlreadySentError();
 
     this.result = response;
-    this.req.settle();
+
+    // First: a broken request must not keep the answer
     this.resolveResult?.(response);
+
+    try {
+      this.req.settle();
+    } catch {
+      // Express replaced its prototype; the answer is out
+    }
   }
 }
