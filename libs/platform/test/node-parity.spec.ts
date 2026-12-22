@@ -318,6 +318,28 @@ describe('What Node code expects of BunAdapter', () => {
       expect(body).toEqual({ items: [] });
     });
 
+    it('keep the rest of the routes of the new URL for next()', async () => {
+      // Given
+      adapter.get('/new/:id', (_incoming, _response, next) => {
+        next();
+      });
+
+      adapter.get('/new/{*path}', (_incoming, response) => {
+        response.send('second');
+      });
+
+      adapter.setOnRequestHook((incoming, _response, done) => {
+        incoming.url = '/new/1';
+        done();
+      });
+
+      // When
+      const { text } = await read('/seen');
+
+      // Then
+      expect(text).toBe('second');
+    });
+
     // In real time, as only Bun knows when it cuts a connection: it looks every four seconds
     it('have the time they need, and leave no connection without a limit', async () => {
       // Given

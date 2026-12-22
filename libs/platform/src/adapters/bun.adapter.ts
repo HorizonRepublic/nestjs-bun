@@ -678,15 +678,15 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   // A hook may have changed the URL; the middleware has to be that of the new route
-  private chooseAfterHook(first: FirstHandler, request: BunHttpRequest): FirstHandler {
-    // What Bun normalized stays a 404, whatever its URL is now
-    if (first.skipsMiddleware === true) return first;
+  private runAfterHook(first: FirstHandler, request: BunHttpRequest): void {
+    const path = BunHttpRequest.cutQuery(request.url);
 
-    const chosen = this.followRequest(first, request, BunHttpRequest.cutQuery(request.url));
+    // What Bun normalized stays a 404, whatever its URL is now
+    const chosen =
+      first.skipsMiddleware === true ? first : this.followRequest(first, request, path);
 
     request.params = chosen.params;
-
-    return chosen;
+    void this.run(chosen, request, request.res, path);
   }
 
   // The route of the URL and method that middleware left on the request
@@ -713,7 +713,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     } else {
       this.hooks.start(request, request.res, (error) => {
         if (error) void this.handleError(error, request, request.res);
-        else void this.run(this.chooseAfterHook(first, request), request, request.res);
+        else this.runAfterHook(first, request);
       });
     }
 
@@ -724,10 +724,11 @@ export class BunAdapter extends AbstractHttpAdapter<
     first: FirstHandler,
     request: BunHttpRequest,
     response: BunHttpResponse,
+    changedPath: string | null = null,
   ): Promise<void> {
     let rest: Iterator<RouteMatch, void> | null = null;
     let current = first;
-    let currentPath: string | null = null;
+    let currentPath = changedPath;
 
     // An error ends routing for good: a next() after it must not reach another route
     let isOver = false;
