@@ -21,7 +21,11 @@ import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts'
 import { RouteLadder } from '../router/route-ladder.ts';
 import { RoutePath } from '../router/route-path.ts';
 import { RouteTable } from '../router/route-table.ts';
-import type { BunBodyParserOptionsMap, BunBodyParserType } from '../types/body-parser.ts';
+import type {
+  BunBodyParserOptionsMap,
+  BunBodyParserType,
+  FormParser,
+} from '../types/body-parser.ts';
 import type { ListenCallback } from '../types/http-server.ts';
 import type { BunAdapterOptions, QueryParser } from '../types/options.ts';
 import type { HeaderValue } from '../types/response.ts';
@@ -218,15 +222,17 @@ export class BunAdapter extends AbstractHttpAdapter<
 
   public override registerParserMiddleware(_prefix?: string, rawBody = false): void {
     if (!this.bodyParsers.has('json')) this.useBodyParser('json', rawBody);
+    if (!this.bodyParsers.has('urlencoded')) this.useBodyParser('urlencoded', rawBody);
   }
 
-  /** What `app.useBodyParser(type, options)` calls. */
+  /** What `app.useBodyParser(type, options, parseForm)` calls. */
   public useBodyParser<Type extends BunBodyParserType>(
     type: Type,
     rawBody: boolean,
     options: BunBodyParserOptionsMap[Type] = {},
+    parseForm?: FormParser,
   ): this {
-    this.bodyParsers.add(type, options, rawBody);
+    this.bodyParsers.add(type, options, rawBody, parseForm);
 
     return this;
   }

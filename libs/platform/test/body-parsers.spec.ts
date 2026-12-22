@@ -2,6 +2,7 @@ import type { RawBodyRequest } from '@nestjs/common';
 import { Body, Controller, HttpStatus, Module, Post, Req } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
+import * as qs from 'qs';
 import request from 'supertest';
 
 import { BunAdapter } from '../src/adapters/bun.adapter.ts';
@@ -53,6 +54,29 @@ describe('Body parsers of an application', () => {
     expect(response.status).toBe(HttpStatus.CREATED);
   });
 
+  it('parses flat forms by default, and as the parser of the application does', async () => {
+    // Given
+    await create({});
+    await app.init();
+
+    const send = (): request.Test =>
+      request(app.getHttpServer()).post('/echo').type('form').send('user[name]=John');
+
+    // When
+    const flat = await send();
+
+    await app.close();
+    await create({});
+    app.useBodyParser('urlencoded', {}, (text) => qs.parse(text));
+    await app.init();
+
+    const nested = await send();
+
+    // Then
+    expect(flat.body).toEqual({ 'user[name]': 'John' });
+    expect(nested.body).toEqual({ user: { name: 'John' } });
+  });
+
   it('gives the handler the bytes with rawBody', async () => {
     // Given
     await create({ rawBody: true });
@@ -64,10 +88,12 @@ describe('Body parsers of an application', () => {
     // When
     const json = await sut.post('/raw').type('application/json').send('{ "a": 1 }');
     const text = await sut.post('/raw').type('text/plain').send('plain');
+    const form = await sut.post('/raw').type('form').send('a=%31');
 
     // Then
     expect(json.text).toBe('{ "a": 1 }');
     expect(text.text).toBe('plain');
+    expect(form.text).toBe('a=%31');
   });
 
   it('keeps no bytes without rawBody', async () => {

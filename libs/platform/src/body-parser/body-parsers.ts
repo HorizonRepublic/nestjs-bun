@@ -8,6 +8,7 @@ import type {
   BodyMatch,
   BunBodyParserOptionsMap,
   BunBodyParserType,
+  FormParser,
 } from '../types/body-parser.ts';
 import type { BodyParser } from './body-parser.ts';
 import { BodyReader } from './body-reader.ts';
@@ -15,6 +16,7 @@ import { ContentType } from './content-type.ts';
 import { JsonBodyParser } from './json-body-parser.ts';
 import { RawBodyParser } from './raw-body-parser.ts';
 import { TextBodyParser } from './text-body-parser.ts';
+import { UrlencodedBodyParser } from './urlencoded-body-parser.ts';
 
 /**
  * The body parsers of an application; the first that takes a request reads it.
@@ -45,8 +47,9 @@ export class BodyParsers {
     type: string,
     options: BunBodyParserOptionsMap[BunBodyParserType],
     keepsRawBody: boolean,
+    parseForm?: FormParser,
   ): void {
-    const parser = BodyParsers.create(type, options, keepsRawBody);
+    const parser = BodyParsers.create(type, options, keepsRawBody, parseForm);
 
     this.parsers.push(parser);
     this.types.add(type);
@@ -88,7 +91,12 @@ export class BodyParsers {
     type: string,
     options: BunBodyParserOptionsMap[BunBodyParserType],
     keepsRawBody: boolean,
+    parseForm?: FormParser,
   ): BodyParser {
+    if (parseForm !== undefined && type !== 'urlencoded') {
+      throw new UnsupportedFeatureError(`A parser for useBodyParser('${type}')`);
+    }
+
     switch (type) {
       case 'json':
         return new JsonBodyParser(options, keepsRawBody);
@@ -96,6 +104,8 @@ export class BodyParsers {
         return new TextBodyParser(options, keepsRawBody);
       case 'raw':
         return new RawBodyParser(options, keepsRawBody);
+      case 'urlencoded':
+        return new UrlencodedBodyParser(options, keepsRawBody, parseForm);
       default:
         throw new UnsupportedFeatureError(`useBodyParser('${type}')`);
     }

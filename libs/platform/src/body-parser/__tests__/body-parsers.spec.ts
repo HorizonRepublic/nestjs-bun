@@ -200,9 +200,15 @@ describe('BodyParsers', () => {
     },
   );
 
+  it('refuses a form parser for another type', () => {
+    expect(() => {
+      sut.add('json', {}, false, () => null);
+    }).toThrow(UnsupportedFeatureError);
+  });
+
   it('refuses a parser it does not have', () => {
     expect(() => {
-      sut.add('urlencoded', {}, false);
+      sut.add('multipart', {}, false);
     }).toThrow(UnsupportedFeatureError);
   });
 });

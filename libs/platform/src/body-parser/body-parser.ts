@@ -14,6 +14,8 @@ export abstract class BodyParser {
     'verify',
     'onProtoPoisoning',
     'onConstructorPoisoning',
+    'charsetSentinel',
+    'interpretNumericEntities',
   ] as const;
 
   public readonly limit: number;
