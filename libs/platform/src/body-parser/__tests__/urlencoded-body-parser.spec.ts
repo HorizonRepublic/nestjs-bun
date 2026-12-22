@@ -1,0 +1,93 @@
+import { HttpStatus } from '@nestjs/common';
+
+import * as qs from 'qs';
+
+import { InvalidAdapterOptionError } from '../../errors/invalid-adapter-option.error.ts';
+import type { BunUrlencodedParserOptions, FormParser } from '../../types/body-parser.ts';
+import { UrlencodedBodyParser } from '../urlencoded-body-parser.ts';
+
+const utf8 = 'utf-8';
+const latin1 = 'iso-8859-1';
+
+const parse = (
+  text: string,
+  options: BunUrlencodedParserOptions = {},
+  charset = utf8,
+  parseForm?: FormParser,
+): unknown => {
+  const sut = new UrlencodedBodyParser(options, false, parseForm);
+
+  return sut.parse(Buffer.from(text, charset === utf8 ? 'utf8' : 'latin1'), charset);
+};
+
+describe('UrlencodedBodyParser', () => {
+  it.each([
+    ['', {}],
+    ['a=1&b=two+words&c=%C3%A9', { a: '1', b: 'two words', c: '\u00e9' }],
+    ['tag=a&tag=b', { tag: ['a', 'b'] }],
+    ['empty=&none', { empty: '', none: '' }],
+    ['toString=1&constructor=2', { toString: '1', constructor: '2' }],
+    ['user[name]=John', { 'user[name]': 'John' }],
+  ])('parses %j flat', (text, expected) => {
+    expect(parse(text)).toEqual(expected);
+  });
+
+  it('gives an object with the usual methods', () => {
+    expect(Object.getPrototypeOf(parse('a=1'))).toBe(Object.prototype);
+  });
+
+  it.each(['__proto__=1', '%5F_proto__=1'])('refuses the key in %j', (text) => {
+    expect(() => parse(text)).toThrow('Object contains forbidden prototype property');
+  });
+
+  it('gives the decoded text to the parser of the application', () => {
+    expect(parse('user[name]=Jos%E9', {}, latin1, (text) => qs.parse(text))).toEqual({
+      user: { name: 'Jos\u00e9' },
+    });
+  });
+
+  it.each([undefined, (text: string): unknown => qs.parse(text)])(
+    'takes parameterLimit fields and refuses one more (%p)',
+    (parseForm) => {
+      // Given
+      const options = { parameterLimit: 2 };
+
+      // When / Then
+      expect(parse('a=1&b=2', options, utf8, parseForm)).toEqual({ a: '1', b: '2' });
+
+      expect(() => parse('a=1&b=2&c=3', options, utf8, parseForm)).toThrow(
+        expect.objectContaining({ statusCode: HttpStatus.PAYLOAD_TOO_LARGE }),
+      );
+    },
+  );
+
+  it('reads bytes and escapes of iso-8859-1, also next to a stray "%"', () => {
+    expect(parse('a=caf\u00e9&b=caf%E9&c=%25E9&d=%E9+100%', {}, latin1)).toEqual({
+      a: 'caf\u00e9',
+      b: 'caf\u00e9',
+      c: '%E9',
+      d: '\u00e9 100%',
+    });
+  });
+
+  it.each([
+    { extended: true },
+    { parameterLimit: 0 },
+    { parameterLimit: Number.NaN },
+    { defaultCharset: 'utf-16' },
+  ])('refuses the option %j at startup', (options) => {
+    expect(() => new UrlencodedBodyParser(options, false)).toThrow(InvalidAdapterOptionError);
+  });
+
+  it('refuses a charset other than utf-8 and iso-8859-1', () => {
+    // Given
+    const sut = new UrlencodedBodyParser({ defaultCharset: latin1 }, false);
+
+    // When / Then
+    expect(sut.readCharset('application/x-www-form-urlencoded')).toBe(latin1);
+
+    expect(() => sut.readCharset('application/x-www-form-urlencoded; charset=utf-16')).toThrow(
+      'unsupported charset "UTF-16"',
+    );
+  });
+});
