@@ -20,6 +20,8 @@ export class BunHttpRequest {
   private static readonly ipv6HostEnd = ']';
   private static readonly portSeparator = ':';
 
+  private static readonly streamFeature = 'Reading the request as a stream';
+
   private static readonly http = 'http';
   private static readonly https = 'https';
 
@@ -190,6 +192,73 @@ export class BunHttpRequest {
 
     // Not the Web headers: a guard may have changed this object
     return Object.hasOwn(this.headers, lowerCaseName) ? this.headers[lowerCaseName] : undefined;
+  }
+
+  /** Not supported yet: multer and busboy read an upload as a stream; the request gets a 500. */
+  public on(event?: string): this {
+    return this.refuseListener(event);
+  }
+
+  /** Not supported yet, like `on()` and the rest of a stream below. */
+  public once(event?: string): this {
+    return this.refuseListener(event);
+  }
+
+  public addListener(): this {
+    return this.refuseStream();
+  }
+
+  public pipe<Destination>(destination: Destination): Destination {
+    this.refuseStream();
+
+    return destination;
+  }
+
+  public read(): null {
+    this.refuseStream();
+
+    return null;
+  }
+
+  public resume(): this {
+    return this.refuseStream();
+  }
+
+  public destroy(): this {
+    return this.refuseStream();
+  }
+
+  /** Nothing is attached, so there is nothing to undo. */
+  public unpipe(): this {
+    return this;
+  }
+
+  public pause(): this {
+    return this;
+  }
+
+  public off(): this {
+    return this;
+  }
+
+  public removeListener(): this {
+    return this;
+  }
+
+  public listeners(): unknown[] {
+    return [];
+  }
+
+  private refuseListener(event: string | undefined): this {
+    this.res.refuseListener(BunHttpRequest.streamFeature, event);
+
+    return this;
+  }
+
+  private refuseStream(): this {
+    this.res.refuse(BunHttpRequest.streamFeature);
+
+    return this;
   }
 
   /** Same as `get()`. */

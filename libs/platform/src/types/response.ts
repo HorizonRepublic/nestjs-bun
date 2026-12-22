@@ -29,3 +29,6 @@ export interface HttpError extends Error {
   /** Whether the client may see the message. */
   readonly expose: boolean;
 }
+
+/** What Node's `response.end()` calls once the answer is on its way. */
+export type EndCallback = () => void;

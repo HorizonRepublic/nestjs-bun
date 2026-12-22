@@ -1,5 +1,6 @@
 import { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import type { BunHttpResponse } from '../adapters/bun-http-response.ts';
+import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import { RouteTable } from '../router/route-table.ts';
 import type { MiddlewareExits, MiddlewareLayer } from '../types/middleware.ts';
 import type { Route } from '../types/router.ts';
@@ -34,15 +35,16 @@ export class MiddlewareRun {
   }
 
   public start(): void {
+    this.response.isInMiddleware = true;
     this.runFrom(0);
   }
 
   private runFrom(start: number): void {
-    if (this.isOver) return;
-
-    this.request.mountAt(0);
+    if (this.isOver || this.response.isRefused) return;
 
     try {
+      this.request.mountAt(0);
+
       const index = this.findMatching(
         this.request.url === this.url ? start : this.followUrl(start),
       );
@@ -50,6 +52,7 @@ export class MiddlewareRun {
       const layer = this.layers[index];
 
       if (layer === undefined) {
+        this.response.isInMiddleware = false;
         this.exits.pass(this.path);
 
         return;
@@ -130,12 +133,17 @@ export class MiddlewareRun {
 
   private fail(error: unknown): void {
     this.endAtError();
-    this.exits.fail(error);
+
+    // Express swaps the prototypes for its own; inside a Nest consumer that shows only here
+    const isOurs = this.request instanceof BunHttpRequest;
+
+    this.exits.fail(isOurs ? error : new UnsupportedFeatureError('Express in a middleware'));
   }
 
   // Exception filters see the whole URL
   private endAtError(): void {
     this.isOver = true;
-    this.request.mountAt(0);
+
+    if (this.request instanceof BunHttpRequest) this.request.mountAt(0);
   }
 }

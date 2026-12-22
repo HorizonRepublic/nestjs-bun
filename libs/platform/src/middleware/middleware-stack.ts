@@ -68,11 +68,24 @@ export class MiddlewareStack {
       throw new UnsupportedFeatureError(`app.use() with a value of type ${typeof handler}`);
     }
 
+    // It would replace the prototype of the request and the response
+    if (MiddlewareStack.isExpress(handler)) {
+      throw new UnsupportedFeatureError('A mounted Express application or router');
+    }
+
     if (handler.length === MiddlewareStack.errorMiddlewareLength) {
       throw new UnsupportedFeatureError('Error middleware (four arguments)');
     }
 
     return handler;
+  }
+
+  // An application has settings, a router a stack of layers
+  private static isExpress(handler: RouteHandler): boolean {
+    return (
+      typeof Reflect.get(handler, 'handle') === 'function' &&
+      (Reflect.has(handler, 'settings') || Reflect.has(handler, 'stack'))
+    );
   }
 
   private static isFunction(value: unknown): value is RouteHandler {

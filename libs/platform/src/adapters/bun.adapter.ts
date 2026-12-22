@@ -45,7 +45,7 @@ import type {
 } from '../types/route.ts';
 import type { FirstHandler, LadderRung, RouteMatch, RungParams } from '../types/router.ts';
 import { BunHttpRequest } from './bun-http-request.ts';
-import type { BunHttpResponse } from './bun-http-response.ts';
+import { BunHttpResponse } from './bun-http-response.ts';
 import { BunHttpServer } from './bun-http-server.ts';
 import { HttpErrors } from './utils/http-errors.ts';
 import { HttpHeader } from './utils/http-header.ts';
@@ -69,6 +69,13 @@ export class BunAdapter extends AbstractHttpAdapter<
   private static readonly platformType = 'bun';
 
   private static readonly lowestErrorStatus: number = HttpStatus.BAD_REQUEST;
+
+  private static readonly knownOptions: Readonly<Record<keyof BunAdapterOptions, true>> = {
+    querystringParser: true,
+    maxParamLength: true,
+    maxPathSegments: true,
+    shutdownTimeout: true,
+  };
 
   // Where a handler registered without a path is mounted, as in Express
   private static readonly rootPath = '/';
@@ -108,12 +115,22 @@ export class BunAdapter extends AbstractHttpAdapter<
 
   public constructor(options: BunAdapterOptions = {}) {
     super();
+    BunAdapter.assertKnownOptions(options);
 
     // Chosen once, so the request path never branches on options
     this.parseQuery = BunAdapter.readQueryParser(options.querystringParser);
     this.table = new RouteTable(BunAdapter.readMaxParamLength(options.maxParamLength));
     this.maxPathSegments = BunAdapter.readMaxPathSegments(options.maxPathSegments);
     this.shutdownTimeout = BunAdapter.readShutdownTimeout(options.shutdownTimeout);
+  }
+
+  // Without types, or from NodeAdapter: a "trustProxy" that does nothing would be a security hole
+  private static assertKnownOptions(options: BunAdapterOptions): void {
+    for (const [name, value] of Object.entries(options)) {
+      if (value === undefined || Object.hasOwn(BunAdapter.knownOptions, name)) continue;
+
+      throw new UnsupportedFeatureError(`The option "${name}"`);
+    }
   }
 
   public override initHttpServer(options: NestApplicationOptions): void {
@@ -401,6 +418,14 @@ export class BunAdapter extends AbstractHttpAdapter<
     throw new UnsupportedFeatureError('Security headers and CSRF protection');
   }
 
+  public override setOnRequestHook(): never {
+    throw new UnsupportedFeatureError('The request hook of the adapter');
+  }
+
+  public override setOnResponseHook(): never {
+    throw new UnsupportedFeatureError('The response hook of the adapter');
+  }
+
   public override enableCors(): never {
     throw new UnsupportedFeatureError('CORS');
   }
@@ -625,7 +650,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     };
 
     const next = (error?: unknown): void => {
-      if (isOver) return;
+      if (isOver || response.isRefused) return;
 
       isOver = BunAdapter.endsRouting(error);
       rest ??= this.listRest(current, request, currentPath);
@@ -777,8 +802,15 @@ export class BunAdapter extends AbstractHttpAdapter<
     request: BunHttpRequest,
     response: BunHttpResponse,
   ): Promise<void> {
+    // Express swapped its prototype, so a filter could only fail and hide the error
+    if (!(response instanceof BunHttpResponse)) {
+      this.failRequest(error, response);
+
+      return;
+    }
+
     if (this.errorHandler === null) {
-      response.sendServerError();
+      BunHttpResponse.abandon(response);
 
       return;
     }
@@ -795,6 +827,6 @@ export class BunAdapter extends AbstractHttpAdapter<
   // Without this, a failing filter would leave the request unanswered and the log empty
   private failRequest(failure: unknown, response: BunHttpResponse): void {
     this.logger.error(failure);
-    response.sendServerError();
+    BunHttpResponse.abandon(response);
   }
 }
