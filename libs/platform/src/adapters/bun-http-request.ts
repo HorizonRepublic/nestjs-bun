@@ -113,28 +113,21 @@ export class BunHttpRequest {
   }
 
   /** One header, in any letter case; "referrer" finds "referer" too, as in Express. */
-  public get(name: string): string | undefined {
-    const headers = this.readHeaders();
+  public get(name: string): string | string[] | undefined {
     const lowerCaseName = name.toLowerCase();
     const isReferer = lowerCaseName === HttpHeader.referer || lowerCaseName === HttpHeader.referrer;
 
+    // An empty one must not hide the other
     if (isReferer) {
-      const referers = [headers.get(HttpHeader.referrer), headers.get(HttpHeader.referer)];
-
-      // An empty one must not hide the other
-      return referers.find(Boolean) ?? undefined;
+      return [this.headers[HttpHeader.referrer], this.headers[HttpHeader.referer]].find(Boolean);
     }
 
-    try {
-      return headers.get(name) ?? undefined;
-    } catch {
-      // Bun throws for a name no header can have
-      return undefined;
-    }
+    // Not the Web headers: a guard may have changed this object
+    return Object.hasOwn(this.headers, lowerCaseName) ? this.headers[lowerCaseName] : undefined;
   }
 
   /** Same as `get()`. */
-  public header(name: string): string | undefined {
+  public header(name: string): string | string[] | undefined {
     return this.get(name);
   }
 
