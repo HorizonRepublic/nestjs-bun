@@ -1,11 +1,4 @@
-import {
-  BadRequestException,
-  VERSION_NEUTRAL,
-  VersioningType,
-  HttpStatus,
-  HttpException,
-  Logger,
-} from '@nestjs/common';
+import { BadRequestException, HttpStatus, HttpException, Logger } from '@nestjs/common';
 
 import { InvalidAdapterOptionError } from '../../errors/invalid-adapter-option.error.ts';
 import { RequestBodyError } from '../../errors/request-body.error.ts';
@@ -440,15 +433,6 @@ describe('BunAdapter', () => {
       'rendering',
       (adapter: BunAdapter): void => {
         adapter.render();
-      },
-    ],
-    [
-      'version filters',
-      (adapter: BunAdapter): void => {
-        adapter.applyVersionFilter(noop, VERSION_NEUTRAL, {
-          type: VersioningType.HEADER,
-          header: 'x-version',
-        });
       },
     ],
     [

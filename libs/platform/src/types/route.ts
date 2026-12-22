@@ -1,3 +1,5 @@
+import type { AbstractHttpAdapter } from '@nestjs/core';
+
 import type { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import type { BunHttpResponse } from '../adapters/bun-http-response.ts';
 import type { Callback } from './callback.ts';
@@ -44,3 +46,6 @@ export type RequestHook = (
 
 /** What `setOnResponseHook()` takes. */
 export type ResponseHook = (request: BunHttpRequest, response: BunHttpResponse) => unknown;
+
+/** What Nest expects of `applyVersionFilter()`; it only passes on what the handler returns. */
+export type VersionedHandler = ReturnType<AbstractHttpAdapter['applyVersionFilter']>;

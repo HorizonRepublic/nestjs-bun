@@ -212,8 +212,8 @@ export class BunHttpRequest extends RequestStream {
     return this.webRequest.headers;
   }
 
-  // Goes by the headers middleware left, without building their object for one of them
-  private readHeader(name: string): string | undefined {
+  /** One by its lower-case name, as middleware left it; does not build the object of all of them. */
+  public readHeader(name: string): string | undefined {
     if (this.cachedHeaders === undefined) return this.readHeaders().get(name) ?? undefined;
 
     const value: unknown = this.cachedHeaders[name];

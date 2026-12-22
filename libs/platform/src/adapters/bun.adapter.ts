@@ -36,6 +36,7 @@ import { RequestTarget } from '../router/request-target.ts';
 import { RouteLadder } from '../router/route-ladder.ts';
 import { RoutePath } from '../router/route-path.ts';
 import { RouteTable } from '../router/route-table.ts';
+import { VersionFilter } from '../router/version-filter.ts';
 import type {
   BunBodyParserOptionsMap,
   BunBodyParserType,
@@ -55,6 +56,7 @@ import type {
   ResponseHook,
   RouteHandler,
   RouteHandlers,
+  VersionedHandler,
 } from '../types/route.ts';
 import type { FirstHandler, LadderRung, RouteMatch, RungParams } from '../types/router.ts';
 import { BunHttpRequest } from './bun-http-request.ts';
@@ -512,11 +514,12 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   public override applyVersionFilter(
-    _handler: RouteHandler,
-    _version: VersionValue,
-    _versioningOptions: VersioningOptions,
-  ): never {
-    throw new UnsupportedFeatureError('Header, media type and custom versioning');
+    handler: RouteHandler,
+    version: VersionValue,
+    versioningOptions: VersioningOptions,
+  ): VersionedHandler {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Nest names no better type
+    return VersionFilter.wrap(handler, version, versioningOptions) as VersionedHandler;
   }
 
   // With several handlers each is a route of its own, which next() of the one before reaches
