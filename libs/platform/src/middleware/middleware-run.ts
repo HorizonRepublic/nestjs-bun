@@ -1,6 +1,9 @@
-import type { BunHttpRequest } from '../adapters/bun-http-request.ts';
+import { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import type { BunHttpResponse } from '../adapters/bun-http-response.ts';
+import { RouteTable } from '../router/route-table.ts';
 import type { MiddlewareExits, MiddlewareLayer } from '../types/middleware.ts';
+import type { Route } from '../types/router.ts';
+import type { MiddlewareStack } from './middleware-stack.ts';
 
 /**
  * The middleware of one request.
@@ -14,13 +17,21 @@ export class MiddlewareRun {
   // After an error the rest must not run, even when one that waited calls next()
   private isOver = false;
 
+  private layers: readonly MiddlewareLayer[];
+  private url: string;
+  private path: string;
+
   public constructor(
-    private readonly layers: readonly MiddlewareLayer[],
-    private readonly path: string,
+    private readonly stack: MiddlewareStack,
+    route: Route | null,
     private readonly request: BunHttpRequest,
     private readonly response: BunHttpResponse,
     private readonly exits: MiddlewareExits,
-  ) {}
+  ) {
+    this.layers = stack.listFor(route);
+    this.url = request.url;
+    this.path = BunHttpRequest.cutQuery(this.url);
+  }
 
   public start(): void {
     this.runFrom(0);
@@ -29,13 +40,17 @@ export class MiddlewareRun {
   private runFrom(start: number): void {
     if (this.isOver) return;
 
+    this.request.mountAt(0);
+
     try {
-      const index = this.findMatching(start);
+      const index = this.findMatching(
+        this.request.url === this.url ? start : this.followUrl(start),
+      );
+
       const layer = this.layers[index];
 
       if (layer === undefined) {
-        this.request.mountAt(0);
-        this.exits.pass();
+        this.exits.pass(this.path);
 
         return;
       }
@@ -49,6 +64,18 @@ export class MiddlewareRun {
     }
   }
 
+  // Another route may need layers the list of the first one leaves out, such as its guard
+  private followUrl(start: number): number {
+    const last = this.layers[start - 1];
+
+    this.url = this.request.url;
+    this.path = BunHttpRequest.cutQuery(this.url);
+    RouteTable.assertDecodable(this.url, this.path);
+    this.layers = this.stack.listFor(null);
+
+    return last === undefined ? 0 : this.layers.indexOf(last) + 1;
+  }
+
   // The next layer for this path, with its parameters set on the request
   private findMatching(start: number): number {
     for (let index = start; index < this.layers.length; index++) {
@@ -56,7 +83,6 @@ export class MiddlewareRun {
 
       if (matcher === null) {
         this.request.params = {};
-        this.request.mountAt(0);
 
         return index;
       }

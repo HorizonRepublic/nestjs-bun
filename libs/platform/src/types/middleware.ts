@@ -10,8 +10,8 @@ export interface MiddlewareLayer {
 
 /** How a request leaves the middleware. */
 export interface MiddlewareExits {
-  /** Every middleware called next(). */
-  pass(): void;
+  /** Every middleware called next(); the path is the one they left in the URL. */
+  pass(path: string): void;
 
   /** One called next() with an error or with "router". */
   stop(error: unknown): void;
