@@ -9,7 +9,7 @@ export class ClientConnection extends WatchedEmitter {
   private static readonly errorEvent = 'error';
 
   // What Bun fires on a request's signal once its client has left
-  private static readonly abortEvent = 'abort';
+  public static readonly abortEvent = 'abort';
 
   private isFollowed = false;
 

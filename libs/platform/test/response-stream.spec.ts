@@ -3,6 +3,7 @@ import { connect } from 'node:net';
 import { pipeline, Readable } from 'node:stream';
 import { setTimeout as wait } from 'node:timers/promises';
 
+import type { ArgumentsHost } from '@nestjs/common';
 import { Controller, Get, HttpStatus, Logger, Module, Res } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
@@ -38,6 +39,11 @@ class RepliesController {
   @Get('sent')
   public send(@Res() response: BunHttpResponse): void {
     response.type('html').send('<p>');
+  }
+
+  @Get('invalid')
+  public sendInvalid(@Res() response: BunHttpResponse): void {
+    response.status(Number.NaN).write('part');
   }
 
   @Get('broken')
@@ -142,6 +148,7 @@ describe('BunHttpResponse as a stream', () => {
 
     it.each([
       ['flat', ['x-a', '1', 'x-a', '2']],
+      ['flat, with a list as a value', ['x-a', ['1', '2']]],
       [
         'in pairs',
         [
@@ -233,6 +240,66 @@ describe('BunHttpResponse as a stream', () => {
       // Then
       expect(sut.headers.get('content-length')).toBe('2');
       expect(await isFinished.promise).toBe(true);
+    });
+
+    it('answers HEAD with 500 when the handler gives up', async () => {
+      // Given
+      await answerWith((response) => {
+        response.write('dropped');
+        setTimeout(() => response.destroy(), 1);
+      });
+
+      // When
+      const sut = await fetch(`${origin}/stream`, { method: 'HEAD' });
+
+      // Then
+      expect(sut.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+    });
+
+    it('tells the handler of a HEAD request when the client leaves', async () => {
+      // Given
+      const started = Promise.withResolvers<void>();
+      const isClosed = Promise.withResolvers<boolean>();
+
+      await answerWith((response) => {
+        response.on('close', () => {
+          isClosed.resolve(response.writableFinished);
+        });
+
+        response.write('dropped');
+        started.resolve();
+      });
+
+      const client = connect(readPort(), Loopback.host);
+
+      client.write('HEAD /stream HTTP/1.1\r\nHost: x\r\n\r\n');
+      await started.promise;
+
+      // When
+      client.destroy();
+
+      // Then
+      expect(await isClosed.promise).toBe(false);
+    });
+
+    it('answers a status that is not valid through the filters, also when write() finds out', async () => {
+      // Given
+      app.useGlobalFilters({
+        catch: (_error: unknown, host: ArgumentsHost): void => {
+          const response = host.switchToHttp().getResponse<BunHttpResponse>();
+
+          response.status(HttpStatus.BAD_GATEWAY).end('filtered');
+        },
+      });
+
+      await listen();
+
+      // When
+      const sut = await fetch(`${origin}/invalid`);
+
+      // Then
+      expect(sut.status).toBe(HttpStatus.BAD_GATEWAY);
+      expect(await sut.text()).toBe('filtered');
     });
 
     it('refuses a write() after the end without an error nobody handles', async () => {
@@ -564,6 +631,7 @@ describe('BunHttpResponse as a stream', () => {
 
       // Then
       expect(sut).not.toMatch(/\r\n0\r\n\r\n$/);
+      expect(sut).not.toContain('Content-Length');
     });
   });
 

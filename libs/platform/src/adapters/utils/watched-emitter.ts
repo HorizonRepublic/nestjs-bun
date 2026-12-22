@@ -25,15 +25,15 @@ const LazyEmitter = EmitterState as unknown as typeof EventEmitter;
  */
 export abstract class WatchedEmitter extends LazyEmitter {
   public override on(event: string | symbol, listener: AnyListener): this {
-    super.on(event, listener);
     this.watch(event);
+    super.on(event, listener);
 
     return this;
   }
 
   public override once(event: string | symbol, listener: AnyListener): this {
-    super.once(event, listener);
     this.watch(event);
+    super.once(event, listener);
 
     return this;
   }
@@ -43,19 +43,19 @@ export abstract class WatchedEmitter extends LazyEmitter {
   }
 
   public override prependListener(event: string | symbol, listener: AnyListener): this {
-    super.prependListener(event, listener);
     this.watch(event);
+    super.prependListener(event, listener);
 
     return this;
   }
 
   public override prependOnceListener(event: string | symbol, listener: AnyListener): this {
-    super.prependOnceListener(event, listener);
     this.watch(event);
+    super.prependOnceListener(event, listener);
 
     return this;
   }
 
-  /** Runs after each new listener. */
+  /** Runs before each new listener; an error refuses it. */
   protected abstract watch(event: string | symbol): void;
 }

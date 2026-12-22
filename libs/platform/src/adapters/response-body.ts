@@ -59,11 +59,6 @@ export class ResponseBody extends Writable {
         this.takeNext = null;
         takeNext?.();
       },
-
-      // The client has left
-      cancel: (): void => {
-        this.destroy();
-      },
     });
   }
 }

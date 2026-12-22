@@ -12,7 +12,7 @@ import type {
   WriteCallback,
 } from '../types/response.ts';
 import type { BunHttpRequest } from './bun-http-request.ts';
-import type { ClientConnection } from './client-connection.ts';
+import { ClientConnection } from './client-connection.ts';
 import { ResponseBody } from './response-body.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { MediaType } from './utils/media-type.ts';
@@ -41,8 +41,6 @@ export class BunHttpResponse extends WatchedEmitter {
   // What an application waits for on the request; pipe() begins with other events
   private static readonly lastEvents: ReadonlySet<unknown> = new Set(['close', 'aborted']);
 
-  // What Bun fires on a request's signal once its client has left
-  private static readonly abortEvent = 'abort';
   private static readonly headMethod = 'HEAD';
 
   private static readonly lowestStatus: number = HttpStatus.OK;
@@ -372,7 +370,7 @@ export class BunHttpResponse extends WatchedEmitter {
 
   // An object, or a list of names and values, flat or in pairs
   private writeHeaders(headers: HeaderList | null | undefined): void {
-    const lines = Array.isArray(headers) ? headers.flat() : Object.entries(headers ?? {}).flat();
+    const lines = BunHttpResponse.listHeaders(headers ?? {});
 
     // A name may come twice; what was set before gives way
     for (let index = 0; index < lines.length; index += 2) this.removeHeader(String(lines[index]));
@@ -380,6 +378,13 @@ export class BunHttpResponse extends WatchedEmitter {
     for (let index = 0; index < lines.length; index += 2) {
       this.appendHeader(String(lines[index]), lines[index + 1] ?? '');
     }
+  }
+
+  // Names and values in turn; a value may be a list itself
+  private static listHeaders(headers: HeaderList): readonly HeaderValue[] {
+    if (!Array.isArray(headers)) return Object.entries(headers).flat();
+
+    return Array.isArray(headers[0]) ? headers.flat() : headers;
   }
 
   /** Node's own names, which express-session relies on. */
@@ -399,7 +404,7 @@ export class BunHttpResponse extends WatchedEmitter {
   /** Cuts the connection, so that nobody takes half an answer for a whole one. */
   public destroy(error?: Error): this {
     if (this.parts !== null) this.parts.destroy(error);
-    else if (this.result === null) this.openParts(true).destroy(error);
+    else if (this.result === null) this.openParts().destroy(error);
 
     return this;
   }
@@ -474,7 +479,7 @@ export class BunHttpResponse extends WatchedEmitter {
     };
 
     if (signal.aborted) queueMicrotask(leave);
-    else signal.addEventListener(BunHttpResponse.abortEvent, leave, { once: true });
+    else signal.addEventListener(ClientConnection.abortEvent, leave, { once: true });
   }
 
   // Bun does not tell when the bytes are out, so "finish" means the answer is complete
@@ -495,17 +500,31 @@ export class BunHttpResponse extends WatchedEmitter {
     this.emit(BunHttpResponse.events.close);
   }
 
-  private openParts(isCut = false): ResponseBody {
+  private openParts(): ResponseBody {
     this.writeImplicitHead();
 
     const isHead = this.req.originalMethod === BunHttpResponse.headMethod;
-    const hasBody = isCut || !(isHead || this.forbidsBody());
 
-    const parts = new ResponseBody(hasBody, () => {
+    const parts = new ResponseBody(!isHead && !this.forbidsBody(), () => {
       this.req.settle();
     });
 
+    // First: a status that is not valid must not leave a stream nobody reads
+    const response = new Response(parts.stream, this.buildInit());
+
+    this.parts = parts;
+    this.forwardEvents(parts);
+    this.finish(response);
+
+    // A source may be quiet for longer than an idle connection
+    this.req.liftTimeout();
+
+    return parts;
+  }
+
+  private forwardEvents(parts: ResponseBody): void {
     const { drain, finish, close, error } = BunHttpResponse.events;
+    const { signal } = this.req.webRequest;
 
     parts.on(drain, () => this.emit(drain));
     parts.on(finish, () => this.emit(finish));
@@ -517,15 +536,12 @@ export class BunHttpResponse extends WatchedEmitter {
     // As in Node, only whoever called destroy() knows the error
     parts.on(error, () => undefined);
 
-    this.parts = parts;
-    this.finish(new Response(parts.stream, this.buildInit()));
+    const leave = (): void => {
+      parts.destroy();
+    };
 
-    // A source may be quiet for longer than an idle connection
-    this.req.liftTimeout();
-
-    if (this.req.webRequest.signal.aborted) parts.destroy();
-
-    return parts;
+    if (signal.aborted) leave();
+    else signal.addEventListener(ClientConnection.abortEvent, leave, { once: true });
   }
 
   /** Whether a library got a 500 for something unsupported, so nothing else may run. */
@@ -719,6 +735,16 @@ export class BunHttpResponse extends WatchedEmitter {
     }
   }
 
+  // Bun forgets a request it has answered, so we would not learn that the client left
+  private answerAtEnd(parts: ResponseBody, response: Response): void {
+    parts.once(BunHttpResponse.events.close, () => {
+      const { INTERNAL_SERVER_ERROR: status } = HttpStatus;
+
+      // Bun cuts no connection without a body
+      this.resolveResult?.(parts.writableFinished ? response : new Response(null, { status }));
+    });
+  }
+
   private forbidsBody(): boolean {
     return BunHttpResponse.bodilessStatuses.has(this.statusCode);
   }
@@ -747,7 +773,8 @@ export class BunHttpResponse extends WatchedEmitter {
     this.result = response;
 
     // First: a broken request must not keep the answer
-    this.resolveResult?.(response);
+    if (this.parts?.stream === null) this.answerAtEnd(this.parts, response);
+    else this.resolveResult?.(response);
 
     try {
       this.req.settle();
