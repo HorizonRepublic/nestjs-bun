@@ -11,8 +11,8 @@ export abstract class SetCookie {
   private static readonly algorithm = 'sha256';
   private static readonly padding = /[=]+$/;
   private static readonly name = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
-  private static readonly value = /^("?)[!#-+\--:<-[\]-~]*\1$/;
-  private static readonly path = /^[ -:=-~]*$/;
+  private static readonly value = /^("?)[\w!#$%&'()*+\-./:<=>?@[\]^`{|}~]*\1$/;
+  private static readonly path = /^[\w !"#$%&'()*+,\-./:=>?@[\\\]^`{|}~]*$/;
   private static readonly domain =
     /^\.?[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/i;
 
