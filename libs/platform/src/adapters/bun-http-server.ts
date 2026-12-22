@@ -1,8 +1,9 @@
 import { EventEmitter } from 'node:events';
 
-import { HttpStatus } from '@nestjs/common';
+import { HttpStatus, Logger } from '@nestjs/common';
 
 import { ServerAlreadyListeningError } from '../errors/server-already-listening.error.ts';
+import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import type {
   BunHttpServerAddress,
   BunServeHandlers,
@@ -22,10 +23,18 @@ export class BunHttpServer extends EventEmitter {
     close: 'close',
   } as const;
 
-  // Colons appear only in IPv6 addresses
-  private static readonly ipv6Marker = ':';
+  /** Seconds a connection may wait between requests, or for the client to take an answer. */
+  public static readonly idleTimeout = 10;
 
+  /** Seconds a request body may take: Bun counts even a steady trickle as silence. */
+  public static readonly bodyTimeout = 60;
+
+  // How often close() looks whether the last answers are out
+  private static readonly drainCheckMs = 10;
+
+  private readonly logger = new Logger(BunHttpServer.name);
   private server: BunServer | null = null;
+  private stopped: Promise<void> = Promise.resolve();
 
   public constructor(private readonly handlers: BunServeHandlers) {
     super();
@@ -36,9 +45,8 @@ export class BunHttpServer extends EventEmitter {
   }
 
   public listen(
-    port: number | string,
-    hostnameOrCallback?: string | ListenCallback,
-    callback?: ListenCallback,
+    port: number | string | undefined,
+    ...options: readonly (string | number | ListenCallback | undefined)[]
   ): this {
     if (this.server !== null) {
       queueMicrotask(() =>
@@ -48,11 +56,12 @@ export class BunHttpServer extends EventEmitter {
       return this;
     }
 
-    const hostname = typeof hostnameOrCallback === 'string' ? hostnameOrCallback : undefined;
-    const onListening = typeof hostnameOrCallback === 'function' ? hostnameOrCallback : callback;
+    // net.Server also takes a backlog between the two, which Bun has no setting for
+    const hostname = options.find((option) => typeof option === 'string');
+    const onListening = options.find((option) => typeof option === 'function');
 
     try {
-      this.server = this.serve(Number(port), hostname);
+      this.server = this.serve(BunHttpServer.readPort(port), hostname);
     } catch (error) {
       // net.Server reports bind errors asynchronously; Nest's listen() waits for that
       queueMicrotask(() => this.emit(BunHttpServer.events.error, error));
@@ -69,33 +78,26 @@ export class BunHttpServer extends EventEmitter {
   }
 
   public address(): BunHttpServerAddress | null {
-    const server = this.server;
-
-    if (server?.port === undefined || server.hostname === undefined) return null;
-
-    const isIpv6 = server.hostname.includes(BunHttpServer.ipv6Marker);
-    const family: BunHttpServerAddress['family'] = isIpv6 ? 'IPv6' : 'IPv4';
-
-    return { address: server.hostname, family, port: server.port };
+    return this.server?.address ?? null;
   }
 
-  /** Stops the server and closes open connections. */
-  public close(callback?: (error?: Error) => void): this {
-    const server = this.server;
+  /** Takes no new connections and closes the open ones once their requests are answered. */
+  public close(callback?: () => void): this {
+    if (this.server !== null) this.stopped = this.stop(this.server);
 
     this.server = null;
-
-    if (server === null) {
-      queueMicrotask(() => {
-        callback?.();
-      });
-
-      return this;
-    }
-
-    void this.stop(server, callback);
+    void this.callOnceStopped(callback);
 
     return this;
+  }
+
+  // As net.Server does, no port is any free one; "PORT" is often unset
+  private static readPort(port: number | string | undefined): number {
+    const number = Number(port ?? 0);
+
+    if (Number.isNaN(number)) throw new UnsupportedFeatureError('listen() without a port number');
+
+    return number;
   }
 
   private serve(port: number, hostname: string | undefined): BunServer {
@@ -105,20 +107,36 @@ export class BunHttpServer extends EventEmitter {
       port,
       ...(hostname === undefined ? {} : { hostname }),
       development: false,
+      idleTimeout: BunHttpServer.idleTimeout,
       routes: handlers.buildRoutes(),
       fetch: (request, server) => handlers.fetch(request, server),
 
       // Errors outside Nest's exception layer: no stack trace leaves the server
-      error: () => new Response(null, { status: HttpStatus.INTERNAL_SERVER_ERROR }),
+      error: (error) => {
+        this.logger.error(error);
+
+        return new Response(null, { status: HttpStatus.INTERNAL_SERVER_ERROR });
+      },
     });
   }
 
-  private async stop(
-    server: BunServer,
-    callback: ((error?: Error) => void) | undefined,
-  ): Promise<void> {
+  private async callOnceStopped(callback: (() => void) | undefined): Promise<void> {
+    await this.stopped;
+    callback?.();
+  }
+
+  private async stop(server: BunServer): Promise<void> {
+    if (!this.handlers.forceCloseConnections) await BunHttpServer.drain(server);
+
     await server.stop(true);
     this.emit(BunHttpServer.events.close);
-    callback?.();
+  }
+
+  // stop() alone would also wait for connections that never sent a request
+  private static async drain(server: BunServer): Promise<void> {
+    void server.stop();
+
+    // oxlint-disable-next-line no-await-in-loop -- Bun has no event for the last answer
+    while (server.pendingRequests > 0) await Bun.sleep(BunHttpServer.drainCheckMs);
   }
 }

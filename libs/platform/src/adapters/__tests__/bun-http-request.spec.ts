@@ -57,13 +57,12 @@ describe('BunHttpRequest', () => {
     expect(Object.getPrototypeOf(sut.query)).toBe(Object.prototype);
   });
 
-  it('parses the query with the built-in parser when no parser is given', () => {
+  it('gives one socket per request, as Nest keeps its listeners by it', () => {
     // Given
-    const server = { requestIP: (): null => null };
-    const sut = new BunHttpRequest(new Request('http://localhost/?a=1&a=2'), {}, server);
+    const sut = givenRequest('http://localhost/');
 
     // Then
-    expect(sut.query).toEqual({ a: ['1', '2'] });
+    expect(sut.socket).toBe(sut.socket);
   });
 
   it('lets code replace the query', () => {

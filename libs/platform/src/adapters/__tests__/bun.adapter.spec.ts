@@ -6,6 +6,7 @@ import {
   VersioningType,
   HttpStatus,
   HttpException,
+  Logger,
 } from '@nestjs/common';
 
 import { InvalidAdapterOptionError } from '../../errors/invalid-adapter-option.error.ts';
@@ -45,6 +46,19 @@ describe('BunAdapter', () => {
 
   beforeEach(() => {
     sut = new BunAdapter();
+  });
+
+  it('converts the wildcards of earlier Nest versions', () => {
+    // Given
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+
+    // When / Then
+    expect(sut.normalizePath('/files/*')).toBe('/files/{*path}');
+    jest.restoreAllMocks();
+  });
+
+  it('accepts maxPathSegments of 1 and 99', () => {
+    expect([1, 99].map((maxPathSegments) => new BunAdapter({ maxPathSegments }))).toHaveLength(2);
   });
 
   it('identifies its platform as "bun"', () => {
@@ -101,7 +115,7 @@ describe('BunAdapter', () => {
 
     // Then
     expect(mapped).toBeInstanceOf(BadRequestException);
-    expect(mapped).toHaveProperty('cause', error);
+    expect(mapped).toMatchObject({ message: error.message, cause: error });
   });
 
   it('leaves other errors to the exception filters unchanged', () => {
@@ -444,7 +458,7 @@ describe('BunAdapter routing parity with NodeAdapter', () => {
     ['GET /public/admin HTTP/1.1\r\nHost: '],
     ['GET /public/admin HTTP/1.1\r\nHost: h.test/'],
   ])('routes %j by its target, not by a URL a missing or odd Host made relative', async (head) => {
-    // Given: Bun's request.url is then "/public/admin", whose first segment readPath() drops
+    // Given: Bun's request.url is then "/public/admin", without an origin to cut off
     sut.get('/admin', replyOk);
 
     const port = await listen();
@@ -1048,6 +1062,80 @@ describe('BunAdapter when a handler calls next()', () => {
 
     // Then
     expect(await response.json()).toEqual(expected);
+  });
+
+  it('continues past a route on a URL with a query', async () => {
+    // Given
+    sut.get('/users/:id/posts', callNext());
+    sut.get('/users/:name/posts', replyWith('second'));
+
+    // When
+    const response = await fetch(`${await listen()}/users/1/posts?a=1`);
+
+    // Then
+    expect(await response.text()).toBe('second');
+  });
+
+  it('answers when the error and not-found handlers only call next()', async () => {
+    // Given
+    sut.setErrorHandler((_error, _request, _response, next) => {
+      next();
+    });
+
+    sut.setNotFoundHandler((_request, _response, next) => {
+      next();
+    });
+
+    sut.get('/fails', callNext(new TypeError('boom')));
+    sut.get('/ends', callNext());
+
+    const origin = await listen();
+
+    // When
+    const responses = await Promise.all([fetch(`${origin}/fails`), fetch(`${origin}/ends`)]);
+
+    // Then
+    expect(responses.map(({ status }) => status)).toEqual([HttpStatus.OK, HttpStatus.OK]);
+  });
+
+  it.each(['/none', '/a//b'])('hands %s to the not-found handler', async (path) => {
+    // Given
+    sut.setNotFoundHandler((request, response) => {
+      response.sendText(`${sut.getRequestMethod(request)} ${sut.getRequestUrl(request)}`);
+    });
+
+    // When
+    const response = await fetch(`${await listen()}${path}`, { method: 'DELETE' });
+
+    // Then
+    expect(await response.text()).toBe(`DELETE ${path}`);
+  });
+
+  it('keeps the address of the client unknown once it has answered', async () => {
+    // Given
+    const ip = Promise.withResolvers<string | undefined>();
+
+    sut.get('/', (request, response) => {
+      response.sendEmpty();
+
+      setTimeout(() => {
+        ip.resolve(request.ip);
+      }, 5);
+    });
+
+    // When
+    await fetch(await listen());
+
+    // Then
+    expect(await ip.promise).toBeUndefined();
+  });
+
+  it('mounts a handler without a path at the root', async () => {
+    // Given
+    sut.get(replyWith('root'));
+
+    // When / Then
+    expect(await (await fetch(await listen())).text()).toBe('root');
   });
 
   it('answers 404 once every matching route called next()', async () => {

@@ -1,5 +1,6 @@
-import { HttpStatus } from '@nestjs/common';
+import { HttpStatus, RequestMethod } from '@nestjs/common';
 
+import { HttpHeader } from '../adapters/utils/http-header.ts';
 import { RequestBodyError } from '../errors/request-body.error.ts';
 
 /**
@@ -8,6 +9,29 @@ import { RequestBodyError } from '../errors/request-body.error.ts';
  * Why: Bun's own limit is 128 MB and answers without Nest's exception layer.
  */
 export abstract class BodyReader {
+  // Bun.serve hands over no body for these, whatever the headers say
+  private static readonly methodsWithoutBody: ReadonlySet<string> = new Set([
+    RequestMethod[RequestMethod.GET],
+    RequestMethod[RequestMethod.HEAD],
+  ]);
+
+  private static readonly emptyLength = '0';
+
+  /** Whether the client has a body to send, which may still be on its way. */
+  public static isExpected(request: Request): boolean {
+    if (BodyReader.isForbidden(request.method)) return false;
+
+    const length = request.headers.get(HttpHeader.contentLength);
+
+    return length === null
+      ? request.headers.has(HttpHeader.transferEncoding)
+      : length !== BodyReader.emptyLength;
+  }
+
+  public static isForbidden(method: string): boolean {
+    return BodyReader.methodsWithoutBody.has(method);
+  }
+
   /** Reads the body by its Content-Length header; throws a 413 past the limit. */
   public static read(request: Request, length: string | null, limit: number): Promise<Uint8Array> {
     // A stream costs several times more, so only a body of unknown length is read as one
