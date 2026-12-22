@@ -160,20 +160,23 @@ describe('BunAdapter lifecycle', () => {
     expect(await (await pending).text()).toBe('done');
   });
 
-  it('closes at once when a client has connected without sending a request', async () => {
+  // It takes less than the idle limit, which stop() alone would sit out
+  it('closes without waiting for a client that is half way through a request', async () => {
     // Given
     await listen((_request, response) => {
       response.sendEmpty();
     });
 
-    const client = await connect(sut.getHttpServer().address()?.port ?? 0, '');
+    const client = await connect(sut.getHttpServer().address()?.port ?? 0, 'GET / HT');
+
+    // Until the server has the connection
+    await Bun.sleep(50);
 
     // When
     await sut.close();
 
-    // Then: stop() alone would wait for the idle limit, longer than this test may run
-    await client.closed;
-    expect(sut.getHttpServer().listening).toBe(false);
+    // Then
+    expect(await client.closed).toBe('');
   });
 
   it('drops the running requests with forceCloseConnections', async () => {
