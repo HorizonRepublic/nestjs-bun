@@ -7,7 +7,7 @@ import { RouteTable } from '../route-table.ts';
 // Vectors verified against platform-node 12.7.3's own route table
 type Outcome = [route: number, params: Record<string, unknown>] | 'none' | 414;
 
-// "ALL" stands for every method Bun.serve routes, as BunAdapter.all() registers them
+// "ALL" stands for the methods these vectors use; BunAdapter.all() registers every one Nest names
 const allMethods = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'];
 
 const buildTable = (
@@ -96,6 +96,7 @@ describe('RouteTable.lookup', () => {
     ['GET', '/avatars/:user-avatar@2x.png'],
     ['GET', '/reports/:name.:ext.gz'],
     ['GET', '/reports/:name-:size.png'],
+    ['GET', '/exports/:id.json'],
   ];
 
   it.each<[string, Outcome]>([
@@ -103,6 +104,7 @@ describe('RouteTable.lookup', () => {
     ['/reports/report.json', [1, { name: 'report', ext: 'json' }]],
     ['/reports/.json', 'none'],
     ['/reports/report.', 'none'],
+    ['/exports/.json', 'none'],
     ['/avatars/alice-avatar@2x.png', [2, { user: 'alice' }]],
     ['/reports/a.json.gz', [3, { name: 'a', ext: 'json' }]],
     ['/reports/a-10.png', [4, { name: 'a', size: '10' }]],
@@ -593,6 +595,82 @@ describe('RouteTable.listRest', () => {
     ],
   ])('continues with %s', (_label, routes, method, path, expected) => {
     expect(describeChain(routes, method, path)).toEqual(expected);
+  });
+});
+
+// In-segment siblings that rank equal keep the order they were registered in
+describe('RouteTable on in-segment siblings', () => {
+  it.each<[string, [string, string][], string, Outcome]>([
+    [
+      'the first of two with separators of one length',
+      [
+        ['GET', '/:p0.:p1'],
+        ['GET', '/:p2@:p3'],
+      ],
+      '/a@a.b',
+      [1, { p0: 'a@a', p1: 'b' }],
+    ],
+    [
+      // NodeAdapter runs the first one registered here
+      'the more specific one before the first one',
+      [
+        ['GET', '/:p0@:p1'],
+        ['GET', '/:p0@a'],
+      ],
+      '/b@a',
+      [2, { p0: 'b' }],
+    ],
+  ])('prefers %s', (_name, routes, path, expected) => {
+    expect(describeLookup(routes, 'GET', path)).toEqual(expected);
+  });
+});
+
+describe('RouteTable on paths a small slip would lose', () => {
+  it.each<[string, [string, string][], string, string, Outcome]>([
+    ['a longer first segment', [['GET', '/admin/{*path}']], 'GET', '/adminx', 'none'],
+    [
+      'the shorter form of a lone route',
+      [['GET', '/files/:name{.:locale}.:ext']],
+      'GET',
+      '/files/logo.png',
+      [1, { name: 'logo', ext: 'png' }],
+    ],
+    ['a route with a final "/"', [['GET', '/a/']], 'GET', '/a/', [1, {}]],
+    ['a "%" sent beside an escape', [['GET', '/d/100%']], 'GET', '/d/%3100%25', [1, {}]],
+    [
+      'a HEAD route on the in-segment path of a GET one',
+      [
+        ['GET', '/x/:a.:b'],
+        ['HEAD', '/x/:a.:b'],
+      ],
+      'HEAD',
+      '/x/1.2',
+      [2, { a: '1', b: '2' }],
+    ],
+  ])('tells %s', (_name, routes, method, path, expected) => {
+    expect(describeLookup(routes, method, path)).toEqual(expected);
+  });
+
+  it('refuses a wildcard that is not the last segment', () => {
+    expect(() => buildTable([['GET', '/a/*x/b']])).toThrow(UnsupportedFeatureError);
+  });
+});
+
+describe('RouteTable params', () => {
+  it.each(['/static', '/param/1', '/wild/a'])('inherit nothing on %s', (path) => {
+    // Given
+    const { table } = buildTable([
+      ['GET', '/static'],
+      ['GET', '/param/:id'],
+      ['GET', '/wild/*rest'],
+    ]);
+
+    // When
+    const match = table.lookup('GET', path);
+
+    // Then: params[key] with a key of the client must not reach Object's methods
+    expect(match).toHaveProperty('params');
+    expect(Object.getPrototypeOf(Reflect.get(Object(match), 'params'))).toBeNull();
   });
 });
 

@@ -191,8 +191,10 @@ export class RouteTable {
       node.statics.get(text) ??
       (isEscaped ? node.statics.get(RouteTable.decodeSegment(text)) : undefined);
 
+    const decoded = isEscaped ? RouteTable.decodeEscaped(text) : null;
+
     const ways = node.mixed
-      .filter(({ texts }) => this.matchSegment(texts, path, position, end, 0, isEscaped) >= 0)
+      .filter(({ texts }) => this.matchSegment(texts, path, position, end, 0, decoded) >= 0)
       .map(({ next }) => next);
 
     if (child !== undefined) ways.push(child);
@@ -214,7 +216,9 @@ export class RouteTable {
       ? this.staticPaths.get(path)?.get(method)
       : undefined;
 
-    if (exact !== undefined) return { handler: exact.handler, params: {}, entry: exact };
+    if (exact !== undefined) {
+      return { handler: exact.handler, params: Object.create(null), entry: exact };
+    }
 
     if (!this.chainsLinked) this.linkChains();
 
@@ -287,6 +291,12 @@ export class RouteTable {
           let next: RouteNode | null = null;
           let found = -1;
 
+          // Once per segment, however many siblings try it
+          const decoded =
+            isEscaped && stage <= node.mixed.length
+              ? RouteTable.decodeEscaped(path.slice(position, end))
+              : null;
+
           while (next === null && stage <= node.mixed.length) {
             const candidate = node.mixed[stage - 1];
 
@@ -294,7 +304,7 @@ export class RouteTable {
 
             if (candidate === undefined) continue;
 
-            found = this.matchSegment(candidate.texts, path, position, end, count, isEscaped);
+            found = this.matchSegment(candidate.texts, path, position, end, count, decoded);
 
             if (found >= 0) {
               next = candidate.next;
@@ -313,7 +323,7 @@ export class RouteTable {
               // Counted in decoded characters, as platform-node does; most params never decode
               const isTooLong =
                 end - position > this.maxParamLength &&
-                RouteTable.measureDecoded(path.slice(position, end)) > this.maxParamLength;
+                RouteTable.decodeEscaped(path.slice(position, end)).length > this.maxParamLength;
 
               if (isTooLong) {
                 exceeded ||= param.methods.has(method);
@@ -343,8 +353,8 @@ export class RouteTable {
 
         const wildcard = node.wildcard?.get(method);
 
-        // The wildcard takes the rest, a final "/" included, but never an empty rest
-        if (wildcard !== undefined && position < path.length) {
+        // The wildcard takes the rest, a final "/" included
+        if (wildcard !== undefined) {
           if (count === 0) return RouteTable.finishWildcard(wildcard, path, position);
 
           starts[count] = position;
@@ -618,25 +628,15 @@ export class RouteTable {
     return low;
   }
 
-  // Matches the decoded segment and keeps its params decoded, as find-my-way does
+  // Matches the decoded text of an escaped segment and keeps its params decoded, as find-my-way does
   private matchSegment(
     texts: readonly string[],
     path: string,
     position: number,
     end: number,
     count: number,
-    isEscaped: boolean,
+    decoded: string | null,
   ): number {
-    let decoded: string | null = null;
-
-    if (isEscaped) {
-      try {
-        decoded = decodeURIComponent(path.slice(position, end));
-      } catch {
-        // Matched as it is; its params then fail to decode with MalformedPathError
-      }
-    }
-
     const found =
       decoded === null
         ? this.matchMixed(texts, path, position, end, count)
@@ -646,8 +646,6 @@ export class RouteTable {
       const start = this.starts[index] ?? 0;
       const stop = this.ends[index] ?? 0;
 
-      this.escapes[index] = isEscaped ? 1 : 0;
-
       if (decoded !== null) {
         const value = decoded.slice(start, stop);
 
@@ -655,10 +653,7 @@ export class RouteTable {
 
         this.values[index] = value;
         this.ends[index] = RouteTable.decodedValue;
-      } else if (
-        stop - start > this.maxParamLength &&
-        RouteTable.measureDecoded(path.slice(start, stop)) > this.maxParamLength
-      ) {
+      } else if (stop - start > this.maxParamLength) {
         return RouteTable.tooLong;
       }
     }
@@ -760,10 +755,6 @@ export class RouteTable {
     return pieces;
   }
 
-  private static decode(text: string): string {
-    return text.includes(RouteTable.percent) ? RouteTable.decodeEscaped(text) : text;
-  }
-
   private static decodeEscaped(text: string): string {
     try {
       return decodeURIComponent(text);
@@ -771,10 +762,6 @@ export class RouteTable {
       // NodeAdapter answers a path it cannot decode with 400, before it looks for a route
       throw new MalformedPathError(error);
     }
-  }
-
-  private static measureDecoded(text: string): number {
-    return RouteTable.decode(text).length;
   }
 
   // decodeURI() with "%25" kept, as find-my-way builds its routing path
