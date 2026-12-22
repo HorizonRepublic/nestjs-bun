@@ -1,10 +1,16 @@
 import { defineRule } from '@oxlint/plugins';
 import type { Context, Rule } from '@oxlint/plugins';
 
-/** Comments state the reason in words or name code; they never point to tickets, issues or pull requests. */
+/**
+ * Comments state the reason in words or name code; they never point to tickets, issues or pull requests.
+ * A full link to an issue of another project may stay: the code waits for its fix.
+ */
 export abstract class NoTrackerReferenceRule {
   private static readonly ticketKey = /\b([A-Z][A-Z0-9]{1,9})-\d+\b/g;
   private static readonly issueReference = /(^|[\s(])#\d+\b|\/(issues|pull)\/\d+/;
+
+  private static readonly upstreamIssue =
+    /^https:\/\/github\.com\/(?!HorizonRepublic\/)[\w.-]+\/[\w.-]+\/issues\/\d+[.,;:)]*$/i;
 
   // Standards and identifiers that share the ticket key shape
   private static readonly standardPrefixes = new Set([
@@ -36,14 +42,17 @@ export abstract class NoTrackerReferenceRule {
           context.report({
             loc: comment.loc,
             message:
-              'State the reason in the comment instead of referencing a ticket, issue or pull request.',
+              'State the reason in the comment instead of referencing a ticket, issue or pull request; only a full link to an issue of another project may stay.',
           });
         }
       },
     }),
   });
 
-  private static hasReference(text: string): boolean {
+  private static hasReference(comment: string): boolean {
+    const words = comment.split(/\s+/);
+    const text = words.filter((word) => !NoTrackerReferenceRule.upstreamIssue.test(word)).join(' ');
+
     return (
       NoTrackerReferenceRule.hasTicketKey(text) || NoTrackerReferenceRule.issueReference.test(text)
     );

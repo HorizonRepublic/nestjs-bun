@@ -95,6 +95,8 @@ Code explains itself first; comments add what the code cannot say.
 - **Prefer** TSDoc on the public API: a summary, non-obvious parameters, and an `@example`.
 - **Do** state the reason in words or name the symbol you mean. **Never** point comments at plans, specs or other documents outside the repository's code; commit trailers and pull requests may link issues.
   Why: those references rot and mean nothing to a reader without access to them.
+- **Do** put the full link to the issue of another project next to code that works around its bug.
+  Why: whoever updates the dependency can check whether the workaround may go.
 - **Avoid** restating the code, history ("was", "used to") and decorative dividers.
 - **Do** use generic names in documentation examples (`SomeService`, `doSomething`); third-party API names stay real.
 
