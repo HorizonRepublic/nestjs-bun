@@ -8,8 +8,7 @@ import {
 } from '@nestjs/websockets';
 import type { WsResponse } from '@nestjs/websockets';
 
-import { Subject, from } from 'rxjs';
-import type { Observable } from 'rxjs';
+import { Observable, Subject, from } from 'rxjs';
 
 import type { BunWsClient } from '../src/index.ts';
 import { TestingClient } from '../src/testing/testing-client.ts';
@@ -46,6 +45,13 @@ class ChatGateway {
   @SubscribeMessage('endless')
   public watch(): Observable<WsResponse<number>> {
     return endless;
+  }
+
+  @SubscribeMessage('broken')
+  public watchBroken(): Observable<WsResponse<number>> {
+    return new Observable(() => () => {
+      throw new TypeError('no way to stop');
+    });
   }
 
   @SubscribeMessage('silent')
@@ -225,6 +231,7 @@ describe('Gateways on BunWsAdapter', () => {
 
   it('ends the streams of a client that has left', async () => {
     // Given
+    client.send('broken');
     client.send('endless');
     client.send('echo');
     await client.take(1);

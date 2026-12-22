@@ -1,12 +1,15 @@
-import { SubscribeMessage, WebSocketGateway } from '@nestjs/websockets';
+import { SubscribeMessage, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
 import type { OnGatewayDisconnect } from '@nestjs/websockets';
 
-import type { BunWsAdapterOptions } from '../src/index.ts';
+import type { BunWsAdapterOptions, BunWsServer } from '../src/index.ts';
 import { TestingClient } from '../src/testing/testing-client.ts';
 import { TestingGateways } from '../src/testing/testing-gateways.ts';
 
 @WebSocketGateway()
 class SlowGateway implements OnGatewayDisconnect {
+  @WebSocketServer()
+  public server!: BunWsServer;
+
   public static calls = 0;
   public static left = 0;
   public static release = Promise.withResolvers<void>();
@@ -59,6 +62,11 @@ describe('app.close() with BunWsAdapter', () => {
     await start();
 
     const stalled = await TestingClient.openStalled(sut.port);
+
+    for (const waiting of sut.app.get(SlowGateway).server.clients) {
+      waiting.send('x'.repeat(2 ** 23));
+    }
+
     const startedAt = performance.now();
 
     // When
@@ -88,6 +96,33 @@ describe('app.close() with BunWsAdapter', () => {
     await isClosed;
     expect(await client.closed).toMatchObject({ code: 1001 });
     expect(SlowGateway.calls).toBe(1);
+  });
+
+  it('with gracefulShutdown gives a slow client the time to read its answers', async () => {
+    // Given
+    await start({ gracefulShutdown: true });
+
+    const size = 2 ** 23;
+    const stalled = await TestingClient.openStalled(sut.port);
+    let received = 0;
+
+    for (const waiting of sut.app.get(SlowGateway).server.clients) waiting.send('x'.repeat(size));
+
+    // When
+    const isClosed = sut.app.close();
+
+    await Bun.sleep(50);
+
+    stalled.on('data', (part: Buffer) => {
+      received += part.length;
+    });
+
+    await isClosed;
+    await Bun.sleep(20);
+
+    // Then
+    expect(received).toBeGreaterThan(size);
+    stalled.destroy();
   });
 
   it('waits no longer than gracePeriod', async () => {

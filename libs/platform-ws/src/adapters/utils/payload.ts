@@ -13,6 +13,10 @@ export abstract class Payload {
     return JSON.stringify(message);
   }
 
+  public static measure(payload: string | Bun.BufferSource): number {
+    return typeof payload === 'string' ? payload.length : payload.byteLength;
+  }
+
   private static decode({ buffer, byteOffset, byteLength }: ArrayBufferView): string {
     return Buffer.from(buffer, byteOffset, byteLength).toString();
   }

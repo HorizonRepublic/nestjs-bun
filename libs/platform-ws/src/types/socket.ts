@@ -6,7 +6,9 @@ import type { BunWsServer } from '../adapters/bun-ws-server.ts';
 /** What Bun keeps with each connection. */
 export interface SocketData {
   readonly server: BunWsServer;
-  readonly request: BunHttpRequest;
+
+  /** Until the gateway has seen it: a client decides how large its headers are. */
+  request: BunHttpRequest | null;
   readonly protocol: string;
   client: BunWsClient | null;
 }
@@ -21,5 +23,5 @@ export type BunSocket = Bun.ServerWebSocket<SocketData> & {
 /** The part of it that a queue of messages needs. */
 export type QueueSocket = Pick<
   BunSocket,
-  'getBufferedAmount' | 'pause' | 'readyState' | 'resume' | 'send'
+  'getBufferedAmount' | 'pause' | 'ping' | 'readyState' | 'resume' | 'send'
 >;

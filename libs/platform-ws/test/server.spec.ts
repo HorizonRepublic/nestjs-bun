@@ -409,6 +409,58 @@ describe('BunWsServer and its clients', () => {
     stalled.destroy();
   });
 
+  it('tells the callback of a send that Bun has dropped the message', async () => {
+    // Given
+    await start({ maxSendBufferSize: mebibyte });
+
+    const stalled = await TestingClient.openStalled(sut.port);
+    const results: unknown[] = [];
+
+    // When
+    for (let count = 0; count < 20; count++) {
+      RoomGateway.last?.send('x'.repeat(mebibyte), (error) => results.push(error?.name));
+    }
+
+    RoomGateway.last?.send('', (error) => results.push(error?.name));
+
+    // Then
+    expect(results[0]).toBeUndefined();
+    expect(results.at(-2)).toBe('SocketClosedError');
+    stalled.destroy();
+  });
+
+  it('tells no error for an empty message', async () => {
+    // Given
+    await start();
+    await open();
+
+    const callback = jest.fn();
+
+    // When
+    RoomGateway.last?.send('', callback);
+
+    // Then
+    expect(callback.mock.calls).toEqual([[]]);
+  });
+
+  it('compresses when asked, and measures what a compressed message unpacks to', async () => {
+    // Given
+    await start({ perMessageDeflate: true });
+
+    const client = await open();
+
+    // When
+    RoomGateway.last?.send('x'.repeat(5000), { compress: true });
+    client.send('join', 'room');
+
+    // Then
+    expect(client.socket.extensions).toContain('permessage-deflate');
+    await client.closedOr(50);
+    expect(client.count).toBe(2);
+    client.send('join', 'x'.repeat(2 * mebibyte));
+    expect((await client.closed).code).toBe(1009);
+  });
+
   it('reads no more from a client that does not read its answers', async () => {
     // Given
     await start();

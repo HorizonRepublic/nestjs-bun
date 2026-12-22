@@ -36,6 +36,7 @@ const socket: QueueSocket = {
     return 1;
   },
   getBufferedAmount: () => 0,
+  ping: () => 1,
   pause: () => undefined,
   resume: () => undefined,
 };

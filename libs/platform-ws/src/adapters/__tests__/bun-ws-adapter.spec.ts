@@ -8,6 +8,7 @@ import { BunWsAdapter } from '../bun-ws-adapter.ts';
 describe('BunWsAdapter', () => {
   it.each([
     ['cors', '"allowedOrigins"'],
+    ['allowedOrigins', 'the whole adapter'],
     ['namespace', '"path"'],
     ['allowRequest', '"verifyClient"'],
     ['perMessageDeflate', 'the whole adapter'],

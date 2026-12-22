@@ -40,13 +40,13 @@ export class BunWsAdapter extends AbstractWsAdapter {
     maxPayload: true,
     verifyClient: true,
     handleProtocols: true,
-    allowedOrigins: true,
   };
 
   // Where one would think that a client is checked, or how to get the same
   private static readonly hints: Readonly<Record<string, string>> = {
+    allowedOrigins: 'set it for the whole adapter',
     allowRequest: 'check clients with "verifyClient"',
-    cors: 'browsers do not apply CORS to WebSocket, so use "allowedOrigins"',
+    cors: 'browsers do not apply CORS to WebSocket, so set "allowedOrigins" of the adapter',
     namespace: 'it belongs to Socket.IO, so use "path"',
     perMessageDeflate: 'set it for the whole adapter',
   };
@@ -82,7 +82,7 @@ export class BunWsAdapter extends AbstractWsAdapter {
     return new BunWsServer(
       normalizePath(options.path),
       WsLimits.checkPayload(maxPayload),
-      new Handshake(options, options.allowedOrigins ?? this.options.allowedOrigins),
+      new Handshake(options, this.options.allowedOrigins),
     );
   }
 

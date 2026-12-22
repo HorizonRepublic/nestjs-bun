@@ -42,7 +42,7 @@ export class UpgradeRouter implements UpgradeHandler {
         UpgradeRouter.receive(socket, message);
       },
       drain: ({ data }): void => {
-        data.client?.queue.continueSending();
+        data.client?.queue.checkBuffer();
       },
       close: ({ data: { server, client } }, code, reason): void => {
         if (client === null) return;
@@ -81,9 +81,7 @@ export class UpgradeRouter implements UpgradeHandler {
   ): Promise<Response | undefined> {
     const server = this.servers.get(path);
 
-    if (!server?.isAccepting()) {
-      return Handshake.answer({ status: HttpStatus.SERVICE_UNAVAILABLE });
-    }
+    if (server === undefined) return Handshake.answer({ status: HttpStatus.SERVICE_UNAVAILABLE });
 
     const refusal = await server.handshake.refuse(request);
 
@@ -111,6 +109,9 @@ export class UpgradeRouter implements UpgradeHandler {
   private open(socket: BunSocket): void {
     const { data } = socket;
     const { server, request, protocol } = data;
+
+    data.request = null;
+
     const queue = new MessageQueue(socket, this.limits.parse, this.limits.maxConcurrentMessages);
     const client = new BunWsClient(socket, server.topicPrefix, queue, protocol);
 
@@ -118,7 +119,7 @@ export class UpgradeRouter implements UpgradeHandler {
     socket.subscribe(server.everyoneTopic);
 
     try {
-      server.connect(client, request);
+      if (request !== null) server.connect(client, request);
     } catch (error) {
       this.logger.error(error);
       client.terminate();

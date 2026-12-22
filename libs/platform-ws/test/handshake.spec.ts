@@ -163,15 +163,6 @@ describe('Handshake of BunWsAdapter', () => {
     expect(response.status).toBe(status);
   });
 
-  it('goes by the allowedOrigins of a gateway before those of the adapter', async () => {
-    // Given
-    await start({ allowedOrigins: ['https://b.test'] }, { allowedOrigins: ['https://a.test'] });
-
-    // Then
-    expect((await ask({ origin: 'https://a.test' })).status).toBe(403);
-    expect((await ask({ origin: 'https://b.test' })).status).toBe(101);
-  });
-
   it.each<[string, BunGatewayOptions['handleProtocols'], string]>([
     ['the first one offered', undefined, 'v1'],
     ['the one handleProtocols picks', (offered): string => [...offered].at(-1) ?? '', 'v2'],

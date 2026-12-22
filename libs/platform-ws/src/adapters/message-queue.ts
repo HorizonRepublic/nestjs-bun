@@ -21,6 +21,9 @@ export class MessageQueue {
   private static readonly fullBuffer = 2 ** 20;
   private static readonly open = 1;
 
+  // Without reading, only a failed write tells that the client has left
+  private static readonly pingMs = 5000;
+
   private readonly logger = new Logger(MessageQueue.name);
   private readonly gateways: Handlers[] = [];
   private readonly streams = new Set<Subscription>();
@@ -33,6 +36,7 @@ export class MessageQueue {
   private isFull = false;
   private isStopped = false;
   private isSocketPaused = false;
+  private pingTimer: Timer | undefined;
 
   public constructor(
     private readonly socket: QueueSocket,
@@ -40,8 +44,9 @@ export class MessageQueue {
     private readonly limit: number,
   ) {}
 
+  /** Nothing runs or waits, and the client has got every answer. */
   public get isIdle(): boolean {
-    return this.active === 0 && !this.hasWaiting();
+    return this.active === 0 && !this.hasWaiting() && this.socket.getBufferedAmount() === 0;
   }
 
   public get isPaused(): boolean {
@@ -89,18 +94,23 @@ export class MessageQueue {
     this.waiting = [];
     this.nextWaiting = 0;
 
-    for (const stream of this.streams) stream.unsubscribe();
+    this.stopPinging();
+
+    for (const stream of this.streams) this.endStream(stream);
   }
 
-  /** Something Bun could not send at once waits for the client. */
-  public waitForClient(): void {
+  // One that fails to clean up must not keep the others, or handleDisconnect(), from it
+  private endStream(stream: Subscription): void {
+    try {
+      stream.unsubscribe();
+    } catch (error) {
+      this.logger.error(error);
+    }
+  }
+
+  /** Something waits for the client, or it has read a part of it. */
+  public checkBuffer(): void {
     this.isFull = this.socket.getBufferedAmount() > MessageQueue.fullBuffer;
-    this.updatePause();
-  }
-
-  /** The client has read what waited for it. */
-  public continueSending(): void {
-    this.isFull = false;
     this.updatePause();
   }
 
@@ -121,8 +131,17 @@ export class MessageQueue {
 
     this.isSocketPaused = shouldPause;
 
-    if (shouldPause) this.socket.pause();
-    else this.socket.resume();
+    if (shouldPause) {
+      this.socket.pause();
+      this.pingTimer = setInterval(() => this.socket.ping(), MessageQueue.pingMs).unref();
+    } else {
+      this.stopPinging();
+      this.socket.resume();
+    }
+  }
+
+  private stopPinging(): void {
+    clearInterval(this.pingTimer);
   }
 
   private handle(message: WsMessage): void {
@@ -205,7 +224,7 @@ export class MessageQueue {
     const text: unknown = JSON.stringify(answer);
 
     // A function gives no JSON
-    if (typeof text === 'string' && this.socket.send(text) < 0) this.waitForClient();
+    if (typeof text === 'string' && this.socket.send(text) < 0) this.checkBuffer();
   }
 
   private startWaiting(): void {

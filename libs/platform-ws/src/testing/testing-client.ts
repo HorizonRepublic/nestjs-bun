@@ -77,6 +77,11 @@ export class TestingClient {
       .map((message) => (typeof message === 'string' ? JSON.parse(message) : message));
   }
 
+  /** Waits, but not past the end of the connection. */
+  public async closedOr(milliseconds: number): Promise<void> {
+    await Promise.race([this.closed, Bun.sleep(milliseconds)]);
+  }
+
   public get count(): number {
     return this.received.length;
   }

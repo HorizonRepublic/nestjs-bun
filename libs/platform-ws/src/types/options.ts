@@ -23,8 +23,9 @@ export interface BunWsAdapterOptions {
   perMessageDeflate?: boolean;
 
   /**
-   * Origins whose pages may connect, such as "https://app.example.com"; a gateway may set its own.
+   * Origins whose pages may connect, such as "https://app.example.com".
    * Any by default, as with WsAdapter: browsers send cookies along, and CORS does not apply here.
+   * Not an option of a gateway: Nest ignores those of a second gateway on the same path.
    */
   allowedOrigins?: readonly string[];
 
@@ -69,5 +70,4 @@ export interface BunGatewayOptions {
   maxPayload?: number;
   verifyClient?: VerifyClient;
   handleProtocols?: HandleProtocols;
-  allowedOrigins?: readonly string[];
 }

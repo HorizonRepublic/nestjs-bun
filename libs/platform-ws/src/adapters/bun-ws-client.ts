@@ -79,11 +79,15 @@ export class BunWsClient extends EventEmitter {
       return;
     }
 
-    const status = this.socket.send(Payload.encode(message, settings.binary), settings.compress);
+    const payload = Payload.encode(message, settings.binary);
+    const status = this.socket.send(payload, settings.compress);
 
-    if (status < 0) this.queue.waitForClient();
+    if (status < 0) this.queue.checkBuffer();
 
-    done?.();
+    // Bun has dropped it, and will drop the client that does not read; nothing sent is 0 too
+    const isDropped = status === 0 && Payload.measure(payload) > 0;
+
+    done?.(...(isDropped ? [new SocketClosedError()] : []));
   }
 
   public ping(data?: string | Bun.BufferSource): void {

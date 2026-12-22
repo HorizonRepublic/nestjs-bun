@@ -13,15 +13,17 @@ Clients send `{ "event": "chat", "data": ... }` and get what the handler returns
 A handshake is an HTTP request, so cookies, headers and `req.ip` are there to check. Refuse it before the connection opens:
 
 ```ts
+new BunWsAdapter(app, { allowedOrigins: ['https://app.example.com'] });
+
 @WebSocketGateway({
   path: '/chat',
-  allowedOrigins: ['https://app.example.com'],
   verifyClient: async ({ req }) => sessions.isValid(req.headers.cookie),
 })
 ```
 
 - **Check the origin if you use cookies.** Browsers send them along from any page, and CORS does not apply to WebSocket. Without `allowedOrigins`, any page may connect. Requests without an `Origin` header do not come from a browser page and pass.
 - **`verifyClient` returns a boolean** or a promise of one, or takes a callback `(isAllowed, status, message, headers)`. If it fails, the client gets a 500.
+- **Gateways on one path share one server**, with the options of the one Nest finds first. Nest refuses to start when a later one brings another `verifyClient`, but only warns about its other options.
 - **Browsers cannot set `Authorization`** on a WebSocket. Use a cookie, or a short-lived token in the query or the first message.
 - **Guards run for each message**, not for `handleConnection()`. Middleware does not run for a handshake at all.
 
@@ -52,7 +54,8 @@ Topics belong to one path of one process. For several processes, pass messages o
 
 ## Coming from `WsAdapter`
 
-- An option that would do nothing throws at startup, `cors` among them.
+- An option that would do nothing throws at startup, `cors` among them; Nest itself only warns about those of a second gateway on the same path.
+- A gateway on a port of its own without a `path` serves `/`, not every path.
 - `client.readyState` goes from 1 to 3 at once.
 - `perMessageDeflate` is set for the whole adapter, and only messages sent with `{ compress: true }` are compressed.
 - A gateway with a port of its own shares it only with gateways of the same `host`.
