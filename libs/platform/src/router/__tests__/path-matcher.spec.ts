@@ -25,8 +25,8 @@ const paths = PathCorpus.buildRequestPaths().flatMap((path) => [
   path,
   `${path}/`,
   `${path}//`,
-  path.replace('u', '%75'),
-  path.replace('/v', '//v'),
+  path.replaceAll('u', '%75'),
+  path.replaceAll('/v', '//v'),
 ]);
 
 // These also match "/users/", with nothing after the final "/"
