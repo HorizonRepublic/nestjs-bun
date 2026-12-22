@@ -73,6 +73,9 @@ export class BunAdapter extends AbstractHttpAdapter<
   // Where a handler registered without a path is mounted, as in Express
   private static readonly rootPath = '/';
 
+  // Its target is a host, whatever it looks like; Node closes such a connection
+  private static readonly connectMethod = 'CONNECT';
+
   // Nest marks a path without its sub-paths with it: "/api$"
   private static readonly exactPathEnd = '$';
   private static readonly paramTooLongMessage = 'Route parameter too long';
@@ -543,8 +546,10 @@ export class BunAdapter extends AbstractHttpAdapter<
       RouteTable.assertDecodable(target, path);
 
       // NodeAdapter routes the raw target, which a normalized URL may no longer be
-      if (rung === null || RouteLadder.wasNormalized(path, rung, params)) {
-        return { ...this.buildNotFound(), isRefused: true };
+      const isPath = webRequest.method !== BunAdapter.connectMethod;
+
+      if (!isPath || rung === null || RouteLadder.wasNormalized(path, rung, params)) {
+        return { ...this.buildNotFound(), skipsMiddleware: true };
       }
 
       return this.findRoute(webRequest.method, path);
@@ -585,7 +590,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   private followRequest(first: FirstHandler, request: BunHttpRequest, path: string): FirstHandler {
     const isSame = request.url === request.originalUrl && request.method === request.originalMethod;
 
-    return isSame || first.isRefused === true ? first : this.findRoute(request.method, path);
+    return isSame ? first : this.findRoute(request.method, path);
   }
 
   // The answer goes out once it is sent, even when the handler still has work to do

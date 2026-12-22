@@ -1,3 +1,5 @@
+import assert from 'node:assert/strict';
+
 import { MalformedPathError } from '../../errors/malformed-path.error.ts';
 import { UnsupportedFeatureError } from '../../errors/unsupported-feature.error.ts';
 import type { RouteHandler } from '../../types/route.ts';
@@ -249,8 +251,8 @@ describe('RouteTable.lookup', () => {
   });
 
   it.each<[string, Outcome]>([
-    [`/u/${'%C3%A9'.repeat(100)}%40h`, [1, { name: '\u00e9'.repeat(100), host: 'h' }]],
-    [`/u/${'%C3%A9'.repeat(101)}%40h`, 414],
+    [`/u/${'%C3%A9'.repeat(100)}@h`, [1, { name: '\u00e9'.repeat(100), host: 'h' }]],
+    [`/u/${'%C3%A9'.repeat(101)}@h`, 414],
   ])(
     'limits a parameter inside an encoded segment by its decoded length on %s',
     (path, expected) => {
@@ -934,6 +936,52 @@ describe('RouteTable parity with platform-node', () => {
     ],
   ])('matches %s as platform-node does', (_label, routes, method, path, expected) => {
     expect(describeLookup(routes, method, path)).toEqual(expected);
+  });
+
+  it.each<[string, Outcome]>([
+    ['/files/a.txt/bob@corp', [2, { n: 'a', e: 'txt', user: 'bob', host: 'corp' }]],
+    ['/files/a.txt/bob', [1, { n: 'a', e: 'txt', id: 'bob' }]],
+  ])('takes the more specific of two routes that share a segment on %s', (path, expected) => {
+    const routes: [string, string][] = [
+      ['GET', '/files/:n.:e/:id'],
+      ['GET', '/files/:n.:e/:user@:host'],
+    ];
+
+    expect(describeLookup(routes, 'GET', path)).toEqual(expected);
+  });
+
+  it('keeps "%40" apart from "@" in static text, and for the routes next() reaches', () => {
+    // Given
+    const { table } = buildTable([
+      ['GET', '/:id'],
+      ['GET', '/at@admin'],
+      ['GET', '/at@:user'],
+    ]);
+
+    // When
+    const match = table.lookup('GET', '/at%40admin');
+
+    // Then
+    assert(match !== null && match !== RouteTable.paramTooLong);
+    expect({ ...match.params }).toEqual({ id: 'at@admin' });
+    expect([...table.listRest('GET', '/at%40admin', match.entry)]).toEqual([]);
+  });
+
+  // "%40" is a value of the client, not the "@" of the route, or middleware of "/at@admin" is passed
+  it.each<[string, [string, string][], string, Outcome]>([
+    ['text before a param', [['GET', '/at@:user']], '/at%40admin', 'none'],
+    ['text before a param', [['GET', '/at@:user']], '/at@%61dmin', [1, { user: 'admin' }]],
+    ['text before a param', [['GET', '/a%:user']], '/a%25b', [1, { user: 'b' }]],
+    ['text between params', [['GET', '/:user@:host']], '/a%40b', 'none'],
+    ['text between params', [['GET', '/:user@:host']], '/a@b%40c', [1, { user: 'a', host: 'b@c' }]],
+    [
+      'text find-my-way takes',
+      [['GET', '/:name.:ext']],
+      '/a%2Eb%40c',
+      [1, { name: 'a', ext: 'b@c' }],
+    ],
+  ])('takes no reserved escape for %s', (_name, routes, path, expected) => {
+    expect(describeLookup(routes, 'GET', path)).toEqual(expected);
   });
 
   // The answers of platform-node 12.7.3 when text next to a param leaves it empty
