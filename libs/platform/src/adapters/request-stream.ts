@@ -4,11 +4,11 @@ import { Logger } from '@nestjs/common';
 
 import { BodyReader } from '../body-parser/body-reader.ts';
 import { RequestAbortedError } from '../errors/request-aborted.error.ts';
-import type { RequestServer } from '../types/request.ts';
+import type { RequestServer, RequestSettings } from '../types/request.ts';
 import type { AnyListener } from '../types/response.ts';
 import type { BunHttpResponse } from './bun-http-response.ts';
-import { BunHttpServer } from './bun-http-server.ts';
 import { LazyBase } from './utils/lazy-base.ts';
+import { TimeLimits } from './utils/time-limits.ts';
 
 const LazyReadable: typeof Readable = LazyBase.skipConstructor(Readable);
 
@@ -38,6 +38,7 @@ export abstract class RequestStream extends LazyReadable {
   public constructor(
     public readonly webRequest: Request,
     protected readonly server: RequestServer,
+    protected readonly settings: RequestSettings,
   ) {
     super();
   }
@@ -161,12 +162,12 @@ export abstract class RequestStream extends LazyReadable {
     parts: AsyncIterator<Uint8Array>,
   ): Promise<IteratorResult<Uint8Array> | undefined> {
     // A limit for each part: a large upload may take long, a silent client may not
-    this.limitTime(BunHttpServer.bodyTimeout);
+    this.limitTime(this.settings.limits.body);
 
     try {
       const part = await parts.next();
 
-      this.limitTime(0);
+      this.limitTime(TimeLimits.none);
       this.res.refreshTimeout();
 
       return part;
@@ -182,7 +183,7 @@ export abstract class RequestStream extends LazyReadable {
 
   // Once the answer is out, the connection only idles
   private limitTime(seconds: number): void {
-    const limit = this.res.writableEnded ? BunHttpServer.idleTimeout : seconds;
+    const limit = this.res.writableEnded ? this.settings.limits.idle : seconds;
 
     this.server.timeout(this.webRequest, limit);
   }

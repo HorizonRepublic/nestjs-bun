@@ -5,7 +5,6 @@ import { UnsupportedFeatureError } from '../../errors/unsupported-feature.error.
 import { Loopback } from '../../testing/loopback.ts';
 import { RawHttp } from '../../testing/raw-http.ts';
 import type { RouteHandler } from '../../types/route.ts';
-import { BunHttpServer } from '../bun-http-server.ts';
 import { BunAdapter } from '../bun.adapter.ts';
 
 // Keeps the connection alive after the answer, unlike RawHttp.send()
@@ -95,40 +94,35 @@ describe('BunAdapter lifecycle', () => {
   // In real time, as only Bun knows when it cuts a connection: it looks every four seconds
   it('gives handlers all the time they need, but not silent clients', async () => {
     // Given
-    const { idleTimeout, bodyTimeout } = BunHttpServer;
+    await listen(async (_request, response) => {
+      await Bun.sleep(9000);
+      response.send('late');
+    });
 
-    Object.assign(BunHttpServer, { idleTimeout: 1, bodyTimeout: 1 });
+    // Also while it runs, as Node allows
+    Object.assign(sut.getHttpServer(), { keepAliveTimeout: 1000, requestTimeout: 1000 });
 
-    try {
-      await listen(async (_request, response) => {
-        await Bun.sleep(9000);
-        response.send('late');
-      });
+    sut.post('/', (request) => request.webRequest.text());
 
-      sut.post('/', (request) => request.webRequest.text());
+    sut.get('/fast', (_request, response) => {
+      response.send('fast');
+    });
 
-      sut.get('/fast', (_request, response) => {
-        response.send('fast');
-      });
+    const port = sut.getHttpServer().address()?.port ?? 0;
 
-      const port = sut.getHttpServer().address()?.port ?? 0;
+    // When: each ends once the server closes the connection
+    const silent = await connect(port, 'GET /fast HTTP/1.1\r\nHost: h.test\r\n\r\n');
 
-      // When: each ends once the server closes the connection
-      const silent = await connect(port, 'GET /fast HTTP/1.1\r\nHost: h.test\r\n\r\n');
+    const [late, stalledBody, fast] = await Promise.all([
+      RawHttp.send(port, 'GET / HTTP/1.1\r\nHost: h.test'),
+      RawHttp.send(port, 'POST / HTTP/1.1\r\nHost: h.test\r\nContent-Length: 9'),
+      silent.closed,
+    ]);
 
-      const [late, stalledBody, fast] = await Promise.all([
-        RawHttp.send(port, 'GET / HTTP/1.1\r\nHost: h.test'),
-        RawHttp.send(port, 'POST / HTTP/1.1\r\nHost: h.test\r\nContent-Length: 9'),
-        silent.closed,
-      ]);
-
-      // Then
-      expect(RawHttp.readBody(late)).toBe('late');
-      expect(stalledBody).toBe('');
-      expect(RawHttp.readBody(fast)).toBe('fast');
-    } finally {
-      Object.assign(BunHttpServer, { idleTimeout, bodyTimeout });
-    }
+    // Then
+    expect(RawHttp.readBody(late)).toBe('late');
+    expect(stalledBody).toBe('');
+    expect(RawHttp.readBody(fast)).toBe('fast');
   }, 20_000);
 
   it('answers the running requests before it closes, and takes no new ones', async () => {

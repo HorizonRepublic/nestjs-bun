@@ -43,6 +43,7 @@ import type {
 import type { CorsCallback } from '../types/cors.ts';
 import type { ListenCallback } from '../types/http-server.ts';
 import type { BunAdapterOptions, QueryParser } from '../types/options.ts';
+import type { RequestSettings } from '../types/request.ts';
 import type { HeaderValue } from '../types/response.ts';
 import type {
   BunServer,
@@ -61,6 +62,7 @@ import { HttpHeader } from './utils/http-header.ts';
 import { MediaType } from './utils/media-type.ts';
 import { QueryString } from './utils/query.ts';
 import { Reply } from './utils/reply.ts';
+import { TimeLimits } from './utils/time-limits.ts';
 
 /**
  * NestJS HTTP adapter on `Bun.serve`.
@@ -84,6 +86,8 @@ export class BunAdapter extends AbstractHttpAdapter<
     maxParamLength: true,
     maxPathSegments: true,
     shutdownTimeout: true,
+    idleTimeout: true,
+    bodyTimeout: true,
   };
 
   // Where a handler registered without a path is mounted, as in Express
@@ -111,7 +115,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   private static readonly noParams: RungParams = {};
 
   private readonly logger = new Logger(BunAdapter.name);
-  private readonly parseQuery: QueryParser;
+  private readonly settings: RequestSettings;
   private readonly table: RouteTable;
   private readonly bodyParsers = new BodyParsers();
   private readonly middleware = new MiddlewareStack((request, _response, next) =>
@@ -128,7 +132,11 @@ export class BunAdapter extends AbstractHttpAdapter<
     BunAdapter.assertKnownOptions(options);
 
     // Chosen once, so the request path never branches on options
-    this.parseQuery = BunAdapter.readQueryParser(options.querystringParser);
+    this.settings = {
+      parseQuery: BunAdapter.readQueryParser(options.querystringParser),
+      limits: new TimeLimits(options),
+    };
+
     this.table = new RouteTable(BunAdapter.readMaxParamLength(options.maxParamLength));
     this.maxPathSegments = BunAdapter.readMaxPathSegments(options.maxPathSegments);
     this.shutdownTimeout = BunAdapter.readShutdownTimeout(options.shutdownTimeout);
@@ -151,6 +159,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     }
 
     this.httpServer = new BunHttpServer({
+      limits: this.settings.limits,
       shutdownTimeout: options.forceCloseConnections === true ? 0 : this.shutdownTimeout,
       readMaxBodySize: (): number => this.bodyParsers.highestLimit,
       buildRoutes: (): NativeRoutes => this.buildRoutes(),
@@ -657,7 +666,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     webRequest: Request,
     server: BunServer,
   ): Promise<Response> {
-    const request = new BunHttpRequest(webRequest, first.params, server, this.parseQuery);
+    const request = new BunHttpRequest(webRequest, first.params, server, this.settings);
     const result = request.res.takeResult();
 
     void this.run(first, request, request.res, server);
@@ -691,7 +700,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     };
 
     try {
-      BunAdapter.limitTime(request.webRequest, server);
+      this.limitTime(request.webRequest, server);
       this.runSecurityHook(request, response);
 
       if (!this.middleware.isEmpty && first.skipsMiddleware !== true) {
@@ -734,8 +743,10 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   // Bun lifts the limit itself once a body is in; before that a silent client must not stay
-  private static limitTime(request: Request, server: BunServer): void {
-    server.timeout(request, BodyReader.isExpected(request) ? BunHttpServer.bodyTimeout : 0);
+  private limitTime(request: Request, server: BunServer): void {
+    const { limits } = this.settings;
+
+    server.timeout(request, BodyReader.isExpected(request) ? limits.body : TimeLimits.none);
   }
 
   private runSecurityHook(request: BunHttpRequest, response: BunHttpResponse): void {
