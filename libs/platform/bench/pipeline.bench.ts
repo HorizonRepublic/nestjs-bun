@@ -117,6 +117,12 @@ appWithMount.use('/plain', (_request: unknown, _response: unknown, next: () => v
 
 await appWithMount.init();
 
+const withCors = new BunAdapter();
+const appWithCors = await NestFactory.create(PipelineModule, withCors, { logger: false });
+
+appWithCors.enableCors({ origin: ['https://site.test'], credentials: true });
+await appWithCors.init();
+
 const bare = new BunAdapter();
 
 bare.get('/bare/:id', (_request, response) => {
@@ -131,7 +137,12 @@ const server = Bun.serve({ port: 0, fetch: () => new Response() });
 await server.stop();
 
 const init = {
-  headers: { accept: 'application/json', 'user-agent': 'bench', host: 'localhost:3000' },
+  headers: {
+    accept: 'application/json',
+    'user-agent': 'bench',
+    host: 'localhost:3000',
+    origin: 'https://site.test',
+  },
 };
 
 const ids = ['42', '7', '1001', '512', '9', '64', '300', '18'];
@@ -191,6 +202,7 @@ await addRequest('adapter without Nest: lookup, wrappers, JSON reply', bare, 'ba
 await addRequest('Nest: empty route', nest, 'plain');
 await addRequest('Nest: empty route + app.use()', withMiddleware, 'plain');
 await addRequest('Nest: empty route + app.use(path)', withMount, 'plain');
+await addRequest('Nest: empty route + enableCors()', withCors, 'plain');
 await addRequest('Nest: @Param', nest, 'param');
 await addRequest('Nest: @Param + @Query', nest, 'query');
 await addRequest('Nest: @Param + @Query + guard', nest, 'guard');

@@ -9,6 +9,14 @@ export abstract class HttpHeader {
   public static readonly accept = 'accept';
   public static readonly vary = 'vary';
   public static readonly setCookie = 'set-cookie';
+  public static readonly origin = 'origin';
+  public static readonly requestHeaders = 'access-control-request-headers';
+  public static readonly allowOrigin = 'access-control-allow-origin';
+  public static readonly allowCredentials = 'access-control-allow-credentials';
+  public static readonly allowMethods = 'access-control-allow-methods';
+  public static readonly allowHeaders = 'access-control-allow-headers';
+  public static readonly exposeHeaders = 'access-control-expose-headers';
+  public static readonly maxAge = 'access-control-max-age';
   public static readonly referer = 'referer';
   public static readonly referrer = 'referrer';
 }

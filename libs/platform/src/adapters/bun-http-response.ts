@@ -11,6 +11,7 @@ import { MediaType } from './utils/media-type.ts';
 import { RedirectNote } from './utils/redirect-note.ts';
 import { RedirectUrl } from './utils/redirect-url.ts';
 import { Reply } from './utils/reply.ts';
+import { VaryHeader } from './utils/vary-header.ts';
 
 /**
  * The response handlers and exception filters get: the part of Express's API NodeAdapter has,
@@ -35,8 +36,6 @@ export class BunHttpResponse extends ResponseStream {
   private static readonly forbiddenInHeader = /[^\t\x20-\x7e\x80-\xff]/;
 
   private static readonly varyOnAccept = 'Accept';
-  private static readonly varyOnAll = '*';
-  private static readonly listSeparator = ',';
 
   /** Public because Nest and middleware assign it directly. */
   public statusCode: number = HttpStatus.OK;
@@ -307,7 +306,9 @@ export class BunHttpResponse extends ResponseStream {
     const note = RedirectNote.build(statusCode, location, this.req.headers[HttpHeader.accept]);
 
     this.status(statusCode).setHeader(HttpHeader.location, location);
-    this.varyByAccept();
+
+    // The note depends on it
+    VaryHeader.add(this, BunHttpResponse.varyOnAccept);
 
     if (note === null) {
       this.sendEmpty();
@@ -351,18 +352,6 @@ export class BunHttpResponse extends ResponseStream {
     if (BunHttpResponse.forbiddenInHeader.test(line)) throw new InvalidHeaderValueError(name);
 
     return line;
-  }
-
-  // The note depends on Accept, so a cache must not serve it to everyone
-  private varyByAccept(): void {
-    const vary = this.headers?.get(HttpHeader.vary) ?? '';
-
-    const lines = vary.toLowerCase().split(BunHttpResponse.listSeparator);
-    const names = new Set(lines.map((name) => name.trim()));
-
-    if (names.has(BunHttpResponse.varyOnAll) || names.has(HttpHeader.accept)) return;
-
-    this.appendHeader(HttpHeader.vary, BunHttpResponse.varyOnAccept);
   }
 
   // Libraries such as compression replace these to change or delay the answer

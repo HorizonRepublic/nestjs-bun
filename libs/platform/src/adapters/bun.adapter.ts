@@ -1,4 +1,9 @@
-import type { NestApplicationOptions, VersioningOptions } from '@nestjs/common';
+import type {
+  CorsOptions,
+  CorsOptionsDelegate,
+  NestApplicationOptions,
+  VersioningOptions,
+} from '@nestjs/common';
 import {
   BadRequestException,
   HttpException,
@@ -22,6 +27,8 @@ import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.erro
 import { MalformedPathError } from '../errors/malformed-path.error.ts';
 import { RequestBodyError } from '../errors/request-body.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
+import { CallbackOnce } from '../middleware/callback-once.ts';
+import { CorsPolicy } from '../middleware/cors-policy.ts';
 import { MiddlewareRun } from '../middleware/middleware-run.ts';
 import { MiddlewareStack } from '../middleware/middleware-stack.ts';
 import { PathMatcher } from '../router/path-matcher.ts';
@@ -33,6 +40,7 @@ import type {
   BunBodyParserType,
   FormParser,
 } from '../types/body-parser.ts';
+import type { CorsCallback } from '../types/cors.ts';
 import type { ListenCallback } from '../types/http-server.ts';
 import type { BunAdapterOptions, QueryParser } from '../types/options.ts';
 import type { HeaderValue } from '../types/response.ts';
@@ -428,8 +436,26 @@ export class BunAdapter extends AbstractHttpAdapter<
     throw new UnsupportedFeatureError('The response hook of the adapter');
   }
 
-  public override enableCors(): never {
-    throw new UnsupportedFeatureError('CORS');
+  /** Takes its place among the middleware: what is added before it sees no CORS headers. */
+  public override enableCors(options?: CorsOptions | CorsOptionsDelegate<BunHttpRequest>): void {
+    if (typeof options !== 'function') {
+      const policy = new CorsPolicy(options);
+
+      this.use((request: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
+        policy.apply(request, response, next);
+      });
+
+      return;
+    }
+
+    this.use((request: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
+      const answer: CorsCallback<CorsOptions> = (error, chosen) => {
+        if (error) next(error);
+        else new CorsPolicy(chosen).apply(request, response, next);
+      };
+
+      CallbackOnce.run(options, request, answer);
+    });
   }
 
   public override useStaticAssets(): never {

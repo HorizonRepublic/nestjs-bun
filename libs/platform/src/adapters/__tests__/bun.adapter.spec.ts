@@ -426,12 +426,6 @@ describe('BunAdapter', () => {
       },
     ],
     [
-      'CORS',
-      (adapter: BunAdapter): void => {
-        adapter.enableCors();
-      },
-    ],
-    [
       'static assets',
       (adapter: BunAdapter): void => {
         adapter.useStaticAssets();
