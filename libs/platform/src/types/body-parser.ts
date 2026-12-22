@@ -26,11 +26,26 @@ export interface BunTextParserOptions extends BunBodyParserOptions {
   defaultCharset?: string;
 }
 
+/** Parses the text of a form; what it returns becomes `req.body`. */
+export type FormParser = (text: string) => unknown;
+
+export interface BunUrlencodedParserOptions extends BunBodyParserOptions {
+  /** Only false: for nested forms, give `app.useBodyParser()` a parser such as `qs`. */
+  extended?: boolean;
+
+  /** Most fields a form may have, 1000 by default. */
+  parameterLimit?: number;
+
+  /** Charset of a form that names none: "utf-8", the default, or "iso-8859-1". */
+  defaultCharset?: string;
+}
+
 /** The parsers of `app.useBodyParser()` and the options of each. */
 export interface BunBodyParserOptionsMap {
   json: BunJsonParserOptions;
   text: BunTextParserOptions;
   raw: BunBodyParserOptions;
+  urlencoded: BunUrlencodedParserOptions;
 }
 
 export type BunBodyParserType = keyof BunBodyParserOptionsMap;

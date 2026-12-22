@@ -17,6 +17,7 @@ const jsonHeaders = {
 const parsers = new BodyParsers();
 
 parsers.add('json', {}, false);
+parsers.add('urlencoded', {}, false);
 
 // One wrapper for all, so that a row counts only the parser
 const wrapper = TestingRequest.create();
@@ -28,6 +29,17 @@ const parse = (webRequest: Request): Promise<unknown> | null => {
 
   return parsers.read(wrapper);
 };
+
+const form = 'name=bench&email=bench%40example.com&message=two+words&n=42';
+
+const formHeaders = {
+  ...headers,
+  'content-type': 'application/x-www-form-urlencoded',
+  'content-length': String(form.length),
+};
+
+const buildForm = (): Request =>
+  new Request(url, { method: 'POST', headers: formHeaders, body: form });
 
 const buildPost = (): Request =>
   new Request(url, { method: 'POST', headers: jsonHeaders, body: text });
@@ -47,5 +59,9 @@ MicroBench.add('new Request (POST)', () => {
 MicroBench.add('new Request (POST) + request.json()', () => buildPost().json());
 
 MicroBench.add('new Request (POST) + JsonBodyParser', () => parse(buildPost()));
+
+MicroBench.add('new Request (POST form) + request.formData()', () => buildForm().formData());
+
+MicroBench.add('new Request (POST form) + UrlencodedBodyParser', () => parse(buildForm()));
 
 await MicroBench.emit();

@@ -6,13 +6,14 @@ import { BodyReader } from './body-reader.ts';
 /** Decodes body bytes; a leading byte order mark is dropped. */
 export abstract class Charset {
   public static readonly utf8 = 'utf-8';
+  public static readonly latin1 = 'iso-8859-1';
 
   // TextDecoder does not know "utf16" and takes "utf-16" for little endian
   private static readonly utf16: ReadonlySet<string> = new Set(['utf-16', 'utf16']);
 
   // TextDecoder reads these as windows-1252, NodeAdapter as they are
-  private static readonly latin1: ReadonlySet<string> = new Set([
-    'iso-8859-1',
+  private static readonly latin1Names: ReadonlySet<string> = new Set([
+    Charset.latin1,
     'latin1',
     'us-ascii',
     'ascii',
@@ -28,7 +29,7 @@ export abstract class Charset {
   /** Throws a 415 for a charset TextDecoder does not know. */
   public static decode(bytes: Uint8Array, charset: string): string {
     if (charset === Charset.utf8) return Charset.utf8Decoder.decode(bytes);
-    if (Charset.latin1.has(charset)) return BodyReader.viewAsBuffer(bytes).toString('latin1');
+    if (Charset.latin1Names.has(charset)) return BodyReader.viewAsBuffer(bytes).toString('latin1');
 
     const label = Charset.utf16.has(charset) ? Charset.detectUtf16(bytes) : charset;
 

@@ -16,4 +16,6 @@ export type {
   BunBodyParserType,
   BunJsonParserOptions,
   BunTextParserOptions,
+  BunUrlencodedParserOptions,
+  FormParser,
 } from './types/body-parser.ts';

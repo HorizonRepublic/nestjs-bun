@@ -1,6 +1,11 @@
 import type { INestApplication } from '@nestjs/common';
 
-import type { BunBodyParserOptionsMap, BunBodyParserType } from './body-parser.ts';
+import type {
+  BunBodyParserOptionsMap,
+  BunBodyParserType,
+  BunUrlencodedParserOptions,
+  FormParser,
+} from './body-parser.ts';
 
 /**
  * An application on BunAdapter.
@@ -10,6 +15,13 @@ import type { BunBodyParserOptionsMap, BunBodyParserType } from './body-parser.t
  * app.useBodyParser('json', { limit: '1mb' });
  */
 export interface NestBunApplication extends INestApplication {
+  /** Parses forms with a function of yours, such as `(text) => qs.parse(text)`. */
+  useBodyParser(
+    type: 'urlencoded',
+    options: BunUrlencodedParserOptions,
+    parseForm: FormParser,
+  ): this;
+
   /** Adds a body parser; it replaces the default one of the same name. */
   useBodyParser<Type extends BunBodyParserType>(
     type: Type,
