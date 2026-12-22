@@ -1,6 +1,6 @@
 import { ServerAlreadyListeningError } from '../../errors/server-already-listening.error.ts';
 import { Loopback } from '../../testing/loopback.ts';
-import type { BunServeHandlers } from '../../types/http-server.ts';
+import type { BunServeHandlers, UpgradeHandler } from '../../types/http-server.ts';
 import { BunHttpServer } from '../bun-http-server.ts';
 import { TimeLimits } from '../utils/time-limits.ts';
 
@@ -54,6 +54,34 @@ describe('BunHttpServer', () => {
     expect(await (await fetch(Loopback.buildOrigin(sut))).text()).toBe('fallback');
 
     await Loopback.close(sut);
+  });
+
+  it('takes one upgrade handler, and only before it listens', async () => {
+    // Given
+    const upgrades: UpgradeHandler = {
+      websocket: {},
+      serves: () => true,
+      upgrade: () => Promise.resolve(undefined),
+    };
+
+    const taken = new BunHttpServer(handlers);
+    const listening = new BunHttpServer(handlers);
+
+    taken.handleUpgrades(upgrades);
+    await Loopback.listen(listening);
+
+    // Then
+    expect(taken.upgrades).toBe(upgrades);
+
+    expect(() => {
+      taken.handleUpgrades(upgrades);
+    }).toThrow('second upgrade handler');
+
+    expect(() => {
+      listening.handleUpgrades(upgrades);
+    }).toThrow(ServerAlreadyListeningError);
+
+    await Loopback.close(listening);
   });
 
   it('accepts a callback without a hostname', async () => {

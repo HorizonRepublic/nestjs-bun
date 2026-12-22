@@ -10,6 +10,8 @@ export type { BunAdapterOptions, QueryParser, TrustProxy } from './types/options
 
 export type { CookieOptions } from './types/cookie.ts';
 
+export type { UpgradeHandler } from './types/http-server.ts';
+
 export type { NestBunApplication } from './types/application.ts';
 
 export type {

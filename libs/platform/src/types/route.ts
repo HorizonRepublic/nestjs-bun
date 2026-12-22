@@ -5,7 +5,7 @@ import type { BunHttpResponse } from '../adapters/bun-http-response.ts';
 import type { Callback } from './callback.ts';
 
 /** Bun server type used by the adapter. */
-export type BunServer = Bun.Server<undefined> & {
+export type BunServer = Bun.Server<unknown> & {
   /** What the socket is bound to; Bun has it, its types do not. */
   readonly address?: Bun.SocketAddress | null;
 };
@@ -35,7 +35,7 @@ export type ErrorHandler = (
 ) => unknown;
 
 /** Bun.serve routes. */
-export type NativeRoutes = Bun.Serve.Routes<undefined, string>;
+export type NativeRoutes = Bun.Serve.RoutesWithUpgrade<unknown, string>;
 
 /** What `setOnRequestHook()` takes; the request goes on once it calls `done`. */
 export type RequestHook = (
