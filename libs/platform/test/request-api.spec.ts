@@ -33,6 +33,17 @@ class CatsController {
     return Object.keys(request.route?.methods ?? {});
   }
 
+  @Get('begun/parts')
+  public answerInParts(@Res({ passthrough: true }) response: BunHttpResponse): void {
+    response.write('part1');
+    response.write('part2');
+  }
+
+  @Get('begun/whole')
+  public answerWhole(@Res({ passthrough: true }) response: BunHttpResponse): void {
+    response.end('done');
+  }
+
   @Get(':id')
   public tellRoute(@Req() request: BunHttpRequest, @Param('id') id: string): unknown {
     return { id, route: request.route };
@@ -121,15 +132,51 @@ describe('The rest of the request and response API', () => {
     expect(seen).toEqual(['/x/:a', '/x/{*rest}']);
   });
 
-  it('lets a router written for Node set its own route', async () => {
+  it('names its own route again after a router inside a middleware has set another', async () => {
     // Given
-    app.use((request: BunHttpRequest, response: BunHttpResponse) => {
-      request.route = { path: '/mine' };
-      response.send(request.route);
+    app.use((request: BunHttpRequest, _response: BunHttpResponse, next: NextFunction) => {
+      request.route = { path: '/:any/:id', methods: { get: true } };
+      next();
     });
 
     // Then
-    expect(await (await ask('/')).json()).toEqual({ path: '/mine' });
+    expect(await (await ask('/cats/1')).json()).toMatchObject({ route: { path: '/cats/:id' } });
+  });
+
+  it('ends an answer in parts that has begun, though middleware replaced send()', async () => {
+    // Given
+    const sent = jest.fn();
+
+    app.use((_request: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
+      Object.assign(response, { send: sent });
+      next();
+    });
+
+    // Then
+    expect(await (await ask('/cats/begun/parts')).text()).toBe('part1part2');
+    expect(await (await ask('/cats/begun/whole')).text()).toBe('done');
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it('keeps the type and the lack of a body when json() goes through a replaced send()', async () => {
+    // Given
+    app.use((request: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
+      const send = response.send.bind(response);
+
+      Object.assign(response, { send: (body: unknown) => send(body) });
+
+      if (request.url === '/cats/none') response.status(204).json({ a: 1 });
+      else if (request.url === '/cats/head') response.writeHead(201).json({ a: 1 });
+      else next();
+    });
+
+    // When
+    const none = await ask('/cats/none');
+    const head = await ask('/cats/head');
+
+    // Then
+    expect([none.status, none.headers.get('content-type')]).toEqual([204, null]);
+    expect([head.status, await head.text()]).toEqual([201, '{"a":1}']);
   });
 
   it('passes every body through the send() and json() that middleware replaced', async () => {
@@ -207,6 +254,15 @@ describe('request.is()', () => {
     expect(sut.is(types)).toBe(expected);
   });
 
+  it('takes a missing type for one that does not fit', () => {
+    // Given
+    const sut = TestingRequest.create(undefined, { 'content-type': 'a/b', 'content-length': '2' });
+    const missing: string[] = JSON.parse('[null]');
+
+    // Then
+    expect(sut.is(...missing)).toBe(false);
+  });
+
   it('gives null without a body', () => {
     expect(TestingRequest.create(undefined, { 'content-type': 'text/html' }).is('html')).toBeNull();
   });
@@ -265,6 +321,7 @@ describe('response.cookie()', () => {
     ['expires', { expires: new Date(Number.NaN) }],
     ['maxAge', { maxAge: Infinity }],
     ['maxAge', { maxAge: Number.NaN }],
+    ['maxAge', JSON.parse('{ "maxAge": "15m" }')],
     ['value', { encode: (): string => 'a; HttpOnly' }],
   ])('refuses a %s that would change the header', (part, options) => {
     expect(() => write('v', options)).toThrow(`The ${part} of a cookie`);

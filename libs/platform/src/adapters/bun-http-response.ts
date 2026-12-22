@@ -119,7 +119,8 @@ export class BunHttpResponse extends ResponseStream {
   }
 
   /** Sets a cookie as Express does; an object goes as "j:" and its JSON. */
-  public cookie(name: string, value: unknown, options: CookieOptions = {}): this {
+  public cookie(name: string, value: unknown, given?: CookieOptions | null): this {
+    const options = given ?? {};
     // oxlint-disable-next-line typescript/no-base-to-string -- no object gets there
     const text = typeof value === 'object' ? `j:${JSON.stringify(value)}` : String(value);
 
@@ -130,7 +131,7 @@ export class BunHttpResponse extends ResponseStream {
   }
 
   /** Path and domain have to be those the cookie was set with. */
-  public clearCookie(name: string, options: CookieOptions = {}): this {
+  public clearCookie(name: string, options?: CookieOptions | null): this {
     return this.cookie(name, '', { ...options, maxAge: null, expires: new Date(1) });
   }
 
@@ -243,8 +244,16 @@ export class BunHttpResponse extends ResponseStream {
     return this;
   }
 
-  /** Middleware replaces it to log or change every body, as Express passes them all through it. */
-  public isSendReplaced(): boolean {
+  /** What a handler that returns nothing sends; middleware that replaced send() sees it too. */
+  public replyEmpty(): void {
+    const isUnsent = this.result === null;
+
+    if (isUnsent && this.isSendReplaced()) this.send();
+    else this.end();
+  }
+
+  // Middleware replaces it to log or change every body, as Express passes them all through it
+  private isSendReplaced(): boolean {
     return this.send !== BunHttpResponse.prototype.send;
   }
 

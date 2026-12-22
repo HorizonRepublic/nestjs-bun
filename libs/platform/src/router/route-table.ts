@@ -2,6 +2,7 @@
 import type { TokenData } from 'path-to-regexp';
 
 import { MalformedPathError } from '../errors/malformed-path.error.ts';
+import type { RequestRoute } from '../types/request.ts';
 import type { RouteHandler, RouteParams } from '../types/route.ts';
 import type {
   BareRoute,
@@ -108,9 +109,9 @@ export class RouteTable {
     methods: readonly string[],
     variants: readonly TokenData[],
     handler: RouteHandler,
-    path = '',
+    description?: RequestRoute,
   ): void {
-    this.insert({ order: this.routes.length, methods, path, variants, handler }, variants);
+    this.insert({ order: this.routes.length, methods, description, variants, handler }, variants);
   }
 
   /** Matches a request path without its query; null when no route does. */

@@ -8,7 +8,6 @@ import type {
   RequestSettings,
 } from '../types/request.ts';
 import type { RouteParams } from '../types/route.ts';
-import type { RouteEntry } from '../types/router.ts';
 import { BunHttpResponse } from './bun-http-response.ts';
 import { ClientConnection } from './client-connection.ts';
 import { ProxyTrust } from './proxy-trust.ts';
@@ -52,8 +51,8 @@ export class BunHttpRequest extends RequestStream {
   /** The path the running middleware is mounted on, as sent; empty elsewhere. */
   public baseUrl: string;
 
-  /** The route now running, null before the first one. */
-  public matched: RouteEntry | null;
+  /** The route now running, as registered, for code that reports by route; none before it. */
+  public route: RequestRoute | undefined;
   private cachedTarget: string | undefined;
   private changedUrl: string | null;
   private mountedUrl: string | undefined;
@@ -79,7 +78,7 @@ export class BunHttpRequest extends RequestStream {
     this.rawBody = undefined;
     this.hosts = undefined;
     this.baseUrl = '';
-    this.matched = null;
+    this.route = undefined;
     this.cachedTarget = target;
     this.changedUrl = null;
     this.mountedUrl = undefined;
@@ -242,23 +241,6 @@ export class BunHttpRequest extends RequestStream {
     return value && this.settings.proxies.isProxy(this.socket.remoteAddress)
       ? ProxyTrust.readFirst(value)
       : null;
-  }
-
-  /** Path and methods of the route now running, as registered, for code that reports by route. */
-  public get route(): RequestRoute | undefined {
-    if (this.matched === null) return undefined;
-
-    const { path, methods } = this.matched.route;
-
-    return {
-      path,
-      methods: Object.fromEntries(methods.map((method) => [method.toLowerCase(), true])),
-    };
-  }
-
-  /** Routers written for Node set it to their own. */
-  public set route(value: unknown) {
-    Object.defineProperty(this, 'route', { value, writable: true, enumerable: true });
   }
 
   /**

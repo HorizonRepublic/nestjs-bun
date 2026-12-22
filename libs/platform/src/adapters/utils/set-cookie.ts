@@ -48,8 +48,7 @@ export abstract class SetCookie {
 
   private static *listLifetime({ maxAge, expires }: CookieOptions): Generator<string> {
     if (maxAge !== undefined && maxAge !== null) {
-      // Configuration often gives it as text
-      const milliseconds = Number.parseFloat(String(maxAge));
+      const milliseconds = SetCookie.readNumber(maxAge);
 
       if (!Number.isFinite(milliseconds)) throw new InvalidCookieError('maxAge');
 
@@ -58,6 +57,11 @@ export abstract class SetCookie {
     } else if (expires) {
       yield `Expires=${SetCookie.formatDate(expires)}`;
     }
+  }
+
+  // Configuration often gives it as text
+  private static readNumber(value: unknown): number {
+    return Number(value);
   }
 
   private static *listScope({ domain, path }: CookieOptions): Generator<string> {

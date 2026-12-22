@@ -24,7 +24,9 @@ export abstract class TypeMatch {
     if (!TypeMatch.valid.test(actual)) return false;
     if (types.length === 0) return actual;
 
-    const found = types.find((type) => TypeMatch.fits(TypeMatch.expand(type), actual));
+    const found = types.find(
+      (type) => typeof type === 'string' && TypeMatch.fits(TypeMatch.expand(type), actual),
+    );
 
     if (found === undefined) return false;
 

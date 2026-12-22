@@ -17,7 +17,7 @@ interface Sample {
 const createRoute = (pattern: string): Route => ({
   order: 0,
   methods: ['GET'],
-  path: pattern,
+  description: undefined,
   variants: RoutePath.expand(pattern),
   handler: () => undefined,
 });
