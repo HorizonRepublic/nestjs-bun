@@ -2,7 +2,7 @@
 # On request only: comment "@coderabbitai review" on a pull request.
 language: en-US
 tone_instructions: >-
-  Performance is the main goal. Prioritise correctness and per-request cost: allocations, object shapes, polymorphic call sites, extra awaits. Ask for a benchmark when a hot path changes. Skip style nits that lint already enforces.
+  The main goal is speed under Bun's JIT (JavaScriptCore, not V8). Prioritise correctness, then the per-request cost of warm code. Ask for a benchmark when a hot path changes. Skip style nits that lint already enforces.
 early_access: false
 
 reviews:
@@ -51,8 +51,13 @@ reviews:
     - path: 'libs/**/src/**/*.ts'
       instructions: >-
         Published package code. Check it against CONVENTIONS.md, especially the
-        Performance section for code that runs per request: allocations, object
-        shapes, monomorphic call sites, no code from strings. Flag behaviour that
+        Performance section. For code that runs per request, look for what keeps the
+        JIT (JavaScriptCore) from producing fast code: object shapes that change or
+        differ between calls, polymorphic call sites, mixed value types in one field
+        or variable, functions too large to optimize or inline, allocations and
+        closures per call, needless awaits. V8 advice does not always hold here: name
+        the mechanism, and suggest a benchmark instead of claiming a gain. AOT only
+        has to work, so do not ask for AOT-specific optimizations. Flag behaviour that
         differs from the official NestJS platform packages without a stated reason.
     - path: '**/*.spec.ts'
       instructions: >-
