@@ -18,7 +18,7 @@ export interface BunJsonParserOptions extends BunBodyParserOptions {
   strict?: boolean;
 
   /** Passed to `JSON.parse()`. */
-  reviver?(this: void, key: string, value: unknown): unknown;
+  reviver?: Parameters<typeof JSON.parse>[1];
 }
 
 export interface BunTextParserOptions extends BunBodyParserOptions {

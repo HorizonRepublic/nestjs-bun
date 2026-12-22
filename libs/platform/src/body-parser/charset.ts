@@ -35,6 +35,16 @@ export abstract class Charset {
     return Charset.createDecoder(label).decode(bytes);
   }
 
+  public static isKnown(charset: string): boolean {
+    try {
+      Charset.decode(new Uint8Array(), charset.toLowerCase());
+
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   public static buildUnsupportedError(charset: string): RequestBodyError {
     return new RequestBodyError(
       HttpStatus.UNSUPPORTED_MEDIA_TYPE,

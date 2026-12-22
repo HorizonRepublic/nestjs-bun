@@ -1,6 +1,7 @@
 import { HttpStatus } from '@nestjs/common';
 
 import type { BunHttpRequest } from '../../adapters/bun-http-request.ts';
+import { InvalidAdapterOptionError } from '../../errors/invalid-adapter-option.error.ts';
 import { UnsupportedFeatureError } from '../../errors/unsupported-feature.error.ts';
 import { TestingRequest } from '../../testing/testing-request.ts';
 import { BodyParsers } from '../body-parsers.ts';
@@ -113,14 +114,17 @@ describe('BodyParsers', () => {
     expect(sut.read(post('image/png', 'a'))).toBeNull();
   });
 
-  it('knows "utf16" as another name of "utf-16"', async () => {
+  it.each([
+    ['text/plain; charset=utf16', {}],
+    ['text/plain', { defaultCharset: 'utf16' }],
+  ])('knows "utf16" as another name of "utf-16" (%s, %j)', async (type, options) => {
     // Given
-    sut.add('text', {}, false);
+    sut.add('text', options, false);
 
     const bigEndian = new Uint8Array([0, 0x68, 0, 0x69]);
 
     // When / Then
-    expect(await sut.read(post('text/plain; charset=utf16', bigEndian))).toBe('hi');
+    expect(await sut.read(post(type, bigEndian))).toBe('hi');
   });
 
   it('takes a list of types', async () => {
@@ -166,6 +170,12 @@ describe('BodyParsers', () => {
 
     // Then
     expect(broken.rawBody).toEqual(Buffer.from('{"a":'));
+  });
+
+  it('refuses an unknown defaultCharset at startup', () => {
+    expect(() => {
+      sut.add('text', { defaultCharset: 'x-unknown' }, false);
+    }).toThrow(InvalidAdapterOptionError);
   });
 
   it('keeps no bytes unless asked', async () => {
