@@ -127,6 +127,38 @@ describe('BunAdapter', () => {
     expect(sut.mapException(error)).toBe(error);
   });
 
+  it.each([
+    ['its message', true, 'invalid csrf token'],
+    ['the status text when the message is not for the client', false, 'Forbidden'],
+  ])('maps a client error of middleware to an HttpException with %s', (_case, expose, message) => {
+    // Given
+    const status = HttpStatus.FORBIDDEN;
+
+    const error = Object.assign(new Error('invalid csrf token'), {
+      status,
+      statusCode: status,
+      expose,
+    });
+
+    // When
+    const mapped = sut.mapException(error);
+
+    // Then
+    expect(mapped).toBeInstanceOf(HttpException);
+    expect(mapped).toMatchObject({ message, status, cause: error });
+  });
+
+  it.each([
+    ['a server fault', { status: 503, statusCode: 503, expose: false }],
+    ['an error that only names a status', { statusCode: 403 }],
+  ])('leaves %s to the exception filters unchanged', (_case, fields) => {
+    // Given
+    const error = Object.assign(new Error('internal'), fields);
+
+    // When / Then
+    expect(sut.mapException(error)).toBe(error);
+  });
+
   it('ends a response with a message as plain text', async () => {
     // Given
     const response = TestingRequest.create().res;
@@ -383,9 +415,15 @@ describe('BunAdapter', () => {
 
   it.each([
     [
-      'app.use()',
+      'app.use() with a path',
       (adapter: BunAdapter): void => {
-        adapter.use();
+        adapter.use('/admin', noop);
+      },
+    ],
+    [
+      'error middleware',
+      (adapter: BunAdapter): void => {
+        adapter.use((_error: unknown, _request: unknown, _response: unknown, _next: unknown) => {});
       },
     ],
     [

@@ -44,6 +44,9 @@ export interface FirstHandler {
   readonly handler: RouteHandler;
   readonly params: RouteParams;
   readonly entry: RouteEntry | null;
+
+  /** A path nobody can decode is refused before middleware reads it. */
+  readonly skipsMiddleware?: true;
 }
 
 /** The first route of one path by request method. */

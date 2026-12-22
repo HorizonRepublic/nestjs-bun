@@ -96,6 +96,18 @@ const app = await NestFactory.create(PipelineModule, nest, { logger: false });
 
 await app.init();
 
+const withMiddleware = new BunAdapter();
+
+const appWithMiddleware = await NestFactory.create(PipelineModule, withMiddleware, {
+  logger: false,
+});
+
+appWithMiddleware.use((_request: unknown, _response: unknown, next: () => void) => {
+  next();
+});
+
+await appWithMiddleware.init();
+
 const bare = new BunAdapter();
 
 bare.get('/bare/:id', (_request, response) => {
@@ -168,6 +180,7 @@ MicroBench.add('await + new Request + route lookup', () => {
 
 await addRequest('adapter without Nest: lookup, wrappers, JSON reply', bare, 'bare');
 await addRequest('Nest: empty route', nest, 'plain');
+await addRequest('Nest: empty route + app.use()', withMiddleware, 'plain');
 await addRequest('Nest: @Param', nest, 'param');
 await addRequest('Nest: @Param + @Query', nest, 'query');
 await addRequest('Nest: @Param + @Query + guard', nest, 'guard');
