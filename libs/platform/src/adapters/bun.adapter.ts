@@ -648,7 +648,6 @@ export class BunAdapter extends AbstractHttpAdapter<
     return this.handleRequest(first, webRequest, server, target.text);
   }
 
-  // A path the table cannot decode or route still goes through Nest's exception layer
   private static asksForWebSocket({ headers }: Request): boolean {
     return headers.get(HttpHeader.upgrade)?.toLowerCase() === BunAdapter.webSocket;
   }
@@ -669,6 +668,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     return handler.upgrade(request, webRequest, server, path);
   }
 
+  // A path the table cannot decode or route still goes through Nest's exception layer
   private lookUp(
     { method }: Request,
     target: RequestTarget,
