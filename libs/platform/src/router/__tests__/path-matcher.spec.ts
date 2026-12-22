@@ -1,0 +1,150 @@
+import { match } from 'path-to-regexp';
+
+import { UnsupportedFeatureError } from '../../errors/unsupported-feature.error.ts';
+import { PathCorpus } from '../../testing/path-corpus.ts';
+import type { Route } from '../../types/router.ts';
+import { PathMatcher } from '../path-matcher.ts';
+import { RoutePath } from '../route-path.ts';
+import { RouteTable } from '../route-table.ts';
+
+interface Sample {
+  readonly pattern: string;
+  readonly route: Route;
+  readonly matcher: PathMatcher;
+  readonly mount: PathMatcher;
+}
+
+const createRoute = (pattern: string): Route => ({
+  order: 0,
+  methods: ['GET'],
+  variants: RoutePath.expand(pattern),
+  handler: () => undefined,
+});
+
+const paths = PathCorpus.buildRequestPaths().flatMap((path) => [
+  path,
+  `${path}/`,
+  `${path}//`,
+  path.replace('u', '%75'),
+  path.replace('/v', '//v'),
+]);
+
+// These also match "/users/", with nothing after the final "/"
+const slashPatterns = [
+  '/{*rest}',
+  '/users/{*rest}',
+  '/users/{:id}',
+  '/:id/{*rest}',
+  '/users{/}',
+  '/users/',
+  '/users/:id/',
+];
+
+// Leaves out the patterns no route can have either
+const samples = [...PathCorpus.buildPatterns(), ...slashPatterns].flatMap((pattern): Sample[] => {
+  try {
+    return [
+      {
+        pattern,
+        route: createRoute(pattern),
+        matcher: new PathMatcher(pattern, false),
+        mount: new PathMatcher(pattern, true),
+      },
+    ];
+  } catch (error) {
+    if (error instanceof UnsupportedFeatureError) return [];
+
+    throw error;
+  }
+});
+
+// The request paths of the corpus a route of its own serves
+const listServed = ({ route }: Sample): string[] => {
+  const table = new RouteTable();
+
+  table.add(route.methods, route.variants, route.handler);
+
+  return paths.filter((path) => {
+    const found = table.lookup('GET', path);
+
+    return found !== null && found !== RouteTable.paramTooLong;
+  });
+};
+
+describe('PathMatcher', () => {
+  it('has patterns to test', () => {
+    expect(samples.length).toBeGreaterThan(300);
+  });
+
+  it('matches every request the route of the same path serves', () => {
+    const missed = samples.flatMap((sample) =>
+      listServed(sample)
+        .filter((path) => sample.matcher.match(path) === null || sample.mount.match(path) === null)
+        .map((path) => `${sample.pattern} misses ${path}`),
+    );
+
+    expect(missed).toEqual([]);
+  });
+
+  it('never calls two paths apart when one request matches both', () => {
+    // Given
+    const served = samples.map((sample) => new Set(listServed(sample)));
+
+    const findWrong = (layer: Sample, matcher: PathMatcher): string[] => {
+      const matched = paths.filter((path) => matcher.match(path) !== null);
+
+      return samples
+        .filter(({ route }) => !matcher.mayMeet(route))
+        .filter((sample) => matched.some((path) => served[samples.indexOf(sample)]?.has(path)))
+        .map(({ pattern }) => `${layer.pattern} and ${pattern}`);
+    };
+
+    // When
+    const wrong = samples.flatMap((layer) =>
+      findWrong(layer, layer.matcher).concat(findWrong(layer, layer.mount)),
+    );
+
+    // Then
+    expect(wrong).toEqual([]);
+  }, 60_000);
+
+  it('tells static paths apart, so most middleware is never tried', () => {
+    const sut = new PathMatcher('/users/:id', true);
+
+    expect(sut.mayMeet(createRoute('/users/:name/posts'))).toBe(true);
+    expect(sut.mayMeet(createRoute('/cats/:id'))).toBe(false);
+    expect(sut.mayMeet(createRoute('/users'))).toBe(false);
+  });
+
+  it.each(['/users', '/users/:id', '/v{1}', '/users{/:id}'])(
+    'covers the sub-paths of %s that path-to-regexp covers',
+    (pattern) => {
+      const expected = match(pattern, { end: false, sensitive: true });
+      const sut = new PathMatcher(pattern, true);
+      const plain = PathCorpus.buildRequestPaths();
+
+      expect(plain.filter((path) => sut.match(path) !== null)).toEqual(
+        plain.filter((path) => expected(path) !== false),
+      );
+    },
+  );
+
+  it('gives the parameters of its own path, without the rest of a sub-path', () => {
+    const sut = new PathMatcher('/users/:id', true);
+
+    expect({ ...sut.match('/users/7/posts/8') }).toEqual({ id: '7' });
+  });
+
+  it('matches a parameter longer than any route accepts', () => {
+    const sut = new PathMatcher('/users/:id', false);
+    const id = 'x'.repeat(5000);
+
+    expect({ ...sut.match(`/users/${id}`) }).toEqual({ id });
+  });
+
+  it('refuses a path with more optional groups than routes may have', () => {
+    expect(() => new PathMatcher('{/a}{/b}{/c}{/d}{/e}{/f}{/g}', false)).toThrow(
+      UnsupportedFeatureError,
+    );
+  });
+});

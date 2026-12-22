@@ -1,43 +1,66 @@
-import type { BunHttpRequest } from '../adapters/bun-http-request.ts';
-import type { BunHttpResponse } from '../adapters/bun-http-response.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
-import type { MiddlewareExits } from '../types/middleware.ts';
+import type { PathMatcher } from '../router/path-matcher.ts';
+import type { MiddlewareLayer } from '../types/middleware.ts';
 import type { RouteHandler } from '../types/route.ts';
+import type { Route } from '../types/router.ts';
 
 /**
- * The middleware of `app.use()`, run in the order it was added.
+ * The middleware of an application, in the order it was added.
  *
- * Why: next() runs the rest inside its own call, not in a loop after it,
- * so `storage.run(store, next)` of AsyncLocalStorage covers the route too.
+ * Why: `forRoutes(Controller)` adds one layer per route of the controller,
+ * so each route keeps a short list of the layers that can match its paths.
  */
 export class MiddlewareStack {
   // (error, request, response, next), as Express tells error middleware apart
   private static readonly errorMiddlewareLength = 4;
 
-  private static readonly skipRoute = 'route';
-
-  private readonly layers: RouteHandler[] = [];
+  private readonly bodyReader: MiddlewareLayer;
+  private readonly layers: MiddlewareLayer[] = [];
+  private readonly layersByRoute = new Map<Route, readonly MiddlewareLayer[]>();
   private hasMiddleware = false;
 
-  public constructor(private readonly readBody: RouteHandler) {}
+  public constructor(readBody: RouteHandler) {
+    this.bodyReader = { matcher: null, handler: readBody };
+  }
 
   /** Then the adapter reads the body and calls the route itself, which is faster. */
   public get isEmpty(): boolean {
     return !this.hasMiddleware;
   }
 
-  public add(handlers: readonly unknown[]): void {
-    this.layers.push(...handlers.map((handler) => MiddlewareStack.readMiddleware(handler)));
+  /** Adds middleware for the paths of a matcher, or for every path without one. */
+  public add(handlers: readonly unknown[], matcher: PathMatcher | null = null): void {
+    const added = handlers.map((handler) => ({
+      matcher,
+      handler: MiddlewareStack.readMiddleware(handler),
+    }));
+
+    this.layers.push(...added);
+    this.layersByRoute.clear();
     this.hasMiddleware = true;
   }
 
   /** Bodies are read where the first parser was added: middleware before it sees none. */
   public addBodyReader(): void {
-    if (!this.layers.includes(this.readBody)) this.layers.push(this.readBody);
+    if (this.layers.includes(this.bodyReader)) return;
+
+    this.layers.push(this.bodyReader);
+    this.layersByRoute.clear();
   }
 
-  public run(request: BunHttpRequest, response: BunHttpResponse, exits: MiddlewareExits): void {
-    this.runFrom(0, request, response, exits);
+  /** The layers that may match a request of a route; all of them when no route took it. */
+  public listFor(route: Route | null): readonly MiddlewareLayer[] {
+    if (route === null) return this.layers;
+
+    const known = this.layersByRoute.get(route);
+
+    if (known !== undefined) return known;
+
+    const layers = this.layers.filter(({ matcher }) => matcher?.mayMeet(route) ?? true);
+
+    this.layersByRoute.set(route, layers);
+
+    return layers;
   }
 
   private static readMiddleware(handler: unknown): RouteHandler {
@@ -54,54 +77,5 @@ export class MiddlewareStack {
 
   private static isFunction(value: unknown): value is RouteHandler {
     return typeof value === 'function';
-  }
-
-  private runFrom(
-    index: number,
-    request: BunHttpRequest,
-    response: BunHttpResponse,
-    exits: MiddlewareExits,
-  ): void {
-    const layer = this.layers[index];
-
-    if (layer === undefined) {
-      exits.pass();
-
-      return;
-    }
-
-    let hasPassed = false;
-
-    const next = (error?: unknown): void => {
-      if (Boolean(error) && error !== MiddlewareStack.skipRoute) {
-        hasPassed = true;
-        exits.stop(error);
-
-        return;
-      }
-
-      // A second next() must not run the route twice, nor go on after an error
-      if (hasPassed) return;
-
-      hasPassed = true;
-      this.runFrom(index + 1, request, response, exits);
-    };
-
-    try {
-      const result = layer(request, response, next);
-
-      // Not through next(): a rejection without a reason would let the request pass
-      if (result !== undefined) void MiddlewareStack.watch(result, exits);
-    } catch (error) {
-      exits.fail(error);
-    }
-  }
-
-  private static async watch(result: unknown, exits: MiddlewareExits): Promise<void> {
-    try {
-      await result;
-    } catch (error) {
-      exits.fail(error);
-    }
   }
 }

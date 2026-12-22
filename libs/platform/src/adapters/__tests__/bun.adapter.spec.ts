@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  RequestMethod,
   StreamableFile,
   VERSION_NEUTRAL,
   VersioningType,
@@ -424,12 +423,6 @@ describe('BunAdapter', () => {
       'error middleware',
       (adapter: BunAdapter): void => {
         adapter.use((_error: unknown, _request: unknown, _response: unknown, _next: unknown) => {});
-      },
-    ],
-    [
-      'middleware',
-      (adapter: BunAdapter): void => {
-        adapter.createMiddlewareFactory(RequestMethod.GET);
       },
     ],
     [

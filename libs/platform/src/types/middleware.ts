@@ -1,3 +1,13 @@
+import type { PathMatcher } from '../router/path-matcher.ts';
+import type { RouteHandler } from './route.ts';
+
+/** One registered middleware. */
+export interface MiddlewareLayer {
+  /** Which paths it runs for; null for every path. */
+  readonly matcher: PathMatcher | null;
+  readonly handler: RouteHandler;
+}
+
 /** How a request leaves the middleware. */
 export interface MiddlewareExits {
   /** Every middleware called next(). */

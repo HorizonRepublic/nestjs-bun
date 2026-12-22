@@ -97,7 +97,7 @@ export class RouteTable {
   /** find-my-way's default, as on platform-node, so both answer 414 alike. */
   public static readonly defaultMaxParamLength: number = 100;
 
-  public constructor(private readonly maxParamLength: number = RouteTable.defaultMaxParamLength) {}
+  public constructor(public readonly maxParamLength: number = RouteTable.defaultMaxParamLength) {}
 
   /** Adds a route by its expanded paths; one that shares a path runs once the first calls next(). */
   public add(

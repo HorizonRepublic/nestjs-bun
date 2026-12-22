@@ -8,7 +8,11 @@ import {
   StreamableFile,
 } from '@nestjs/common';
 import { SSE_METADATA } from '@nestjs/common/internal';
-import type { SecurityRequestHook, VersionValue } from '@nestjs/common/internal';
+import type {
+  RouteMatchingOptions,
+  SecurityRequestHook,
+  VersionValue,
+} from '@nestjs/common/internal';
 import { AbstractHttpAdapter } from '@nestjs/core';
 import { LegacyRouteConverter } from '@nestjs/core/internal';
 
@@ -18,7 +22,9 @@ import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.erro
 import { MalformedPathError } from '../errors/malformed-path.error.ts';
 import { RequestBodyError } from '../errors/request-body.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
+import { MiddlewareRun } from '../middleware/middleware-run.ts';
 import { MiddlewareStack } from '../middleware/middleware-stack.ts';
+import { PathMatcher } from '../router/path-matcher.ts';
 import { RouteLadder } from '../router/route-ladder.ts';
 import { RoutePath } from '../router/route-path.ts';
 import { RouteTable } from '../router/route-table.ts';
@@ -67,6 +73,9 @@ export class BunAdapter extends AbstractHttpAdapter<
   // Where a handler registered without a path is mounted, as in Express
   private static readonly rootPath = '/';
   private static readonly queryStart = '?';
+
+  // Nest marks a path without its sub-paths with it: "/api$"
+  private static readonly exactPathEnd = '$';
   private static readonly paramTooLongMessage = 'Route parameter too long';
 
   // next('router') skips the other routes, as in Express; next('route') is a plain next()
@@ -217,6 +226,15 @@ export class BunAdapter extends AbstractHttpAdapter<
     return false;
   }
 
+  /** How the router reads paths, so `exclude()` leaves out exactly what the route serves. */
+  public getRouteMatchingOptions(): RouteMatchingOptions {
+    return {
+      caseSensitive: true,
+      ignoreTrailingSlash: true,
+      maxParamLength: this.table.maxParamLength,
+    };
+  }
+
   public override setErrorHandler(handler: ErrorHandler): void {
     this.errorHandler = handler;
   }
@@ -346,8 +364,24 @@ export class BunAdapter extends AbstractHttpAdapter<
     this.middleware.add(handlers.flat());
   }
 
-  public override createMiddlewareFactory(_requestMethod: RequestMethod): never {
-    throw new UnsupportedFeatureError('Middleware (MiddlewareConsumer)');
+  /** What `consumer.apply(...).forRoutes(...)` registers each of its paths with. */
+  public override createMiddlewareFactory(
+    requestMethod: RequestMethod,
+  ): (path: string, handler: unknown) => void {
+    // A path given as a plain string has no method (-1) and covers what is below it
+    const coversSubPaths = !(requestMethod in RequestMethod);
+
+    return (path, handler) => {
+      const isExact = path.endsWith(BunAdapter.exactPathEnd);
+      const plainPath = this.normalizePath(isExact ? path.slice(0, -1) : path);
+
+      const matcher =
+        coversSubPaths && !isExact && plainPath === BunAdapter.rootPath
+          ? null
+          : new PathMatcher(plainPath, coversSubPaths && !isExact);
+
+      this.middleware.add([handler], matcher);
+    };
   }
 
   public override registerSecurityHook(_hook: SecurityRequestHook<BunHttpRequest>): never {
@@ -581,19 +615,26 @@ export class BunAdapter extends AbstractHttpAdapter<
       );
 
       if (!this.middleware.isEmpty && first.skipsMiddleware !== true) {
-        this.middleware.run(request, response, {
-          pass: () => {
+        const layers = this.middleware.listFor(first.entry?.route ?? null);
+        const path = BunAdapter.cutQuery(request.url);
+
+        new MiddlewareRun(layers, path, request, response, {
+          pass: (): void => {
             // One that failed after its next() has already been answered
-            if (!isOver) void this.runNext(first.handler, request, response, next, endRouting);
+            if (isOver) return;
+
+            // Middleware saw the parameters of its own path
+            request.params = first.params;
+            void this.runNext(first.handler, request, response, next, endRouting);
           },
           stop: next,
-          fail: (error) => {
+          fail: (error): void => {
             if (isOver) return;
 
             endRouting();
             void this.handleError(error, request, response);
           },
-        });
+        }).start();
 
         return;
       }
