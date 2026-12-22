@@ -31,14 +31,14 @@ const createApp = (): Promise<NestBunApplication> =>
 
 describe('Unsupported features on BunAdapter, at startup', () => {
   it.each([
-    ['trustProxy', { trustProxy: true }],
+    ['http2', { http2: true }],
     ['maxParamLenght', { maxParamLenght: 5 }],
   ])('refuses the unknown option %s', (_name, options: object) => {
     expect(() => new BunAdapter({ ...options })).toThrow(UnsupportedFeatureError);
   });
 
   it('takes an unknown option that is undefined, as a config may leave it', () => {
-    const unset: object = { trustProxy: undefined };
+    const unset: object = { http2: undefined };
 
     expect(() => new BunAdapter({ ...unset })).not.toThrow();
   });

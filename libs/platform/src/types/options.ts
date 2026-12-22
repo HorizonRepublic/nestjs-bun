@@ -17,6 +17,16 @@ export interface TimeLimitOptions {
   bodyTimeout?: number;
 }
 
+/** Decides for one address, and how many proxies lie before it: 0 for the peer of the socket. */
+export type ProxyTest = (address: string | undefined, hop: number) => boolean;
+
+/** Proxies that may speak for the client; no number of them, which a client could fake. */
+export type TrustProxy =
+  | boolean
+  | string
+  | readonly string[]
+  | ((address: string, hop: number) => boolean);
+
 /** Options of `new BunAdapter(options)`, named after NodeAdapter's. */
 export interface BunAdapterOptions extends TimeLimitOptions {
   /** Replaces the built-in flat parser, for example with `qs.parse` for nested keys. */
@@ -27,6 +37,13 @@ export interface BunAdapterOptions extends TimeLimitOptions {
 
   /** Deepest request path served, in segments, up to 99; a deeper one gets a 404. 32 by default. */
   maxPathSegments?: number;
+
+  /**
+   * Proxies whose `X-Forwarded-*` headers set `req.ip`, `req.ips`, `req.protocol` and
+   * `req.hostname`: addresses, subnets or "loopback", comma-separated or in an array, or a function.
+   * None by default. `true` trusts everyone, so use it only where clients cannot reach the server.
+   */
+  trustProxy?: TrustProxy;
 
   /**
    * Milliseconds `app.close()` waits for running requests before it drops them, 10,000 by default;

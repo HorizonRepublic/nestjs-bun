@@ -1,3 +1,4 @@
+import type { ProxyTrust } from '../adapters/proxy-trust.ts';
 import type { TimeLimits } from '../adapters/utils/time-limits.ts';
 import type { QueryParser } from './options.ts';
 import type { BunServer } from './route.ts';
@@ -9,6 +10,12 @@ export type RequestHeaders = ReturnType<Headers['toJSON']>;
 export interface RequestSettings {
   readonly parseQuery: QueryParser;
   readonly limits: TimeLimits;
+  readonly proxies: ProxyTrust;
+}
+
+/** Stands in for the Express application: middleware asks it for "trust proxy". */
+export interface RequestApp {
+  get(setting: string): unknown;
 }
 
 /** The part of the server a request needs. */

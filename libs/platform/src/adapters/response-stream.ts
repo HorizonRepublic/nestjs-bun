@@ -212,8 +212,12 @@ export abstract class ResponseStream extends WatchedEmitter {
 
     this.isWatched = true;
 
-    if (this.result === null) this.followClient();
-    else if (this.parts === null) this.announceEnd();
+    if (this.result === null) {
+      this.req.rememberClient();
+      this.followClient();
+    } else if (this.parts === null) {
+      this.announceEnd();
+    }
   }
 
   private followClient(): void {
