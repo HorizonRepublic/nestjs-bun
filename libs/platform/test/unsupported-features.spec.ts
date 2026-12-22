@@ -79,18 +79,6 @@ describe('Unsupported features on BunAdapter, at startup', () => {
 
     await app.close();
   });
-
-  it('refuses the hooks of instrumentation tools', () => {
-    const adapter = new BunAdapter();
-
-    expect(() => {
-      adapter.setOnRequestHook();
-    }).toThrow(UnsupportedFeatureError);
-
-    expect(() => {
-      adapter.setOnResponseHook();
-    }).toThrow(UnsupportedFeatureError);
-  });
 });
 
 describe('Unsupported features on BunAdapter, in a request', () => {

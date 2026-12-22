@@ -82,7 +82,7 @@
           },
           {
             "name": "node:http",
-            "allowImportNames": ["STATUS_CODES"],
+            "allowImportNames": ["METHODS", "STATUS_CODES"],
             "message": "Use Bun.serve."
           },
           {

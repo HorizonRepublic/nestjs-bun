@@ -37,6 +37,11 @@ export class BunHttpResponse extends ResponseStream {
 
   private static readonly unnamedFile = 'inline';
 
+  // Safe to share, as a Response copies what it gets; faster than a new one for each
+  private static readonly onlyJson: Headers = new Headers({
+    [HttpHeader.contentType]: MediaType.jsonUtf8,
+  });
+
   private static readonly varyOnAccept = 'Accept';
 
   /** Public because Nest and middleware assign it directly. */
@@ -187,14 +192,20 @@ export class BunHttpResponse extends ResponseStream {
   public json(value?: unknown): this {
     const isPlain =
       typeof value === 'object' &&
+      this.headers === null &&
       !this.isHeadWritten &&
       !this.isWrapped() &&
-      !this.hasHeader(HttpHeader.contentType) &&
       !this.forbidsBody();
 
     if (isPlain) {
-      this.finish(Response.json(value, this.buildInit()));
+      this.assertStatus();
+
+      // Bun's own type has no space before the charset, unlike all of Node's
+      this.finish(
+        Response.json(value, { status: this.statusCode, headers: BunHttpResponse.onlyJson }),
+      );
     } else {
+      // Made first: a value that cannot be sent must not leave its type to the error
       this.sendBody(JSON.stringify(value), MediaType.jsonUtf8);
     }
 
@@ -358,7 +369,10 @@ export class BunHttpResponse extends ResponseStream {
     return this.headers;
   }
 
-  private static readLine(name: string, value: string | number): string {
+  private static readLine(name: string, value: string | number | undefined): string {
+    // A typo would otherwise send the text "undefined"
+    if (value === undefined) throw new InvalidHeaderValueError(name);
+
     const line = String(value);
 
     if (BunHttpResponse.forbiddenInHeader.test(line)) throw new InvalidHeaderValueError(name);

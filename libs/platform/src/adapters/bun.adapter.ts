@@ -1,3 +1,5 @@
+import { METHODS } from 'node:http';
+
 import type {
   CorsOptions,
   CorsOptionsDelegate,
@@ -27,7 +29,6 @@ import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.erro
 import { MalformedPathError } from '../errors/malformed-path.error.ts';
 import { RequestBodyError } from '../errors/request-body.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
-import { CallbackOnce } from '../middleware/callback-once.ts';
 import { CorsPolicy } from '../middleware/cors-policy.ts';
 import { MiddlewareRun } from '../middleware/middleware-run.ts';
 import { MiddlewareStack } from '../middleware/middleware-stack.ts';
@@ -40,7 +41,7 @@ import type {
   BunBodyParserType,
   FormParser,
 } from '../types/body-parser.ts';
-import type { CorsCallback } from '../types/cors.ts';
+import type { Callback } from '../types/callback.ts';
 import type { ListenCallback } from '../types/http-server.ts';
 import type { BunAdapterOptions, QueryParser } from '../types/options.ts';
 import type { RequestSettings } from '../types/request.ts';
@@ -50,13 +51,18 @@ import type {
   ErrorHandler,
   NativeRoutes,
   NextFunction,
+  RequestHook,
+  ResponseHook,
   RouteHandler,
+  RouteHandlers,
 } from '../types/route.ts';
 import type { FirstHandler, LadderRung, RouteMatch, RungParams } from '../types/router.ts';
 import { BunHttpRequest } from './bun-http-request.ts';
 import { BunHttpResponse } from './bun-http-response.ts';
 import { BunHttpServer } from './bun-http-server.ts';
 import { FileReply } from './file-reply.ts';
+import { RequestHooks } from './request-hooks.ts';
+import { CallbackOnce } from './utils/callback-once.ts';
 import { HttpErrors } from './utils/http-errors.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { MediaType } from './utils/media-type.ts';
@@ -104,12 +110,8 @@ export class BunAdapter extends AbstractHttpAdapter<
   private static readonly skipRouter = 'router';
   private static readonly skipRoute = 'route';
 
-  // What all() registers: every method Nest names, as the table takes any method
-  private static readonly everyMethod: readonly RequestMethod[] = Object.values(
-    RequestMethod,
-  ).filter(
-    (value): value is RequestMethod => typeof value === 'number' && value !== RequestMethod.ALL,
-  );
+  // What all() registers: whatever Bun passes on, as NodeAdapter takes any method
+  private static readonly everyMethod: readonly string[] = METHODS;
 
   // The fetch fallback has no rung, so nothing shows its raw segments
   private static readonly noParams: RungParams = {};
@@ -123,6 +125,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   );
   private readonly maxPathSegments: number;
   private readonly shutdownTimeout: number;
+  private hooks: RequestHooks | null = null;
   private securityHook: SecurityRequestHook<BunHttpRequest> | null = null;
   private notFoundHandler: RouteHandler | null = null;
   private errorHandler: ErrorHandler | null = null;
@@ -130,6 +133,9 @@ export class BunAdapter extends AbstractHttpAdapter<
   public constructor(options: BunAdapterOptions = {}) {
     super();
     BunAdapter.assertKnownOptions(options);
+
+    // Integrations call use() and get() of what getInstance() returns
+    this.setInstance(this);
 
     // Chosen once, so the request path never branches on options
     this.settings = {
@@ -168,72 +174,78 @@ export class BunAdapter extends AbstractHttpAdapter<
     });
   }
 
-  public override get(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register([RequestMethod.GET], pathOrHandler, handler);
+  public override get(pathOrHandler: string | RouteHandler, ...handlers: RouteHandlers): void {
+    this.register(['GET'], pathOrHandler, handlers);
   }
 
-  public override post(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register([RequestMethod.POST], pathOrHandler, handler);
+  public override post(pathOrHandler: string | RouteHandler, ...handlers: RouteHandlers): void {
+    this.register(['POST'], pathOrHandler, handlers);
   }
 
-  public override put(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register([RequestMethod.PUT], pathOrHandler, handler);
+  public override put(pathOrHandler: string | RouteHandler, ...handlers: RouteHandlers): void {
+    this.register(['PUT'], pathOrHandler, handlers);
   }
 
-  public override delete(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register([RequestMethod.DELETE], pathOrHandler, handler);
+  public override delete(pathOrHandler: string | RouteHandler, ...handlers: RouteHandlers): void {
+    this.register(['DELETE'], pathOrHandler, handlers);
   }
 
-  public override patch(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register([RequestMethod.PATCH], pathOrHandler, handler);
+  public override patch(pathOrHandler: string | RouteHandler, ...handlers: RouteHandlers): void {
+    this.register(['PATCH'], pathOrHandler, handlers);
   }
 
-  public override head(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register([RequestMethod.HEAD], pathOrHandler, handler);
+  public override head(pathOrHandler: string | RouteHandler, ...handlers: RouteHandlers): void {
+    this.register(['HEAD'], pathOrHandler, handlers);
   }
 
-  public override options(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register([RequestMethod.OPTIONS], pathOrHandler, handler);
+  public override options(pathOrHandler: string | RouteHandler, ...handlers: RouteHandlers): void {
+    this.register(['OPTIONS'], pathOrHandler, handlers);
   }
 
-  public override all(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register(BunAdapter.everyMethod, pathOrHandler, handler);
+  public override all(pathOrHandler: string | RouteHandler, ...handlers: RouteHandlers): void {
+    this.register(BunAdapter.everyMethod, pathOrHandler, handlers);
   }
 
-  public override search(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register([RequestMethod.SEARCH], pathOrHandler, handler);
+  public override search(pathOrHandler: string | RouteHandler, ...handlers: RouteHandlers): void {
+    this.register(['SEARCH'], pathOrHandler, handlers);
   }
 
-  public override query(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register([RequestMethod.QUERY], pathOrHandler, handler);
+  public override query(pathOrHandler: string | RouteHandler, ...handlers: RouteHandlers): void {
+    this.register(['QUERY'], pathOrHandler, handlers);
   }
 
-  public override propfind(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register([RequestMethod.PROPFIND], pathOrHandler, handler);
+  public override propfind(
+    pathOrHandler: string | RouteHandler,
+    ...handlers: RouteHandler[]
+  ): void {
+    this.register(['PROPFIND'], pathOrHandler, handlers);
   }
 
-  public override proppatch(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register([RequestMethod.PROPPATCH], pathOrHandler, handler);
+  public override proppatch(
+    pathOrHandler: string | RouteHandler,
+    ...handlers: RouteHandler[]
+  ): void {
+    this.register(['PROPPATCH'], pathOrHandler, handlers);
   }
 
-  public override mkcol(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register([RequestMethod.MKCOL], pathOrHandler, handler);
+  public override mkcol(pathOrHandler: string | RouteHandler, ...handlers: RouteHandlers): void {
+    this.register(['MKCOL'], pathOrHandler, handlers);
   }
 
-  public override copy(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register([RequestMethod.COPY], pathOrHandler, handler);
+  public override copy(pathOrHandler: string | RouteHandler, ...handlers: RouteHandlers): void {
+    this.register(['COPY'], pathOrHandler, handlers);
   }
 
-  public override move(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register([RequestMethod.MOVE], pathOrHandler, handler);
+  public override move(pathOrHandler: string | RouteHandler, ...handlers: RouteHandlers): void {
+    this.register(['MOVE'], pathOrHandler, handlers);
   }
 
-  public override lock(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register([RequestMethod.LOCK], pathOrHandler, handler);
+  public override lock(pathOrHandler: string | RouteHandler, ...handlers: RouteHandlers): void {
+    this.register(['LOCK'], pathOrHandler, handlers);
   }
 
-  public override unlock(pathOrHandler: string | RouteHandler, handler?: RouteHandler): void {
-    this.register([RequestMethod.UNLOCK], pathOrHandler, handler);
+  public override unlock(pathOrHandler: string | RouteHandler, ...handlers: RouteHandlers): void {
+    this.register(['UNLOCK'], pathOrHandler, handlers);
   }
 
   public override listen(
@@ -329,7 +341,8 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   public override getRequestUrl(request: BunHttpRequest): string {
-    return request.originalUrl;
+    // Not originalUrl, which middleware may write: exclude() goes by it
+    return request.target;
   }
 
   public override status(response: BunHttpResponse, statusCode: number): void {
@@ -442,12 +455,20 @@ export class BunAdapter extends AbstractHttpAdapter<
     this.securityHook = hook;
   }
 
-  public override setOnRequestHook(): never {
-    throw new UnsupportedFeatureError('The request hook of the adapter');
+  /** Runs before everything else; the request goes on once it calls its last argument. */
+  public override setOnRequestHook(hook: RequestHook): void {
+    this.openHooks().onRequest = hook;
   }
 
-  public override setOnResponseHook(): never {
-    throw new UnsupportedFeatureError('The response hook of the adapter');
+  /** Runs once an answer is complete. */
+  public override setOnResponseHook(hook: ResponseHook): void {
+    this.openHooks().onResponse = hook;
+  }
+
+  private openHooks(): RequestHooks {
+    this.hooks ??= new RequestHooks();
+
+    return this.hooks;
   }
 
   /** Takes its place among the middleware: what is added before it sees no CORS headers. */
@@ -463,7 +484,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     }
 
     this.use((request: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
-      const answer: CorsCallback<CorsOptions> = (error, chosen) => {
+      const answer: Callback<CorsOptions> = (error, chosen) => {
         if (error) next(error);
         else new CorsPolicy(chosen).apply(request, response, next);
       };
@@ -492,24 +513,27 @@ export class BunAdapter extends AbstractHttpAdapter<
     throw new UnsupportedFeatureError('Header, media type and custom versioning');
   }
 
+  // With several handlers each is a route of its own, which next() of the one before reaches
   private register(
-    methods: readonly RequestMethod[],
+    methods: readonly string[],
     pathOrHandler: string | RouteHandler,
-    handler: RouteHandler | undefined,
+    handlers: RouteHandlers,
   ): void {
-    const path = typeof pathOrHandler === 'string' ? pathOrHandler : BunAdapter.rootPath;
-    const routeHandler = typeof pathOrHandler === 'function' ? pathOrHandler : handler;
+    if (typeof pathOrHandler === 'string') {
+      for (const handler of handlers.flat()) this.addRoute(methods, pathOrHandler, handler);
+    } else {
+      this.register(methods, BunAdapter.rootPath, [pathOrHandler, ...handlers]);
+    }
+  }
 
-    if (routeHandler === undefined) return;
-
-    if (Reflect.getMetadata(SSE_METADATA, routeHandler) === true) {
+  private addRoute(methods: readonly string[], path: string, handler: RouteHandler): void {
+    if (Reflect.getMetadata(SSE_METADATA, handler) === true) {
       throw new UnsupportedFeatureError('Server-sent events (@Sse())');
     }
 
     // Past six groups NodeAdapter falls back to path-to-regexp, not ported yet
     if (!RoutePath.canExpand(path)) throw new UnsupportedFeatureError(`Route path "${path}"`);
 
-    const names = methods.map((method) => RequestMethod[method]);
     const variants = RoutePath.expand(path);
 
     // Refused here rather than answered 404 on every request
@@ -519,7 +543,7 @@ export class BunAdapter extends AbstractHttpAdapter<
       );
     }
 
-    this.table.add(names, variants, routeHandler);
+    this.table.add(methods, variants, handler);
   }
 
   private static readQueryParser(parser: unknown): QueryParser {
@@ -653,9 +677,21 @@ export class BunAdapter extends AbstractHttpAdapter<
     };
   }
 
+  // A hook may have changed the URL; the middleware has to be that of the new route
+  private runAfterHook(first: FirstHandler, request: BunHttpRequest): void {
+    const path = BunHttpRequest.cutQuery(request.url);
+
+    // What Bun normalized stays a 404, whatever its URL is now
+    const chosen =
+      first.skipsMiddleware === true ? first : this.followRequest(first, request, path);
+
+    request.params = chosen.params;
+    void this.run(chosen, request, request.res, path);
+  }
+
   // The route of the URL and method that middleware left on the request
   private followRequest(first: FirstHandler, request: BunHttpRequest, path: string): FirstHandler {
-    const isSame = request.url === request.originalUrl && request.method === request.originalMethod;
+    const isSame = request.url === request.target && request.method === request.originalMethod;
 
     return isSame ? first : this.findRoute(request.method, path);
   }
@@ -669,7 +705,17 @@ export class BunAdapter extends AbstractHttpAdapter<
     const request = new BunHttpRequest(webRequest, first.params, server, this.settings);
     const result = request.res.takeResult();
 
-    void this.run(first, request, request.res, server);
+    // Before the hooks, which take their time too and may answer by themselves
+    this.limitTime(webRequest, server);
+
+    if (this.hooks === null) {
+      void this.run(first, request, request.res);
+    } else {
+      this.hooks.start(request, request.res, (error) => {
+        if (error) void this.handleError(error, request, request.res);
+        else this.runAfterHook(first, request);
+      });
+    }
 
     return result;
   }
@@ -678,11 +724,11 @@ export class BunAdapter extends AbstractHttpAdapter<
     first: FirstHandler,
     request: BunHttpRequest,
     response: BunHttpResponse,
-    server: BunServer,
+    changedPath: string | null = null,
   ): Promise<void> {
     let rest: Iterator<RouteMatch, void> | null = null;
     let current = first;
-    let currentPath: string | null = null;
+    let currentPath = changedPath;
 
     // An error ends routing for good: a next() after it must not reach another route
     let isOver = false;
@@ -700,7 +746,6 @@ export class BunAdapter extends AbstractHttpAdapter<
     };
 
     try {
-      this.limitTime(request.webRequest, server);
       this.runSecurityHook(request, response);
 
       if (!this.middleware.isEmpty && first.skipsMiddleware !== true) {
@@ -784,7 +829,7 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     return this.table.listRest(
       request.method,
-      path ?? BunHttpRequest.cutQuery(request.originalUrl),
+      path ?? BunHttpRequest.cutQuery(request.target),
       entry,
     );
   }
