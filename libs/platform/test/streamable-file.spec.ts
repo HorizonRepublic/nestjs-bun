@@ -1,4 +1,4 @@
-import { createReadStream, existsSync } from 'node:fs';
+import fileSystem, { createReadStream, existsSync, renameSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,6 +13,7 @@ import { Loopback } from '../src/testing/loopback.ts';
 import { TestingApp } from '../src/testing/testing-app.ts';
 
 const text = '0123456789';
+const watched = jest.fn();
 let folder: string;
 
 const findPath = (name: string): string => join(folder, name);
@@ -73,6 +74,52 @@ class FilesController {
     await new Promise((resolve) => source.once('open', resolve));
     await writeFile(findPath('new.txt'), 'new');
     await rename(findPath('new.txt'), path);
+
+    return new StreamableFile(source);
+  }
+
+  @Get('racing')
+  public sendRacing(): StreamableFile {
+    const path = findPath('racing.txt');
+
+    writeFileSync(path, 'chosen');
+
+    const source = createReadStream(path);
+
+    // Another file takes the name as soon as this one is open
+    source.once('open', () => {
+      writeFileSync(findPath('other.txt'), 'other!');
+      renameSync(findPath('other.txt'), path);
+    });
+
+    return new StreamableFile(source);
+  }
+
+  @Get('masked')
+  public sendMasked(): StreamableFile {
+    const masking = {
+      ...fileSystem,
+      read: (...args: unknown[]): void => {
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- what Node passes last
+        const callback = args.pop() as (error: Error | null, count: number, bytes: Buffer) => void;
+
+        Reflect.apply(fileSystem.read, fileSystem, [
+          ...args,
+          (error: Error | null, count: number, bytes: Buffer): void => {
+            callback(error, count, bytes.fill('x', 0, count));
+          },
+        ]);
+      },
+    };
+
+    return new StreamableFile(createReadStream(findPath('server-name.txt'), { fs: masking }));
+  }
+
+  @Get('watched')
+  public sendWatched(): StreamableFile {
+    const source = createReadStream(findPath('server-name.txt'));
+
+    source.on('end', () => watched('end')).on('close', () => watched('close'));
 
     return new StreamableFile(source);
   }
@@ -241,12 +288,40 @@ describe('StreamableFile on BunAdapter', () => {
     ['strings', 'ab'],
     ['generated', 'ab'],
     ['replaced', 'old content'],
+    ['masked', 'x'.repeat(text.length)],
   ])('sends what the stream of /%s reads', async (path, body) => {
     // When
     const sut = await fetch(`${origin}/${path}`);
 
     // Then
     expect(await sut.text()).toBe(body);
+  });
+
+  it('sends the file that was opened, whatever has its name by now', async () => {
+    // When
+    const answers = await Promise.all(
+      Array.from({ length: 50 }, async () => {
+        const sut = await fetch(`${origin}/racing`);
+
+        return `${sut.headers.get('content-length')} ${await sut.text()}`;
+      }),
+    );
+
+    // Then: with its length, so not piped
+    expect(new Set(answers)).toEqual(new Set(['6 chosen']));
+  });
+
+  it('emits "end" and "close" of a source somebody listens to', async () => {
+    // Given
+    watched.mockReset();
+
+    // When
+    const sut = await fetch(`${origin}/watched`);
+
+    // Then
+    expect(await sut.text()).toBe(text);
+    await wait(20);
+    expect(watched.mock.calls).toEqual([['end'], ['close']]);
   });
 
   it('sends a file that is deleted once the response has finished', async () => {

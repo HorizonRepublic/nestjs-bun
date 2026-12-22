@@ -1,54 +1,71 @@
-import { ReadStream } from 'node:fs';
+import { read, ReadStream } from 'node:fs';
 import type { Readable } from 'node:stream';
 
 import type { FileStream } from '../../types/response.ts';
 
-/** The file behind a stream, for Bun to send instead: faster, and with its length. */
+/**
+ * The file a stream has opened, for Bun to send instead: faster, and with its length.
+ *
+ * Why: it is found by its descriptor, as by now its name may belong to another file.
+ */
 export abstract class FileSource {
-  /** Null when the stream reads no plain file, or somebody has begun to read it. */
-  public static async find(source: Readable): Promise<Blob | null> {
-    if (!FileSource.isUntouched(source)) return null;
+  // Opening one of these gives the file of that descriptor, on Linux and on others
+  private static readonly descriptorFolder: string =
+    process.platform === 'linux' ? '/proc/self/fd/' : '/dev/fd/';
+
+  private static readonly fileSystemSymbol = 'kFs';
+
+  /** Whether the bytes of a stream are those of a file, and nobody waits for them. */
+  public static isUntouched(source: Readable): source is FileStream {
+    return (
+      source instanceof ReadStream &&
+      source.bytesRead === 0 &&
+      source.readableFlowing === null &&
+      source.readableEncoding === null &&
+      !FileSource.hasListeners(source) &&
+      FileSource.readsPlainly(source)
+    );
+  }
+
+  // Its events would not come, or too early
+  private static hasListeners(source: Readable): boolean {
+    return ['data', 'readable', 'end', 'close'].some((event) => source.listenerCount(event) > 0);
+  }
+
+  // A file system of its own may decrypt the bytes or hide some
+  private static readsPlainly(source: ReadStream): boolean {
+    const symbol = Object.getOwnPropertySymbols(source).find(
+      ({ description }) => description === FileSource.fileSystemSymbol,
+    );
+
+    const fileSystem: unknown = symbol === undefined ? null : Reflect.get(source, symbol);
+
+    return (
+      typeof fileSystem === 'object' &&
+      fileSystem !== null &&
+      Reflect.get(fileSystem, 'read') === read &&
+      Reflect.get(source, '_read') === Reflect.get(ReadStream.prototype, '_read')
+    );
+  }
+
+  /** Null for anything but a plain file. The stream has to stay open until Bun has opened it too. */
+  public static async open(source: FileStream): Promise<Blob | null> {
+    const { start = 0, end = Number.POSITIVE_INFINITY } = source;
 
     try {
-      const size = await FileSource.measure(source);
+      const descriptor = await FileSource.waitForDescriptor(source);
+      const file = Bun.file(`${FileSource.descriptorFolder}${descriptor}`);
+      const status = await file.stat();
 
-      return size === null || source.destroyed ? null : FileSource.cut(source, size);
+      if (!status.isFile()) return null;
+
+      const isWhole = start === 0 && end >= status.size;
+
+      return isWhole ? file : file.slice(start, Math.min(end + 1, status.size));
     } catch {
       // The stream itself reports what is wrong with the file
       return null;
     }
-  }
-
-  // The size, or null when the name now belongs to another file, or the stream has a file system of its own
-  private static async measure(source: FileStream): Promise<number | null> {
-    const descriptor = await FileSource.waitForDescriptor(source);
-
-    const [open, named] = await Promise.all([
-      Bun.file(descriptor).stat(),
-      Bun.file(source.path).stat(),
-    ]);
-
-    return open.isFile() && open.ino === named.ino && open.dev === named.dev ? open.size : null;
-  }
-
-  private static cut(
-    { path, start = 0, end = Number.POSITIVE_INFINITY }: FileStream,
-    size: number,
-  ): Blob {
-    const file = Bun.file(path);
-
-    return start === 0 && end >= size ? file : file.slice(start, Math.min(end + 1, size));
-  }
-
-  private static isUntouched(source: Readable): source is FileStream {
-    return (
-      source instanceof ReadStream &&
-      typeof source.path === 'string' &&
-      source.bytesRead === 0 &&
-      source.readableFlowing === null &&
-      source.readableEncoding === null &&
-      source.listenerCount('data') + source.listenerCount('readable') === 0
-    );
   }
 
   private static waitForDescriptor(source: FileStream): Promise<number> {

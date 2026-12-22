@@ -6,7 +6,7 @@ import { Logger } from '@nestjs/common';
 
 import { InvalidChunkError } from '../errors/invalid-chunk.error.ts';
 import { StreamClosedError } from '../errors/stream-closed.error.ts';
-import type { FileErrorResponse } from '../types/response.ts';
+import type { FileErrorResponse, FileStream } from '../types/response.ts';
 import type { BunHttpResponse } from './bun-http-response.ts';
 import { FileSource } from './utils/file-source.ts';
 import { HttpHeader } from './utils/http-header.ts';
@@ -47,12 +47,17 @@ export class FileReply {
     }
 
     this.setHeaders();
+
+    // Asked first: following the source adds listeners
+    const isFile = FileSource.isUntouched(source);
+
     this.followSource();
 
     // Libraries that replaced a method want to see the parts
     if (response.isReplaced) this.sendParts();
     else if (this.isBuffered()) response.end(source.read());
-    else void this.sendFile();
+    else if (isFile) void this.sendFile(source);
+    else this.sendParts();
   }
 
   // Such as a StreamableFile made of bytes: sent whole, it keeps its length
@@ -101,11 +106,11 @@ export class FileReply {
     });
   }
 
-  private async sendFile(): Promise<void> {
-    const file = await FileSource.find(this.source);
+  private async sendFile(source: FileStream): Promise<void> {
+    const file = await FileSource.open(source);
 
     // It failed or its client left while we looked
-    if (this.source.destroyed) return;
+    if (source.destroyed) return;
 
     if (file === null) this.sendParts();
     else this.response.sendBlob(file);

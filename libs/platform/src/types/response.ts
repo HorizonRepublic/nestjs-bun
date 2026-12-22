@@ -49,7 +49,6 @@ export type HeaderList =
 
 /** What `fs.createReadStream()` gives; Node's types leave out some fields. */
 export type FileStream = ReadStream & {
-  readonly path: string;
   readonly fd: number | null;
   readonly start?: number;
   readonly end?: number;
