@@ -3,7 +3,7 @@ import { RouteTable } from './route-table.ts';
 /**
  * The target of a request, taken apart from its URL.
  *
- * Why: one loop over the few characters takes half the time of a native search for each separator.
+ * Why: one loop over the few characters is faster than a native search for each separator.
  */
 export class RequestTarget {
   private static readonly slash = 47;

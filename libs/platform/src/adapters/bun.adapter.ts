@@ -727,7 +727,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     return result;
   }
 
-  // Not async, like callHandler(): a promise of its own would cost each request 40 ns
+  // Not async, like callHandler(): every request would pay for one more promise
   private run(
     first: FirstHandler,
     request: BunHttpRequest,
