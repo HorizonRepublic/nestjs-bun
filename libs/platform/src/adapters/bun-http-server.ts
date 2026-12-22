@@ -147,7 +147,7 @@ export class BunHttpServer extends EventEmitter {
     }
 
     if (server.pendingRequests > 0) {
-      this.logger.warn(`Dropped ${server.pendingRequests} running requests after shutdownTimeout`);
+      this.logger.warn(`Requests dropped after shutdownTimeout: ${server.pendingRequests}`);
     }
   }
 }

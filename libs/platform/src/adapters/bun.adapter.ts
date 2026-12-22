@@ -384,7 +384,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     if (typeof parser !== 'function') {
       throw new InvalidAdapterOptionError(
         'querystringParser',
-        `got ${typeof parser}`,
+        parser,
         'a function that takes the query string',
       );
     }
@@ -397,11 +397,7 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     // As NodeAdapter checks it: NaN and anything below 1 would reject every parameter
     if (typeof length !== 'number' || !(length >= 1)) {
-      throw new InvalidAdapterOptionError(
-        'maxParamLength',
-        `got ${typeof length === 'number' ? length : typeof length}`,
-        'a number greater than 0',
-      );
+      throw new InvalidAdapterOptionError('maxParamLength', length, 'a number greater than 0');
     }
 
     return length;
@@ -413,7 +409,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     if (typeof timeout !== 'number' || !(timeout >= 0)) {
       throw new InvalidAdapterOptionError(
         'shutdownTimeout',
-        `got ${typeof timeout === 'number' ? timeout : typeof timeout}`,
+        timeout,
         'milliseconds from 0, or Infinity',
       );
     }
@@ -433,7 +429,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     if (!isCount) {
       throw new InvalidAdapterOptionError(
         'maxPathSegments',
-        `got ${typeof count === 'number' ? count : typeof count}`,
+        count,
         `an integer from 1 to ${RouteLadder.highestMaxPathSegments}`,
       );
     }
