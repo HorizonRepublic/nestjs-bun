@@ -4,7 +4,7 @@ import { TestingRequest } from '../../testing/testing-request.ts';
 import { BunAdapter } from '../bun.adapter.ts';
 
 const html = 'text/html';
-const jsonType = 'application/json;charset=utf-8';
+const jsonType = 'application/json; charset=utf-8';
 
 // What a client gets when Nest replies after the handler set a content type of its own
 const reply = async (body: unknown, status?: number, contentType?: string): Promise<Response> => {

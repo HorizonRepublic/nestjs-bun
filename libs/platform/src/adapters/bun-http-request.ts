@@ -42,7 +42,7 @@ export class BunHttpRequest extends RequestStream {
 
   /** The path the running middleware is mounted on, as sent; empty elsewhere. */
   public baseUrl: string;
-  private cachedOriginalUrl: string | undefined;
+  private cachedTarget: string | undefined;
   private changedUrl: string | null;
   private mountedUrl: string | undefined;
   private mountPath: string;
@@ -66,7 +66,7 @@ export class BunHttpRequest extends RequestStream {
     this.rawBody = undefined;
     this.hosts = undefined;
     this.baseUrl = '';
-    this.cachedOriginalUrl = undefined;
+    this.cachedTarget = undefined;
     this.changedUrl = null;
     this.mountedUrl = undefined;
     this.mountPath = '';
@@ -83,7 +83,7 @@ export class BunHttpRequest extends RequestStream {
     // Not "??": a missing new value must not bring the original route back
     if (this.changedUrl !== null) return this.changedUrl;
 
-    return this.originalUrl;
+    return this.target;
   }
 
   /** Middleware may change it, which then picks another route; relative to the mount path too. */
@@ -98,11 +98,21 @@ export class BunHttpRequest extends RequestStream {
     this.changedUrl = `${this.mountPath}${this.hasAddedSlash ? value.slice(1) : value}`;
   }
 
+  /** The URL as sent, which nothing can change: routes are looked up by it. */
+  public get target(): string {
+    this.cachedTarget ??= BunHttpRequest.readTarget(this.webRequest.url);
+
+    return this.cachedTarget;
+  }
+
   /** The URL as sent, whatever middleware did to url. */
   public get originalUrl(): string {
-    this.cachedOriginalUrl ??= BunHttpRequest.readTarget(this.webRequest.url);
+    return this.target;
+  }
 
-    return this.cachedOriginalUrl;
+  /** Routers written for Node set it to what it is. */
+  public set originalUrl(value: string) {
+    Object.defineProperty(this, 'originalUrl', { value, writable: true, enumerable: true });
   }
 
   /** Makes url relative to the first characters of the path; 0 gives the whole one back. */
@@ -176,6 +186,11 @@ export class BunHttpRequest extends RequestStream {
     return this.cachedHeaders;
   }
 
+  /** Middleware may replace them; the body parsers go by those that were sent. */
+  public set headers(value: RequestHeaders) {
+    this.cachedHeaders = value;
+  }
+
   /** One header, in any letter case; "referrer" finds "referer" too, as in Express. */
   public get(name: string): string | string[] | undefined {
     const lowerCaseName = name.toLowerCase();
@@ -216,9 +231,14 @@ export class BunHttpRequest extends RequestStream {
 
   /** One object per request, as Nest keeps its listeners by it. */
   public get socket(): ClientConnection {
-    this.cachedSocket ??= new ClientConnection(this.webRequest.signal);
+    this.cachedSocket ??= new ClientConnection(this.webRequest, this.server);
 
     return this.cachedSocket;
+  }
+
+  /** Node's older name for the socket. */
+  public get connection(): ClientConnection {
+    return this.socket;
   }
 
   /** Address of the client socket; `undefined` once the response is sent. */

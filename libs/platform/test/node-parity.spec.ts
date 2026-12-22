@@ -1,0 +1,275 @@
+import { All, Controller, Get, HttpStatus, Logger, Module, Req } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+
+import request from 'supertest';
+
+import { BunAdapter } from '../src/adapters/bun.adapter.ts';
+import type { BunHttpRequest, BunHttpResponse, NestBunApplication } from '../src/index.ts';
+import { Loopback } from '../src/testing/loopback.ts';
+import { RawHttp } from '../src/testing/raw-http.ts';
+import type { NextFunction } from '../src/types/route.ts';
+
+const handled = jest.fn();
+
+@Controller()
+class ItemsController {
+  @Get('items')
+  public list(): object {
+    handled();
+
+    return { items: [] };
+  }
+
+  @Get('seen')
+  public see(@Req() incoming: BunHttpRequest): object {
+    return { originalUrl: incoming.originalUrl, headers: incoming.headers };
+  }
+
+  @All('any')
+  public take(@Req() incoming: BunHttpRequest): string {
+    return incoming.method;
+  }
+}
+
+const askForKey = (
+  incoming: BunHttpRequest,
+  response: BunHttpResponse,
+  next: NextFunction,
+): void => {
+  if (incoming.headers['x-key'] === undefined) response.status(HttpStatus.UNAUTHORIZED).end();
+  else next();
+};
+
+@Module({ controllers: [ItemsController] })
+class ItemsModule {}
+
+describe('What Node code expects of BunAdapter', () => {
+  let adapter: BunAdapter;
+  let app: NestBunApplication;
+
+  beforeEach(async () => {
+    handled.mockReset();
+    adapter = new BunAdapter();
+    app = await NestFactory.create<NestBunApplication>(ItemsModule, adapter, { logger: false });
+  });
+
+  afterEach(async () => {
+    jest.restoreAllMocks();
+    await app.close();
+  });
+
+  const read = async (path: string): Promise<request.Response> => {
+    await app.init();
+
+    return request(app.getHttpServer()).get(path);
+  };
+
+  it.each([
+    ['without other headers', false],
+    ['with some', true],
+  ])('names the type of JSON as Node does, %s', async (_when, hasHeaders) => {
+    // Given
+    app.use((_incoming: unknown, response: BunHttpResponse, next: NextFunction) => {
+      if (hasHeaders) response.set('x-a', '1');
+
+      next();
+    });
+
+    // When
+    const { headers } = await read('/items');
+
+    // Then
+    expect(headers).toHaveProperty('content-type', 'application/json; charset=utf-8');
+  });
+
+  it('keeps the headers of one JSON answer out of the next', async () => {
+    // Given
+    app.use('/items', (_incoming: unknown, response: BunHttpResponse, next: NextFunction) => {
+      response.on('finish', () => {
+        expect(response.getHeader('content-type')).toContain('json');
+      });
+
+      next();
+    });
+
+    await read('/items');
+
+    // When
+    const { headers } = await read('/none');
+
+    // Then
+    expect(Object.keys(headers).toSorted()).toEqual([
+      'connection',
+      'content-length',
+      'content-type',
+      'date',
+    ]);
+  });
+
+  it('refuses a header without a value', async () => {
+    // Given
+    app.use((_incoming: unknown, response: BunHttpResponse) => {
+      // @ts-expect-error -- as JavaScript allows
+      response.setHeader('x-a', undefined);
+    });
+
+    // When
+    const { status } = await read('/items');
+
+    // Then
+    expect(status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+  });
+
+  it('lets middleware write originalUrl and headers, and still finds the route', async () => {
+    // Given
+    app.use((incoming: BunHttpRequest, _response: unknown, next: NextFunction) => {
+      incoming.originalUrl = '/elsewhere';
+      incoming.headers = { 'x-only': '1' };
+      next();
+    });
+
+    // When
+    const { body } = await read('/seen');
+
+    // Then
+    expect(body).toEqual({ originalUrl: '/elsewhere', headers: { 'x-only': '1' } });
+  });
+
+  it('tells the address of the client on the socket, also after the answer', async () => {
+    // Given
+    const seen: unknown[] = [];
+    const isFinished = Promise.withResolvers<void>();
+
+    app.use((incoming: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
+      const { socket, connection } = incoming;
+
+      seen.push(socket === connection, socket.remoteAddress, socket.remoteFamily, socket.encrypted);
+
+      response.on('finish', () => {
+        setTimeout(() => {
+          seen.push(socket.remoteAddress, typeof socket.remotePort);
+          isFinished.resolve();
+        }, 5);
+      });
+
+      next();
+    });
+
+    await app.listen(0, Loopback.host);
+
+    // When
+    await fetch(`${await app.getUrl()}/items`);
+    await isFinished.promise;
+
+    // Then
+    expect(seen).toEqual([true, Loopback.host, 'IPv4', undefined, Loopback.host, 'number']);
+  });
+
+  it.each(['TRACE', 'PURGE', 'M-SEARCH', 'REPORT'])('runs @All() for %s', async (method) => {
+    // Given
+    await app.listen(0, Loopback.host);
+
+    const port = Number(new URL(await app.getUrl()).port);
+
+    // When
+    const sut = await RawHttp.send(port, `${method} /any HTTP/1.1\r\nHost: x`);
+
+    // Then
+    expect(RawHttp.readBody(sut)).toBe(method);
+  });
+
+  it('runs every handler a route is given, as next() calls them', async () => {
+    // Given
+    adapter.get('/files/:id', askForKey, (incoming, response) => {
+      response.send(incoming.params['id']);
+    });
+
+    // When
+    const refused = await read('/files/7');
+    const taken = await request(app.getHttpServer()).get('/files/7').set('x-key', '1');
+
+    // Then
+    expect(refused.status).toBe(HttpStatus.UNAUTHORIZED);
+    expect(taken.text).toBe('7');
+  });
+
+  it('gives integrations an instance to call use() and get() on', async () => {
+    // Given
+    const instance: BunAdapter = app.getHttpAdapter().getInstance();
+
+    instance.get('/direct', (_incoming, response) => {
+      response.send('direct');
+    });
+
+    // When
+    const { text } = await read('/direct');
+
+    // Then
+    expect(text).toBe('direct');
+  });
+
+  describe('the hooks of instrumentation tools', () => {
+    it('run before a request goes on, and after its answer', async () => {
+      // Given
+      const seen: string[] = [];
+
+      adapter.setOnRequestHook((incoming, _response, done) => {
+        seen.push(`request ${incoming.url} ${handled.mock.calls.length}`);
+        setTimeout(done, 1);
+      });
+
+      adapter.setOnResponseHook((_incoming, response) => {
+        seen.push(`response ${response.statusCode} ${handled.mock.calls.length}`);
+      });
+
+      // When
+      await read('/items');
+      await Bun.sleep(1);
+
+      // Then
+      expect(seen).toEqual(['request /items 0', 'response 200 1']);
+    });
+
+    it.each<[string, Parameters<BunAdapter['setOnRequestHook']>[0]]>([
+      [
+        'passes an error on',
+        (_incoming, _response, done): void => {
+          done(new RangeError('no'));
+        },
+      ],
+      [
+        'throws',
+        (): never => {
+          throw new RangeError('no');
+        },
+      ],
+      ['rejects', (): Promise<never> => Promise.reject(new RangeError('no'))],
+    ])('end a request whose hook %s, before its route runs', async (_how, hook) => {
+      // Given
+      adapter.setOnRequestHook(hook);
+
+      // When
+      const { status } = await read('/items');
+
+      // Then
+      expect(status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+      expect(handled).not.toHaveBeenCalled();
+    });
+
+    it('log what fails after the answer', async () => {
+      // Given
+      const errors = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+      adapter.setOnResponseHook(() => Promise.reject(new RangeError('no')));
+
+      // When
+      const { status } = await read('/items');
+
+      await Bun.sleep(1);
+
+      // Then
+      expect(status).toBe(HttpStatus.OK);
+      expect(errors).toHaveBeenCalledTimes(1);
+    });
+  });
+});

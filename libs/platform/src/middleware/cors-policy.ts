@@ -5,11 +5,12 @@ import type { CorsOptions } from '@nestjs/common';
 
 import type { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import type { BunHttpResponse } from '../adapters/bun-http-response.ts';
+import { CallbackOnce } from '../adapters/utils/callback-once.ts';
 import { HttpHeader } from '../adapters/utils/http-header.ts';
 import { VaryHeader } from '../adapters/utils/vary-header.ts';
-import type { AllowedOrigin, CorsCallback, FixedHeader } from '../types/cors.ts';
+import type { Callback } from '../types/callback.ts';
+import type { AllowedOrigin, FixedHeader } from '../types/cors.ts';
 import type { NextFunction } from '../types/route.ts';
-import { CallbackOnce } from './callback-once.ts';
 
 /**
  * One set of CORS options, applied as the `cors` package does.
@@ -87,7 +88,7 @@ export class CorsPolicy {
       return;
     }
 
-    const answer: CorsCallback<AllowedOrigin> = (error, allowed) => {
+    const answer: Callback<AllowedOrigin> = (error, allowed) => {
       if (error) next(error);
       else this.answer(allowed, request, response, next);
     };

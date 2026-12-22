@@ -1,0 +1,42 @@
+import { Logger } from '@nestjs/common';
+
+import type { Callback } from '../types/callback.ts';
+import type { RequestHook, ResponseHook } from '../types/route.ts';
+import type { BunHttpRequest } from './bun-http-request.ts';
+import type { BunHttpResponse } from './bun-http-response.ts';
+import { CallbackOnce } from './utils/callback-once.ts';
+
+/** What instrumentation tools run around every request. */
+export class RequestHooks {
+  private static readonly logger = new Logger(RequestHooks.name);
+
+  public onRequest: RequestHook | null = null;
+  public onResponse: ResponseHook | null = null;
+
+  /** Calls `done` when the request may go on, or with the error that ends it. */
+  public start(request: BunHttpRequest, response: BunHttpResponse, done: Callback): void {
+    const { onRequest, onResponse } = this;
+
+    if (onResponse !== null) {
+      response.once('finish', () => {
+        void RequestHooks.runLast(onResponse, request, response);
+      });
+    }
+
+    if (onRequest === null) done();
+    else CallbackOnce.run((_none, callback) => onRequest(request, response, callback), null, done);
+  }
+
+  // The answer is out, so an error can only be logged
+  private static async runLast(
+    hook: ResponseHook,
+    request: BunHttpRequest,
+    response: BunHttpResponse,
+  ): Promise<void> {
+    try {
+      await hook(request, response);
+    } catch (error) {
+      RequestHooks.logger.error(error);
+    }
+  }
+}

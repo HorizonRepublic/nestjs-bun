@@ -835,7 +835,7 @@ describe('BunAdapter routing parity with NodeAdapter', () => {
   it.each([
     ['QUERY /any HTTP/1.1', HttpStatus.NO_CONTENT],
     ['PROPFIND /any HTTP/1.1', HttpStatus.NO_CONTENT],
-    ['TRACE /any HTTP/1.1', HttpStatus.NOT_FOUND],
+    ['TRACE /any HTTP/1.1', HttpStatus.NO_CONTENT],
     ['QUERY /dav HTTP/1.1', HttpStatus.NOT_FOUND],
   ])('answers %s by its method, as the table takes any method', async (line, expected) => {
     // Given: all() takes every method Nest names

@@ -1,7 +1,8 @@
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
+import type { RequestServer } from '../types/request.ts';
 import { WatchedEmitter } from './utils/watched-emitter.ts';
 
-/** The part of a socket that Nest and libraries watch, to stop work once the client has left. */
+/** The part of a socket that Nest and libraries read, and watch to stop work once the client has left. */
 export class ClientConnection extends WatchedEmitter {
   private static readonly closeEvent = 'close';
 
@@ -11,14 +12,44 @@ export class ClientConnection extends WatchedEmitter {
   // What Bun fires on a request's signal once its client has left
   public static readonly abortEvent = 'abort';
 
+  private static readonly https = 'https';
+
+  private cachedAddress: Bun.SocketAddress | null = null;
   private isFollowed = false;
 
-  public constructor(private readonly signal: AbortSignal) {
+  public constructor(
+    private readonly request: Request,
+    private readonly server: RequestServer,
+  ) {
     super();
   }
 
+  // Kept, as Bun forgets it once the request is answered
+  private get address(): Bun.SocketAddress | null {
+    this.cachedAddress ??= this.server.requestIP(this.request);
+
+    return this.cachedAddress;
+  }
+
+  public get remoteAddress(): string | undefined {
+    return this.address?.address;
+  }
+
+  public get remotePort(): number | undefined {
+    return this.address?.port;
+  }
+
+  public get remoteFamily(): string | undefined {
+    return this.address?.family;
+  }
+
+  /** Undefined without TLS, as on a plain socket of Node. */
+  public get encrypted(): true | undefined {
+    return this.server.protocol === ClientConnection.https ? true : undefined;
+  }
+
   public get destroyed(): boolean {
-    return this.signal.aborted;
+    return this.request.signal.aborted;
   }
 
   public get readable(): boolean {
@@ -40,7 +71,7 @@ export class ClientConnection extends WatchedEmitter {
 
     this.isFollowed = true;
 
-    this.signal.addEventListener(
+    this.request.signal.addEventListener(
       ClientConnection.abortEvent,
       () => {
         this.emit(ClientConnection.closeEvent);
