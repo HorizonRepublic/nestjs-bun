@@ -7,13 +7,11 @@ import { HttpHeader } from '../adapters/utils/http-header.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import type { RouteHandler } from '../types/route.ts';
 
-/** What a client asks for; nothing when it names no version. */
-type RequestedVersion = string | readonly string[] | undefined;
-
 /** Lets a route answer only for its versions; a request for another goes on to the next route. */
 export abstract class VersionFilter {
   // Pieces of an Accept header; a separator inside quotes is part of a value
   private static readonly acceptParts = /(?:"(?:\\[^]|[^"\\])*"?|[^",;])+|[,;]/g;
+  private static readonly headerName = /^[\w!#$%&'*+.^`|~-]+$/;
   private static readonly parameterStart = ';';
   private static readonly rangeStart = ',';
   private static readonly quote = '"';
@@ -39,7 +37,7 @@ export abstract class VersionFilter {
     };
   }
 
-  private static accepts(versions: ReadonlySet<unknown>, requested: RequestedVersion): boolean {
+  private static accepts(versions: ReadonlySet<unknown>, requested: unknown): boolean {
     if (typeof requested === 'string') return versions.has(requested);
     if (requested === undefined) return versions.has(VERSION_NEUTRAL);
     if (!Array.isArray(requested)) return false;
@@ -48,18 +46,27 @@ export abstract class VersionFilter {
     return requested.some((version) => versions.has(version));
   }
 
-  private static buildReader(
-    options: VersioningOptions,
-  ): (request: BunHttpRequest) => RequestedVersion {
+  private static buildReader(options: VersioningOptions): (request: BunHttpRequest) => unknown {
     switch (options.type) {
       case VersioningType.HEADER: {
-        const name = options.header.toLowerCase();
+        const name = VersionFilter.checkName(options.header);
 
-        return (request) => request.readHeader(name);
+        // A list that middleware made is no version, nor the lack of one
+        return (request) => {
+          const version = request.readRawHeader(name);
+
+          return Array.isArray(version) ? null : version;
+        };
       }
       case VersioningType.MEDIA_TYPE:
         return (request) =>
-          VersionFilter.readMediaType(request.readHeader(HttpHeader.accept), options.key);
+          VersionFilter.readMediaType(
+            [request.readRawHeader(HttpHeader.accept) ?? []]
+              .flat()
+              .map(String)
+              .join(VersionFilter.rangeStart),
+            options.key,
+          );
       case VersioningType.CUSTOM:
         return options.extractor;
       case VersioningType.URI:
@@ -68,11 +75,20 @@ export abstract class VersionFilter {
     }
   }
 
+  // Bun would refuse to look for another one, at every request
+  private static checkName(header: string): string {
+    if (!VersionFilter.headerName.test(header)) {
+      throw new UnsupportedFeatureError(`Versioning by the header "${header}"`);
+    }
+
+    return header.toLowerCase();
+  }
+
   /** The version of the first parameter that starts with the key: "2" of "text/html;v=2". */
-  private static readMediaType(accept: string | undefined, key: string): string | undefined {
+  private static readMediaType(accept: string, key: string): string | undefined {
     let isParameter = false;
 
-    for (const [part] of (accept ?? '').matchAll(VersionFilter.acceptParts)) {
+    for (const [part] of accept.matchAll(VersionFilter.acceptParts)) {
       const text = part.trim();
 
       if (part === VersionFilter.rangeStart) isParameter = false;

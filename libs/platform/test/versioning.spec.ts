@@ -136,6 +136,7 @@ describe('Versioning on BunAdapter', () => {
     ['a/b;x="c;v=1", application/json;v=2', 'two or three'],
     ['application/json;v=1;v=2', 'one'],
     ['application/json;x="v=1', notFound],
+    ['text/html;q=1, v=1', notFound],
     ['v=1', notFound],
     ['application/json', notFound],
   ])('by media type answers "%s" with "%s"', async (accept, expected) => {
@@ -192,6 +193,41 @@ describe('Versioning on BunAdapter', () => {
     // Then
     expect(await ask('/cats')).toBe('one');
     expect(await ask('/cats', { 'x-version': '2' })).toBe('two or three');
+  });
+
+  it.each([[1], [['1']], [null]])(
+    'takes %p that middleware left for no version of any route',
+    async (left) => {
+      // Given
+      await start(header);
+
+      app.use((request: BunHttpRequest, _response: BunHttpResponse, next: NextFunction) => {
+        Object.assign(request.headers, { 'x-version': left });
+        next();
+      });
+
+      // Then: not even of those for requests without a version
+      expect(await ask('/cats/any')).toBe(notFound);
+    },
+  );
+
+  it.each([null, 5, Promise.resolve('1')])(
+    'serves no version for %p of an extractor',
+    async (given) => {
+      // Given
+      await start({ type: VersioningType.CUSTOM, extractor: () => Object(given ?? {}) });
+
+      // Then
+      expect(await ask('/cats/any')).toBe(notFound);
+    },
+  );
+
+  it.each(['', 'X Version', 'x:'])('refuses the header name "%s" at startup', async (name) => {
+    // Given
+    await start({ type: VersioningType.HEADER, header: name });
+
+    // Then
+    await expect(app.init()).rejects.toMatchObject({ name: 'UnsupportedFeatureError' });
   });
 
   it('answers 500 when the extractor fails', async () => {
