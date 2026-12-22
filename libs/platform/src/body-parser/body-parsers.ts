@@ -84,10 +84,21 @@ export class BodyParsers {
     BodyParsers.assertNotCompressed(headers.get(HttpHeader.contentEncoding));
 
     return BodyParsers.parse(
-      BodyReader.read(request.webRequest, length, match.parser.limit),
+      BodyParsers.readBytes(request, length, match.parser.limit),
       match,
       request,
     );
+  }
+
+  // Middleware that listens for the body as well gets the same bytes
+  private static readBytes(
+    request: BunHttpRequest,
+    length: string | null,
+    limit: number,
+  ): Promise<Uint8Array> {
+    return request.isShared
+      ? BodyReader.readShared(request, limit)
+      : BodyReader.read(request.webRequest, length, limit);
   }
 
   private static create(

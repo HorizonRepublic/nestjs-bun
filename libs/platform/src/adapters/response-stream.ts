@@ -31,6 +31,7 @@ export abstract class ResponseStream extends WatchedEmitter {
   private isWatched = false;
   private isFinished = false;
   private isClosed = false;
+  private isTimed = false;
 
   public constructor(public readonly req: BunHttpRequest) {
     super();
@@ -74,7 +75,7 @@ export abstract class ResponseStream extends WatchedEmitter {
     const isKnown = encoding !== undefined && Buffer.isEncoding(encoding);
     const bytes = part instanceof ArrayBuffer ? new Uint8Array(part) : part;
 
-    this.timer?.refresh();
+    this.refreshTimeout();
 
     return parts.write(bytes, isKnown ? encoding : 'utf8', callback);
   }
@@ -115,7 +116,7 @@ export abstract class ResponseStream extends WatchedEmitter {
   /** Cuts the connection, so that nobody takes half an answer for a whole one. */
   public destroy(error?: Error): this {
     if (this.parts !== null) this.parts.destroy(error);
-    else if (this.result === null) this.openParts().destroy(error);
+    else if (this.result === null) this.openWith({}, !this.isHead()).destroy(error);
 
     return this;
   }
@@ -134,7 +135,9 @@ export abstract class ResponseStream extends WatchedEmitter {
 
     if (callback !== undefined) this.on(timeout, callback);
 
-    if (this.timer === null) {
+    if (!this.isTimed) {
+      this.isTimed = true;
+
       this.once(close, () => {
         clearTimeout(this.timer ?? undefined);
       });
@@ -150,6 +153,11 @@ export abstract class ResponseStream extends WatchedEmitter {
     }
 
     return this;
+  }
+
+  /** Counts setTimeout() from now: parts of the request keep a connection alive too. */
+  public refreshTimeout(): void {
+    this.timer?.refresh();
   }
 
   /** The connection of the client, as on the request. */
@@ -233,9 +241,16 @@ export abstract class ResponseStream extends WatchedEmitter {
   private openParts(): ResponseBody {
     // First: a status that is not valid must not leave a stream nobody reads
     const head = this.prepareHead();
-    const isHead = this.req.originalMethod === ResponseStream.headMethod;
 
-    const parts = new ResponseBody(!isHead && !this.forbidsBody(), () => {
+    return this.openWith(head, !this.isHead() && !this.forbidsBody());
+  }
+
+  private isHead(): boolean {
+    return this.req.originalMethod === ResponseStream.headMethod;
+  }
+
+  private openWith(head: ResponseInit, hasBody: boolean): ResponseBody {
+    const parts = new ResponseBody(hasBody, () => {
       this.req.settle();
     });
 

@@ -1,5 +1,7 @@
 import { Readable } from 'node:stream';
 
+import { Logger } from '@nestjs/common';
+
 import { BodyReader } from '../body-parser/body-reader.ts';
 import { RequestAbortedError } from '../errors/request-aborted.error.ts';
 import type { RequestServer } from '../types/request.ts';
@@ -17,6 +19,10 @@ const LazyReadable: typeof Readable = LazyBase.skipConstructor(Readable);
  * It is set up at its first use, as most requests are never read this way.
  */
 export abstract class RequestStream extends LazyReadable {
+  private static readonly logger = new Logger(RequestStream.name);
+  private static readonly lostBody =
+    'The rest of a request body was dropped, as its response was sent first; read it to the end before the reply.';
+
   // The events that also come when the client leaves while nobody reads the body
   private static readonly lastEvents: ReadonlySet<unknown> = new Set(['close', 'aborted', 'error']);
   private static readonly abortedEvent = 'aborted';
@@ -25,6 +31,7 @@ export abstract class RequestStream extends LazyReadable {
 
   private parts: AsyncIterator<Uint8Array> | null = null;
   private isFollowed = false;
+  private isCut = false;
 
   public abstract readonly res: BunHttpResponse;
 
@@ -64,15 +71,23 @@ export abstract class RequestStream extends LazyReadable {
       : webRequest.bodyUsed || !BodyReader.isExpected(webRequest);
   }
 
-  /** Whether the client left before its answer. */
+  /** Whether the client left before its answer, or was dropped. */
   public get aborted(): boolean {
-    return this.webRequest.signal.aborted;
+    return this.isCut || this.webRequest.signal.aborted;
+  }
+
+  /** Whether somebody waits for the body, so that a parser has to share it. */
+  public get isShared(): boolean {
+    // Not asked of a stream that is not set up yet: that would set it up
+    return (
+      Object.hasOwn(this, RequestStream.stateProperty) &&
+      (this.readableFlowing !== null || this.listenerCount('readable') > 0)
+    );
   }
 
   public override on(event: string | symbol, listener: AnyListener): this {
     super.on(event, listener);
-
-    if (!this.isFollowed && RequestStream.lastEvents.has(event)) this.followResponse();
+    this.follow(event);
 
     return this;
   }
@@ -81,14 +96,28 @@ export abstract class RequestStream extends LazyReadable {
     return this.on(event, listener);
   }
 
+  public override prependListener(event: string | symbol, listener: AnyListener): this {
+    super.prependListener(event, listener);
+    this.follow(event);
+
+    return this;
+  }
+
+  /** The time limit of the response, which the parts of the body keep alive too. */
+  public setTimeout(milliseconds: number, callback?: () => void): this {
+    this.res.setTimeout(milliseconds, callback);
+
+    return this;
+  }
+
   public override _read(): void {
     void this.readPart();
   }
 
   public override _destroy(error: Error | null, callback: (error?: Error | null) => void): void {
-    const isCut = !this.readableEnded && !this.res.writableFinished;
+    this.isCut = !this.readableEnded && !this.res.writableFinished;
 
-    if (isCut) {
+    if (this.isCut) {
       this.emit(RequestStream.abortedEvent);
       this.res.destroy();
     }
@@ -98,7 +127,9 @@ export abstract class RequestStream extends LazyReadable {
   }
 
   // A request that nobody reads ends with its answer
-  private followResponse(): void {
+  private follow(event: string | symbol): void {
+    if (this.isFollowed || !RequestStream.lastEvents.has(event)) return;
+
     this.isFollowed = true;
 
     this.res.once('close', () => {
@@ -115,19 +146,43 @@ export abstract class RequestStream extends LazyReadable {
       return;
     }
 
-    try {
-      // A limit for each part: a large upload may take long, a silent client may not
-      this.server.timeout(this.webRequest, BunHttpServer.bodyTimeout);
+    const part = await this.waitForPart(this.parts);
 
-      const { done, value } = await this.parts.next();
-
-      // The handler may take its time; once it has answered, the connection only idles
-      this.server.timeout(this.webRequest, this.res.writableEnded ? BunHttpServer.idleTimeout : 0);
-
-      this.push(done === true ? null : BodyReader.viewAsBuffer(value));
-    } catch {
-      this.destroy(new RequestAbortedError());
+    // Outside of the wait: a listener that throws must not look like a client that left
+    if (part !== undefined) {
+      this.push(part.done === true ? null : BodyReader.viewAsBuffer(part.value));
     }
+  }
+
+  // Undefined once the body is lost, which ends the stream too
+  private async waitForPart(
+    parts: AsyncIterator<Uint8Array>,
+  ): Promise<IteratorResult<Uint8Array> | undefined> {
+    // A limit for each part: a large upload may take long, a silent client may not
+    this.limitTime(BunHttpServer.bodyTimeout);
+
+    try {
+      const part = await parts.next();
+
+      this.limitTime(0);
+      this.res.refreshTimeout();
+
+      return part;
+    } catch {
+      // Bun drops the rest of a body once its request is answered
+      if (this.res.writableEnded) RequestStream.logger.warn(RequestStream.lostBody);
+
+      this.destroy(new RequestAbortedError());
+
+      return undefined;
+    }
+  }
+
+  // Once the answer is out, the connection only idles
+  private limitTime(seconds: number): void {
+    const limit = this.res.writableEnded ? BunHttpServer.idleTimeout : seconds;
+
+    this.server.timeout(this.webRequest, limit);
   }
 
   // Null without a body, or when a parser has read it

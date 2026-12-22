@@ -9,6 +9,7 @@ import {
   Controller,
   Get,
   HttpStatus,
+  Logger,
   Module,
   Post,
   Req,
@@ -24,6 +25,7 @@ import { BunAdapter } from '../src/adapters/bun.adapter.ts';
 import type { BunHttpRequest, BunHttpResponse } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 import { TestingApp } from '../src/testing/testing-app.ts';
+import { TestingRequest } from '../src/testing/testing-request.ts';
 
 type Act = (request: BunHttpRequest, response: BunHttpResponse) => void | Promise<void>;
 
@@ -31,6 +33,14 @@ interface UploadedText {
   readonly originalname: string;
   readonly buffer: Buffer;
 }
+
+const createSlowParts = async function* createSlowParts(): AsyncGenerator<string> {
+  for (let index = 0; index < 6; index++) {
+    yield '.';
+    // oxlint-disable-next-line no-await-in-loop -- one part after another
+    await wait(40);
+  }
+};
 
 @Controller()
 class UploadsController {
@@ -67,6 +77,8 @@ const beginUpload = (port: number): Socket => {
 
 describe('BunHttpRequest as a stream', () => {
   let app: INestApplication;
+  let aborted = false;
+  let listeners = 0;
 
   beforeEach(async () => {
     app = await TestingApp.create(UploadsController);
@@ -199,6 +211,97 @@ describe('BunHttpRequest as a stream', () => {
       expect(body).toHaveProperty('body', { mine: '{"a":1}' });
     });
 
+    it.each<[string, (incoming: BunHttpRequest, seen: string[]) => void]>([
+      [
+        'data',
+        (incoming, seen): void => {
+          incoming.on('data', (part) => seen.push(String(part)));
+        },
+      ],
+      [
+        'decoded data',
+        (incoming, seen): void => {
+          incoming.setEncoding('utf8').on('data', (part) => seen.push(String(part)));
+        },
+      ],
+      [
+        'pipe()',
+        (incoming, seen): void => {
+          incoming.pipe(
+            new Writable({
+              write: (part, _encoding, callback): void => {
+                seen.push(String(part));
+                callback();
+              },
+            }),
+          );
+        },
+      ],
+    ])(
+      'shares the body between middleware that waits for %s and a parser',
+      async (_way, listen) => {
+        // Given: as a signature check does, which calls next() at once
+        const seen: string[] = [];
+
+        await app.close();
+        app = await NestFactory.create(UploadsModule, new BunAdapter(), { logger: false });
+
+        app.use((incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+          listen(incoming, seen);
+          next();
+        });
+
+        await app.init();
+
+        // When
+        const { body } = await request(app.getHttpServer()).post('/parsed').send({ a: 1 });
+
+        // Then
+        expect(body).toHaveProperty('body', { a: 1 });
+        expect(seen.join('')).toBe('{"a":1}');
+      },
+    );
+
+    it('keeps the limit of a parser that shares the body', async () => {
+      // Given
+      await app.close();
+      app = await NestFactory.create(UploadsModule, new BunAdapter(), { logger: false });
+
+      app.use((incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+        incoming.resume();
+        next();
+      });
+
+      await app.init();
+
+      // When
+      const { status } = await request(app.getHttpServer())
+        .post('/parsed')
+        .send({ text: 'x'.repeat(200_000) });
+
+      // Then
+      expect(status).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
+    });
+
+    it('limits the time of each part, and lifts the limit after it', async () => {
+      // Given
+      const limits: number[] = [];
+
+      const sut = TestingRequest.wrap(
+        new Request('http://localhost/', { method: 'POST', body: 'abc' }),
+        { timeout: (_request, seconds) => limits.push(seconds) },
+      );
+
+      // When
+      const parts = await sut.toArray();
+
+      sut.res.end();
+
+      // Then
+      expect(String(parts)).toBe('abc');
+      expect(limits).toEqual([60, 0, 60, 0, 10]);
+    });
+
     it('holds back a client that sends faster than the body is read', async () => {
       // Given
       const partSize = 1_000_000;
@@ -264,7 +367,7 @@ describe('BunHttpRequest as a stream', () => {
       const isClosed = Promise.withResolvers<void>();
 
       const port = await answerWith((incoming) => {
-        incoming.on('aborted', () => seen.push('aborted'));
+        incoming.prependListener('aborted', () => seen.push('aborted'));
         incoming.on('error', (error: NodeJS.ErrnoException) => seen.push(String(error.code)));
 
         incoming.addListener('close', () => {
@@ -336,10 +439,33 @@ describe('BunHttpRequest as a stream', () => {
     expect(onAborted).not.toHaveBeenCalled();
   });
 
-  it('cuts the connection with destroy()', async () => {
+  it('tells when a reply made Bun drop the rest of the body', async () => {
     // Given
-    const port = await answerWith((incoming) => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const isClosed = Promise.withResolvers<void>();
+
+    const port = await answerWith((incoming, response) => {
+      incoming.once('data', () => response.send('early')).on('close', isClosed.resolve);
+    });
+
+    const client = beginUpload(port);
+
+    // When
+    await isClosed.promise;
+    await wait(20);
+
+    // Then
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+    client.destroy();
+  });
+
+  it('cuts the connection with destroy(), whatever the status', async () => {
+    // Given
+    const port = await answerWith((incoming, response) => {
+      response.status(Number.NaN);
       incoming.destroy();
+      aborted = incoming.aborted;
     });
 
     // When
@@ -347,6 +473,7 @@ describe('BunHttpRequest as a stream', () => {
 
     // Then
     await expect(sut).rejects.toThrow('closed');
+    expect(aborted).toBe(true);
   });
 
   describe('setTimeout() of the response', () => {
@@ -389,10 +516,31 @@ describe('BunHttpRequest as a stream', () => {
       expect(await sut.text()).toBe('....0 1');
     });
 
+    it('counts the parts of the request too', async () => {
+      // Given
+      const port = await answerWith(async (incoming, response) => {
+        incoming.setTimeout(100);
+
+        const parts = await incoming.toArray();
+
+        response.send(String(parts.length > 1));
+      });
+
+      // When
+      const sut = await fetch(`http://${Loopback.host}:${port}/stream`, {
+        method: 'POST',
+        body: new Response(createSlowParts()).body,
+      });
+
+      // Then
+      expect(await sut.text()).toBe('true');
+    });
+
     it('has no limit with 0', async () => {
       // Given
       const port = await answerWith(async (_incoming, response) => {
-        response.setTimeout(10).setTimeout(0);
+        for (let index = 0; index < 12; index++) response.setTimeout(10).setTimeout(0);
+        listeners = response.listenerCount('close');
         await wait(40);
         response.end('x');
       });
@@ -402,6 +550,7 @@ describe('BunHttpRequest as a stream', () => {
 
       // Then
       expect(await sut.text()).toBe('x');
+      expect(listeners).toBe(1);
     });
   });
 });
