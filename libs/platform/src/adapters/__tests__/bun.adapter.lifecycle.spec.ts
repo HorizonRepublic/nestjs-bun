@@ -1,5 +1,4 @@
 import { HttpStatus, Logger } from '@nestjs/common';
-import { SSE_METADATA } from '@nestjs/common/internal';
 
 import { UnsupportedFeatureError } from '../../errors/unsupported-feature.error.ts';
 import { Loopback } from '../../testing/loopback.ts';
@@ -395,19 +394,6 @@ describe('BunAdapter lifecycle', () => {
 
     // Then
     expect(await thrown.promise).toBeInstanceOf(UnsupportedFeatureError);
-  });
-
-  it('refuses server-sent events when the route is registered', () => {
-    // Given
-    const handler: RouteHandler = jest.fn();
-
-    sut.initHttpServer({});
-    Reflect.defineMetadata(SSE_METADATA, true, handler);
-
-    // When / Then
-    expect(() => {
-      sut.get('/events', handler);
-    }).toThrow(UnsupportedFeatureError);
   });
 
   it('refuses return503OnClosing', () => {

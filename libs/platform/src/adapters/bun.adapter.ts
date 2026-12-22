@@ -14,7 +14,6 @@ import {
   RequestMethod,
   StreamableFile,
 } from '@nestjs/common';
-import { SSE_METADATA } from '@nestjs/common/internal';
 import type {
   RouteMatchingOptions,
   SecurityRequestHook,
@@ -527,10 +526,6 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   private addRoute(methods: readonly string[], path: string, handler: RouteHandler): void {
-    if (Reflect.getMetadata(SSE_METADATA, handler) === true) {
-      throw new UnsupportedFeatureError('Server-sent events (@Sse())');
-    }
-
     // Past six groups NodeAdapter falls back to path-to-regexp, not ported yet
     if (!RoutePath.canExpand(path)) throw new UnsupportedFeatureError(`Route path "${path}"`);
 
