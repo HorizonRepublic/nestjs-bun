@@ -10,7 +10,7 @@ export abstract class NoTrackerReferenceRule {
   private static readonly issueReference = /(^|[\s(])#\d+\b|\/(issues|pull)\/\d+/;
 
   private static readonly upstreamIssue =
-    /https:\/\/github\.com\/(?!HorizonRepublic\/)[\w.-]+\/[\w.-]+\/issues\/\d+/gi;
+    /^https:\/\/github\.com\/(?!HorizonRepublic\/)[\w.-]+\/[\w.-]+\/issues\/\d+[.,;:)]*$/i;
 
   // Standards and identifiers that share the ticket key shape
   private static readonly standardPrefixes = new Set([
@@ -50,7 +50,8 @@ export abstract class NoTrackerReferenceRule {
   });
 
   private static hasReference(comment: string): boolean {
-    const text = comment.replaceAll(NoTrackerReferenceRule.upstreamIssue, '');
+    const words = comment.split(/\s+/);
+    const text = words.filter((word) => !NoTrackerReferenceRule.upstreamIssue.test(word)).join(' ');
 
     return (
       NoTrackerReferenceRule.hasTicketKey(text) || NoTrackerReferenceRule.issueReference.test(text)
