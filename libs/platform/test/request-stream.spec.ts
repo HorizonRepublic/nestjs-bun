@@ -416,13 +416,41 @@ describe('BunHttpRequest as a stream', () => {
     });
   });
 
+  it('takes a reply after the client has left', async () => {
+    // Given
+    const replied = Promise.withResolvers<unknown>();
+    const started = Promise.withResolvers<void>();
+
+    const port = await answerWith((incoming, response) => {
+      incoming.on('close', () => {
+        try {
+          replied.resolve(response.status(HttpStatus.BAD_REQUEST).json({}).statusCode);
+        } catch (error) {
+          replied.resolve(error);
+        }
+      });
+
+      started.resolve();
+    });
+
+    const client = beginUpload(port);
+
+    await started.promise;
+
+    // When
+    client.destroy();
+
+    // Then
+    expect(await replied.promise).toBe(HttpStatus.BAD_REQUEST);
+  });
+
   it('emits only "close" once an answer is out and nobody read the body', async () => {
     // Given
     const onAborted = jest.fn();
     const isClosed = Promise.withResolvers<void>();
 
     const port = await answerWith((incoming, response) => {
-      incoming.on('aborted', onAborted).on('close', isClosed.resolve);
+      incoming.on('aborted', onAborted).on('error', onAborted).on('close', isClosed.resolve);
       response.send('early');
     });
 
@@ -534,6 +562,23 @@ describe('BunHttpRequest as a stream', () => {
 
       // Then
       expect(await sut.text()).toBe('true');
+    });
+
+    it('stops counting once the answer is out', async () => {
+      // Given
+      const onTimeout = jest.fn();
+
+      const port = await answerWith((_incoming, response) => {
+        response.setTimeout(10, onTimeout).on('close', () => response.setTimeout(10));
+        response.send('x');
+      });
+
+      // When
+      await fetch(`http://${Loopback.host}:${port}/stream`);
+      await wait(40);
+
+      // Then
+      expect(onTimeout).not.toHaveBeenCalled();
     });
 
     it('has no limit with 0', async () => {

@@ -146,7 +146,7 @@ export abstract class ResponseStream extends WatchedEmitter {
     clearTimeout(this.timer ?? undefined);
     this.timer = null;
 
-    if (milliseconds > 0) {
+    if (milliseconds > 0 && !this.isClosed) {
       this.timer = setTimeout(() => {
         if (!this.emit(timeout, this.socket)) this.destroy();
       }, milliseconds).unref();

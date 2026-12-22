@@ -119,7 +119,9 @@ export abstract class RequestStream extends LazyReadable {
 
     if (this.isCut) {
       this.emit(RequestStream.abortedEvent);
-      this.res.destroy();
+
+      // A response nobody waits for has closed by itself, and may still be written to
+      if (!this.res.destroyed) this.res.destroy();
     }
 
     // As in Node: an error nobody listens for must not end the process
