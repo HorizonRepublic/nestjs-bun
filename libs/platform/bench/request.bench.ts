@@ -1,6 +1,7 @@
 import { MicroBench } from '@repo/micro-bench';
 
 import { BunHttpRequest } from '../src/adapters/bun-http-request.ts';
+import { ProxyTrust } from '../src/adapters/proxy-trust.ts';
 import { QueryString } from '../src/adapters/utils/query.ts';
 import { TimeLimits } from '../src/adapters/utils/time-limits.ts';
 
@@ -16,6 +17,13 @@ const params = { id: '42' };
 const settings = {
   parseQuery: (query: string): Record<string, unknown> => QueryString.parse(query),
   limits: new TimeLimits(),
+  proxies: ProxyTrust.fromOption(),
+};
+
+const behindProxy = { ...settings, proxies: ProxyTrust.fromOption('loopback, uniquelocal') };
+
+const forwardedInit = {
+  headers: { ...init.headers, 'x-forwarded-for': '203.0.113.7, 10.0.0.4' },
 };
 
 const server = {
@@ -46,6 +54,17 @@ MicroBench.add('new Request + wrap + headers', () => {
 
 MicroBench.add('new Request + wrap + hostname', () => {
   MicroBench.keep(new BunHttpRequest(new Request(url, init), params, server, settings).hostname);
+});
+
+// Without what Bun takes to look the address up, as the server here is not a real one
+MicroBench.add('new Request + wrap + ip', () => {
+  MicroBench.keep(new BunHttpRequest(new Request(url, init), params, server, settings).ip);
+});
+
+MicroBench.add('new Request + wrap + ip behind two trusted proxies', () => {
+  const request = new Request(url, forwardedInit);
+
+  MicroBench.keep(new BunHttpRequest(request, params, server, behindProxy).ip);
 });
 
 await MicroBench.emit();

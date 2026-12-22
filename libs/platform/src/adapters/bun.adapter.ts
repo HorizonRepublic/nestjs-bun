@@ -61,6 +61,7 @@ import { BunHttpRequest } from './bun-http-request.ts';
 import { BunHttpResponse } from './bun-http-response.ts';
 import { BunHttpServer } from './bun-http-server.ts';
 import { FileReply } from './file-reply.ts';
+import { ProxyTrust } from './proxy-trust.ts';
 import { RequestHooks } from './request-hooks.ts';
 import { CallbackOnce } from './utils/callback-once.ts';
 import { HttpErrors } from './utils/http-errors.ts';
@@ -94,6 +95,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     shutdownTimeout: true,
     idleTimeout: true,
     bodyTimeout: true,
+    trustProxy: true,
   };
 
   // Where a handler registered without a path is mounted, as in Express
@@ -144,6 +146,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     this.settings = {
       parseQuery: BunAdapter.readQueryParser(options.querystringParser),
       limits: new TimeLimits(options),
+      proxies: ProxyTrust.fromOption(options.trustProxy),
     };
 
     this.table = new RouteTable(BunAdapter.readMaxParamLength(options.maxParamLength));
@@ -151,7 +154,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     this.shutdownTimeout = BunAdapter.readShutdownTimeout(options.shutdownTimeout);
   }
 
-  // Without types, or from NodeAdapter: a "trustProxy" that does nothing would be a security hole
+  // Without types, or from NodeAdapter: a limit that does nothing would be a security hole
   private static assertKnownOptions(options: BunAdapterOptions): void {
     for (const [name, value] of Object.entries(options)) {
       if (value === undefined || Object.hasOwn(BunAdapter.knownOptions, name)) continue;

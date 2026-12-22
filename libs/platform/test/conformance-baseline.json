@@ -41,6 +41,7 @@
     "http-adapters/e2e/request-options.spec.ts > Adapter options for requests (node) > should ignore the X-Forwarded-* headers by default",
     "http-adapters/e2e/request-options.spec.ts > Adapter options for requests (node) > should leave the query string flat by default",
     "http-adapters/e2e/request-options.spec.ts > Adapter options for requests (node) > should parse nested objects and arrays in the query string with the parser it is given",
+    "http-adapters/e2e/request-options.spec.ts > Adapter options for requests (node) > should read the client address, protocol and host a trusted proxy forwards",
     "http-adapters/e2e/reserved-characters.spec.ts > Reserved characters in the text of routes (node) > should run the middleware of a route for its plain path",
     "http-adapters/e2e/reserved-characters.spec.ts > Reserved characters in the text of routes (node) > should run the middleware of the route that serves \"/avatars/alice-avatar%402x.png\"",
     "http-adapters/e2e/reserved-characters.spec.ts > Reserved characters in the text of routes (node) > should run the middleware of the route that serves \"/discounts/100%25\"",

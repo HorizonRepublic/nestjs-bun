@@ -1,4 +1,5 @@
 import { BunHttpRequest } from '../adapters/bun-http-request.ts';
+import { ProxyTrust } from '../adapters/proxy-trust.ts';
 import { QueryString } from '../adapters/utils/query.ts';
 import { TimeLimits } from '../adapters/utils/time-limits.ts';
 import type { RequestServer, RequestSettings } from '../types/request.ts';
@@ -16,6 +17,7 @@ export abstract class TestingRequest {
   private static readonly settings: RequestSettings = {
     parseQuery: (query) => QueryString.parseRequestQuery(query),
     limits: new TimeLimits(),
+    proxies: ProxyTrust.fromOption(),
   };
 
   public static create(

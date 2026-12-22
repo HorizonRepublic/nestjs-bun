@@ -1,9 +1,15 @@
 import { RequestTarget } from '../router/request-target.ts';
 import { RouteTable } from '../router/route-table.ts';
-import type { RequestHeaders, RequestServer, RequestSettings } from '../types/request.ts';
+import type {
+  RequestApp,
+  RequestHeaders,
+  RequestServer,
+  RequestSettings,
+} from '../types/request.ts';
 import type { RouteParams } from '../types/route.ts';
 import { BunHttpResponse } from './bun-http-response.ts';
 import { ClientConnection } from './client-connection.ts';
+import { ProxyTrust } from './proxy-trust.ts';
 import { RequestStream } from './request-stream.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { TimeLimits } from './utils/time-limits.ts';
@@ -206,11 +212,31 @@ export class BunHttpRequest extends RequestStream {
     return this.webRequest.headers;
   }
 
-  /** Host header without the port; brackets are kept for IPv6 hosts. */
-  public get hostname(): string | undefined {
-    const host = this.readHeaders().get(HttpHeader.host);
+  // Goes by the headers middleware left, without building their object for one of them
+  private readHeader(name: string): string | undefined {
+    if (this.cachedHeaders === undefined) return this.readHeaders().get(name) ?? undefined;
 
-    if (host === null) return undefined;
+    const value: unknown = this.cachedHeaders[name];
+
+    return typeof value === 'string' ? value : undefined;
+  }
+
+  // Null unless it came from a trusted proxy
+  private readForwarded(name: string): string | null {
+    if (!this.settings.proxies.isOn) return null;
+
+    const value = this.readHeader(name);
+
+    return value && this.settings.proxies.isProxy(this.socket.remoteAddress)
+      ? ProxyTrust.readFirst(value)
+      : null;
+  }
+
+  /** The host the client asked for, without the port; brackets are kept for IPv6 hosts. */
+  public get hostname(): string | undefined {
+    const host = this.readForwarded(HttpHeader.forwardedHost) ?? this.readHeader(HttpHeader.host);
+
+    if (!host) return undefined;
 
     // An IPv6 host has colons inside its brackets; the port colon follows them
     const isIpv6Host = host.startsWith(BunHttpRequest.ipv6HostStart);
@@ -232,18 +258,40 @@ export class BunHttpRequest extends RequestStream {
     return this.socket;
   }
 
-  /** Address of the client socket; `undefined` once the response is sent. */
+  /** The client: the peer of the socket, or whom trusted proxies name. */
   public get ip(): string | undefined {
-    return this.server.requestIP(this.webRequest)?.address;
+    return this.listForwarded().at(-1) ?? this.socket.remoteAddress;
   }
 
-  /** Always empty: proxy headers are not trusted. */
+  /** Bun forgets the address with the answer, but loggers want it after that. */
+  public rememberClient(): void {
+    this.socket.rememberAddress();
+  }
+
+  /** From the client to the closest proxy, without the peer; empty without "trustProxy". */
   public get ips(): string[] {
-    return [];
+    return this.listForwarded().toReversed();
   }
 
+  private listForwarded(): readonly string[] {
+    if (!this.settings.proxies.isOn) return [];
+
+    return this.settings.proxies.listForwarded(
+      this.socket.remoteAddress,
+      this.readHeader(HttpHeader.forwardedFor),
+    );
+  }
+
+  /** What the client used: "http", "https", or what a trusted proxy says. */
   public get protocol(): string {
-    return this.server.protocol ?? BunHttpRequest.http;
+    return (
+      this.readForwarded(HttpHeader.forwardedProto) ?? this.server.protocol ?? BunHttpRequest.http
+    );
+  }
+
+  /** Tells middleware written for Express the "trust proxy" setting. */
+  public get app(): RequestApp {
+    return this.settings.proxies.app;
   }
 
   public get secure(): boolean {

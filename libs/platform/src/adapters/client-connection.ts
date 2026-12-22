@@ -26,9 +26,14 @@ export class ClientConnection extends WatchedEmitter {
 
   // Kept, as Bun forgets it once the request is answered
   private get address(): Bun.SocketAddress | null {
-    this.cachedAddress ??= this.server.requestIP(this.request);
+    this.rememberAddress();
 
     return this.cachedAddress;
+  }
+
+  /** Asks Bun now, as it no longer knows later. */
+  public rememberAddress(): void {
+    this.cachedAddress ??= this.server.requestIP(this.request);
   }
 
   public get remoteAddress(): string | undefined {
