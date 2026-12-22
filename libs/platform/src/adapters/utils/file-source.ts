@@ -66,7 +66,11 @@ export abstract class FileSource {
       const file = Bun.file(path);
 
       // Bun opens it again, for which the process may have lost the permission
-      const [status] = await Promise.all([file.stat(), access(path, constants.R_OK)]);
+      const [status] = await Promise.all([
+        // Not by path: on macOS two calls at once for one path of /dev/fd can fail
+        Bun.file(descriptor).stat(),
+        access(path, constants.R_OK),
+      ]);
 
       if (!status.isFile()) return null;
 

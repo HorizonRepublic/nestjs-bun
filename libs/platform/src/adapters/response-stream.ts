@@ -98,6 +98,13 @@ export abstract class ResponseStream extends WatchedEmitter {
   protected endParts(last: string | BinaryBody | null, encoding: string | undefined): void {
     if (this.parts === null) return;
 
+    // Whoever ends it because the client has left must not make it look complete
+    if (this.req.webRequest.signal.aborted) {
+      this.parts.destroy();
+
+      return;
+    }
+
     // Not this.write(): compression replaces it, and calls this end() when it is done
     if (last !== null) this.writePart(this.parts, last, encoding);
 
@@ -277,6 +284,9 @@ export abstract class ResponseStream extends WatchedEmitter {
     parts.on(finish, () => this.emit(finish));
 
     parts.on(close, () => {
+      // Bun cuts no client that has stopped reading, so the idle limit has to
+      if (!parts.writableFinished) this.req.settle();
+
       this.close();
     });
 
