@@ -119,6 +119,25 @@ describe('BunHttpRequest', () => {
     expect(sut.get(name)).toBe('http://example.com/');
   });
 
+  it('sees a header that a guard changed', () => {
+    // Given
+    const sut = TestingRequest.create(undefined, { 'x-request-id': 'abc' });
+
+    // When
+    sut.headers['x-request-id'] = 'def';
+
+    // Then
+    expect(sut.get('X-Request-Id')).toBe('def');
+  });
+
+  it('gives Set-Cookie as a list, as NodeAdapter does', () => {
+    // Given
+    const sut = TestingRequest.create(undefined, { 'set-cookie': 'a=1' });
+
+    // Then
+    expect(sut.get('Set-Cookie')).toEqual(['a=1']);
+  });
+
   it('skips an empty referrer header', () => {
     // Given
     const sut = TestingRequest.create(undefined, { referer: 'http://a/', referrer: '' });
