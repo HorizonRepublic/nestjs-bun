@@ -426,12 +426,6 @@ describe('BunAdapter', () => {
       },
     ],
     [
-      'security hooks',
-      (adapter: BunAdapter): void => {
-        adapter.registerSecurityHook(() => undefined);
-      },
-    ],
-    [
       'CORS',
       (adapter: BunAdapter): void => {
         adapter.enableCors();

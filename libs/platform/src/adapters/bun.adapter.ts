@@ -110,6 +110,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   );
   private readonly maxPathSegments: number;
   private readonly shutdownTimeout: number;
+  private securityHook: SecurityRequestHook<BunHttpRequest> | null = null;
   private notFoundHandler: RouteHandler | null = null;
   private errorHandler: ErrorHandler | null = null;
 
@@ -414,8 +415,9 @@ export class BunAdapter extends AbstractHttpAdapter<
     };
   }
 
-  public override registerSecurityHook(_hook: SecurityRequestHook<BunHttpRequest>): never {
-    throw new UnsupportedFeatureError('Security headers and CSRF protection');
+  /** Runs before everything else, also for a request no route takes. */
+  public override registerSecurityHook(hook: SecurityRequestHook<BunHttpRequest>): void {
+    this.securityHook = hook;
   }
 
   public override setOnRequestHook(): never {
@@ -658,11 +660,8 @@ export class BunAdapter extends AbstractHttpAdapter<
     };
 
     try {
-      // Bun lifts the limit itself once a body is in; before that a silent client must not stay
-      server.timeout(
-        request.webRequest,
-        BodyReader.isExpected(request.webRequest) ? BunHttpServer.bodyTimeout : 0,
-      );
+      BunAdapter.limitTime(request.webRequest, server);
+      this.runSecurityHook(request, response);
 
       if (!this.middleware.isEmpty && first.skipsMiddleware !== true) {
         new MiddlewareRun(this.middleware, first.entry?.route ?? null, request, response, {
@@ -698,6 +697,17 @@ export class BunAdapter extends AbstractHttpAdapter<
       endRouting();
       await this.handleError(error, request, response);
     }
+  }
+
+  // Bun lifts the limit itself once a body is in; before that a silent client must not stay
+  private static limitTime(request: Request, server: BunServer): void {
+    server.timeout(request, BodyReader.isExpected(request) ? BunHttpServer.bodyTimeout : 0);
+  }
+
+  private runSecurityHook(request: BunHttpRequest, response: BunHttpResponse): void {
+    const rejection = this.securityHook?.(request, response);
+
+    if (rejection !== undefined) throw rejection;
   }
 
   // The body as a step of the middleware; no promise for a request without one
