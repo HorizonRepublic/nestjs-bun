@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 
 import { InvalidAdapterOptionError } from '../../errors/invalid-adapter-option.error.ts';
-import { InvalidJsonBodyError } from '../../errors/invalid-json-body.error.ts';
+import { RequestBodyError } from '../../errors/request-body.error.ts';
 import { UnsupportedFeatureError } from '../../errors/unsupported-feature.error.ts';
 import { Loopback } from '../../testing/loopback.ts';
 import { RawHttp } from '../../testing/raw-http.ts';
@@ -94,7 +94,7 @@ describe('BunAdapter', () => {
 
   it('maps an invalid JSON body to BadRequestException', () => {
     // Given
-    const error = new InvalidJsonBodyError(new SyntaxError('Unexpected end of JSON input'));
+    const error = new RequestBodyError(HttpStatus.BAD_REQUEST, 'Unexpected end of JSON input');
 
     // When
     const mapped = sut.mapException(error);

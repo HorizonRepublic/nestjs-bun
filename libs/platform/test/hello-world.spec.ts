@@ -15,6 +15,7 @@ import {
 
 import request from 'supertest';
 
+import { JsonBodyParser } from '../src/body-parser/json-body-parser.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 import { TestingApp } from '../src/testing/testing-app.ts';
 
@@ -172,6 +173,21 @@ describe('Hello world on BunAdapter', () => {
     // Then
     expect(response.status).toBe(HttpStatus.BAD_REQUEST);
     expect(response.body.error).toBe('Bad Request');
+  });
+
+  it('answers a body over the limit with 413', async () => {
+    // When
+    const response = await request(app.getHttpServer())
+      .post('/echo')
+      .send({ text: 'x'.repeat(JsonBodyParser.limit) });
+
+    // Then
+    expect(response.status).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
+
+    expect(response.body).toEqual({
+      statusCode: HttpStatus.PAYLOAD_TOO_LARGE,
+      message: 'request entity too large',
+    });
   });
 });
 
