@@ -6,4 +6,6 @@ export abstract class HttpHeader {
   public static readonly transferEncoding = 'transfer-encoding';
   public static readonly location = 'location';
   public static readonly host = 'host';
+  public static readonly referer = 'referer';
+  public static readonly referrer = 'referrer';
 }

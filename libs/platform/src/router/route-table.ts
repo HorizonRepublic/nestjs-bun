@@ -189,7 +189,7 @@ export class RouteTable {
 
     const child =
       node.statics.get(text) ??
-      (isEscaped ? node.statics.get(RouteTable.decodeSegment(text)) : undefined);
+      (isEscaped ? node.statics.get(RouteTable.decodeKeepingReserved(text)) : undefined);
 
     const decoded = isEscaped ? RouteTable.decodeEscaped(text) : null;
 
@@ -269,7 +269,7 @@ export class RouteTable {
 
             // Static text sent encoded, matched as platform-node's routing path decodes it
             if (child === undefined && isEscaped && node.keys.length > 0) {
-              child = node.statics.get(RouteTable.decodeSegment(path.slice(position, end)));
+              child = node.statics.get(RouteTable.decodeKeepingReserved(path.slice(position, end)));
             }
 
             if (child !== undefined) {
@@ -764,15 +764,12 @@ export class RouteTable {
     }
   }
 
-  // decodeURI() with "%25" kept, as find-my-way builds its routing path
-  private static decodeSegment(segment: string): string {
-    const protectedSegment = segment.replaceAll(
-      RouteTable.encodedPercent,
-      RouteTable.protectedPercent,
-    );
+  /** decodeURI() with "%25" kept, as find-my-way builds its routing path. */
+  public static decodeKeepingReserved(path: string): string {
+    const protectedPath = path.replaceAll(RouteTable.encodedPercent, RouteTable.protectedPercent);
 
     try {
-      return decodeURI(protectedSegment);
+      return decodeURI(protectedPath);
     } catch (error) {
       throw new MalformedPathError(error);
     }

@@ -15,6 +15,8 @@ const parseQuery = (query: string): Record<string, unknown> => QueryString.parse
 
 const server = {
   requestIP: (): Bun.SocketAddress => ({ address: '127.0.0.1', family: 'IPv4', port: 5000 }),
+  timeout: (): void => undefined,
+  protocol: 'http' as const,
 };
 
 MicroBench.add('new Request (what Bun does before us)', () => {
