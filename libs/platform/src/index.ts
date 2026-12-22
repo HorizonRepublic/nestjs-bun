@@ -8,6 +8,8 @@ export type { BunHttpServer } from './adapters/bun-http-server.ts';
 
 export type { BunAdapterOptions, QueryParser } from './types/options.ts';
 
+export type { NestBunApplication } from './types/application.ts';
+
 export type {
   BunBodyParserOptions,
   BunBodyParserOptionsMap,

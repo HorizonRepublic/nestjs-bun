@@ -32,6 +32,9 @@ export class BunHttpRequest {
   /** Those of the route now running: each route that next() reaches sets its own. */
   public params: RouteParams;
   public body: unknown;
+
+  /** The bytes of the body, kept with Nest's "rawBody" option. */
+  public rawBody: Buffer | undefined;
   public hosts: RouteParams | undefined;
   private readonly server: RequestServer;
   private readonly parseQuery: QueryParser;
@@ -51,6 +54,7 @@ export class BunHttpRequest {
     this.res = new BunHttpResponse(this);
     this.params = params;
     this.body = undefined;
+    this.rawBody = undefined;
     this.hosts = undefined;
     this.server = server;
     this.parseQuery = parseQuery;

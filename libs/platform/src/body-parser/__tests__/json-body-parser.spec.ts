@@ -32,7 +32,7 @@ const utf16 = (text: string, isBigEndian: boolean): Uint8Array<ArrayBuffer> => {
 const read = (request: Request, options: BunJsonParserOptions = {}): Promise<unknown> | null => {
   const parsers = new BodyParsers();
 
-  parsers.add('json', options);
+  parsers.add('json', options, false);
 
   return parsers.read(TestingRequest.wrap(request));
 };

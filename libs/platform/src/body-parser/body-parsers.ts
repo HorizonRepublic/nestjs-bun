@@ -13,6 +13,7 @@ import type { BodyParser } from './body-parser.ts';
 import { BodyReader } from './body-reader.ts';
 import { ContentType } from './content-type.ts';
 import { JsonBodyParser } from './json-body-parser.ts';
+import { RawBodyParser } from './raw-body-parser.ts';
 import { TextBodyParser } from './text-body-parser.ts';
 
 /**
@@ -40,8 +41,12 @@ export class BodyParsers {
     return this.types.has(type);
   }
 
-  public add(type: string, options: BunBodyParserOptionsMap[BunBodyParserType]): void {
-    const parser = BodyParsers.create(type, options);
+  public add(
+    type: string,
+    options: BunBodyParserOptionsMap[BunBodyParserType],
+    keepsRawBody: boolean,
+  ): void {
+    const parser = BodyParsers.create(type, options, keepsRawBody);
 
     this.parsers.push(parser);
     this.types.add(type);
@@ -75,17 +80,25 @@ export class BodyParsers {
     return BodyParsers.parse(
       BodyReader.read(request.webRequest, length, match.parser.limit),
       match,
+      request,
     );
   }
 
   private static create(
     type: string,
     options: BunBodyParserOptionsMap[BunBodyParserType],
+    keepsRawBody: boolean,
   ): BodyParser {
-    if (type === 'json') return new JsonBodyParser(options);
-    if (type === 'text') return new TextBodyParser(options);
-
-    throw new UnsupportedFeatureError(`useBodyParser('${type}')`);
+    switch (type) {
+      case 'json':
+        return new JsonBodyParser(options, keepsRawBody);
+      case 'text':
+        return new TextBodyParser(options, keepsRawBody);
+      case 'raw':
+        return new RawBodyParser(options, keepsRawBody);
+      default:
+        throw new UnsupportedFeatureError(`useBodyParser('${type}')`);
+    }
   }
 
   private find(contentType: string, request: BunHttpRequest): BodyMatch | null {
@@ -119,6 +132,7 @@ export class BodyParsers {
   private static async parse(
     body: Promise<Uint8Array>,
     { parser, charset }: BodyMatch,
+    request: BunHttpRequest,
   ): Promise<unknown> {
     let bytes: Uint8Array;
 
@@ -129,6 +143,8 @@ export class BodyParsers {
 
       throw new RequestBodyError(HttpStatus.BAD_REQUEST, 'request aborted', { cause: error });
     }
+
+    if (parser.keepsRawBody) request.rawBody = BodyReader.viewAsBuffer(bytes);
 
     return parser.parse(bytes, charset);
   }

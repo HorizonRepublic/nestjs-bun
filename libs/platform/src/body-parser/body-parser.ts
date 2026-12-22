@@ -22,7 +22,11 @@ export abstract class BodyParser {
   public readonly matcher: BodyMatcher | null;
   private readonly patterns: readonly string[];
 
-  protected constructor(options: BunBodyParserOptions, defaultType: string) {
+  protected constructor(
+    options: BunBodyParserOptions,
+    defaultType: string,
+    public readonly keepsRawBody: boolean,
+  ) {
     const unsupported = BodyParser.unsupportedOptions.find((name) => name in options);
 
     if (unsupported !== undefined) {

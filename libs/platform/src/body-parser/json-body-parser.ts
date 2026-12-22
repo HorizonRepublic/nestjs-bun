@@ -16,8 +16,8 @@ export class JsonBodyParser extends BodyParser {
   private readonly isStrict: boolean;
   private readonly reviver: BunJsonParserOptions['reviver'];
 
-  public constructor(options: BunJsonParserOptions) {
-    super(options, MediaType.json);
+  public constructor(options: BunJsonParserOptions, keepsRawBody: boolean) {
+    super(options, MediaType.json, keepsRawBody);
 
     this.isStrict = options.strict !== false;
     this.reviver = options.reviver;
