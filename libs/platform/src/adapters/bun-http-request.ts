@@ -1,3 +1,4 @@
+import { RequestTarget } from '../router/request-target.ts';
 import { RouteTable } from '../router/route-table.ts';
 import type { RequestHeaders, RequestServer, RequestSettings } from '../types/request.ts';
 import type { RouteParams } from '../types/route.ts';
@@ -13,8 +14,7 @@ import { TimeLimits } from './utils/time-limits.ts';
  * `body` and `hosts` are public and writable because Nest assigns them.
  */
 export class BunHttpRequest extends RequestStream {
-  // Separators of an absolute URL and of a Host header
-  private static readonly authorityStart = '//';
+  // Separators of a URL and of a Host header
   private static readonly pathStart = '/';
   private static readonly queryStart = '?';
   private static readonly ipv6HostStart = '[';
@@ -56,6 +56,7 @@ export class BunHttpRequest extends RequestStream {
     params: RouteParams,
     server: RequestServer,
     settings: RequestSettings,
+    target?: string,
   ) {
     super(webRequest, server, settings);
     this.originalMethod = webRequest.method;
@@ -66,7 +67,7 @@ export class BunHttpRequest extends RequestStream {
     this.rawBody = undefined;
     this.hosts = undefined;
     this.baseUrl = '';
-    this.cachedTarget = undefined;
+    this.cachedTarget = target;
     this.changedUrl = null;
     this.mountedUrl = undefined;
     this.mountPath = '';
@@ -100,7 +101,7 @@ export class BunHttpRequest extends RequestStream {
 
   /** The URL as sent, which nothing can change: routes are looked up by it. */
   public get target(): string {
-    this.cachedTarget ??= BunHttpRequest.readTarget(this.webRequest.url);
+    this.cachedTarget ??= RequestTarget.parse(this.webRequest.url).text;
 
     return this.cachedTarget;
   }
@@ -129,16 +130,6 @@ export class BunHttpRequest extends RequestStream {
 
     this.hasAddedSlash = !rest.startsWith(BunHttpRequest.pathStart);
     this.mountedUrl = this.hasAddedSlash ? `${BunHttpRequest.pathStart}${rest}` : rest;
-  }
-
-  /** Path and query of a request URL; without a usable Host, Bun gives them alone. */
-  public static readTarget(url: string): string {
-    if (url.startsWith(BunHttpRequest.pathStart)) return url;
-
-    const separator = BunHttpRequest.authorityStart;
-    const hostStart = url.indexOf(separator) + separator.length;
-
-    return url.slice(url.indexOf(BunHttpRequest.pathStart, hostStart));
   }
 
   public static cutQuery(target: string): string {

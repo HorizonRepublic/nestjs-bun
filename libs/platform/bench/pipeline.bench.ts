@@ -18,6 +18,7 @@ import type { Observable } from 'rxjs';
 import { MicroBench } from '@repo/micro-bench';
 
 import { BunAdapter } from '../src/adapters/bun.adapter.ts';
+import { RequestTarget } from '../src/router/request-target.ts';
 import { RouteLadder } from '../src/router/route-ladder.ts';
 import type { RungParams } from '../src/types/router.ts';
 
@@ -195,7 +196,7 @@ MicroBench.add('await + new Request (stands in for Bun)', () =>
 MicroBench.add('await + new Request + route lookup', () => {
   const { request, params } = nextBare();
 
-  return Promise.resolve(bare['lookUp'](request, rung, params));
+  return Promise.resolve(bare['lookUp'](request, RequestTarget.parse(request.url), rung, params));
 });
 
 await addRequest('adapter without Nest: lookup, wrappers, JSON reply', bare, 'bare');
