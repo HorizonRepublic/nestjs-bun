@@ -204,7 +204,7 @@ export class BunHttpResponse {
   public redirect(...target: [url: string] | [statusCode: number, url: string]): void {
     const [statusCode, url] = target.length === 1 ? [HttpStatus.FOUND, target[0]] : target;
     const location = RedirectUrl.encode(url);
-    const note = RedirectNote.build(statusCode, location, this.req.get(HttpHeader.accept));
+    const note = RedirectNote.build(statusCode, location, this.req.headers[HttpHeader.accept]);
 
     this.status(statusCode).setHeader(HttpHeader.location, location);
     this.varyByAccept();
