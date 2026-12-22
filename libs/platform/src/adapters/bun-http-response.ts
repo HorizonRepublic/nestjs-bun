@@ -35,6 +35,8 @@ export class BunHttpResponse extends ResponseStream {
   // Bun lets most control characters through; Node refuses them
   private static readonly forbiddenInHeader = /[^\t\x20-\x7e\x80-\xff]/;
 
+  private static readonly unnamedFile = 'inline';
+
   private static readonly varyOnAccept = 'Accept';
 
   /** Public because Nest and middleware assign it directly. */
@@ -199,6 +201,16 @@ export class BunHttpResponse extends ResponseStream {
     return this;
   }
 
+  /** Sends a file as it is on the disk: Bun reads it, keeps its length and answers ranges. */
+  public sendBlob(file: Blob): void {
+    // Without one, Bun tells the client the name the file has on the server
+    if (!this.hasHeader(HttpHeader.contentDisposition)) {
+      this.setHeader(HttpHeader.contentDisposition, BunHttpResponse.unnamedFile);
+    }
+
+    this.finish(new Response(file, this.prepareHead()), true);
+  }
+
   /** Sends the name of the status as text: 404 gives "Not Found". */
   public sendStatus(statusCode: number): this {
     return this.status(statusCode)
@@ -354,6 +366,11 @@ export class BunHttpResponse extends ResponseStream {
     return line;
   }
 
+  /** Whether a library replaced a method to see the parts of the body. */
+  public get isReplaced(): boolean {
+    return this.isWrapped() || this.write !== BunHttpResponse.prototype.write;
+  }
+
   // Libraries such as compression replace these to change or delay the answer
   private isWrapped(): boolean {
     return (
@@ -432,7 +449,7 @@ export class BunHttpResponse extends ResponseStream {
     }
   }
 
-  protected override forbidsBody(): boolean {
+  public override forbidsBody(): boolean {
     return BunHttpResponse.bodilessStatuses.has(this.statusCode);
   }
 
@@ -444,8 +461,8 @@ export class BunHttpResponse extends ResponseStream {
     return headers === null ? { status } : { status, headers };
   }
 
-  // Bun would send an undefined status as a 200
-  private assertStatus(): void {
+  /** Throws for a status Bun would not send: it takes an undefined one for a 200. */
+  public assertStatus(): void {
     const { lowestStatus, highestStatus } = BunHttpResponse;
 
     if (!(this.statusCode >= lowestStatus && this.statusCode <= highestStatus)) {

@@ -1,0 +1,352 @@
+import { createReadStream, existsSync } from 'node:fs';
+import { mkdtemp, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import { setTimeout as wait } from 'node:timers/promises';
+
+import { Controller, Get, HttpCode, HttpStatus, Logger, Res, StreamableFile } from '@nestjs/common';
+import type { INestApplication } from '@nestjs/common';
+
+import type { BunHttpResponse } from '../src/index.ts';
+import { Loopback } from '../src/testing/loopback.ts';
+import { TestingApp } from '../src/testing/testing-app.ts';
+
+const text = '0123456789';
+let folder: string;
+
+const findPath = (name: string): string => join(folder, name);
+
+const failLater = async function* failLater(): AsyncGenerator<string> {
+  yield 'first';
+  await wait(5);
+
+  throw new RangeError('the source broke');
+};
+
+// As JavaScript allows, whatever the type says
+const failInHandler = async (): Promise<void> => {
+  await wait(1);
+
+  throw new RangeError('the handler broke');
+};
+
+@Controller()
+class FilesController {
+  @Get('whole')
+  public sendWhole(): StreamableFile {
+    return new StreamableFile(createReadStream(findPath('server-name.txt')));
+  }
+
+  @Get('named')
+  public sendNamed(): StreamableFile {
+    return new StreamableFile(createReadStream(findPath('server-name.txt')), {
+      type: 'text/x-custom',
+      disposition: 'attachment; filename="client.txt"',
+      length: text.length,
+    });
+  }
+
+  @Get('part')
+  public sendPart(): StreamableFile {
+    return new StreamableFile(createReadStream(findPath('server-name.txt'), { start: 2, end: 4 }));
+  }
+
+  @Get('encoded')
+  public sendEncoded(): StreamableFile {
+    return new StreamableFile(createReadStream(findPath('server-name.txt'), 'hex'));
+  }
+
+  @Get('bytes')
+  public sendBytes(): StreamableFile {
+    return new StreamableFile(Buffer.from(text));
+  }
+
+  @Get('replaced')
+  public async sendReplaced(): Promise<StreamableFile> {
+    const path = findPath('replaced.txt');
+
+    await writeFile(path, 'old content');
+
+    const source = createReadStream(path);
+
+    await new Promise((resolve) => source.once('open', resolve));
+    await writeFile(findPath('new.txt'), 'new');
+    await rename(findPath('new.txt'), path);
+
+    return new StreamableFile(source);
+  }
+
+  @Get('temporary')
+  public async sendTemporary(
+    @Res({ passthrough: true }) response: BunHttpResponse,
+  ): Promise<StreamableFile> {
+    const path = findPath('temporary.txt');
+
+    await writeFile(path, 'temporary');
+    response.on('finish', () => void unlink(path));
+
+    return new StreamableFile(createReadStream(path));
+  }
+
+  @Get('missing')
+  public sendMissing(): StreamableFile {
+    return new StreamableFile(createReadStream(findPath('none.txt')));
+  }
+
+  @Get('handled')
+  public sendHandled(): StreamableFile {
+    return this.sendMissing().setErrorHandler((error, response) => {
+      const state = [response.destroyed, response.headersSent, response.statusCode].join();
+
+      response.statusCode = HttpStatus.NOT_FOUND;
+      response.send(`${state} ${'code' in error ? String(error.code) : ''}`);
+    });
+  }
+
+  @Get('ended')
+  public end(): StreamableFile {
+    return this.sendMissing().setErrorHandler((_error, response) => {
+      response.end();
+    });
+  }
+
+  @Get('cut')
+  public cut(): StreamableFile {
+    return this.sendMissing().setErrorHandler((_error, response) => {
+      response.destroy?.();
+    });
+  }
+
+  @Get('mishandled')
+  public mishandle(): StreamableFile {
+    // oxlint-disable-next-line typescript/no-misused-promises -- what the test is about
+    return this.sendMissing().setErrorHandler(failInHandler);
+  }
+
+  @Get('closed')
+  public sendClosed(): StreamableFile {
+    return new StreamableFile(createReadStream(findPath('server-name.txt')).destroy());
+  }
+
+  @Get('closing')
+  public sendClosing(): StreamableFile {
+    const source = new Readable({ read: (): void => undefined });
+
+    setTimeout(() => source.destroy(), 5);
+
+    return new StreamableFile(source);
+  }
+
+  @Get('failing')
+  public fail(): StreamableFile {
+    return new StreamableFile(Readable.from(failLater()));
+  }
+
+  @Get('objects')
+  public sendObjects(): StreamableFile {
+    return new StreamableFile(Readable.from([{ a: 1 }]));
+  }
+
+  @Get('strings')
+  public sendStrings(): StreamableFile {
+    return new StreamableFile(Readable.from(['a', 'b']));
+  }
+
+  @Get('nothing')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  public sendNothing(): StreamableFile {
+    return this.sendWhole();
+  }
+
+  @Get('generated')
+  public async *generate(): AsyncGenerator<string> {
+    yield 'a';
+    await wait(1);
+    yield 'b';
+  }
+}
+
+describe('StreamableFile on BunAdapter', () => {
+  let app: INestApplication;
+  let origin: string;
+  let errors: ReturnType<typeof jest.spyOn>;
+
+  beforeAll(async () => {
+    folder = await mkdtemp(join(tmpdir(), 'streamable-file-'));
+    await writeFile(findPath('server-name.txt'), text);
+  });
+
+  beforeEach(async () => {
+    errors = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    app = await TestingApp.create(FilesController);
+    await app.listen(0, Loopback.host);
+    origin = await app.getUrl();
+  });
+
+  afterEach(async () => {
+    errors.mockRestore();
+    await app.close();
+  });
+
+  afterAll(async () => {
+    await rm(folder, { recursive: true });
+  });
+
+  it('sends a file with its length, and without its name on the server', async () => {
+    // When
+    const sut = await fetch(`${origin}/whole`);
+
+    // Then
+    expect(await sut.text()).toBe(text);
+    expect(sut.headers.get('content-length')).toBe('10');
+    expect(sut.headers.get('content-type')).toBe('application/octet-stream');
+    expect(JSON.stringify(sut.headers.toJSON())).not.toContain('server-name');
+  });
+
+  it('keeps the type, name and length the handler gave', async () => {
+    // When
+    const sut = await fetch(`${origin}/named`, { method: 'HEAD' });
+
+    // Then
+    expect(sut.headers.get('content-length')).toBe('10');
+    expect(sut.headers.get('content-type')).toBe('text/x-custom');
+    expect(sut.headers.get('content-disposition')).toBe('attachment; filename="client.txt"');
+  });
+
+  it('answers a range of a file, so a download can go on', async () => {
+    // When
+    const sut = await fetch(`${origin}/whole`, { headers: { range: 'bytes=7-' } });
+
+    // Then
+    expect(sut.status).toBe(HttpStatus.PARTIAL_CONTENT);
+    expect(sut.headers.get('content-range')).toBe('bytes 7-9/10');
+    expect(await sut.text()).toBe('789');
+  });
+
+  it.each([
+    ['part', '234'],
+    ['bytes', text],
+  ])('sends /%s with its length', async (path, body) => {
+    // When
+    const sut = await fetch(`${origin}/${path}`);
+
+    // Then
+    expect(await sut.text()).toBe(body);
+    expect(sut.headers.get('content-length')).toBe(String(body.length));
+  });
+
+  it.each([
+    ['encoded', Buffer.from(text).toString('hex')],
+    ['strings', 'ab'],
+    ['generated', 'ab'],
+    ['replaced', 'old content'],
+  ])('sends what the stream of /%s reads', async (path, body) => {
+    // When
+    const sut = await fetch(`${origin}/${path}`);
+
+    // Then
+    expect(await sut.text()).toBe(body);
+  });
+
+  it('sends a file that is deleted once the response has finished', async () => {
+    // When
+    const sut = await fetch(`${origin}/temporary`);
+
+    // Then
+    expect(await sut.text()).toBe('temporary');
+    await wait(20);
+    expect(existsSync(findPath('temporary.txt'))).toBe(false);
+  });
+
+  it.each(['strings', 'encoded'])('answers HEAD for /%s without reading it', async (path) => {
+    // When
+    const sut = await fetch(`${origin}/${path}`, { method: 'HEAD' });
+
+    // Then
+    expect(sut.status).toBe(HttpStatus.OK);
+    expect(sut.headers.get('content-type')).toBe('application/octet-stream');
+  });
+
+  it('sends no body with a status that has none', async () => {
+    // When
+    const sut = await fetch(`${origin}/nothing`);
+
+    // Then
+    expect(sut.status).toBe(HttpStatus.NO_CONTENT);
+    expect(await sut.text()).toBe('');
+  });
+
+  it('shows libraries that replace write() every part', async () => {
+    // Given
+    const parts: string[] = [];
+
+    await app.close();
+    app = await TestingApp.create();
+
+    app.use((_request: unknown, response: BunHttpResponse) => {
+      const write = response.write.bind(response);
+
+      response.write = (part, ...rest): boolean => {
+        parts.push(typeof part === 'string' ? part : new TextDecoder().decode(part));
+
+        return write(part, ...rest);
+      };
+
+      app
+        .getHttpAdapter()
+        .reply(response, new StreamableFile(createReadStream(findPath('server-name.txt'))));
+    });
+
+    await app.listen(0, Loopback.host);
+
+    // When
+    const sut = await fetch(`${await app.getUrl()}/any`);
+
+    // Then
+    expect(await sut.text()).toBe(text);
+    expect(parts).toEqual([text]);
+  });
+
+  describe('a source that fails', () => {
+    it.each(['missing', 'closed', 'closing', 'objects'])(
+      'answers 400 for /%s, and logs the reason',
+      async (path) => {
+        // When
+        const sut = await fetch(`${origin}/${path}`);
+
+        // Then
+        expect(sut.status).toBe(HttpStatus.BAD_REQUEST);
+        expect(await sut.text()).toBe('Bad Request');
+        expect(errors).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('answers HEAD for a missing file with 400 too', async () => {
+      // When
+      const { status } = await fetch(`${origin}/missing`, { method: 'HEAD' });
+
+      // Then
+      expect(status).toBe(HttpStatus.BAD_REQUEST);
+    });
+
+    it('lets the error handler of the application answer', async () => {
+      // When
+      const handled = await fetch(`${origin}/handled`);
+      const ended = await fetch(`${origin}/ended`);
+
+      // Then
+      expect(handled.status).toBe(HttpStatus.NOT_FOUND);
+      expect(await handled.text()).toBe('false,false,200 ENOENT');
+      expect(await ended.text()).toBe('');
+    });
+
+    it.each(['cut', 'mishandled', 'failing'])('cuts the connection for /%s', async (path) => {
+      // When
+      const sut = fetch(`${origin}/${path}`).then((response) => response.text());
+
+      // Then
+      await expect(sut).rejects.toThrow('closed');
+    });
+  });
+});

@@ -55,6 +55,7 @@ import type { FirstHandler, LadderRung, RouteMatch, RungParams } from '../types/
 import { BunHttpRequest } from './bun-http-request.ts';
 import { BunHttpResponse } from './bun-http-response.ts';
 import { BunHttpServer } from './bun-http-server.ts';
+import { FileReply } from './file-reply.ts';
 import { HttpErrors } from './utils/http-errors.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { MediaType } from './utils/media-type.ts';
@@ -329,7 +330,11 @@ export class BunAdapter extends AbstractHttpAdapter<
   public override reply(response: BunHttpResponse, body: unknown, statusCode?: number): void {
     if (statusCode !== undefined) response.statusCode = statusCode;
 
-    if (body instanceof StreamableFile) throw new UnsupportedFeatureError('StreamableFile');
+    if (body instanceof StreamableFile) {
+      new FileReply(body, response).send();
+
+      return;
+    }
 
     if (body === null || body === undefined) {
       response.end();

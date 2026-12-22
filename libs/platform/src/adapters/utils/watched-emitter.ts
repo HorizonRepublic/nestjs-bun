@@ -1,9 +1,10 @@
-import { EventEmitter } from 'node:events';
+import { Stream } from 'node:stream';
 
 import type { AnyListener } from '../../types/response.ts';
 import { LazyBase } from './lazy-base.ts';
 
-const LazyEmitter: typeof EventEmitter = LazyBase.skipConstructor(EventEmitter);
+// A Stream, as Nest stops the streams of a handler only for a response that is one
+const LazyEmitter: typeof Stream = LazyBase.skipConstructor(Stream);
 
 /**
  * An emitter that learns of each new listener.
