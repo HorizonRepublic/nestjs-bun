@@ -1,10 +1,10 @@
 import { HttpStatus } from '@nestjs/common';
 
-import { BunHttpRequest } from '../../adapters/bun-http-request.ts';
 import { Loopback } from '../../testing/loopback.ts';
 import { RawHttp } from '../../testing/raw-http.ts';
 import type { NativeRoutes } from '../../types/route.ts';
 import type { LadderRung, RungParams } from '../../types/router.ts';
+import { RequestTarget } from '../request-target.ts';
 import { RouteLadder } from '../route-ladder.ts';
 
 const findRung = (depth: number, endsWithSlash = false): LadderRung => {
@@ -78,7 +78,7 @@ const describeRequest = (rungPath: string, request: Request, params: RungParams)
     rung: rungPath,
     method: request.method,
     params,
-    path: BunHttpRequest.readTarget(request.url),
+    path: RequestTarget.parse(request.url).text,
   });
 
 // Bun behaviour the ladder relies on, pinned on a socket

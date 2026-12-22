@@ -1,0 +1,57 @@
+import { RouteTable } from './route-table.ts';
+
+/**
+ * The target of a request, taken apart from its URL.
+ *
+ * Why: one loop over the few characters takes half the time of a native search for each separator.
+ */
+export class RequestTarget {
+  private static readonly slash = 47;
+  private static readonly question = 63;
+  private static readonly percent = 37;
+  private static readonly hash = 35;
+  private static readonly pathStart = '/';
+  private static readonly fragmentStart = '#';
+
+  // No origin is shorter, and its own slashes come before
+  private static readonly shortestOrigin = 'http://h'.length;
+
+  // "text" is path and query, as sent
+  private constructor(
+    public readonly text: string,
+    public readonly path: string,
+    private readonly isPlain: boolean,
+  ) {}
+
+  /** Without a usable Host, Bun gives the target alone instead of a URL. */
+  public static parse(url: string): RequestTarget {
+    const start =
+      url.charCodeAt(0) === RequestTarget.slash
+        ? 0
+        : url.indexOf(RequestTarget.pathStart, RequestTarget.shortestOrigin);
+
+    let end = start;
+    let isPlain = true;
+
+    for (; end < url.length; end++) {
+      const code = url.charCodeAt(end);
+
+      if (code === RequestTarget.question) break;
+      if (code === RequestTarget.percent || code === RequestTarget.hash) isPlain = false;
+    }
+
+    const text = url.slice(start);
+
+    if (end === url.length) return new RequestTarget(text, text, isPlain);
+
+    // A fragment is never part of a target, its query included
+    const hasFragment = url.includes(RequestTarget.fragmentStart, end);
+
+    return new RequestTarget(text, url.slice(start, end), isPlain && !hasFragment);
+  }
+
+  /** Throws MalformedPathError for a request NodeAdapter answers with 400. */
+  public assertDecodable(): void {
+    if (!this.isPlain) RouteTable.assertDecodable(this.text, this.path);
+  }
+}
