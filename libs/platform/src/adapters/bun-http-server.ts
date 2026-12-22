@@ -10,6 +10,7 @@ import type {
   ListenCallback,
 } from '../types/http-server.ts';
 import type { BunServer } from '../types/route.ts';
+import { TimeLimits } from './utils/time-limits.ts';
 
 /**
  * What `app.getHttpServer()` returns: starts and stops `Bun.serve` with the
@@ -25,15 +26,6 @@ export class BunHttpServer extends EventEmitter {
 
   // EventEmitter's own, sent before a listener is added
   private static readonly newListener = 'newListener';
-
-  /** Seconds a connection may wait between requests, or for the client to take an answer. */
-  public static readonly idleTimeout = 10;
-
-  /** Seconds a request body may take: Bun counts even a steady trickle as silence. */
-  public static readonly bodyTimeout = 60;
-
-  /** Seconds a client may pause the download of a file, as a player does with a video. */
-  public static readonly downloadTimeout = 120;
 
   /** Milliseconds: well under the 30 s that Kubernetes gives a container to stop. */
   public static readonly defaultShutdownTimeout = 10_000;
@@ -60,6 +52,24 @@ export class BunHttpServer extends EventEmitter {
     if (emitted.includes(event)) return;
 
     throw new UnsupportedFeatureError(`The "${String(event)}" event of the HTTP server`);
+  }
+
+  /** Milliseconds, by Node's name for the `idleTimeout` option; counts from the next answer. */
+  public get keepAliveTimeout(): number {
+    return TimeLimits.toMilliseconds(this.handlers.limits.idle);
+  }
+
+  public set keepAliveTimeout(milliseconds: number) {
+    this.handlers.limits.setIdle(milliseconds);
+  }
+
+  /** Milliseconds, by Node's name for the `bodyTimeout` option. */
+  public get requestTimeout(): number {
+    return TimeLimits.toMilliseconds(this.handlers.limits.body);
+  }
+
+  public set requestTimeout(milliseconds: number) {
+    this.handlers.limits.setBody(milliseconds);
   }
 
   public get listening(): boolean {
@@ -129,7 +139,7 @@ export class BunHttpServer extends EventEmitter {
       port,
       ...(hostname === undefined ? {} : { hostname }),
       development: false,
-      idleTimeout: BunHttpServer.idleTimeout,
+      idleTimeout: handlers.limits.idle,
       maxRequestBodySize: Math.max(BunHttpServer.defaultMaxBodySize, handlers.readMaxBodySize()),
       routes: handlers.buildRoutes(),
       fetch: (request, server) => handlers.fetch(request, server),

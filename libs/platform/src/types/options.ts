@@ -1,8 +1,24 @@
 /** Turns the query string of a URL, without the "?", into `req.query`. */
 export type QueryParser = (query: string) => Record<string, unknown>;
 
+/** How long a silent client may keep a connection; Bun looks for them every few seconds. */
+export interface TimeLimitOptions {
+  /**
+   * Milliseconds a connection may wait between requests, or for its client to take an answer:
+   * 10,000 by default, up to 255,000; 0 for no limit. Behind a load balancer, set it higher than
+   * the idle timeout there. A client that takes a file has at least two minutes.
+   */
+  idleTimeout?: number;
+
+  /**
+   * Milliseconds a parsed request body may take, or each part of one that is read as a stream,
+   * such as an upload: 60,000 by default, up to 255,000; 0 for no limit.
+   */
+  bodyTimeout?: number;
+}
+
 /** Options of `new BunAdapter(options)`, named after NodeAdapter's. */
-export interface BunAdapterOptions {
+export interface BunAdapterOptions extends TimeLimitOptions {
   /** Replaces the built-in flat parser, for example with `qs.parse` for nested keys. */
   querystringParser?: QueryParser;
 

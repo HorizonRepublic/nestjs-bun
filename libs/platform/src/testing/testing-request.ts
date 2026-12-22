@@ -1,6 +1,7 @@
 import { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import { QueryString } from '../adapters/utils/query.ts';
-import type { RequestServer } from '../types/request.ts';
+import { TimeLimits } from '../adapters/utils/time-limits.ts';
+import type { RequestServer, RequestSettings } from '../types/request.ts';
 
 /** Requests as handlers get them, without a server behind them. */
 export abstract class TestingRequest {
@@ -10,6 +11,11 @@ export abstract class TestingRequest {
     requestIP: () => ({ address: '10.0.0.7', family: 'IPv4', port: 5000 }),
     timeout: () => undefined,
     protocol: 'http',
+  };
+
+  private static readonly settings: RequestSettings = {
+    parseQuery: (query) => QueryString.parseRequestQuery(query),
+    limits: new TimeLimits(),
   };
 
   public static create(
@@ -25,7 +31,7 @@ export abstract class TestingRequest {
       request,
       { id: '1' },
       { ...TestingRequest.server, ...server },
-      (query) => QueryString.parseRequestQuery(query),
+      TestingRequest.settings,
     );
   }
 }

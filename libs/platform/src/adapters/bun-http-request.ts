@@ -1,12 +1,11 @@
 import { RouteTable } from '../router/route-table.ts';
-import type { QueryParser } from '../types/options.ts';
-import type { RequestHeaders, RequestServer } from '../types/request.ts';
+import type { RequestHeaders, RequestServer, RequestSettings } from '../types/request.ts';
 import type { RouteParams } from '../types/route.ts';
 import { BunHttpResponse } from './bun-http-response.ts';
-import { BunHttpServer } from './bun-http-server.ts';
 import { ClientConnection } from './client-connection.ts';
 import { RequestStream } from './request-stream.ts';
 import { HttpHeader } from './utils/http-header.ts';
+import { TimeLimits } from './utils/time-limits.ts';
 
 /**
  * The request Nest handlers receive: the Web `Request` plus the fields Nest reads and writes,
@@ -43,7 +42,6 @@ export class BunHttpRequest extends RequestStream {
 
   /** The path the running middleware is mounted on, as sent; empty elsewhere. */
   public baseUrl: string;
-  private readonly parseQuery: QueryParser;
   private cachedOriginalUrl: string | undefined;
   private changedUrl: string | null;
   private mountedUrl: string | undefined;
@@ -57,9 +55,9 @@ export class BunHttpRequest extends RequestStream {
     webRequest: Request,
     params: RouteParams,
     server: RequestServer,
-    parseQuery: QueryParser,
+    settings: RequestSettings,
   ) {
-    super(webRequest, server);
+    super(webRequest, server, settings);
     this.originalMethod = webRequest.method;
     this.method = this.originalMethod;
     this.res = new BunHttpResponse(this);
@@ -68,7 +66,6 @@ export class BunHttpRequest extends RequestStream {
     this.rawBody = undefined;
     this.hosts = undefined;
     this.baseUrl = '';
-    this.parseQuery = parseQuery;
     this.cachedOriginalUrl = undefined;
     this.changedUrl = null;
     this.mountedUrl = undefined;
@@ -159,7 +156,9 @@ export class BunHttpRequest extends RequestStream {
       const url = this.url;
       const queryStart = url.indexOf(BunHttpRequest.queryStart);
 
-      this.cachedQuery = this.parseQuery(queryStart === -1 ? '' : url.slice(queryStart + 1));
+      this.cachedQuery = this.settings.parseQuery(
+        queryStart === -1 ? '' : url.slice(queryStart + 1),
+      );
     }
 
     return this.cachedQuery;
@@ -242,12 +241,14 @@ export class BunHttpRequest extends RequestStream {
 
   /** For an answer sent in parts, until settle(). */
   public liftTimeout(): void {
-    this.server.timeout(this.webRequest, 0);
+    this.server.timeout(this.webRequest, TimeLimits.none);
   }
 
   /** Runs right before the answer leaves; the handler may still want the headers after it. */
-  public settle(seconds: number = BunHttpServer.idleTimeout): void {
+  public settle(isFile = false): void {
+    const { idle, download } = this.settings.limits;
+
     this.readHeaders();
-    this.server.timeout(this.webRequest, seconds);
+    this.server.timeout(this.webRequest, isFile ? download : idle);
   }
 }

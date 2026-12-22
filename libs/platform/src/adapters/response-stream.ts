@@ -3,7 +3,6 @@ import { HttpStatus, Logger } from '@nestjs/common';
 import { ResponseAlreadySentError } from '../errors/response-already-sent.error.ts';
 import type { BinaryBody, EndCallback, WriteCallback } from '../types/response.ts';
 import type { BunHttpRequest } from './bun-http-request.ts';
-import { BunHttpServer } from './bun-http-server.ts';
 import { ClientConnection } from './client-connection.ts';
 import { ResponseBody } from './response-body.ts';
 import { WatchedEmitter } from './utils/watched-emitter.ts';
@@ -314,7 +313,7 @@ export abstract class ResponseStream extends WatchedEmitter {
     else this.resolveResult?.(response);
 
     try {
-      this.req.settle(hasFile ? BunHttpServer.downloadTimeout : BunHttpServer.idleTimeout);
+      this.req.settle(hasFile);
     } catch {
       // Express replaced its prototype; the answer is out
     }

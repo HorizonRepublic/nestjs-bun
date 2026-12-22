@@ -2,8 +2,10 @@ import { ServerAlreadyListeningError } from '../../errors/server-already-listeni
 import { Loopback } from '../../testing/loopback.ts';
 import type { BunServeHandlers } from '../../types/http-server.ts';
 import { BunHttpServer } from '../bun-http-server.ts';
+import { TimeLimits } from '../utils/time-limits.ts';
 
 const handlers: BunServeHandlers = {
+  limits: new TimeLimits(),
   shutdownTimeout: BunHttpServer.defaultShutdownTimeout,
   readMaxBodySize: () => 0,
   buildRoutes: () => ({}),
@@ -18,6 +20,23 @@ describe('BunHttpServer', () => {
     // Then
     expect(sut.listening).toBe(false);
     expect(sut.address()).toBeNull();
+  });
+
+  it('takes the timeouts by the names of Node', () => {
+    // Given
+    const sut = new BunHttpServer({ ...handlers, limits: new TimeLimits() });
+
+    // When
+    sut.keepAliveTimeout = 65_000;
+    sut.requestTimeout = 0;
+
+    // Then
+    expect(sut.keepAliveTimeout).toBe(65_000);
+    expect(sut.requestTimeout).toBe(0);
+
+    expect(() => {
+      sut.keepAliveTimeout = 256_000;
+    }).toThrow('keepAliveTimeout');
   });
 
   it('serves requests and reports its address once listening', async () => {

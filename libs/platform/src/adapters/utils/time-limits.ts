@@ -1,0 +1,73 @@
+import { InvalidAdapterOptionError } from '../../errors/invalid-adapter-option.error.ts';
+import type { TimeLimitOptions } from '../../types/options.ts';
+
+/** How long the server waits for a client that sends or takes nothing, in the seconds Bun counts. */
+export class TimeLimits {
+  public static readonly none = 0;
+
+  private static readonly msPerSecond = 1000;
+
+  // Bun.serve takes no more
+  private static readonly highestMs = 255_000;
+
+  private static readonly defaultIdleMs = 10_000;
+  private static readonly defaultBodyMs = 60_000;
+
+  // A player pauses the download of a video, which a short answer never needs
+  private static readonly shortestDownload = 120;
+
+  private idleSeconds: number;
+  private bodySeconds: number;
+
+  public constructor(options: TimeLimitOptions = {}) {
+    const { idleTimeout = TimeLimits.defaultIdleMs, bodyTimeout = TimeLimits.defaultBodyMs } =
+      options;
+
+    this.idleSeconds = TimeLimits.readSeconds('idleTimeout', idleTimeout);
+    this.bodySeconds = TimeLimits.readSeconds('bodyTimeout', bodyTimeout);
+  }
+
+  /** Between requests, or for the client to take an answer. */
+  public get idle(): number {
+    return this.idleSeconds;
+  }
+
+  /** For a whole body, or for each part of one that is read as a stream. */
+  public get body(): number {
+    return this.bodySeconds;
+  }
+
+  /** For the client to take a file. */
+  public get download(): number {
+    return this.idleSeconds === TimeLimits.none
+      ? TimeLimits.none
+      : Math.max(this.idleSeconds, TimeLimits.shortestDownload);
+  }
+
+  public setIdle(milliseconds: number): void {
+    this.idleSeconds = TimeLimits.readSeconds('keepAliveTimeout', milliseconds);
+  }
+
+  public setBody(milliseconds: number): void {
+    this.bodySeconds = TimeLimits.readSeconds('requestTimeout', milliseconds);
+  }
+
+  public static toMilliseconds(seconds: number): number {
+    return seconds * TimeLimits.msPerSecond;
+  }
+
+  private static readSeconds(name: string, value: unknown): number {
+    const { highestMs, msPerSecond } = TimeLimits;
+
+    if (typeof value !== 'number' || !(value >= 0 && value <= highestMs)) {
+      throw new InvalidAdapterOptionError(
+        name,
+        value,
+        `milliseconds from 0, for no limit, to ${highestMs}`,
+      );
+    }
+
+    // Up, or a limit below a second would become none
+    return Math.ceil(value / msPerSecond);
+  }
+}
