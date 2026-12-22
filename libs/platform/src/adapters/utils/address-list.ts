@@ -7,6 +7,7 @@ import { BlockList, isIP } from 'node:net';
  */
 export class AddressList {
   private static readonly prefixStart = '/';
+  private static readonly zoneStart = '%';
   private static readonly digits = /^\d+$/;
   private static readonly ipv6 = 6;
   private static readonly bits = { ipv4: 32, ipv6: 128 } as const;
@@ -28,6 +29,9 @@ export class AddressList {
 
   /** Adds "10.0.0.1" or "10.0.0.0/8"; false for anything else. */
   public add(entry: string): boolean {
+    // Bun gives no zone for a peer, so "fe80::1%en0" would be trusted on every network
+    if (entry.includes(AddressList.zoneStart)) return false;
+
     const start = entry.lastIndexOf(AddressList.prefixStart);
     const address = start === -1 ? entry : entry.slice(0, start);
     const family = AddressList.findFamily(address);

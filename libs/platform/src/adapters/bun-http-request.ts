@@ -216,7 +216,9 @@ export class BunHttpRequest extends RequestStream {
   private readHeader(name: string): string | undefined {
     if (this.cachedHeaders === undefined) return this.readHeaders().get(name) ?? undefined;
 
-    return this.cachedHeaders[name];
+    const value: unknown = this.cachedHeaders[name];
+
+    return typeof value === 'string' ? value : undefined;
   }
 
   // Null unless it came from a trusted proxy
@@ -256,7 +258,7 @@ export class BunHttpRequest extends RequestStream {
 
   /** The client: the peer of the socket, or whom trusted proxies name. */
   public get ip(): string | undefined {
-    return this.listAddresses().at(-1);
+    return this.listForwarded().at(-1) ?? this.socket.remoteAddress;
   }
 
   /** Bun forgets the address with the answer, but loggers want it after that. */
@@ -265,12 +267,12 @@ export class BunHttpRequest extends RequestStream {
   }
 
   /** From the client to the closest proxy, without the peer; empty without "trustProxy". */
-  public get ips(): (string | undefined)[] {
-    return this.listAddresses().slice(1).toReversed();
+  public get ips(): string[] {
+    return this.listForwarded().toReversed();
   }
 
-  private listAddresses(): readonly (string | undefined)[] {
-    return this.settings.proxies.listAddresses(
+  private listForwarded(): readonly string[] {
+    return this.settings.proxies.listForwarded(
       this.socket.remoteAddress,
       this.readHeader(HttpHeader.forwardedFor),
     );

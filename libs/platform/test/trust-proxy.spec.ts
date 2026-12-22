@@ -1,4 +1,4 @@
-import { Controller, Get, Ip, Module, Req } from '@nestjs/common';
+import { Controller, Get, Ip, Module, Req, Res } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
 import { InvalidAdapterOptionError } from '../src/errors/invalid-adapter-option.error.ts';
@@ -21,6 +21,13 @@ class ClientController {
     const { ips, protocol, secure, hostname } = request;
 
     return { ip, ips, protocol, secure, hostname };
+  }
+
+  @Get('parts')
+  public async answerInParts(@Res() response: BunHttpResponse): Promise<void> {
+    response.write('first');
+    await Bun.sleep(2);
+    response.end('last');
   }
 }
 
@@ -139,23 +146,68 @@ describe('trustProxy on BunAdapter', () => {
     expect(await ask(forwarded)).toEqual(direct);
   });
 
-  it('knows the client after the answer, for a logger', async () => {
-    // Given
-    const seen: unknown[] = [];
+  it('knows the client after an answer in parts, for a logger', async () => {
+    // Given: nothing reads the address before the answer
+    const isLogged = Promise.withResolvers<unknown>();
 
     await listen({ trustProxy: 'loopback' });
 
     app.use((request: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
-      response.on('finish', () => seen.push(request.ip));
+      response.on('finish', () => {
+        isLogged.resolve([request.ip, request.protocol]);
+      });
+
       next();
     });
 
     // When
-    await ask({});
-    await ask({ 'x-forwarded-for': '203.0.113.7' });
+    await app.listen(0, Loopback.host);
+    await (await fetch(`${await app.getUrl()}/parts`, { headers: forwarded })).text();
 
     // Then
-    expect(seen).toEqual([Loopback.host, '203.0.113.7']);
+    expect(await isLogged.promise).toEqual(['10.0.0.4', 'https']);
+  });
+
+  it('knows a client that left without an answer', async () => {
+    // Given
+    const isLogged = Promise.withResolvers<unknown>();
+    const isRunning = Promise.withResolvers<void>();
+    const client = new AbortController();
+
+    await listen({});
+
+    app.use((request: BunHttpRequest, response: BunHttpResponse) => {
+      response.on('close', () => {
+        isLogged.resolve(request.ip);
+      });
+
+      isRunning.resolve();
+    });
+
+    await app.listen(0, Loopback.host);
+
+    // When
+    const answer = fetch(`${await app.getUrl()}/client`, { signal: client.signal });
+
+    await isRunning.promise;
+    client.abort();
+    await expect(answer).rejects.toMatchObject({ name: 'AbortError' });
+
+    // Then
+    expect(await isLogged.promise).toBe(Loopback.host);
+  });
+
+  it('takes no header for one that middleware made a list', async () => {
+    // Given
+    await listen({ trustProxy: 'loopback' });
+
+    app.use((request: BunHttpRequest, _response: BunHttpResponse, next: NextFunction) => {
+      Object.assign(request.headers, { 'x-forwarded-for': ['203.0.113.7'] });
+      next();
+    });
+
+    // Then
+    expect(await ask({})).toMatchObject({ ip: Loopback.host, ips: [] });
   });
 
   it('tells its setting to middleware written for Express', async () => {

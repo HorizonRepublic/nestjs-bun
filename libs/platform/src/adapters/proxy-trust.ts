@@ -40,7 +40,7 @@ export class ProxyTrust {
 
     if (typeof option === 'function') {
       // A Unix socket has no address, and only "true" trusts it
-      return (address, hop) => address !== undefined && Boolean(option(address, hop));
+      return (address, hop) => address !== undefined && option(address, hop) === true;
     }
 
     const entries = typeof option === 'string' ? option.split(ProxyTrust.separator) : option;
@@ -78,28 +78,28 @@ export class ProxyTrust {
     return this.test?.(peer, 0) ?? false;
   }
 
-  /** From the peer back to the client: up to the first address that is no trusted proxy. */
-  public listAddresses(
-    peer: string | undefined,
-    forwardedFor: string | undefined,
-  ): readonly (string | undefined)[] {
-    const addresses = [peer];
+  /** The addresses behind the peer, back to the first one that is no trusted proxy. */
+  public listForwarded(peer: string | undefined, header: string | undefined): readonly string[] {
+    const forwarded: string[] = [];
 
-    if (this.test === null || forwardedFor === undefined) return addresses;
+    if (this.test === null || header === undefined) return forwarded;
 
-    const forwarded = forwardedFor
+    const addresses = header
       .split(ProxyTrust.separator)
       .map((address) => address.trim())
       .filter((address) => address !== '')
       .toReversed();
 
-    for (const [hop, address] of forwarded.entries()) {
-      if (!this.test(addresses[hop], hop)) break;
+    let closest = peer;
 
-      addresses.push(address);
+    for (const [hop, address] of addresses.entries()) {
+      if (!this.test(closest, hop)) break;
+
+      forwarded.push(address);
+      closest = address;
     }
 
-    return addresses;
+    return forwarded;
   }
 
   /** Proxies may join several values; the first is the one closest to the client. */

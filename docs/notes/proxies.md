@@ -21,4 +21,6 @@ For a request from a trusted proxy:
 - `req.protocol` and `req.secure` come from `X-Forwarded-Proto`.
 - `req.hostname`, which also picks routes by host, comes from `X-Forwarded-Host`.
 
+Read these while the request runs, or in a listener of the response (`finish`, `close`). Other work that goes on after the answer no longer sees the connection, so `req.ip` is `undefined` there and `req.protocol` says what the server itself speaks.
+
 **Coming from Express?** The number of proxies (`app.set('trust proxy', 1)`) throws here: it cannot tell a proxy from a client that sends the header itself. Name the addresses instead.
