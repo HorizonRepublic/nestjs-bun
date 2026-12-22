@@ -10,8 +10,8 @@ export class TextBodyParser extends BodyParser {
 
   private readonly defaultCharset: string;
 
-  public constructor(options: BunTextParserOptions) {
-    super(options, TextBodyParser.defaultType);
+  public constructor(options: BunTextParserOptions, keepsRawBody: boolean) {
+    super(options, TextBodyParser.defaultType, keepsRawBody);
 
     const { defaultCharset = Charset.utf8 } = options;
 

@@ -30,6 +30,7 @@ export interface BunTextParserOptions extends BunBodyParserOptions {
 export interface BunBodyParserOptionsMap {
   json: BunJsonParserOptions;
   text: BunTextParserOptions;
+  raw: BunBodyParserOptions;
 }
 
 export type BunBodyParserType = keyof BunBodyParserOptionsMap;

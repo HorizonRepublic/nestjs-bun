@@ -204,12 +204,6 @@ describe('BunAdapter', () => {
     }).not.toThrow();
   });
 
-  it('fails fast on rawBody, which it does not keep yet', () => {
-    expect(() => {
-      sut.registerParserMiddleware(undefined, true);
-    }).toThrow(new UnsupportedFeatureError('rawBody'));
-  });
-
   it('lets Bun take bodies as large as the largest limit, but never less than by default', async () => {
     // Given
     const serve = jest.spyOn(Bun, 'serve');

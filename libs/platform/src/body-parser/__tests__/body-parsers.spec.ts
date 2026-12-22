@@ -36,8 +36,9 @@ describe('BodyParsers', () => {
 
   it('gives each request to the parser of its type, whatever came before', async () => {
     // Given
-    sut.add('json', {});
-    sut.add('text', {});
+    sut.add('json', {}, false);
+    sut.add('text', {}, false);
+    sut.add('raw', {}, false);
 
     // When / Then: the same type twice in a row, then others in between
     expect(await sut.read(post('application/json', '[1]'))).toEqual([1]);
@@ -45,12 +46,13 @@ describe('BodyParsers', () => {
     expect(await sut.read(post('text/plain', '[3]'))).toBe('[3]');
     expect(sut.read(post('image/png', '[4]'))).toBeNull();
     expect(sut.read(post('image/png', '[5]'))).toBeNull();
+    expect(await sut.read(post('application/octet-stream', '[6]'))).toEqual(Buffer.from('[6]'));
     expect(await sut.read(post('application/json', '[7]'))).toEqual([7]);
   });
 
   it('refuses a bad charset every time', () => {
     // Given
-    sut.add('json', {});
+    sut.add('json', {}, false);
 
     const send = (): unknown => sut.read(post('application/json; charset=latin1', '[1]'));
 
@@ -61,20 +63,20 @@ describe('BodyParsers', () => {
 
   it('sees a parser added after the first requests', async () => {
     // Given
-    sut.add('json', {});
-    expect(sut.read(post('text/plain', '[1]'))).toBeNull();
+    sut.add('json', {}, false);
+    expect(sut.read(post('text/plain', 'a'))).toBeNull();
 
     // When
-    sut.add('json', { type: 'text/plain' });
+    sut.add('text', {}, false);
 
     // Then
-    expect(await sut.read(post('text/plain', '[1]'))).toEqual([1]);
+    expect(await sut.read(post('text/plain', 'a'))).toBe('a');
   });
 
   it('gives a request to the first parser that takes it, with its limit', () => {
     // Given
-    sut.add('json', { limit: 2 });
-    sut.add('json', { limit: '1mb' });
+    sut.add('json', { limit: 2 }, false);
+    sut.add('json', { limit: '1mb' }, false);
 
     // When / Then
     expect(() => sut.read(post('application/json', '[10]'))).toThrow('request entity too large');
@@ -83,15 +85,15 @@ describe('BodyParsers', () => {
 
   it('asks a function about every request with a body', async () => {
     // Given
-    sut.add('json', { type: (request) => request.headers['x-text'] === '1' });
+    sut.add('text', { type: (request) => request.headers['x-text'] === '1' }, false);
 
-    const chosen = post(null, '[1]');
+    const chosen = post(null, 'a');
 
     chosen.webRequest.headers.set('x-text', '1');
 
     // When / Then
-    expect(await sut.read(chosen)).toEqual([1]);
-    expect(sut.read(post(null, '[1]'))).toBeNull();
+    expect(await sut.read(chosen)).toBe('a');
+    expect(sut.read(post(null, 'a'))).toBeNull();
   });
 
   it('asks the function every time, also with a parser without one after it', () => {
@@ -104,17 +106,51 @@ describe('BodyParsers', () => {
       return calls === 1;
     };
 
-    sut.add('json', { type: matchFirst });
-    sut.add('json', {});
+    sut.add('text', { type: matchFirst }, false);
+    sut.add('json', {}, false);
 
     // When / Then: only the first request is the function's
-    expect(sut.read(post('image/png', '[1]'))).not.toBeNull();
-    expect(sut.read(post('image/png', '[1]'))).toBeNull();
+    expect(sut.read(post('image/png', 'a'))).not.toBeNull();
+    expect(sut.read(post('image/png', 'a'))).toBeNull();
+  });
+
+  it.each([
+    ['text/plain; charset=utf16', {}],
+    ['text/plain', { defaultCharset: 'utf16' }],
+  ])('knows "utf16" as another name of "utf-16" (%s, %j)', async (type, options) => {
+    // Given
+    sut.add('text', options, false);
+
+    const bigEndian = new Uint8Array([0, 0x68, 0, 0x69]);
+
+    // When / Then
+    expect(await sut.read(post(type, bigEndian))).toBe('hi');
+  });
+
+  it('takes a list of types', async () => {
+    // Given
+    sut.add('text', { type: ['text/csv', '+xml'] }, false);
+
+    // When / Then
+    expect(await sut.read(post('text/csv', 'a'))).toBe('a');
+    expect(await sut.read(post('image/svg+xml', 'b'))).toBe('b');
+    expect(sut.read(post('text/plain', 'c'))).toBeNull();
+  });
+
+  it.each([
+    ['text/plain; charset=iso-8859-1', {}],
+    ['text/plain', { defaultCharset: 'ISO-8859-1' }],
+  ])('keeps the bytes 0x80 to 0x9f of latin1 as they are (%s, %j)', async (type, options) => {
+    // Given: windows-1252 would read 0x80 as the euro sign
+    sut.add('text', options, false);
+
+    // When / Then
+    expect(await sut.read(post(type, new Uint8Array([0x80, 0xe9])))).toBe('\u0080\u00e9');
   });
 
   it('answers 415 for a charset nobody knows', async () => {
     // Given
-    sut.add('text', {});
+    sut.add('text', {}, false);
 
     // When / Then
     await expect(sut.read(post('text/plain; charset=x-unknown', 'a'))).rejects.toHaveProperty(
@@ -123,42 +159,50 @@ describe('BodyParsers', () => {
     );
   });
 
-  it('decodes a body without a charset with defaultCharset', async () => {
+  it('keeps the bytes for rawBody, also when they do not parse', async () => {
     // Given
-    sut.add('text', { defaultCharset: 'ISO-8859-1' });
+    sut.add('json', {}, true);
 
-    // When / Then
-    expect(await sut.read(post('text/plain', new Uint8Array([0xe9])))).toBe('\u00e9');
+    const broken = post('application/json', '{"a":');
+
+    // When
+    await expect(sut.read(broken)).rejects.toHaveProperty('statusCode', HttpStatus.BAD_REQUEST);
+
+    // Then
+    expect(broken.rawBody).toEqual(Buffer.from('{"a":'));
   });
 
   it('refuses an unknown defaultCharset at startup', () => {
     expect(() => {
-      sut.add('text', { defaultCharset: 'x-unknown' });
+      sut.add('text', { defaultCharset: 'x-unknown' }, false);
     }).toThrow(InvalidAdapterOptionError);
   });
 
-  it('takes a list of types', async () => {
+  it('keeps no bytes unless asked', async () => {
     // Given
-    sut.add('json', { type: ['text/csv', '+xml'] });
+    sut.add('json', {}, false);
 
-    // When / Then
-    expect(await sut.read(post('text/csv', '[1]'))).toEqual([1]);
-    expect(await sut.read(post('image/svg+xml', '[2]'))).toEqual([2]);
-    expect(sut.read(post('text/plain', '[3]'))).toBeNull();
+    const request = post('application/json', '{}');
+
+    // When
+    await sut.read(request);
+
+    // Then
+    expect(request.rawBody).toBeUndefined();
   });
 
   it.each(['inflate', 'verify', 'onProtoPoisoning', 'onConstructorPoisoning'])(
     'refuses the option "%s" rather than ignore it',
     (name) => {
       expect(() => {
-        sut.add('json', { [name]: true });
+        sut.add('json', { [name]: true }, false);
       }).toThrow(UnsupportedFeatureError);
     },
   );
 
   it('refuses a parser it does not have', () => {
     expect(() => {
-      sut.add('raw', {});
+      sut.add('urlencoded', {}, false);
     }).toThrow(UnsupportedFeatureError);
   });
 });

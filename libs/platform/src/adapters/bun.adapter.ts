@@ -226,9 +226,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     rawBody: boolean,
     options: BunBodyParserOptionsMap[Type] = {},
   ): this {
-    if (rawBody) throw new UnsupportedFeatureError('rawBody');
-
-    this.bodyParsers.add(type, options);
+    this.bodyParsers.add(type, options, rawBody);
 
     return this;
   }

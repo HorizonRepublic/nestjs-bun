@@ -16,7 +16,7 @@ const jsonHeaders = {
 
 const parsers = new BodyParsers();
 
-parsers.add('json', {});
+parsers.add('json', {}, false);
 
 // One wrapper for all, so that a row counts only the parser
 const wrapper = TestingRequest.create();

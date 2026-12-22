@@ -49,6 +49,11 @@ export abstract class BodyReader {
     return request.bytes();
   }
 
+  /** The same bytes as a Buffer; not free, so only where one is needed. */
+  public static viewAsBuffer(bytes: Uint8Array): Buffer {
+    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  }
+
   private static async readStream(request: Request, limit: number): Promise<Uint8Array> {
     // One buffer, as the client may cut the body into chunks of a byte
     const sink = new Bun.ArrayBufferSink();
