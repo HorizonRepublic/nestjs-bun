@@ -47,8 +47,8 @@ const samples = [...PathCorpus.buildPatterns(), ...slashPatterns].flatMap((patte
       {
         pattern,
         route: createRoute(pattern),
-        matcher: new PathMatcher(pattern, false),
-        mount: new PathMatcher(pattern, true),
+        matcher: new PathMatcher([pattern], false),
+        mount: new PathMatcher([pattern], true),
       },
     ];
   } catch (error) {
@@ -109,7 +109,7 @@ describe('PathMatcher', () => {
   }, 60_000);
 
   it('tells static paths apart, so most middleware is never tried', () => {
-    const sut = new PathMatcher('/users/:id', true);
+    const sut = new PathMatcher(['/users/:id'], true);
 
     expect(sut.mayMeet(createRoute('/users/:name/posts'))).toBe(true);
     expect(sut.mayMeet(createRoute('/cats/:id'))).toBe(false);
@@ -120,7 +120,7 @@ describe('PathMatcher', () => {
     'covers the sub-paths of %s that path-to-regexp covers',
     (pattern) => {
       const expected = match(pattern, { end: false, sensitive: true });
-      const sut = new PathMatcher(pattern, true);
+      const sut = new PathMatcher([pattern], true);
       const plain = PathCorpus.buildRequestPaths();
 
       expect(plain.filter((path) => sut.match(path) !== null)).toEqual(
@@ -130,20 +130,45 @@ describe('PathMatcher', () => {
   );
 
   it('gives the parameters of its own path, without the rest of a sub-path', () => {
-    const sut = new PathMatcher('/users/:id', true);
+    const sut = new PathMatcher(['/users/:id'], true);
 
-    expect({ ...sut.match('/users/7/posts/8') }).toEqual({ id: '7' });
+    expect({ ...sut.match('/users/7/posts/8')?.params }).toEqual({ id: '7' });
   });
 
   it('matches a parameter longer than any route accepts', () => {
-    const sut = new PathMatcher('/users/:id', false);
+    const sut = new PathMatcher(['/users/:id'], false);
     const id = 'x'.repeat(5000);
 
-    expect({ ...sut.match(`/users/${id}`) }).toEqual({ id });
+    expect({ ...sut.match(`/users/${id}`)?.params }).toEqual({ id });
+  });
+
+  it.each(['/a%2Fb', '/caf%C3%A9'])('refuses %s, as no request would match it', (path) => {
+    expect(() => new PathMatcher([path], true)).toThrow(UnsupportedFeatureError);
+  });
+
+  it.each(['/', '%2F'])('takes %p for the quoted name of a parameter', (name) => {
+    const sut = new PathMatcher([`/files/:"${name}"`], true);
+
+    expect({ ...sut.match('/files/7/a') }).toEqual({ params: { [name]: '7' }, mountEnd: 8 });
+    expect({ ...sut.match('/files/7') }).toEqual({ params: { [name]: '7' }, mountEnd: 8 });
+  });
+
+  it('gives an optional parameter the first segment that fits, as path-to-regexp does', () => {
+    const sut = new PathMatcher(['{/:tenant}/users'], true);
+
+    expect({ ...sut.match('/users/users/7')?.params }).toEqual({ tenant: 'users' });
+  });
+
+  it.each([false, true])('leaves "/files" out of "/files/{*path}", sub-paths: %p', (isMount) => {
+    const sut = new PathMatcher(['/files/{*path}'], isMount);
+
+    expect(sut.match('/files')).toBeNull();
+    expect(sut.match('/files/')).not.toBeNull();
+    expect(sut.match('/files/a')).not.toBeNull();
   });
 
   it('refuses a path with more optional groups than routes may have', () => {
-    expect(() => new PathMatcher('{/a}{/b}{/c}{/d}{/e}{/f}{/g}', false)).toThrow(
+    expect(() => new PathMatcher(['{/a}{/b}{/c}{/d}{/e}{/f}{/g}'], false)).toThrow(
       UnsupportedFeatureError,
     );
   });

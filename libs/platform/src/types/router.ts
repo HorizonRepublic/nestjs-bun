@@ -55,6 +55,25 @@ export interface FirstHandler {
 /** The first route of one path by request method. */
 export type MethodSlots = Map<string, RouteEntry>;
 
+/** One way to read the path of a middleware, as its optional groups give several. */
+export interface PathWay {
+  readonly table: RouteTable;
+
+  /** Ends with "/", which a request must then have too. */
+  readonly needsSlash: boolean;
+
+  /** The parameter that holds what follows the mount path. */
+  readonly subPathName: string;
+}
+
+/** What a middleware path took of a request path. */
+export interface PathMatch {
+  readonly params: RouteParams;
+
+  /** Where the mount path ends, 0 for a path without its sub-paths. */
+  readonly mountEnd: number;
+}
+
 /**
  * What a param left empty means ("/p-" for "/p-:id").
  *

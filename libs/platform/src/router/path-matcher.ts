@@ -2,8 +2,7 @@ import type { TokenData } from 'path-to-regexp';
 import { noop } from 'rxjs';
 
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
-import type { RouteParams } from '../types/route.ts';
-import type { Route } from '../types/router.ts';
+import type { PathMatch, PathWay, Route } from '../types/router.ts';
 import { EmptyParams } from '../types/router.ts';
 import { RoutePath } from './route-path.ts';
 import { RoutePattern } from './route-pattern.ts';
@@ -19,42 +18,98 @@ export class PathMatcher {
   // Nest checks the method itself, so the table needs only one
   private static readonly method = 'ANY';
 
-  // No route parameter can have this name, as it holds a "/"
-  private static readonly subPathName = '/';
-
   private static readonly finalSlashes = /\/+$/;
 
+  // Requests are compared decoded, so such a path would silently protect nothing
+  private static readonly escape = /%[\da-f]{2}/i;
+
   // No limit: a long parameter must not switch a middleware off
-  private readonly table = new RouteTable(Infinity, EmptyParams.Refuse);
+  private static readonly maxParamLength = Infinity;
+
+  // One per way to read a path, fullest first: the first that matches is the mount path
+  private readonly ways: readonly PathWay[];
   private readonly patterns: readonly RoutePattern[];
 
-  public constructor(givenPath: string, coversSubPaths: boolean) {
+  public constructor(
+    paths: readonly string[],
+    private readonly coversSubPaths: boolean,
+  ) {
+    const ways = paths.flatMap((path) => PathMatcher.expand(path, coversSubPaths));
+
+    this.ways = ways.map((variants) => PathMatcher.buildWay(variants));
+    this.patterns = ways.flatMap((variants) => PathMatcher.compile(variants));
+  }
+
+  /** What the first matching path took of a request path, or null when none matches. */
+  public match(path: string): PathMatch | null {
+    for (const { table, needsSlash, subPathName } of this.ways) {
+      const match = table.lookup(PathMatcher.method, path);
+
+      if (match === null || match === RouteTable.paramTooLong) continue;
+
+      const { params } = match;
+      const subPath = params[subPathName];
+
+      if (needsSlash && subPath === undefined && !path.endsWith('/')) continue;
+
+      delete params[subPathName];
+
+      return { params, mountEnd: this.coversSubPaths ? PathMatcher.findEnd(path, subPath) : 0 };
+    }
+
+    return null;
+  }
+
+  // Counted in segments, as the parameters are decoded and the request path is not
+  private static findEnd(path: string, subPath: string | string[] | undefined): number {
+    let end = path.length;
+
+    for (let left = subPath?.length ?? 0; left > 0; left--) end = path.lastIndexOf('/', end - 1);
+
+    return path.endsWith('/', end) ? end - 1 : end;
+  }
+
+  private static expand(givenPath: string, coversSubPaths: boolean): TokenData[][] {
     // The route of "/admin/" also answers "/admin", so its middleware must run there
     const path = givenPath.replace(PathMatcher.finalSlashes, '');
 
-    if (!RoutePath.canExpand(path)) {
+    const variants = RoutePath.canExpand(path) ? RoutePath.expand(path) : [];
+
+    if (variants.length === 0 || variants.some((variant) => PathMatcher.hasEscape(variant))) {
       throw new UnsupportedFeatureError(`Middleware path "${path}"`);
     }
 
-    const exact = RoutePath.expand(path);
+    // In a list "/" is only itself, as on NodeAdapter
+    const isMount = coversSubPaths && givenPath !== '/';
 
-    const variants = coversSubPaths
-      ? [...exact, ...RoutePath.appendWildcard(exact, PathMatcher.subPathName)]
-      : exact;
-
-    this.table.add([PathMatcher.method], variants, noop);
-    this.patterns = PathMatcher.compile(variants);
+    return variants.map((variant) =>
+      isMount
+        ? [variant].concat(RoutePath.appendWildcard([variant], PathMatcher.nameSubPath(variant)))
+        : [variant],
+    );
   }
 
-  /** The parameters of a request path, or null when it does not match. */
-  public match(path: string): RouteParams | null {
-    const match = this.table.lookup(PathMatcher.method, path);
+  private static hasEscape({ tokens }: TokenData): boolean {
+    return tokens.some((token) => token.type === 'text' && PathMatcher.escape.test(token.value));
+  }
 
-    if (match === null || match === RouteTable.paramTooLong) return null;
+  // Longer than the whole path, so none of its parameters has this name
+  private static nameSubPath({ originalPath = '' }: TokenData): string {
+    return '/'.repeat(originalPath.length + 1);
+  }
 
-    delete match.params[PathMatcher.subPathName];
+  private static buildWay(variants: readonly TokenData[]): PathWay {
+    const table = new RouteTable(PathMatcher.maxParamLength, EmptyParams.Refuse);
 
-    return match.params;
+    table.add([PathMatcher.method], variants, noop);
+
+    return {
+      table,
+
+      // "/files/" of "/files/{*path}" is not "/files"
+      needsSlash: variants.some((variant) => RoutePath.endsWithSlash(variant)),
+      subPathName: variants[0] === undefined ? '' : PathMatcher.nameSubPath(variants[0]),
+    };
   }
 
   /** False only when no request path can match both; any doubt gives true. */

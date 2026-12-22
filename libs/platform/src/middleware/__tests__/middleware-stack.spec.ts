@@ -24,8 +24,8 @@ describe('MiddlewareStack', () => {
 
   it('keeps for a route only what may match its paths, and everything without a route', () => {
     // Given
-    sut.add([pass], new PathMatcher('/users', true));
-    sut.add([pass], new PathMatcher('/cats', true));
+    sut.add([pass], new PathMatcher(['/users'], true));
+    sut.add([pass], new PathMatcher(['/cats'], true));
     sut.add([pass]);
 
     // When / Then

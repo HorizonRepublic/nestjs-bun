@@ -414,9 +414,9 @@ describe('BunAdapter', () => {
 
   it.each([
     [
-      'app.use() with a path',
+      'app.use() with a RegExp',
       (adapter: BunAdapter): void => {
-        adapter.use('/admin', noop);
+        adapter.use(/^\/admin/, noop);
       },
     ],
     [
