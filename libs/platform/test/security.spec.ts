@@ -1,0 +1,165 @@
+import { Controller, Get, HttpStatus, Module, Post } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+
+import request from 'supertest';
+
+import { BunAdapter } from '../src/adapters/bun.adapter.ts';
+import type { BunHttpRequest, NestBunApplication } from '../src/index.ts';
+import { Loopback } from '../src/testing/loopback.ts';
+import { RawHttp } from '../src/testing/raw-http.ts';
+import type { NextFunction } from '../src/types/route.ts';
+
+const handled = jest.fn();
+
+@Controller()
+class OrdersController {
+  @Get('orders')
+  public list(): string[] {
+    return [];
+  }
+
+  @Post('orders')
+  public create(): string {
+    handled();
+
+    return 'created';
+  }
+
+  @Post('webhooks/:name')
+  public receive(): string {
+    return 'received';
+  }
+}
+
+@Module({ controllers: [OrdersController] })
+class OrdersModule {}
+
+describe('Security features of Nest on BunAdapter', () => {
+  let app: NestBunApplication;
+
+  beforeEach(async () => {
+    handled.mockReset();
+
+    app = await NestFactory.create<NestBunApplication>(OrdersModule, new BunAdapter(), {
+      logger: false,
+    });
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  describe('useSecurityHeaders()', () => {
+    it.each([
+      ['a route', '/orders', HttpStatus.OK],
+      ['no route', '/none', HttpStatus.NOT_FOUND],
+      ['a malformed path', '/%zz', HttpStatus.BAD_REQUEST],
+      ['a path with an empty segment', '//orders', HttpStatus.NOT_FOUND],
+    ])('sets the headers on the answer for %s', async (_what, path, status) => {
+      // Given
+      app.useSecurityHeaders();
+      await app.init();
+
+      // When
+      const sut = await request(app.getHttpServer()).get(path);
+
+      // Then
+      expect(sut.status).toBe(status);
+      expect(sut.headers).toHaveProperty('x-content-type-options', 'nosniff');
+      expect(sut.headers).toHaveProperty('content-security-policy');
+    });
+  });
+
+  describe('enableCsrfProtection()', () => {
+    it('answers a cross-site POST with 403 before anything else runs', async () => {
+      // Given
+      const onRequest = jest.fn();
+
+      app.use((_incoming: unknown, _response: unknown, next: NextFunction) => {
+        onRequest();
+        next();
+      });
+
+      app.useSecurityHeaders();
+      app.enableCsrfProtection();
+      await app.init();
+
+      // When
+      const sut = await request(app.getHttpServer())
+        .post('/orders')
+        .set('sec-fetch-site', 'cross-site')
+        .set('content-type', 'application/json')
+        .send('{broken');
+
+      // Then
+      expect(sut.status).toBe(HttpStatus.FORBIDDEN);
+      expect(sut.headers).toHaveProperty('x-content-type-options', 'nosniff');
+      expect(onRequest).not.toHaveBeenCalled();
+      expect(handled).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a GET request', 'get', '/orders', 'cross-site', HttpStatus.OK],
+      ['its own site', 'post', '/orders', 'same-origin', HttpStatus.CREATED],
+      ['an excluded route', 'post', '/webhooks/pay', 'cross-site', HttpStatus.CREATED],
+    ] as const)('lets %s pass', async (_what, method, path, site, status) => {
+      // Given
+      app.enableCsrfProtection({ exclude: ['webhooks/:name'] });
+      await app.init();
+
+      // When
+      const sut = await request(app.getHttpServer())[method](path).set('sec-fetch-site', site);
+
+      // Then
+      expect(sut.status).toBe(status);
+    });
+
+    it.each([
+      ['an escaped one', '/webhooks/%2e%2e/orders'],
+      ['one Bun shortens to an excluded path', '/webhooks/pay%3f/../orders'],
+    ])('lets no cross-site request in through %s', async (_what, path) => {
+      // Given
+      const onRequest = jest.fn();
+
+      app.enableCsrfProtection({ exclude: ['webhooks/:name'] });
+
+      app.use((_incoming: unknown, _response: unknown, next: NextFunction) => {
+        onRequest();
+        next();
+      });
+
+      await app.listen(0, Loopback.host);
+
+      // When: fetch() would resolve the dots itself
+      const sut = await RawHttp.send(
+        Number(new URL(await app.getUrl()).port),
+        `POST ${path} HTTP/1.1\r\nHost: x\r\nOrigin: https://evil.test`,
+      );
+
+      // Then
+      expect(RawHttp.readStatus(sut)).toBeOneOf([HttpStatus.FORBIDDEN, HttpStatus.NOT_FOUND]);
+      expect(onRequest).not.toHaveBeenCalled();
+      expect(handled).not.toHaveBeenCalled();
+    });
+
+    it('checks a request again when middleware changes its method', async () => {
+      // Given: as method-override does
+      app.use((incoming: BunHttpRequest, _response: unknown, next: NextFunction) => {
+        incoming.method = 'POST';
+        next();
+      });
+
+      app.enableCsrfProtection();
+      await app.init();
+
+      // When
+      const { status } = await request(app.getHttpServer())
+        .get('/orders')
+        .set('sec-fetch-site', 'cross-site');
+
+      // Then
+      expect(status).toBe(HttpStatus.FORBIDDEN);
+      expect(handled).not.toHaveBeenCalled();
+    });
+  });
+});
