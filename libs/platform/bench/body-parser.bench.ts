@@ -20,9 +20,14 @@ parsers.add('json', {});
 
 // One wrapper for all, so that a row counts only the parser
 const wrapper = TestingRequest.create();
+const fields: { webRequest: Request; method: string } = wrapper;
 
-const parse = (webRequest: Request): Promise<unknown> | null =>
-  parsers.read(Object.assign(wrapper, { webRequest, method: webRequest.method }));
+const parse = (webRequest: Request): Promise<unknown> | null => {
+  fields.webRequest = webRequest;
+  fields.method = webRequest.method;
+
+  return parsers.read(wrapper);
+};
 
 const buildPost = (): Request =>
   new Request(url, { method: 'POST', headers: jsonHeaders, body: text });

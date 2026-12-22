@@ -1,6 +1,7 @@
 import { HttpStatus } from '@nestjs/common';
 
 import type { BunHttpRequest } from '../../adapters/bun-http-request.ts';
+import { InvalidAdapterOptionError } from '../../errors/invalid-adapter-option.error.ts';
 import { UnsupportedFeatureError } from '../../errors/unsupported-feature.error.ts';
 import { TestingRequest } from '../../testing/testing-request.ts';
 import { BodyParsers } from '../body-parsers.ts';
@@ -128,6 +129,12 @@ describe('BodyParsers', () => {
 
     // When / Then
     expect(await sut.read(post('text/plain', new Uint8Array([0xe9])))).toBe('\u00e9');
+  });
+
+  it('refuses an unknown defaultCharset at startup', () => {
+    expect(() => {
+      sut.add('text', { defaultCharset: 'x-unknown' });
+    }).toThrow(InvalidAdapterOptionError);
   });
 
   it('takes a list of types', async () => {
