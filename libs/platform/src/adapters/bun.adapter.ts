@@ -12,8 +12,8 @@ import type { SecurityRequestHook, VersionValue } from '@nestjs/common/internal'
 import { AbstractHttpAdapter } from '@nestjs/core';
 import { LegacyRouteConverter } from '@nestjs/core/internal';
 
+import { BodyParsers } from '../body-parser/body-parsers.ts';
 import { BodyReader } from '../body-parser/body-reader.ts';
-import { JsonBodyParser } from '../body-parser/json-body-parser.ts';
 import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.error.ts';
 import { MalformedPathError } from '../errors/malformed-path.error.ts';
 import { RequestBodyError } from '../errors/request-body.error.ts';
@@ -21,6 +21,7 @@ import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts'
 import { RouteLadder } from '../router/route-ladder.ts';
 import { RoutePath } from '../router/route-path.ts';
 import { RouteTable } from '../router/route-table.ts';
+import type { BunBodyParserOptionsMap, BunBodyParserType } from '../types/body-parser.ts';
 import type { ListenCallback } from '../types/http-server.ts';
 import type { BunAdapterOptions, QueryParser } from '../types/options.ts';
 import type { HeaderValue } from '../types/response.ts';
@@ -79,11 +80,11 @@ export class BunAdapter extends AbstractHttpAdapter<
   private readonly logger = new Logger(BunAdapter.name);
   private readonly parseQuery: QueryParser;
   private readonly table: RouteTable;
+  private readonly bodyParsers = new BodyParsers();
   private readonly maxPathSegments: number;
   private readonly shutdownTimeout: number;
   private notFoundHandler: RouteHandler | null = null;
   private errorHandler: ErrorHandler | null = null;
-  private parsesJsonBodies = false;
 
   public constructor(options: BunAdapterOptions = {}) {
     super();
@@ -104,6 +105,7 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     this.httpServer = new BunHttpServer({
       shutdownTimeout: options.forceCloseConnections === true ? 0 : this.shutdownTimeout,
+      readMaxBodySize: (): number => this.bodyParsers.highestLimit,
       buildRoutes: (): NativeRoutes => this.buildRoutes(),
       fetch: (request, server): Promise<Response> =>
         this.handleTable(request, server, null, BunAdapter.noParams),
@@ -214,10 +216,21 @@ export class BunAdapter extends AbstractHttpAdapter<
     this.notFoundHandler = handler;
   }
 
-  public override registerParserMiddleware(_prefix?: string, rawBody?: boolean): void {
-    if (rawBody === true) throw new UnsupportedFeatureError('rawBody');
+  public override registerParserMiddleware(_prefix?: string, rawBody = false): void {
+    if (!this.bodyParsers.has('json')) this.useBodyParser('json', rawBody);
+  }
 
-    this.parsesJsonBodies = true;
+  /** What `app.useBodyParser(type, options)` calls. */
+  public useBodyParser<Type extends BunBodyParserType>(
+    type: Type,
+    rawBody: boolean,
+    options: BunBodyParserOptionsMap[Type] = {},
+  ): this {
+    if (rawBody) throw new UnsupportedFeatureError('rawBody');
+
+    this.bodyParsers.add(type, options);
+
+    return this;
   }
 
   public override mapException(error: unknown): unknown {
@@ -550,7 +563,7 @@ export class BunAdapter extends AbstractHttpAdapter<
         BodyReader.isExpected(request.webRequest) ? BunHttpServer.bodyTimeout : 0,
       );
 
-      const body = this.parsesJsonBodies ? JsonBodyParser.read(request.webRequest) : null;
+      const body = this.bodyParsers.read(request);
 
       // Only a request with a body pays for an await
       if (body !== null) request.body = await body;

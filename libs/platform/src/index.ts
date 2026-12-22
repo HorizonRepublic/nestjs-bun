@@ -7,3 +7,11 @@ export type { BunHttpResponse } from './adapters/bun-http-response.ts';
 export type { BunHttpServer } from './adapters/bun-http-server.ts';
 
 export type { BunAdapterOptions, QueryParser } from './types/options.ts';
+
+export type {
+  BunBodyParserOptions,
+  BunBodyParserOptionsMap,
+  BunBodyParserType,
+  BunJsonParserOptions,
+  BunTextParserOptions,
+} from './types/body-parser.ts';

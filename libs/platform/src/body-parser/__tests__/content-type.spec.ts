@@ -21,7 +21,7 @@ describe('ContentType', () => {
     ['text/plain; x="; charset=utf-16"; charset=utf-8', 'utf-8'],
     [String.raw`text/plain; x="\"; charset=utf-16"; charset=utf-8`, 'utf-8'],
     ['text/plain; x="; charset=utf-16', undefined],
-    ['text/plain; charset=', ''],
+    ['text/plain; charset=', undefined],
     ['text/plain; charset=utf-8, text/plain; charset=utf-16', 'utf-8'],
     ['text/plain, text/plain; charset=utf-16', undefined],
     ['text/plain; x="a,b"; charset=utf-8, text/html', 'utf-8'],

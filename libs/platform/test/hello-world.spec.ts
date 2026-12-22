@@ -15,7 +15,7 @@ import {
 
 import request from 'supertest';
 
-import { JsonBodyParser } from '../src/body-parser/json-body-parser.ts';
+import { BodyParser } from '../src/body-parser/body-parser.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 import { TestingApp } from '../src/testing/testing-app.ts';
 
@@ -179,7 +179,7 @@ describe('Hello world on BunAdapter', () => {
     // When
     const response = await request(app.getHttpServer())
       .post('/echo')
-      .send({ text: 'x'.repeat(JsonBodyParser.limit) });
+      .send({ text: 'x'.repeat(BodyParser.defaultLimit) });
 
     // Then
     expect(response.status).toBe(HttpStatus.PAYLOAD_TOO_LARGE);

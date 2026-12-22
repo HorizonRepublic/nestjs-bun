@@ -1,0 +1,135 @@
+import { HttpStatus } from '@nestjs/common';
+
+import type { BunHttpRequest } from '../adapters/bun-http-request.ts';
+import { HttpHeader } from '../adapters/utils/http-header.ts';
+import { RequestBodyError } from '../errors/request-body.error.ts';
+import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
+import type {
+  BodyMatch,
+  BunBodyParserOptionsMap,
+  BunBodyParserType,
+} from '../types/body-parser.ts';
+import type { BodyParser } from './body-parser.ts';
+import { BodyReader } from './body-reader.ts';
+import { ContentType } from './content-type.ts';
+import { JsonBodyParser } from './json-body-parser.ts';
+import { TextBodyParser } from './text-body-parser.ts';
+
+/**
+ * The body parsers of an application; the first that takes a request reads it.
+ *
+ * Why: the choice is made once per Content-Type, as clients repeat the same one.
+ */
+export class BodyParsers {
+  private static readonly identityEncoding = 'identity';
+
+  private readonly parsers: BodyParser[] = [];
+  private readonly types = new Set<string>();
+  private hasMatchers = false;
+
+  // The last header and its parser; a function as "type" turns this off
+  private lastContentType: string | null = null;
+  private lastMatch: BodyMatch | null = null;
+
+  /** The largest body any parser takes. */
+  public get highestLimit(): number {
+    return Math.max(0, ...this.parsers.map(({ limit }) => limit));
+  }
+
+  public has(type: BunBodyParserType): boolean {
+    return this.types.has(type);
+  }
+
+  public add(type: string, options: BunBodyParserOptionsMap[BunBodyParserType]): void {
+    const parser = BodyParsers.create(type, options);
+
+    this.parsers.push(parser);
+    this.types.add(type);
+    this.hasMatchers ||= parser.matcher !== null;
+    this.lastContentType = null;
+  }
+
+  /**
+   * The parsed body, or null when no parser takes the request.
+   * Throws a RequestBodyError, at once or through the promise, for a refused body.
+   */
+  public read(request: BunHttpRequest): Promise<unknown> | null {
+    if (this.parsers.length === 0 || BodyReader.isForbidden(request.method)) return null;
+
+    // Each header is read once: this runs on every request with a body
+    const { headers } = request.webRequest;
+    const contentType = headers.get(HttpHeader.contentType) ?? '';
+
+    if (contentType === '' && !this.hasMatchers) return null;
+
+    const length = headers.get(HttpHeader.contentLength);
+
+    if (length === null && !headers.has(HttpHeader.transferEncoding)) return null;
+
+    const match = this.find(contentType, request);
+
+    if (match === null) return null;
+
+    BodyParsers.assertNotCompressed(headers.get(HttpHeader.contentEncoding));
+
+    return BodyParsers.parse(
+      BodyReader.read(request.webRequest, length, match.parser.limit),
+      match,
+    );
+  }
+
+  private static create(
+    type: string,
+    options: BunBodyParserOptionsMap[BunBodyParserType],
+  ): BodyParser {
+    if (type === 'json') return new JsonBodyParser(options);
+    if (type === 'text') return new TextBodyParser(options);
+
+    throw new UnsupportedFeatureError(`useBodyParser('${type}')`);
+  }
+
+  private find(contentType: string, request: BunHttpRequest): BodyMatch | null {
+    if (contentType === this.lastContentType) return this.lastMatch;
+
+    const mediaType = ContentType.readMediaType(contentType);
+
+    const parser = this.parsers.find((candidate) =>
+      candidate.matcher === null ? candidate.takes(mediaType) : candidate.matcher(request),
+    );
+
+    const match =
+      parser === undefined ? null : { parser, charset: parser.readCharset(contentType) };
+
+    if (!this.hasMatchers) {
+      this.lastContentType = contentType;
+      this.lastMatch = match;
+    }
+
+    return match;
+  }
+
+  private static assertNotCompressed(header: string | null): void {
+    const encoding = (header ?? '').toLowerCase();
+
+    if (encoding !== '' && encoding !== BodyParsers.identityEncoding) {
+      throw new RequestBodyError(HttpStatus.UNSUPPORTED_MEDIA_TYPE, 'content encoding unsupported');
+    }
+  }
+
+  private static async parse(
+    body: Promise<Uint8Array>,
+    { parser, charset }: BodyMatch,
+  ): Promise<unknown> {
+    let bytes: Uint8Array;
+
+    try {
+      bytes = await body;
+    } catch (error) {
+      if (error instanceof RequestBodyError) throw error;
+
+      throw new RequestBodyError(HttpStatus.BAD_REQUEST, 'request aborted', { cause: error });
+    }
+
+    return parser.parse(bytes, charset);
+  }
+}

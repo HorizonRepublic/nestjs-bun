@@ -210,6 +210,33 @@ describe('BunAdapter', () => {
     }).toThrow(new UnsupportedFeatureError('rawBody'));
   });
 
+  it('lets Bun take bodies as large as the largest limit, but never less than by default', async () => {
+    // Given
+    const serve = jest.spyOn(Bun, 'serve');
+
+    try {
+      // When
+      for (const limit of ['1kb', '200mb']) {
+        const adapter = new BunAdapter();
+
+        adapter.useBodyParser('json', false, { limit });
+        adapter.initHttpServer({});
+        // oxlint-disable-next-line no-await-in-loop -- one server after the other
+        await Loopback.listen(adapter.getHttpServer());
+        // oxlint-disable-next-line no-await-in-loop -- one server after the other
+        await adapter.close();
+      }
+
+      // Then
+      expect(serve.mock.calls.map(([options]) => options.maxRequestBodySize)).toEqual([
+        128 * 2 ** 20,
+        200 * 2 ** 20,
+      ]);
+    } finally {
+      serve.mockRestore();
+    }
+  });
+
   it('answers 500 when the handler that next() continues with fails', async () => {
     // Given
     sut.initHttpServer({});

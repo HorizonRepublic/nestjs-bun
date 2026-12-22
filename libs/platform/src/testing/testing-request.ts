@@ -17,8 +17,12 @@ export abstract class TestingRequest {
     headers: Record<string, string> = {},
     server: Partial<RequestServer> = {},
   ): BunHttpRequest {
+    return TestingRequest.wrap(new Request(url, { headers }), server);
+  }
+
+  public static wrap(request: Request, server: Partial<RequestServer> = {}): BunHttpRequest {
     return new BunHttpRequest(
-      new Request(url, { headers }),
+      request,
       { id: '1' },
       { ...TestingRequest.server, ...server },
       (query) => QueryString.parseRequestQuery(query),

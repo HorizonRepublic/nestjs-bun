@@ -32,6 +32,9 @@ export class BunHttpServer extends EventEmitter {
   /** Milliseconds: well under the 30 s that Kubernetes gives a container to stop. */
   public static readonly defaultShutdownTimeout = 10_000;
 
+  // Bun's own default; it also bounds a body the handler reads by itself
+  private static readonly defaultMaxBodySize = 128 * 2 ** 20;
+
   // How often close() looks whether the last answers are out
   private static readonly drainCheckMs = 10;
 
@@ -111,6 +114,7 @@ export class BunHttpServer extends EventEmitter {
       ...(hostname === undefined ? {} : { hostname }),
       development: false,
       idleTimeout: BunHttpServer.idleTimeout,
+      maxRequestBodySize: Math.max(BunHttpServer.defaultMaxBodySize, handlers.readMaxBodySize()),
       routes: handlers.buildRoutes(),
       fetch: (request, server) => handlers.fetch(request, server),
 

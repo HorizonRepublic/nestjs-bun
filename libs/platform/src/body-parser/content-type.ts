@@ -18,7 +18,7 @@ export abstract class ContentType {
     return (end === -1 ? first : first.slice(0, end)).trim().toLowerCase();
   }
 
-  /** The first charset parameter, in lower case. */
+  /** The first charset parameter, in lower case; an empty one counts as none. */
   public static readCharset(value: string): string | undefined {
     const header = ContentType.takeFirst(value);
     let start = header.indexOf(ContentType.separator);
@@ -44,7 +44,7 @@ export abstract class ContentType {
           ? parameter.slice(1, quoteEnd).replace(ContentType.escapedCharacter, '$1')
           : parameter.slice(0, end === -1 ? undefined : end).trim();
 
-        return text.toLowerCase();
+        return text === '' ? undefined : text.toLowerCase();
       }
 
       start = end === -1 ? -1 : header.length - parameter.length + end;

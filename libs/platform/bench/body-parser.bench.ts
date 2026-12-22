@@ -1,6 +1,7 @@
 import { MicroBench } from '@repo/micro-bench';
 
-import { JsonBodyParser } from '../src/body-parser/json-body-parser.ts';
+import { BodyParsers } from '../src/body-parser/body-parsers.ts';
+import { TestingRequest } from '../src/testing/testing-request.ts';
 
 // A new request per iteration, because Bun builds its Headers object on the first read
 const url = 'http://localhost:3000/users/42';
@@ -13,6 +14,16 @@ const jsonHeaders = {
   'content-length': String(text.length),
 };
 
+const parsers = new BodyParsers();
+
+parsers.add('json', {});
+
+// One wrapper for all, so that a row counts only the parser
+const wrapper = TestingRequest.create();
+
+const parse = (webRequest: Request): Promise<unknown> | null =>
+  parsers.read(Object.assign(wrapper, { webRequest, method: webRequest.method }));
+
 const buildPost = (): Request =>
   new Request(url, { method: 'POST', headers: jsonHeaders, body: text });
 
@@ -21,7 +32,7 @@ MicroBench.add('new Request (GET)', () => {
 });
 
 MicroBench.add('new Request (GET) + JsonBodyParser', () => {
-  MicroBench.keep(JsonBodyParser.read(new Request(url, { headers })));
+  MicroBench.keep(parse(new Request(url, { headers })));
 });
 
 MicroBench.add('new Request (POST)', () => {
@@ -30,6 +41,6 @@ MicroBench.add('new Request (POST)', () => {
 
 MicroBench.add('new Request (POST) + request.json()', () => buildPost().json());
 
-MicroBench.add('new Request (POST) + JsonBodyParser', () => JsonBodyParser.read(buildPost()));
+MicroBench.add('new Request (POST) + JsonBodyParser', () => parse(buildPost()));
 
 await MicroBench.emit();
