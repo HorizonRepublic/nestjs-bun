@@ -5,8 +5,10 @@ import { Controller, HttpException, HttpStatus, Sse } from '@nestjs/common';
 
 import { concat, interval, map, mergeMap, NEVER, Observable, of, throwError, timer } from 'rxjs';
 
+import type { BunHttpRequest, BunHttpResponse } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 import { TestingApp } from '../src/testing/testing-app.ts';
+import type { NextFunction } from '../src/types/route.ts';
 
 let stopped = Promise.withResolvers<string>();
 
@@ -137,35 +139,65 @@ describe('@Sse() on BunAdapter', () => {
     expect(text).not.toContain('secret');
   });
 
-  it('drops a client that does not read its events', async () => {
+  it('counts a stream its client has left as cut, not as finished', async () => {
     // Given
-    const client = connect(port, Loopback.host);
+    const seen: string[] = [];
+    const isClosed = Promise.withResolvers<void>();
 
-    client.on('error', () => undefined).pause();
+    app.use((incoming: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
+      incoming.on('aborted', () => seen.push('aborted'));
+
+      response
+        .on('finish', () => seen.push('finish'))
+        .on('close', () => {
+          seen.push(`close ${response.writableFinished}`);
+          isClosed.resolve();
+        });
+
+      next();
+    });
+
+    const client = new AbortController();
+
+    await fetch(buildUrl('/quiet'), { signal: client.signal });
 
     // When
-    client.write('GET /flood HTTP/1.1\r\nHost: x\r\n\r\n');
+    client.abort();
+    await isClosed.promise;
+    await Bun.sleep(5);
 
     // Then
-    expect(await stopped.promise).toBe('flood');
-    client.destroy();
+    expect(seen.toSorted()).toEqual(['aborted', 'close false']);
   });
 
-  // In real time, as only Bun knows when it cuts a connection
-  it('keeps a quiet stream open for longer than an idle connection', async () => {
+  // In real time, as only Bun knows when it cuts a connection: it looks every four seconds
+  it('drops a client that does not read, and keeps one that only waits', async () => {
     // Given
-    const isClosed = jest.fn();
-    const client = connect(port, Loopback.host);
+    app.getHttpServer().keepAliveTimeout = 1000;
 
-    client.on('close', isClosed).resume();
-    client.write('GET /quiet HTTP/1.1\r\nHost: x\r\n\r\n');
+    const isWaiterClosed = jest.fn();
+    const waiter = connect(port, Loopback.host);
+    const flooded = connect(port, Loopback.host);
+
+    waiter.on('close', isWaiterClosed).resume();
+    waiter.write('GET /ticks HTTP/1.1\r\nHost: x\r\n\r\n');
+    flooded.on('error', () => undefined).pause();
+    flooded.write('GET /flood HTTP/1.1\r\nHost: x\r\n\r\n');
 
     // When
-    await Bun.sleep(14_000);
+    expect(await stopped.promise).toBe('flood');
+    await Bun.sleep(9000);
 
     // Then
-    expect(isClosed).not.toHaveBeenCalled();
-    client.destroy();
-    await stopped.promise;
+    expect(isWaiterClosed).not.toHaveBeenCalled();
+    waiter.destroy();
+    await Bun.sleep(20);
+
+    // An open connection would hold this back for the whole shutdownTimeout
+    const start = performance.now();
+
+    await app.close();
+    expect(performance.now() - start).toBeLessThan(1000);
+    flooded.destroy();
   }, 20_000);
 });

@@ -5,7 +5,7 @@ import { Writable } from 'node:stream';
  *
  * Why: Node's own Writable brings "drain", "finish" and errors as libraries know them.
  *
- * Bun 1.5 sends every stream chunked and drops its Content-Length, whatever we set:
+ * Bun 1.5 drops the Content-Length of a stream that is not over at once, and sends it chunked:
  * https://github.com/oven-sh/bun/issues/10507
  */
 export class ResponseBody extends Writable {
