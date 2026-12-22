@@ -1,5 +1,6 @@
-import { MicroBench } from '@repo/micro-bench';
 import FindMyWay from 'find-my-way';
+
+import { MicroBench } from '@repo/micro-bench';
 
 import { RouteLadder } from '../src/router/route-ladder.ts';
 import { RoutePath } from '../src/router/route-path.ts';

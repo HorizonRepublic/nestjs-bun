@@ -4,7 +4,7 @@ import type { Context, Rule } from '@oxlint/plugins';
 /** Comments state the reason in words or name code; they never point to tickets, issues or pull requests. */
 export abstract class NoTrackerReferenceRule {
   private static readonly ticketKey = /\b([A-Z][A-Z0-9]{1,9})-\d+\b/g;
-  private static readonly issueReference = /(^|\s)#\d+\b|\/(issues|pull)\/\d+/;
+  private static readonly issueReference = /(^|[\s(])#\d+\b|\/(issues|pull)\/\d+/;
 
   // Standards and identifiers that share the ticket key shape
   private static readonly standardPrefixes = new Set([

@@ -1,6 +1,7 @@
-import { MicroBench } from '@repo/micro-bench';
 import { parse as parseFastQuery } from 'fast-querystring';
 import { parse as parseQs } from 'qs';
+
+import { MicroBench } from '@repo/micro-bench';
 
 import { QueryString } from '../src/adapters/utils/query.ts';
 

@@ -10,6 +10,7 @@ sut.run('no-tracker-reference', NoTrackerReferenceRule.rule, {
   invalid: [
     { code: '// Workaround for ABC-123', errors: 1 },
     { code: '// See #42', errors: 1 },
+    { code: '// Fixed before (#42)', errors: 1 },
     { code: '/* https://github.com/org/repo/pull/7 */', errors: 1 },
   ],
 });

@@ -29,7 +29,7 @@
       }
     },
     "tools/micro-bench": {
-      "entry": ["src/main.ts", "src/testing/fixtures/*.bench.ts", "src/compare-main.ts"],
+      "entry": ["src/testing/fixtures/*.bench.ts"],
       "bun": {
         "entry": ["**/*.spec.ts"]
       }

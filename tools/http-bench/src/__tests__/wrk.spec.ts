@@ -1,4 +1,7 @@
-import { WrkFailedError } from '../errors/wrk-failed.error.ts';
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+
 import { Wrk } from '../wrk.ts';
 
 const report = `Running 8s test @ http://127.0.0.1:4000/json
@@ -49,8 +52,27 @@ describe('Wrk.parse', () => {
 });
 
 describe('Wrk.run', () => {
-  it('fails instead of reporting numbers when wrk cannot load the URL', async () => {
-    // Given: nothing listens on port 1
+  const systemPath = process.env['PATH'];
+  let directory: string;
+
+  // Stands in for wrk, which CI does not have, and fails as it does without a server
+  beforeEach(async () => {
+    directory = await mkdtemp(join(tmpdir(), 'wrk-'));
+
+    const stub = join(directory, 'wrk');
+
+    await writeFile(stub, '#!/bin/sh\necho "unable to connect: Connection refused" >&2\nexit 1\n');
+    await chmod(stub, 0o755);
+    process.env['PATH'] = `${directory}${delimiter}${systemPath}`;
+  });
+
+  afterEach(async () => {
+    process.env['PATH'] = systemPath;
+    await rm(directory, { recursive: true });
+  });
+
+  it('fails with the reason of wrk when it cannot load the URL', async () => {
+    // Given
     const options = {
       url: 'http://127.0.0.1:1/',
       duration: '1s',
@@ -60,6 +82,6 @@ describe('Wrk.run', () => {
     };
 
     // When / Then
-    await expect(Wrk.run(options)).rejects.toThrow(WrkFailedError);
+    await expect(Wrk.run(options)).rejects.toThrow(/Connection refused/);
   });
 });

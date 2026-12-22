@@ -9,7 +9,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # By commit on main: a skipped push would leave its projects unchecked
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -26,37 +27,19 @@ jobs:
     name: Check
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    permissions:
-      contents: read
-      id-token: write # Codecov upload without a stored token
     steps:
-      - name: Detect code changes
-        id: changes
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD" --paginate --jq '.files[].filename') || files='compare failed'
-          docs='^([^/]+\.md|\.github/ISSUE_TEMPLATE/.*|\.github/pull_request_template\.md|\.coderabbit\.yaml|codecov\.yml|renovate\.json|\.editorconfig)$'
-          code=$(printf '%s\n' "$files" | grep -vE "$docs" || true)
-          echo "code=$([ -n "$code" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-
-      - if: &code steps.changes.outputs.code == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # nx affected needs the merge base
+          persist-credentials: false # untrusted pull request code runs after this
 
-      - if: *code
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
 
-      - if: *code
-        run: bun install --frozen-lockfile
+      - run: bun install --frozen-lockfile
 
-      - if: *code
-        name: Cache Nx tasks and type-check state
+      - name: Cache Nx tasks and type-check state
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -68,21 +51,40 @@ jobs:
             nx-${{ runner.os }}-${{ env.CACHE_BRANCH }}-
             nx-${{ runner.os }}-main-
 
-      - if: *code
-        run: bun run lint
+      - run: bun run lint
 
-      - if: *code
-        run: bun run typecheck
+      - run: bun run typecheck
 
       # Every project's coverage must reach Codecov; unchanged projects come from the Nx cache
-      - if: *code
-        run: bunx nx run-many -t test
+      - run: bunx nx run-many -t test
 
-      - if: *code
-        run: bunx nx affected -t build check-package
+      - run: bunx nx affected -t build check-package
 
-      - if: *code
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: coverage
+
+  coverage:
+    name: Coverage
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Apart from Check, so no installed package or test can ask for the token
+    permissions:
+      contents: read
+      id-token: write # Codecov upload without a stored token
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage
+          path: coverage
+
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           directory: coverage
           plugins: noop # skip gcov, xcode and coverage.py lookups

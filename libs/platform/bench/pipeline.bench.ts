@@ -13,8 +13,9 @@ import {
 } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
-import { MicroBench } from '@repo/micro-bench';
 import type { Observable } from 'rxjs';
+
+import { MicroBench } from '@repo/micro-bench';
 
 import { BunAdapter } from '../src/adapters/bun.adapter.ts';
 import { RouteLadder } from '../src/router/route-ladder.ts';
