@@ -1,38 +1,18 @@
 import { MarkdownTable } from './markdown-table.ts';
-import type { MeasuringOverhead, MicroBenchResult, MicroBenchRow } from './types/result.ts';
+import type { MicroBenchResult } from './types/result.ts';
 
 /** The micro benchmark table. */
 export abstract class MicroBenchReport {
-  private static readonly columns = ['file', 'benchmark', 'JIT ns', 'AOT ns', 'AOT / JIT'];
-  private static readonly noRatio = 'n/a';
+  private static readonly columns = ['file', 'benchmark', 'ns'];
 
   /** The table, then the measuring-loop cost that was subtracted from each file's rows. */
-  public static formatMarkdown(result: MicroBenchResult): string {
-    const rows = result.rows.map((row) => MicroBenchReport.formatCells(row));
-    const notes = result.overheads.map((overhead) => MicroBenchReport.formatOverhead(overhead));
+  public static formatMarkdown({ rows, overheads }: MicroBenchResult): string {
+    const cells = rows.map(({ file, name, ns }) => [file, name, ns.toFixed(1)]);
 
-    return [MarkdownTable.format(MicroBenchReport.columns, rows), '', ...notes].join('\n');
-  }
+    const notes = overheads.map(
+      ({ file, ns }) => `${file}: measuring loop subtracted, ${ns.toFixed(1)} ns`,
+    );
 
-  private static formatCells(row: MicroBenchRow): string[] {
-    return [
-      row.file,
-      row.name,
-      row.jitNs.toFixed(1),
-      row.aotNs.toFixed(1),
-      MicroBenchReport.formatRatio(row),
-    ];
-  }
-
-  // A row at the loop cost has no time of its own to compare
-  private static formatRatio(row: MicroBenchRow): string {
-    return row.jitNs > 0 ? (row.aotNs / row.jitNs).toFixed(2) : MicroBenchReport.noRatio;
-  }
-
-  private static formatOverhead(overhead: MeasuringOverhead): string {
-    const jit = overhead.jitNs.toFixed(1);
-    const aot = overhead.aotNs.toFixed(1);
-
-    return `${overhead.file}: measuring loop subtracted, JIT ${jit} ns, AOT ${aot} ns`;
+    return [MarkdownTable.format(MicroBenchReport.columns, cells), '', ...notes].join('\n');
   }
 }

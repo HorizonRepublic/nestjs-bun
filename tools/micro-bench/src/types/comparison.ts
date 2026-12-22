@@ -1,10 +1,8 @@
-/** One benchmark in the base and in the pull request, in ns; undefined where missing. */
+/** One benchmark in every run of the base and of the head; a side without it has no runs. */
 export interface ComparedRow {
   file: string;
   name: string;
-  baseJitNs: number | undefined;
-  headJitNs: number | undefined;
-  baseAotNs: number | undefined;
-  headAotNs: number | undefined;
+  baseNs: number[];
+  headNs: number[];
   regressed: boolean;
 }

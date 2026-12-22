@@ -2,25 +2,23 @@ import { BenchComparison } from '../comparison.ts';
 import { InvalidBenchResultError } from '../errors/invalid-bench-result.error.ts';
 import type { MicroBenchResult } from '../types/result.ts';
 
-const buildResult = (rows: [string, number, number][]): MicroBenchResult => ({
-  rows: rows.map(([name, jitNs, aotNs]) => ({ file: 'query.bench.ts', name, jitNs, aotNs })),
+const buildResult = (rows: Record<string, number>): MicroBenchResult => ({
+  rows: Object.entries(rows).map(([name, ns]) => ({ file: 'query.bench.ts', name, ns })),
   overheads: [],
 });
 
 describe('BenchComparison', () => {
-  it('flags a benchmark only when both modes got more than 10% slower', () => {
+  it('flags a benchmark only when every run of the head is over 10% slower', () => {
     // Given
-    const base = buildResult([
-      ['parse', 100, 100],
-      ['split', 100, 100],
-      ['slice', 100, 100],
-    ]);
+    const base = [
+      buildResult({ parse: 100, split: 100, slice: 100, join: 100 }),
+      buildResult({ parse: 100, split: 100, slice: 100, join: 120 }),
+    ];
 
-    const head = buildResult([
-      ['parse', 105, 109],
-      ['split', 100, 115],
-      ['slice', 115, 120],
-    ]);
+    const head = [
+      buildResult({ parse: 109, split: 150, slice: 115, join: 125 }),
+      buildResult({ parse: 109, split: 100, slice: 120, join: 125 }),
+    ];
 
     // When
     const sut = BenchComparison.compare(base, head);
@@ -30,53 +28,29 @@ describe('BenchComparison', () => {
       ['parse', false],
       ['split', false],
       ['slice', true],
+      ['join', false],
     ]);
   });
 
-  it('ignores slowdowns of steps too cheap to measure on a shared runner', () => {
+  it.each([
+    ['ignores a slowdown too small to measure on a shared runner', 5, 9, false],
+    ['flags a free step that became expensive', 0, 500, true],
+  ])('%s', (_case, base, head, expected) => {
     // When
     const sut = BenchComparison.compare(
-      buildResult([['tiny', 5, 5]]),
-      buildResult([['tiny', 9, 9]]),
+      [buildResult({ tiny: base })],
+      [buildResult({ tiny: head })],
     );
 
     // Then
-    expect(sut[0]?.regressed).toBe(false);
+    expect(sut[0]?.regressed).toBe(expected);
   });
 
-  it('flags a free step that became expensive', () => {
-    // When
-    const sut = BenchComparison.compare(
-      buildResult([['tiny', 0, 5]]),
-      buildResult([['tiny', 500, 500]]),
-    );
-
-    // Then
-    expect(sut[0]?.regressed).toBe(true);
-  });
-
-  it('lists benchmarks that only one side has', () => {
+  it('prints the fastest runs, their change, and benchmarks only one side has', () => {
     // Given
     const rows = BenchComparison.compare(
-      buildResult([['gone', 50, 50]]),
-      buildResult([['new', 40, 40]]),
-    );
-
-    // When
-    const sut = BenchComparison.formatMarkdown(rows);
-
-    // Then
-    expect(sut.split('\n').slice(2)).toEqual([
-      '| query.bench.ts | new | - | 40.0 | - | - | 40.0 | - |  |',
-      '| query.bench.ts | gone | 50.0 | - | - | 50.0 | - | - |  |',
-    ]);
-  });
-
-  it('prints the change of each mode and marks regressions', () => {
-    // Given
-    const rows = BenchComparison.compare(
-      buildResult([['parse', 100, 50]]),
-      buildResult([['parse', 120, 60]]),
+      [buildResult({ parse: 100, gone: 50 }), buildResult({ parse: 105, gone: 55 })],
+      [buildResult({ parse: 130, added: 40 }), buildResult({ parse: 120, added: 45 })],
     );
 
     // When
@@ -84,25 +58,27 @@ describe('BenchComparison', () => {
 
     // Then
     expect(sut.split('\n')).toEqual([
-      '| file | benchmark | JIT base | JIT PR | JIT change | AOT base | AOT PR | AOT change |  |',
-      '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
-      '| query.bench.ts | parse | 100.0 | 120.0 | +20% | 50.0 | 60.0 | +20% | slower |',
+      '| file | benchmark | base | head | change |  |',
+      '| --- | --- | --- | --- | --- | --- |',
+      '| query.bench.ts | parse | 100.0 | 120.0 | +20% | slower |',
+      '| query.bench.ts | added | - | 40.0 | - |  |',
+      '| query.bench.ts | gone | 50.0 | - | - |  |',
     ]);
   });
 
   it('reads back a saved result', () => {
     // Given
-    const saved = buildResult([['parse', 1, 2]]);
+    const saved = buildResult({ parse: 1 });
 
     // When
-    const sut = BenchComparison.parse(JSON.stringify(saved), 'head.json');
+    const sut = BenchComparison.parse(JSON.stringify(saved), 'head-1.json');
 
     // Then
     expect(sut).toEqual(saved);
   });
 
   it('rejects a saved result with an invalid row', () => {
-    expect(() => BenchComparison.parse('{"rows":[{}],"overheads":[]}', 'head.json')).toThrow(
+    expect(() => BenchComparison.parse('{"rows":[{}],"overheads":[]}', 'head-1.json')).toThrow(
       InvalidBenchResultError,
     );
   });

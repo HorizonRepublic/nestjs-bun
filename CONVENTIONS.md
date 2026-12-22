@@ -114,12 +114,12 @@ Throughput and latency are the reason this project exists. A hot path is code th
 - **Do** keep object shapes stable: assign every field in the constructor, in the same order; **avoid** `delete` and adding fields later.
   Why: JavaScriptCore optimizes code for a known object structure and falls back when it changes.
 - **Prefer** Bun's native APIs over userland implementations and over Node.js compatibility APIs.
-- **Do** write code that also compiles well ahead of time (`bun build --compile --aot`): precise types, no code from strings, hot paths in plain classes without decorators. Decorated Nest classes are thin wrappers that delegate to them.
-  Why: AOT compiles typed code to machine code; decorated classes and untyped values fall back to slow paths, and a package build with legacy decorators ships no AOT sources.
+- **Do** optimize for the JIT first; code must also work, not win, when compiled ahead of time (`bun build --compile --aot`).
+  Why: under load the JIT is as fast as AOT or faster; AOT is chosen for its startup and memory.
 - **Do** read decorator metadata once, at bootstrap, and keep the result in fields or a `Map`; never call `Reflect.getMetadata` per request.
   Why: a metadata lookup costs several times a `Map` lookup.
 - **Do** keep call sites monomorphic: a hot function receives objects of one shape.
-  Why: a call site that sees many shapes runs about 2 times slower, 3 times under AOT.
+  Why: a call site that sees many shapes runs about 2 times slower.
 - **Avoid** enabling global guards, pipes and interceptors by default in adapters; let applications opt in.
   Why: each enhancer adds per-request work; together they cost 15–20% of throughput in our measurements.
 - **Prefer** precomputed `Response` objects for fixed endpoints such as health checks.
@@ -127,12 +127,12 @@ Throughput and latency are the reason this project exists. A hot path is code th
 - **Prefer** specializing hot paths at startup: pick a ready-made implementation for the actual configuration once instead of branching on options per call. Generate code at build time if variants are many.
   Why: the hot path becomes a small function with no option checks.
 - **Avoid** `eval`, `new Function` and runtime transpiling in library code.
-  Why: in an executable built with `bun build --compile --aot`, code created from strings runs in the interpreter, so it is slower, not faster.
+  Why: it opens a way to inject code, and in an AOT executable such code runs in the interpreter.
 - **Do** consider native code (Rust through N-API, `bun:ffi`) for CPU-heavy work. Keep it only when a benchmark shows the gain is larger than the cost of crossing the boundary and converting data.
 - **Do** compare alternatives side by side: when a hot path has more than one reasonable implementation, benchmark them and keep the benchmark next to the code.
 - **Avoid** synchronous I/O outside of startup.
 - **Do** add or update a [mitata](https://github.com/evanwashere/mitata) benchmark in the project's `bench/` folder when a pull request changes a hot path.
-- Numbers from personal machines are for exploration only and are not comparable between people. Regressions are judged only by the benchmark job in CI on fixed hardware.
+- Numbers from personal machines are for exploration only and are not comparable between people. Regressions are judged only by the benchmark job in CI, which runs after a merge to `main`.
 
 ### Tools
 

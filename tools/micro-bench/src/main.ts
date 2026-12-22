@@ -14,7 +14,7 @@ const jsonPath = CliOptions.read(process.argv, '--json', 'results/head.json');
 const filter = CliOptions.read(process.argv, '--filter', 'router');
 const budget = CliOptions.readPositiveNumber(process.argv, '--budget', '100');
 
-// Bench files read it at start, both under the JIT and as AOT executables
+// Bench files read it at start
 if (budget !== undefined) process.env[MicroBench.budgetVariable] = String(budget);
 
 const pattern = new Glob('*.bench.ts');
