@@ -7,6 +7,9 @@ export type BunHttpServerAddress = Bun.SocketAddress;
 export interface BunServeHandlers {
   /** Milliseconds close() waits for running requests; 0 drops them at once. */
   readonly shutdownTimeout: number;
+
+  /** The largest body a parser takes, in bytes. */
+  readMaxBodySize(): number;
   buildRoutes(): NativeRoutes;
   fetch(request: Request, server: BunServer): Promise<Response>;
 }

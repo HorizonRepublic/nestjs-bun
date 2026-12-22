@@ -1,7 +1,10 @@
 import { HttpStatus } from '@nestjs/common';
 
 import { RequestBodyError } from '../../errors/request-body.error.ts';
-import { JsonBodyParser } from '../json-body-parser.ts';
+import { TestingRequest } from '../../testing/testing-request.ts';
+import type { BunJsonParserOptions } from '../../types/body-parser.ts';
+import { BodyParser } from '../body-parser.ts';
+import { BodyParsers } from '../body-parsers.ts';
 
 const buildRequest = (
   body: string | Uint8Array<ArrayBuffer> | ReadableStream,
@@ -26,20 +29,36 @@ const utf16 = (text: string, isBigEndian: boolean): Uint8Array<ArrayBuffer> => {
   return new Uint8Array(isBigEndian ? bytes.swap16() : bytes);
 };
 
+const read = (request: Request, options: BunJsonParserOptions = {}): Promise<unknown> | null => {
+  const parsers = new BodyParsers();
+
+  parsers.add('json', options);
+
+  return parsers.read(TestingRequest.wrap(request));
+};
+
+const reviver = (_key: string, value: unknown): unknown => (value === 1 ? 'one' : value);
+
+const copy = (_key: string, value: unknown): unknown =>
+  typeof value === 'object' ? Object.assign({}, value) : value;
+
+const link = (_key: string, value: unknown): unknown =>
+  typeof value === 'object' && value !== null ? Object.assign(value, { self: value }) : value;
+
 const buildStream = (text: string): ReadableStream => new Blob([text]).stream();
 
-describe('JsonBodyParser.read on a request without a JSON body', () => {
+describe('JsonBodyParser on a request without a JSON body', () => {
   it.each([
     ['POST', { 'content-type': 'application/json' }],
     ['POST', { 'content-type': 'application/jsonx', 'content-length': '2' }],
     ['POST', { 'content-length': '2' }],
     ['GET', { 'content-type': 'application/json', 'content-length': '2' }],
   ])('gives null for a %s with %j', (method, headers) => {
-    expect(JsonBodyParser.read(new Request('http://localhost/', { method, headers }))).toBeNull();
+    expect(read(new Request('http://localhost/', { method, headers }))).toBeNull();
   });
 });
 
-describe('JsonBodyParser.read', () => {
+describe('JsonBodyParser', () => {
   it.each([
     ['{"a":[1,"\u00e9"]}', { a: [1, '\u00e9'] }],
     [' \n[]', []],
@@ -48,7 +67,7 @@ describe('JsonBodyParser.read', () => {
     ['{"constructor":"name","note":"__proto__"}', { constructor: 'name', note: '__proto__' }],
     ['{"constructor":null}', { constructor: null }],
   ])('parses %j', async (body, expected) => {
-    expect(await JsonBodyParser.read(buildRequest(body))).toEqual(expected);
+    expect(await read(buildRequest(body))).toEqual(expected);
   });
 
   it.each([
@@ -63,7 +82,7 @@ describe('JsonBodyParser.read', () => {
     });
 
     // When / Then
-    expect(await JsonBodyParser.read(request)).toEqual({ a: 1 });
+    expect(await read(request)).toEqual({ a: 1 });
   });
 
   it.each([
@@ -87,11 +106,11 @@ describe('JsonBodyParser.read', () => {
     ['{}', HttpStatus.BAD_REQUEST, { 'content-length': '2, 2' }],
   ])('refuses %j with %d', async (body, statusCode, headers) => {
     // When: some refusals come before the body is read, so they throw at once
-    const read = (async (): Promise<unknown> => JsonBodyParser.read(buildRequest(body, headers)))();
+    const result = (async (): Promise<unknown> => read(buildRequest(body, headers)))();
 
     // Then
-    await expect(read).rejects.toBeInstanceOf(RequestBodyError);
-    await expect(read).rejects.toHaveProperty('statusCode', statusCode);
+    await expect(result).rejects.toBeInstanceOf(RequestBodyError);
+    await expect(result).rejects.toHaveProperty('statusCode', statusCode);
   });
 
   it.each([
@@ -100,7 +119,7 @@ describe('JsonBodyParser.read', () => {
     { 'content-type': 'application/json; charset=' },
     { 'content-type': 'application/json, application/json' },
   ])('reads a plain body sent with %j', async (headers) => {
-    expect(await JsonBodyParser.read(buildRequest('[1]', headers))).toEqual([1]);
+    expect(await read(buildRequest('[1]', headers))).toEqual([1]);
   });
 
   it.each([
@@ -116,9 +135,7 @@ describe('JsonBodyParser.read', () => {
 
     // When / Then
     expect(
-      await JsonBodyParser.read(
-        buildRequest(body, { 'content-type': 'application/json; charset=utf-16' }),
-      ),
+      await read(buildRequest(body, { 'content-type': 'application/json; charset=utf-16' })),
     ).toEqual([letters]);
   });
 
@@ -131,30 +148,31 @@ describe('JsonBodyParser.read', () => {
     });
 
     // When
-    const read = JsonBodyParser.read(buildRequest(broken, { 'transfer-encoding': 'chunked' }));
+    const result = read(buildRequest(broken, { 'transfer-encoding': 'chunked' }));
 
     // Then
-    await expect(read).rejects.toHaveProperty('statusCode', HttpStatus.BAD_REQUEST);
+    await expect(result).rejects.toHaveProperty('statusCode', HttpStatus.BAD_REQUEST);
   });
 
-  it('keeps the body out of the error message', async () => {
-    await expect(JsonBodyParser.read(buildRequest('"secret"'))).rejects.toHaveProperty(
-      'message',
-      'The JSON body must be an object or an array',
-    );
+  it.each([
+    ['"secret"', 'The JSON body must be an object or an array'],
+    ['{"a": secret}', 'The body is not valid JSON'],
+  ])('keeps the body out of the error message for %s', async (body, message) => {
+    await expect(read(buildRequest(body))).rejects.toHaveProperty('message', message);
   });
 
   it('takes a body of unknown length up to the limit exactly', async () => {
     // Given
     const chunked = { 'transfer-encoding': 'chunked' };
-    const atLimit = `["${'x'.repeat(JsonBodyParser.limit - 4)}"]`;
+    const atLimit = `["${'x'.repeat(BodyParser.defaultLimit - 4)}"]`;
 
     // When / Then
-    expect(await JsonBodyParser.read(buildRequest(buildStream(atLimit), chunked))).toBeArray();
+    expect(await read(buildRequest(buildStream(atLimit), chunked))).toBeArray();
 
-    await expect(
-      JsonBodyParser.read(buildRequest(buildStream(`${atLimit} `), chunked)),
-    ).rejects.toHaveProperty('statusCode', HttpStatus.PAYLOAD_TOO_LARGE);
+    await expect(read(buildRequest(buildStream(`${atLimit} `), chunked))).rejects.toHaveProperty(
+      'statusCode',
+      HttpStatus.PAYLOAD_TOO_LARGE,
+    );
   });
 
   it('reads a nesting too deep for recursion', async () => {
@@ -163,7 +181,7 @@ describe('JsonBodyParser.read', () => {
     const body = `${'['.repeat(depth)}"__proto__"${']'.repeat(depth)}`;
 
     // When / Then
-    expect(await JsonBodyParser.read(buildRequest(body))).toBeArray();
+    expect(await read(buildRequest(body))).toBeArray();
   });
 
   it('reads the media type in any case and a DELETE body', async () => {
@@ -175,24 +193,22 @@ describe('JsonBodyParser.read', () => {
     });
 
     // When / Then
-    expect(await JsonBodyParser.read(request)).toEqual([1]);
+    expect(await read(request)).toEqual([1]);
   });
 
   it('takes a body of exactly the limit and refuses one byte more', async () => {
     // Given
-    const atLimit = `["${'x'.repeat(JsonBodyParser.limit - 4)}"]`;
+    const atLimit = `["${'x'.repeat(BodyParser.defaultLimit - 4)}"]`;
 
     // When / Then
-    expect(await JsonBodyParser.read(buildRequest(atLimit))).toBeArray();
+    expect(await read(buildRequest(atLimit))).toBeArray();
 
-    expect(() => JsonBodyParser.read(buildRequest(`${atLimit} `))).toThrow(
-      'request entity too large',
-    );
+    expect(() => read(buildRequest(`${atLimit} `))).toThrow('request entity too large');
   });
 
   it('stops reading a body of unknown length once it passes the limit', async () => {
     // Given
-    const chunk = new Uint8Array(JsonBodyParser.limit / 4).fill(0x20);
+    const chunk = new Uint8Array(BodyParser.defaultLimit / 4).fill(0x20);
     let pulls = 0;
     let isCancelled = false;
 
@@ -207,11 +223,43 @@ describe('JsonBodyParser.read', () => {
     });
 
     // When
-    const read = JsonBodyParser.read(buildRequest(endless, { 'transfer-encoding': 'chunked' }));
+    const result = read(buildRequest(endless, { 'transfer-encoding': 'chunked' }));
 
     // Then
-    await expect(read).rejects.toHaveProperty('statusCode', HttpStatus.PAYLOAD_TOO_LARGE);
+    await expect(result).rejects.toHaveProperty('statusCode', HttpStatus.PAYLOAD_TOO_LARGE);
     expect(isCancelled).toBe(true);
     expect(pulls).toBeLessThan(10);
+  });
+
+  it('takes any JSON value without strict', async () => {
+    expect(await read(buildRequest('"text"'), { strict: false })).toBe('text');
+
+    await expect(read(buildRequest(' '), { strict: false })).rejects.toBeInstanceOf(
+      RequestBodyError,
+    );
+  });
+
+  it('refuses "__proto__" also when the reviver would copy it out of sight', async () => {
+    // When / Then
+    await expect(
+      read(buildRequest('{"a":{"__proto__":{"admin":true}}}'), { reviver: copy }),
+    ).rejects.toHaveProperty('statusCode', HttpStatus.BAD_REQUEST);
+  });
+
+  it('takes a reviver that builds cyclic objects', async () => {
+    // When: "constructor" makes the check look into the object
+    const body = await read(buildRequest('{"note":"constructor"}'), { reviver: link });
+
+    // Then
+    expect(body).toHaveProperty('self.self.note', 'constructor');
+  });
+
+  it('revives values, and still refuses "__proto__"', async () => {
+    expect(await read(buildRequest('{"a":1}'), { reviver })).toEqual({ a: 'one' });
+
+    await expect(read(buildRequest('{"__proto__":{}}'), { reviver })).rejects.toHaveProperty(
+      'statusCode',
+      HttpStatus.BAD_REQUEST,
+    );
   });
 });

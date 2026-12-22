@@ -5,6 +5,7 @@ import { BunHttpServer } from '../bun-http-server.ts';
 
 const handlers: BunServeHandlers = {
   shutdownTimeout: BunHttpServer.defaultShutdownTimeout,
+  readMaxBodySize: () => 0,
   buildRoutes: () => ({}),
   fetch: () => Promise.resolve(new Response('fallback')),
 };

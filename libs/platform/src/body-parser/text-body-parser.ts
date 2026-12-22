@@ -1,0 +1,33 @@
+import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.error.ts';
+import type { BunTextParserOptions } from '../types/body-parser.ts';
+import { BodyParser } from './body-parser.ts';
+import { Charset } from './charset.ts';
+import { ContentType } from './content-type.ts';
+
+/** Gives text/plain bodies as a string. */
+export class TextBodyParser extends BodyParser {
+  private static readonly defaultType = 'text/plain';
+
+  private readonly defaultCharset: string;
+
+  public constructor(options: BunTextParserOptions) {
+    super(options, TextBodyParser.defaultType);
+
+    const { defaultCharset = Charset.utf8 } = options;
+
+    // At startup, or every body without a charset would get a 415
+    if (typeof defaultCharset !== 'string' || !Charset.isKnown(defaultCharset)) {
+      throw new InvalidAdapterOptionError('defaultCharset', defaultCharset, 'a charset label');
+    }
+
+    this.defaultCharset = defaultCharset.toLowerCase();
+  }
+
+  public override readCharset(contentType: string): string {
+    return ContentType.readCharset(contentType) ?? this.defaultCharset;
+  }
+
+  public override parse(bytes: Uint8Array, charset: string): string {
+    return Charset.decode(bytes, charset);
+  }
+}
