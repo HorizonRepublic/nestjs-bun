@@ -196,15 +196,6 @@ class FilesController {
     return this.sendWhole();
   }
 
-  @Get('invalid')
-  public sendInvalid(@Res({ passthrough: true }) response: BunHttpResponse): StreamableFile {
-    queueMicrotask(() => {
-      setImmediate(() => response.status(Number.NaN));
-    });
-
-    return this.sendWhole();
-  }
-
   @Get('temporary')
   public async sendTemporary(
     @Res({ passthrough: true }) response: BunHttpResponse,
@@ -434,11 +425,19 @@ describe('StreamableFile on BunAdapter', () => {
   });
 
   it('ends a request whose status turns invalid while the file is opened', async () => {
+    // Given
+    const { res } = TestingRequest.create();
+    const result = res.takeResult();
+
+    app
+      .getHttpAdapter()
+      .reply(res, new StreamableFile(createReadStream(findPath('server-name.txt'))));
+
     // When
-    const sut = fetch(`${origin}/invalid`);
+    res.status(Number.NaN);
 
     // Then
-    await expect(sut).rejects.toThrow('closed');
+    await expect((await result).text()).rejects.toBeUndefined();
     expect(errors).toHaveBeenCalledTimes(1);
   });
 
