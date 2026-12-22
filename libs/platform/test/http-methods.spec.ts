@@ -41,7 +41,7 @@ class ItemsController {
   @Head('probe')
   public probe(@Res() response: BunHttpResponse): void {
     response.setHeader('x-probe', 'yes');
-    response.sendEmpty();
+    response.end();
   }
 
   @All('any')
