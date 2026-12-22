@@ -18,6 +18,7 @@ import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.erro
 import { MalformedPathError } from '../errors/malformed-path.error.ts';
 import { RequestBodyError } from '../errors/request-body.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
+import { MiddlewareStack } from '../middleware/middleware-stack.ts';
 import { RouteLadder } from '../router/route-ladder.ts';
 import { RoutePath } from '../router/route-path.ts';
 import { RouteTable } from '../router/route-table.ts';
@@ -40,6 +41,7 @@ import type { FirstHandler, LadderRung, RouteMatch, RungParams } from '../types/
 import { BunHttpRequest } from './bun-http-request.ts';
 import type { BunHttpResponse } from './bun-http-response.ts';
 import { BunHttpServer } from './bun-http-server.ts';
+import { HttpErrors } from './utils/http-errors.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { MediaType } from './utils/media-type.ts';
 import { QueryString } from './utils/query.ts';
@@ -85,6 +87,9 @@ export class BunAdapter extends AbstractHttpAdapter<
   private readonly parseQuery: QueryParser;
   private readonly table: RouteTable;
   private readonly bodyParsers = new BodyParsers();
+  private readonly middleware = new MiddlewareStack((request, _response, next) =>
+    this.readBody(request, next),
+  );
   private readonly maxPathSegments: number;
   private readonly shutdownTimeout: number;
   private notFoundHandler: RouteHandler | null = null;
@@ -233,6 +238,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     parseForm?: FormParser,
   ): this {
     this.bodyParsers.add(type, options, rawBody, parseForm);
+    this.middleware.addBodyReader();
 
     return this;
   }
@@ -246,6 +252,13 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     if (error instanceof RequestBodyError) {
       return new HttpException(error.message, error.statusCode, { cause: error });
+    }
+
+    if (HttpErrors.isClientError(error)) {
+      // Its author marked the message as not for the client
+      const message = error.expose ? error.message : Reply.nameStatus(error.statusCode);
+
+      return new HttpException(message, error.statusCode, { cause: error });
     }
 
     return error;
@@ -328,8 +341,9 @@ export class BunAdapter extends AbstractHttpAdapter<
     response.appendHeader(name, value);
   }
 
-  public override use(): never {
-    throw new UnsupportedFeatureError('Middleware (app.use())');
+  /** Runs functions before every route, also when none matches; paths are not supported yet. */
+  public override use(...handlers: readonly unknown[]): void {
+    this.middleware.add(handlers.flat());
   }
 
   public override createMiddlewareFactory(_requestMethod: RequestMethod): never {
@@ -472,19 +486,13 @@ export class BunAdapter extends AbstractHttpAdapter<
     rung: LadderRung | null,
     params: RungParams,
   ): Promise<Response> {
-    const first = this.lookUp(webRequest, rung, params);
+    const first = this.lookUp(webRequest, rung, params) ?? {
+      handler: (request, response): Promise<void> => this.handleNotFound(request, response),
+      params: {},
+      entry: null,
+    };
 
-    if (first !== null) return this.handleRequest(first, webRequest, server);
-
-    if (this.notFoundHandler === null) {
-      return Promise.resolve(new Response(null, { status: HttpStatus.NOT_FOUND }));
-    }
-
-    return this.handleRequest(
-      { handler: this.notFoundHandler, params: {}, entry: null },
-      webRequest,
-      server,
-    );
+    return this.handleRequest(first, webRequest, server);
   }
 
   // A path the table cannot decode or route still goes through Nest's exception layer
@@ -509,7 +517,12 @@ export class BunAdapter extends AbstractHttpAdapter<
         ? { handler: BunAdapter.answerParamTooLong, params: {}, entry: null }
         : match;
     } catch (error) {
-      return { handler: () => Promise.reject(error), params: {}, entry: null };
+      return {
+        handler: () => Promise.reject(error),
+        params: {},
+        entry: null,
+        skipsMiddleware: true,
+      };
     }
   }
 
@@ -567,6 +580,24 @@ export class BunAdapter extends AbstractHttpAdapter<
         BodyReader.isExpected(request.webRequest) ? BunHttpServer.bodyTimeout : 0,
       );
 
+      if (!this.middleware.isEmpty && first.skipsMiddleware !== true) {
+        this.middleware.run(request, response, {
+          pass: () => {
+            // One that failed after its next() has already been answered
+            if (!isOver) void this.runNext(first.handler, request, response, next, endRouting);
+          },
+          stop: next,
+          fail: (error) => {
+            if (isOver) return;
+
+            endRouting();
+            void this.handleError(error, request, response);
+          },
+        });
+
+        return;
+      }
+
       const body = this.bodyParsers.read(request);
 
       // Only a request with a body pays for an await
@@ -577,6 +608,26 @@ export class BunAdapter extends AbstractHttpAdapter<
       endRouting();
       await this.handleError(error, request, response);
     }
+  }
+
+  // The body as a step of the middleware; no promise for a request without one
+  private readBody(request: BunHttpRequest, next: NextFunction): Promise<void> | undefined {
+    const body = this.bodyParsers.read(request);
+
+    if (body !== null) return BunAdapter.passBody(body, request, next);
+
+    next();
+
+    return undefined;
+  }
+
+  private static async passBody(
+    body: Promise<unknown>,
+    request: BunHttpRequest,
+    next: NextFunction,
+  ): Promise<void> {
+    request.body = await body;
+    next();
   }
 
   private listRest(first: FirstHandler, request: BunHttpRequest): Iterator<RouteMatch, void> {

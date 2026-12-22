@@ -21,3 +21,11 @@ export interface AcceptRange {
 export interface AcceptedType extends AcceptRange {
   readonly specificity: number;
 }
+
+/** An error of the `http-errors` package, or one shaped like it. */
+export interface HttpError extends Error {
+  readonly statusCode: number;
+
+  /** Whether the client may see the message. */
+  readonly expose: boolean;
+}
