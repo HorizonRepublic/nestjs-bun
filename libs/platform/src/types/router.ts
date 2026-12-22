@@ -25,6 +25,9 @@ export interface RouteEntry {
   readonly endsWithWildcard: boolean;
   readonly route: Route;
 
+  /** Text next to a param (":name.:ext") may leave it empty, which then ends the lookup. */
+  readonly allowsEmpty: boolean;
+
   /** Lacks an optional group and has text next to a param, so a fuller path may fit too. */
   readonly isShortened: boolean;
 
@@ -51,6 +54,16 @@ export interface FirstHandler {
 
 /** The first route of one path by request method. */
 export type MethodSlots = Map<string, RouteEntry>;
+
+/**
+ * What a param left empty means ("/p-" for "/p-:id").
+ *
+ * - EndLookup: the request is a miss, as on NodeAdapter
+ * - Refuse: this path does not match, as in path-to-regexp
+ */
+export const EmptyParams = { EndLookup: 0, Refuse: 1 } as const;
+
+export type EmptyParams = (typeof EmptyParams)[keyof typeof EmptyParams];
 
 /** What a segment of a route path holds; Mixed is text and params (":name.:ext"). */
 export const RouteStepKind = { Text: 0, Mixed: 1, Param: 2, Wildcard: 3 } as const;

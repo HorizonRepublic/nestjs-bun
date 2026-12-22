@@ -936,6 +936,86 @@ describe('RouteTable parity with platform-node', () => {
     expect(describeLookup(routes, method, path)).toEqual(expected);
   });
 
+  // The answers of platform-node 12.7.3 when text next to a param leaves it empty
+  it.each<[string, [string, string][], string, Outcome]>([
+    [
+      'a param after text',
+      [
+        ['GET', '/p-:id'],
+        ['GET', '/:x'],
+      ],
+      '/p-',
+      'none',
+    ],
+    [
+      'a param after text, over a wildcard',
+      [
+        ['GET', '/p-:id'],
+        ['GET', '/*all'],
+      ],
+      '/p-',
+      'none',
+    ],
+    [
+      'a param before text',
+      [
+        ['GET', '/:name.png'],
+        ['GET', '/:x'],
+      ],
+      '/.png',
+      'none',
+    ],
+    [
+      'the last of two params',
+      [
+        ['GET', '/:a-:b'],
+        ['GET', '/:x'],
+      ],
+      '/a-',
+      'none',
+    ],
+    [
+      'an escaped segment',
+      [
+        ['GET', '/p-:id'],
+        ['GET', '/:x'],
+      ],
+      '/%70-',
+      'none',
+    ],
+    [
+      'a param whose name comes again',
+      [
+        ['GET', '/:a{.:b}/:a'],
+        ['GET', '/:x/:y'],
+      ],
+      '/.b/c',
+      [1, { a: 'c' }],
+    ],
+    ['a param of an optional group', [['GET', '/:name{.:ext}']], '/.env', [1, { name: '.env' }]],
+    [
+      'a param before "~", which find-my-way cannot take',
+      [
+        ['GET', '/:a~:b'],
+        ['GET', '/:x'],
+      ],
+      '/b~',
+      [2, { x: 'b~' }],
+    ],
+  ])('answers for %s left empty', (_name, routes, path, expected) => {
+    expect(describeLookup(routes, 'GET', path)).toEqual(expected);
+  });
+
+  it.each<[string, string, Outcome]>([
+    ['/:a-:b', '/a--', [1, { a: 'a', b: '-' }]],
+    ['/:a--:b', '/a---', [1, { a: 'a', b: '-' }]],
+    ['/:a--:b', '/a---b', [1, { a: 'a', b: '-b' }]],
+    ['/:a~:b', '/a~~', [1, { a: 'a', b: '~' }]],
+    ['/:a~:b', '/a~b~', 'none'],
+  ])('splits %s at the right separator of %s', (route, path, expected) => {
+    expect(describeLookup([['GET', route]], 'GET', path)).toEqual(expected);
+  });
+
   it('keeps "/admin/" for a wildcard registered before its index route', () => {
     // The index route adds "/admin/" to the static map over the wildcard's bare path
     const routes: [string, string][] = [
