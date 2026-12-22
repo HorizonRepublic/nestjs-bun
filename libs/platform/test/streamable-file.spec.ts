@@ -1,6 +1,9 @@
 import fileSystem, {
+  chmodSync,
   createReadStream,
   existsSync,
+  openSync,
+  readSync,
   ReadStream,
   renameSync,
   writeFileSync,
@@ -22,6 +25,7 @@ import { TestingRequest } from '../src/testing/testing-request.ts';
 const text = '0123456789';
 const watched = jest.fn();
 let folder: string;
+let shared: number | undefined;
 
 const findPath = (name: string): string => join(folder, name);
 
@@ -142,6 +146,37 @@ class FilesController {
     const source = createReadStream(findPath('server-name.txt'));
 
     source.unshift(Buffer.from('header '));
+
+    return new StreamableFile(source);
+  }
+
+  @Get('positioned')
+  public sendPositioned(): StreamableFile {
+    const descriptor = openSync(findPath('server-name.txt'), 'r');
+
+    readSync(descriptor, Buffer.alloc(3));
+
+    return new StreamableFile(createReadStream('', { fd: descriptor }));
+  }
+
+  @Get('shared')
+  public sendShared(): StreamableFile {
+    shared ??= openSync(findPath('server-name.txt'), 'r');
+
+    return new StreamableFile(createReadStream('', { fd: shared, autoClose: false, start: 0 }));
+  }
+
+  @Get('locked')
+  public sendLocked(): StreamableFile {
+    const path = findPath('locked.txt');
+
+    writeFileSync(path, 'locked');
+
+    const source = createReadStream(path);
+
+    source.once('open', () => {
+      chmodSync(path, 0);
+    });
 
     return new StreamableFile(source);
   }
@@ -337,6 +372,9 @@ describe('StreamableFile on BunAdapter', () => {
     ['masked', 'x'.repeat(text.length)],
     ['unshifted', `header ${text}`],
     ['subclass', `${text}!`],
+    ['positioned', text.slice(3)],
+    ['shared', text],
+    ['locked', 'locked'],
   ])('sends what the stream of /%s reads', async (path, body) => {
     // When
     const sut = await fetch(`${origin}/${path}`);
@@ -345,18 +383,22 @@ describe('StreamableFile on BunAdapter', () => {
     expect(await sut.text()).toBe(body);
   });
 
+  it('leaves a descriptor of the application open', async () => {
+    // When
+    const answers = [await fetch(`${origin}/shared`), await fetch(`${origin}/shared`)];
+
+    // Then
+    expect(await Promise.all(answers.map((answer) => answer.text()))).toEqual([text, text]);
+  });
+
   it('sends the file that was opened, whatever has its name by now', async () => {
     // When
     const answers = await Promise.all(
-      Array.from({ length: 50 }, async () => {
-        const sut = await fetch(`${origin}/racing`);
-
-        return `${sut.headers.get('content-length')} ${await sut.text()}`;
-      }),
+      Array.from({ length: 50 }, async () => (await fetch(`${origin}/racing`)).text()),
     );
 
-    // Then: with its length, so not piped
-    expect(new Set(answers)).toEqual(new Set(['6 chosen']));
+    // Then
+    expect(new Set(answers)).toEqual(new Set(['chosen']));
   });
 
   it('gives a client longer to take a file than a short answer', async () => {

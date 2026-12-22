@@ -1,4 +1,5 @@
-import { read, ReadStream } from 'node:fs';
+import { constants, read, ReadStream } from 'node:fs';
+import { access } from 'node:fs/promises';
 import type { Readable } from 'node:stream';
 
 import type { FileStream } from '../../types/response.ts';
@@ -19,6 +20,7 @@ export abstract class FileSource {
   public static isUntouched(source: Readable): source is FileStream {
     return (
       source instanceof ReadStream &&
+      FileSource.ownsDescriptor(source) &&
       source.bytesRead === 0 &&
       source.readableLength === 0 &&
       source.readableFlowing === null &&
@@ -26,6 +28,11 @@ export abstract class FileSource {
       !FileSource.hasListeners(source) &&
       FileSource.readsPlainly(source)
     );
+  }
+
+  // One the application has opened may be in the middle of its file, and is not ours to close
+  private static ownsDescriptor(source: ReadStream): boolean {
+    return typeof source.path === 'string' && Reflect.get(source, 'autoClose') === true;
   }
 
   // Its events would not come, or too early
@@ -55,8 +62,11 @@ export abstract class FileSource {
 
     try {
       const descriptor = await FileSource.waitForDescriptor(source);
-      const file = Bun.file(`${FileSource.descriptorFolder}${descriptor}`);
-      const status = await file.stat();
+      const path = `${FileSource.descriptorFolder}${descriptor}`;
+      const file = Bun.file(path);
+
+      // Bun opens it again, for which the process may have lost the permission
+      const [status] = await Promise.all([file.stat(), access(path, constants.R_OK)]);
 
       if (!status.isFile()) return null;
 
