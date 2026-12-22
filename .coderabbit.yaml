@@ -2,7 +2,7 @@
 # On request only: comment "@coderabbitai review" on a pull request.
 language: en-US
 tone_instructions: >-
-  Performance is the main goal. Prioritise correctness and per-request cost: allocations, object shapes, polymorphic call sites, extra awaits, AOT slow paths. Ask for a benchmark when a hot path changes. Skip style nits that lint already enforces.
+  Performance is the main goal. Prioritise correctness and per-request cost: allocations, object shapes, polymorphic call sites, extra awaits. Ask for a benchmark when a hot path changes. Skip style nits that lint already enforces.
 early_access: false
 
 reviews:

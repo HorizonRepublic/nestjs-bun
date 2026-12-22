@@ -3,40 +3,38 @@ import { MarkdownTable } from './markdown-table.ts';
 import type { ComparedRow } from './types/comparison.ts';
 import type { MicroBenchResult, MicroBenchRow } from './types/result.ts';
 
-/** Lines up the benchmarks of the base branch and of a pull request. */
+/**
+ * Lines up the benchmarks of two commits, each measured several times.
+ *
+ * Why: runners are noisy, so a row counts only when every run of the head got slower.
+ */
 export abstract class BenchComparison {
-  // Runners are noisy: a row counts only when both modes got clearly slower
   private static readonly regressionRatio = 1.1;
   private static readonly minimumNs = 20;
   private static readonly percent = 100;
   private static readonly missing = '-';
   private static readonly regressionMark = 'slower';
 
-  private static readonly columns = [
-    'file',
-    'benchmark',
-    'JIT base',
-    'JIT PR',
-    'JIT change',
-    'AOT base',
-    'AOT PR',
-    'AOT change',
-    '',
-  ];
+  private static readonly columns = ['file', 'benchmark', 'base', 'head', 'change', ''];
 
-  public static compare(base: MicroBenchResult, head: MicroBenchResult): ComparedRow[] {
-    const { buildKey, pair } = BenchComparison;
-    const baseRows = new Map(base.rows.map((row) => [buildKey(row), row]));
-    const headKeys = new Set(head.rows.map((row) => buildKey(row)));
-    const compared = head.rows.map((row) => pair(baseRows.get(buildKey(row)), row));
+  public static compare(base: MicroBenchResult[], head: MicroBenchResult[]): ComparedRow[] {
+    const rows = new Map<string, ComparedRow>();
 
-    const gone = base.rows
-      .filter((row) => !headKeys.has(buildKey(row)))
-      .map((row) => pair(row, undefined));
+    // The head first, so that benchmarks only the base has come last
+    for (const row of head.flatMap((result) => result.rows)) {
+      BenchComparison.takeRow(rows, row).headNs.push(row.ns);
+    }
 
-    return [...compared, ...gone];
+    for (const row of base.flatMap((result) => result.rows)) {
+      BenchComparison.takeRow(rows, row).baseNs.push(row.ns);
+    }
+
+    for (const row of rows.values()) row.regressed = BenchComparison.isRegressed(row);
+
+    return [...rows.values()];
   }
 
+  /** The fastest run of each side: noise only ever adds time. */
   public static formatMarkdown(rows: ComparedRow[]): string {
     return MarkdownTable.format(
       BenchComparison.columns,
@@ -57,77 +55,44 @@ export abstract class BenchComparison {
     return { rows, overheads };
   }
 
-  private static buildKey(this: void, row: MicroBenchRow): string {
-    return `${row.file}\n${row.name}`;
-  }
-
-  private static pair(
-    this: void,
-    base: MicroBenchRow | undefined,
-    head: MicroBenchRow | undefined,
+  private static takeRow(
+    rows: Map<string, ComparedRow>,
+    { file, name }: MicroBenchRow,
   ): ComparedRow {
-    const { file, name } = head ?? base ?? { file: '', name: '' };
+    const key = `${file}\n${name}`;
+    const row = rows.get(key) ?? { file, name, baseNs: [], headNs: [], regressed: false };
 
-    return {
-      file,
-      name,
-      baseJitNs: base?.jitNs,
-      headJitNs: head?.jitNs,
-      baseAotNs: base?.aotNs,
-      headAotNs: head?.aotNs,
-      regressed: BenchComparison.isRegressed(base, head),
-    };
+    rows.set(key, row);
+
+    return row;
   }
 
-  private static isRegressed(
-    base: MicroBenchRow | undefined,
-    head: MicroBenchRow | undefined,
-  ): boolean {
-    if (base === undefined || head === undefined) return false;
+  private static isRegressed({ baseNs, headNs }: ComparedRow): boolean {
+    if (baseNs.length === 0 || headNs.length === 0) return false;
 
-    return (
-      BenchComparison.isSlower(base.jitNs, head.jitNs) &&
-      BenchComparison.isSlower(base.aotNs, head.aotNs)
-    );
+    const slowestBase = Math.max(...baseNs);
+    const fastestHead = Math.min(...headNs);
+
+    // The size gate looks at both sides, so a free step that became expensive still counts
+    if (Math.max(slowestBase, fastestHead) < BenchComparison.minimumNs) return false;
+
+    return fastestHead > slowestBase * BenchComparison.regressionRatio;
   }
 
-  // The size gate looks at both sides, so a free step that became expensive still counts
-  private static isSlower(base: number, head: number): boolean {
-    if (Math.max(base, head) < BenchComparison.minimumNs) return false;
-
-    return head > base * BenchComparison.regressionRatio;
-  }
-
-  private static formatCells(row: ComparedRow): string[] {
-    const { formatNs, formatChange } = BenchComparison;
+  private static formatCells({ file, name, baseNs, headNs, regressed }: ComparedRow): string[] {
+    const { missing, percent, regressionMark } = BenchComparison;
+    const base = Math.min(...baseNs);
+    const head = Math.min(...headNs);
+    const change = ((head - base) / base) * percent;
 
     return [
-      row.file,
-      row.name,
-      formatNs(row.baseJitNs),
-      formatNs(row.headJitNs),
-      formatChange(row.baseJitNs, row.headJitNs),
-      formatNs(row.baseAotNs),
-      formatNs(row.headAotNs),
-      formatChange(row.baseAotNs, row.headAotNs),
-      row.regressed ? BenchComparison.regressionMark : '',
+      file,
+      name,
+      Number.isFinite(base) ? base.toFixed(1) : missing,
+      Number.isFinite(head) ? head.toFixed(1) : missing,
+      Number.isFinite(change) ? `${change > 0 ? '+' : ''}${change.toFixed(0)}%` : missing,
+      regressed ? regressionMark : '',
     ];
-  }
-
-  private static formatNs(this: void, ns: number | undefined): string {
-    return ns === undefined ? BenchComparison.missing : ns.toFixed(1);
-  }
-
-  private static formatChange(
-    this: void,
-    base: number | undefined,
-    head: number | undefined,
-  ): string {
-    if (base === undefined || head === undefined || base === 0) return BenchComparison.missing;
-
-    const change = ((head - base) / base) * BenchComparison.percent;
-
-    return `${change > 0 ? '+' : ''}${change.toFixed(0)}%`;
   }
 
   private static isRow(value: unknown): value is MicroBenchRow {
@@ -136,8 +101,7 @@ export abstract class BenchComparison {
     return (
       hasField(value, 'file', 'string') &&
       hasField(value, 'name', 'string') &&
-      hasField(value, 'jitNs', 'number') &&
-      hasField(value, 'aotNs', 'number')
+      hasField(value, 'ns', 'number')
     );
   }
 

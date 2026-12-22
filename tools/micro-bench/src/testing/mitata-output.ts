@@ -18,12 +18,7 @@ export abstract class MitataOutput {
   }
 
   /** A runner that answers every bench file with the given medians, without spawning anything. */
-  public static fakeRunner(
-    jit: Record<string, number>,
-    aot: Record<string, number>,
-  ): BenchFileRunner {
-    const output = { jit: MitataOutput.build(jit), aot: MitataOutput.build(aot) };
-
-    return () => Promise.resolve(output);
+  public static fakeRunner(medians: Record<string, number>): BenchFileRunner {
+    return () => Promise.resolve(MitataOutput.build(medians));
   }
 }
