@@ -1,0 +1,407 @@
+import { connect } from 'node:net';
+import type { Socket } from 'node:net';
+import { pipeline, Readable, Writable } from 'node:stream';
+import { setTimeout as wait } from 'node:timers/promises';
+
+import type { INestApplication } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpStatus,
+  Module,
+  Post,
+  Req,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { FileInterceptor } from '@nestjs/platform-express';
+
+import request from 'supertest';
+
+import { BunAdapter } from '../src/adapters/bun.adapter.ts';
+import type { BunHttpRequest, BunHttpResponse } from '../src/index.ts';
+import { Loopback } from '../src/testing/loopback.ts';
+import { TestingApp } from '../src/testing/testing-app.ts';
+
+type Act = (request: BunHttpRequest, response: BunHttpResponse) => void | Promise<void>;
+
+interface UploadedText {
+  readonly originalname: string;
+  readonly buffer: Buffer;
+}
+
+@Controller()
+class UploadsController {
+  @Get('health')
+  public check(): string {
+    return 'ok';
+  }
+
+  @Post('upload')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 } }))
+  public upload(@UploadedFile() file: UploadedText, @Body() fields: unknown): object {
+    return { name: file.originalname, text: file.buffer.toString(), fields };
+  }
+
+  @Post('parsed')
+  public async read(@Req() incoming: BunHttpRequest, @Body() body: unknown): Promise<object> {
+    const { readable, complete } = incoming;
+
+    return { body, readable, complete, rest: (await incoming.toArray()).length };
+  }
+}
+
+@Module({ controllers: [UploadsController] })
+class UploadsModule {}
+
+// A body that is announced and never comes in full
+const beginUpload = (port: number): Socket => {
+  const client = connect(port, Loopback.host);
+
+  client.write('POST /stream HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\nabc');
+
+  return client;
+};
+
+describe('BunHttpRequest as a stream', () => {
+  let app: INestApplication;
+
+  beforeEach(async () => {
+    app = await TestingApp.create(UploadsController);
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  const answerWith = async (act: Act): Promise<number> => {
+    app.use('/stream', act);
+    await app.listen(0, Loopback.host);
+
+    return Number(new URL(await app.getUrl()).port);
+  };
+
+  describe('an upload through multer', () => {
+    it('gives the handler the file and the fields', async () => {
+      // When
+      const { body } = await request(app.getHttpServer())
+        .post('/upload')
+        .field('title', 'x')
+        .attach('file', Buffer.from('text'), 'a.txt');
+
+      // Then
+      expect(body).toEqual({ name: 'a.txt', text: 'text', fields: { title: 'x' } });
+    });
+
+    it('answers 413 for a file past the limit', async () => {
+      // When
+      const { status } = await request(app.getHttpServer())
+        .post('/upload')
+        .attach('file', Buffer.from('more than ten'), 'a.txt');
+
+      // Then
+      expect(status).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
+    });
+  });
+
+  describe('reading', () => {
+    it.each<[string, Act]>([
+      [
+        'events',
+        (incoming, response): void => {
+          let text = '';
+
+          incoming
+            .setEncoding('utf8')
+            .on('data', (part: string) => {
+              text += part;
+            })
+            .on('end', () => response.send(text));
+        },
+      ],
+      [
+        'pipe()',
+        (incoming, response): void => {
+          incoming.pipe(response);
+        },
+      ],
+      [
+        'a loop',
+        async (incoming, response): Promise<void> => {
+          for await (const part of incoming) response.write(part);
+
+          response.end();
+        },
+      ],
+    ])('gives the body through %s', async (_way, act) => {
+      // Given
+      const text = 'part '.repeat(50_000);
+      const port = await answerWith(act);
+
+      // When
+      const sut = await fetch(`http://${Loopback.host}:${port}/stream`, {
+        method: 'POST',
+        body: text,
+      });
+
+      // Then
+      expect(await sut.text()).toBe(text);
+    });
+
+    it('is a Readable that ends at once without a body', async () => {
+      // Given
+      const seen: unknown[] = [];
+
+      const port = await answerWith((incoming, response) => {
+        seen.push(incoming instanceof Readable, incoming.complete);
+
+        incoming.resume().on('close', () => {
+          seen.push(incoming.readableEnded, incoming.aborted);
+          response.end();
+        });
+      });
+
+      // When
+      await fetch(`http://${Loopback.host}:${port}/stream`);
+
+      // Then
+      expect(seen).toEqual([true, true, true, false]);
+    });
+
+    it('is at its end after a parser has read the body', async () => {
+      // When
+      const { body } = await request(app.getHttpServer()).post('/parsed').send({ a: 1 });
+
+      // Then
+      expect(body).toEqual({ body: { a: 1 }, readable: false, complete: true, rest: 0 });
+    });
+
+    it('leaves the body to middleware that read it before the parsers', async () => {
+      // Given: app.use() before init() runs before the parsers
+      await app.close();
+      app = await NestFactory.create(UploadsModule, new BunAdapter(), { logger: false });
+
+      app.use('/parsed', async (incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+        const parts = await incoming.toArray();
+
+        incoming.body = { mine: Buffer.concat(parts).toString() };
+        next();
+      });
+
+      await app.init();
+
+      // When
+      const { body } = await request(app.getHttpServer()).post('/parsed').send({ a: 1 });
+
+      // Then
+      expect(body).toHaveProperty('body', { mine: '{"a":1}' });
+    });
+
+    it('holds back a client that sends faster than the body is read', async () => {
+      // Given
+      const partSize = 1_000_000;
+      const total = 50;
+      let sent = 0;
+
+      const isReading = Promise.withResolvers<BunHttpRequest>();
+
+      const port = await answerWith((incoming, response) => {
+        incoming.once('end', () => response.end());
+
+        incoming.once('readable', () => {
+          isReading.resolve(incoming);
+        });
+      });
+
+      const client = connect(port, Loopback.host);
+
+      client.write(
+        `POST /stream HTTP/1.1\r\nHost: x\r\nContent-Length: ${partSize * total}\r\n\r\n`,
+      );
+
+      pipeline(
+        Readable.from(
+          (function* createParts(): Generator<Buffer> {
+            for (; sent < total; sent++) yield Buffer.alloc(partSize);
+          })(),
+        ),
+        client,
+        () => undefined,
+      );
+
+      // When
+      const incoming = await isReading.promise;
+
+      await wait(200);
+
+      // Then
+      expect(sent).toBeLessThan(total);
+
+      incoming.pipe(
+        new Writable({
+          write: (_part, _encoding, callback): void => {
+            callback();
+          },
+        }),
+      );
+
+      await new Promise((resolve) => client.once('data', resolve));
+      expect(sent).toBe(total);
+      client.destroy();
+    });
+  });
+
+  describe('a client that leaves', () => {
+    it.each([
+      ['while the body is read', (incoming: BunHttpRequest): unknown => incoming.resume()],
+      ['before anything reads it', (): void => undefined],
+    ])('ends the stream with "aborted", an error and "close" %s', async (_when, begin) => {
+      // Given
+      const seen: string[] = [];
+      const started = Promise.withResolvers<void>();
+      const isClosed = Promise.withResolvers<void>();
+
+      const port = await answerWith((incoming) => {
+        incoming.on('aborted', () => seen.push('aborted'));
+        incoming.on('error', (error: NodeJS.ErrnoException) => seen.push(String(error.code)));
+
+        incoming.addListener('close', () => {
+          seen.push(`close ${incoming.aborted}`);
+          isClosed.resolve();
+        });
+
+        begin(incoming);
+        started.resolve();
+      });
+
+      const client = beginUpload(port);
+
+      await started.promise;
+      await wait(20);
+
+      // When
+      client.destroy();
+      await isClosed.promise;
+
+      // Then
+      expect(seen).toEqual(['aborted', 'ECONNRESET', 'close true']);
+    });
+
+    it('ends no process when nobody listens for the error', async () => {
+      // Given
+      const started = Promise.withResolvers<void>();
+      const isClosed = Promise.withResolvers<void>();
+
+      const port = await answerWith((incoming) => {
+        incoming.on('close', isClosed.resolve).resume();
+        started.resolve();
+      });
+
+      const client = beginUpload(port);
+
+      await started.promise;
+      client.destroy();
+      await isClosed.promise;
+
+      // When
+      const sut = await fetch(`http://${Loopback.host}:${port}/health`);
+
+      // Then
+      expect(await sut.text()).toBe('ok');
+    });
+  });
+
+  it('emits only "close" once an answer is out and nobody read the body', async () => {
+    // Given
+    const onAborted = jest.fn();
+    const isClosed = Promise.withResolvers<void>();
+
+    const port = await answerWith((incoming, response) => {
+      incoming.on('aborted', onAborted).on('close', isClosed.resolve);
+      response.send('early');
+    });
+
+    // When
+    const sut = await fetch(`http://${Loopback.host}:${port}/stream`, {
+      method: 'POST',
+      body: 'x',
+    });
+
+    await isClosed.promise;
+
+    // Then
+    expect(await sut.text()).toBe('early');
+    expect(onAborted).not.toHaveBeenCalled();
+  });
+
+  it('cuts the connection with destroy()', async () => {
+    // Given
+    const port = await answerWith((incoming) => {
+      incoming.destroy();
+    });
+
+    // When
+    const sut = fetch(`http://${Loopback.host}:${port}/stream`, { method: 'POST', body: 'x' });
+
+    // Then
+    await expect(sut).rejects.toThrow('closed');
+  });
+
+  describe('setTimeout() of the response', () => {
+    it('cuts an answer that takes too long', async () => {
+      // Given
+      const port = await answerWith((_incoming, response) => {
+        response.setTimeout(20);
+      });
+
+      // When
+      const sut = fetch(`http://${Loopback.host}:${port}/stream`, { method: 'POST', body: 'x' });
+
+      // Then
+      await expect(sut).rejects.toThrow('closed');
+    });
+
+    it('leaves it to a listener, and counts from the last part', async () => {
+      // Given
+      const onTimeout = jest.fn();
+
+      const port = await answerWith(async (_incoming, response) => {
+        response.setTimeout(1).setTimeout(60, onTimeout);
+
+        for (let index = 0; index < 4; index++) {
+          response.write('.');
+          // oxlint-disable-next-line no-await-in-loop -- one part after another
+          await wait(30);
+        }
+
+        const early = onTimeout.mock.calls.length;
+
+        await wait(60);
+        response.end(`${early} ${onTimeout.mock.calls.length}`);
+      });
+
+      // When
+      const sut = await fetch(`http://${Loopback.host}:${port}/stream`);
+
+      // Then
+      expect(await sut.text()).toBe('....0 1');
+    });
+
+    it('has no limit with 0', async () => {
+      // Given
+      const port = await answerWith(async (_incoming, response) => {
+        response.setTimeout(10).setTimeout(0);
+        await wait(40);
+        response.end('x');
+      });
+
+      // When
+      const sut = await fetch(`http://${Loopback.host}:${port}/stream`);
+
+      // Then
+      expect(await sut.text()).toBe('x');
+    });
+  });
+});

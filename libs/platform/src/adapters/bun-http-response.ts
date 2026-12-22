@@ -1,25 +1,16 @@
-import { HttpStatus, Logger } from '@nestjs/common';
+import { HttpStatus } from '@nestjs/common';
 
 import { InvalidHeaderValueError } from '../errors/invalid-header-value.error.ts';
 import { InvalidStatusCodeError } from '../errors/invalid-status-code.error.ts';
 import { ResponseAlreadySentError } from '../errors/response-already-sent.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
-import type {
-  BinaryBody,
-  EndCallback,
-  HeaderList,
-  HeaderValue,
-  WriteCallback,
-} from '../types/response.ts';
-import type { BunHttpRequest } from './bun-http-request.ts';
-import { ClientConnection } from './client-connection.ts';
-import { ResponseBody } from './response-body.ts';
+import type { BinaryBody, EndCallback, HeaderList, HeaderValue } from '../types/response.ts';
+import { ResponseStream } from './response-stream.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { MediaType } from './utils/media-type.ts';
 import { RedirectNote } from './utils/redirect-note.ts';
 import { RedirectUrl } from './utils/redirect-url.ts';
 import { Reply } from './utils/reply.ts';
-import { WatchedEmitter } from './utils/watched-emitter.ts';
 
 /**
  * The response handlers and exception filters get: the part of Express's API NodeAdapter has,
@@ -27,21 +18,8 @@ import { WatchedEmitter } from './utils/watched-emitter.ts';
  *
  * Why: it only collects the status and headers; the first reply builds the one `Response`.
  */
-export class BunHttpResponse extends WatchedEmitter {
-  private static readonly logger = new Logger(BunHttpResponse.name);
+export class BunHttpResponse extends ResponseStream {
   private static readonly defaultEncodings: ReadonlySet<string> = new Set(['utf8', 'utf-8']);
-
-  private static readonly events = {
-    finish: 'finish',
-    close: 'close',
-    drain: 'drain',
-    error: 'error',
-  } as const;
-
-  // What an application waits for on the request; pipe() begins with other events
-  private static readonly lastEvents: ReadonlySet<unknown> = new Set(['close', 'aborted']);
-
-  private static readonly headMethod = 'HEAD';
 
   private static readonly lowestStatus: number = HttpStatus.OK;
   private static readonly highestStatus = 599;
@@ -63,22 +41,8 @@ export class BunHttpResponse extends WatchedEmitter {
   /** Public because Nest and middleware assign it directly. */
   public statusCode: number = HttpStatus.OK;
   private headers: Headers | null = null;
-  private result: Response | null = null;
-  private parts: ResponseBody | null = null;
-  private resolveResult: ((response: Response) => void) | null = null;
   private cachedLocals: Record<string, unknown> | undefined = undefined;
-  private wasRefused = false;
   private isHeadWritten = false;
-  private isWatched = false;
-  private isFinished = false;
-  private isClosed = false;
-
-  /** While middleware runs, a refusal needs no error: nothing after it runs anyway. */
-  public isInMiddleware = false;
-
-  public constructor(public readonly req: BunHttpRequest) {
-    super();
-  }
 
   /** True after writeHead() too, as in Node: the headers can no longer change. */
   public get headersSent(): boolean {
@@ -256,32 +220,18 @@ export class BunHttpResponse extends WatchedEmitter {
 
     if (this.writableEnded) return this;
 
-    const last = typeof body === 'function' ? undefined : body;
+    const last = typeof body === 'function' ? null : (body ?? null);
     const lastEncoding = typeof encoding === 'function' ? undefined : encoding;
 
-    if (this.parts === null) {
-      this.sendLast(last, lastEncoding);
-    } else {
-      // Not this.write(): compression replaces it, and calls this end() when it is done
-      if (last !== undefined && last !== null) this.writePart(this.parts, last, lastEncoding);
-
-      this.parts.end();
-    }
+    if (this.isStreaming) this.endParts(last, lastEncoding);
+    else this.sendLast(last, lastEncoding);
 
     return this;
   }
 
-  private callOnFinish(callback: EndCallback): void {
-    if (this.writableFinished) queueMicrotask(callback);
-    else this.once(BunHttpResponse.events.finish, callback);
-  }
-
   // Never leads back to send(), as libraries call end() from a replacement of it
-  private sendLast(
-    body: string | BinaryBody | null | undefined,
-    encoding: string | undefined,
-  ): void {
-    if (body === undefined || body === null || this.forbidsBody()) {
+  private sendLast(body: string | BinaryBody | null, encoding: string | undefined): void {
+    if (body === null || this.forbidsBody()) {
       this.dropContentType();
       this.finishWith(null);
 
@@ -302,60 +252,12 @@ export class BunHttpResponse extends WatchedEmitter {
     this.finishWith(isEncoded ? Buffer.from(body, encoding) : body);
   }
 
-  /** Sends a part of the body; false asks to wait for "drain", as the client reads slower. */
-  public write(
-    part: string | BinaryBody,
-    encoding?: string | WriteCallback,
-    callback?: WriteCallback,
-  ): boolean {
-    // The source goes on to its end instead of waiting for a "drain"
-    if (this.wasRefused) return true;
-
-    if (this.writableEnded) {
-      this.refuseWrite(typeof encoding === 'function' ? encoding : callback);
-
-      return false;
-    }
-
-    const parts = this.parts ?? this.openParts();
-
-    return typeof encoding === 'function'
-      ? this.writePart(parts, part, undefined, encoding)
-      : this.writePart(parts, part, encoding, callback);
-  }
-
-  private writePart(
-    parts: ResponseBody,
-    part: string | BinaryBody,
-    encoding: string | undefined,
-    callback?: WriteCallback,
-  ): boolean {
-    const isKnown = encoding !== undefined && Buffer.isEncoding(encoding);
-    const bytes = part instanceof ArrayBuffer ? new Uint8Array(part) : part;
-
-    return parts.write(bytes, isKnown ? encoding : 'utf8', callback);
-  }
-
-  // Often from a callback, where an error nobody listens for would end the process
-  private refuseWrite(callback: WriteCallback | undefined): void {
-    const error = new ResponseAlreadySentError();
-
-    if (this.listenerCount(BunHttpResponse.events.error) > 0) {
-      this.emit(BunHttpResponse.events.error, error);
-    } else {
-      BunHttpResponse.logger.error(error);
-    }
-
-    callback?.(error);
-  }
-
   /** Fixes the status and headers; they leave with the first part of the body. */
   public writeHead(
     statusCode: number,
     reasonOrHeaders?: string | HeaderList,
     headers?: HeaderList,
   ): this {
-    if (this.wasRefused) return this;
     if (this.headersSent) throw new ResponseAlreadySentError();
 
     this.statusCode = statusCode;
@@ -396,191 +298,6 @@ export class BunHttpResponse extends WatchedEmitter {
     this.writeHead(this.statusCode);
   }
 
-  /** Sends the status and headers before there is a body. */
-  public flushHeaders(): void {
-    if (this.result === null) this.openParts();
-  }
-
-  /** Cuts the connection, so that nobody takes half an answer for a whole one. */
-  public destroy(error?: Error): this {
-    if (this.parts !== null) this.parts.destroy(error);
-    else if (this.result === null) this.openParts().destroy(error);
-
-    return this;
-  }
-
-  public cork(): void {
-    this.parts?.cork();
-  }
-
-  public uncork(): void {
-    this.parts?.uncork();
-  }
-
-  /** Only 0, "no limit": a handler has none anyway. */
-  public setTimeout(milliseconds: number): this {
-    return milliseconds === 0 ? this : this.refuse('response.setTimeout()');
-  }
-
-  /** The connection of the client, as on the request. */
-  public get socket(): ClientConnection {
-    return this.req.socket;
-  }
-
-  public get writable(): boolean {
-    return !this.writableEnded && !this.destroyed;
-  }
-
-  public get writableEnded(): boolean {
-    return this.parts === null ? this.result !== null : this.parts.writableEnded;
-  }
-
-  /** As in Node, for libraries that ask before they wait for the end. */
-  public get finished(): boolean {
-    return this.writableEnded;
-  }
-
-  public get writableFinished(): boolean {
-    if (this.parts !== null) return this.parts.writableFinished;
-
-    // Without a listener nobody waits for the event that would tell
-    return this.result !== null && (this.isFinished || !this.isWatched);
-  }
-
-  public get writableNeedDrain(): boolean {
-    return this.parts?.writableNeedDrain ?? false;
-  }
-
-  public get writableLength(): number {
-    return this.parts?.writableLength ?? 0;
-  }
-
-  public get destroyed(): boolean {
-    if (this.parts !== null) return this.parts.destroyed;
-
-    return this.isClosed || (this.result === null && this.req.webRequest.signal.aborted);
-  }
-
-  protected override watch(): void {
-    if (this.isWatched) return;
-
-    this.isWatched = true;
-
-    if (this.result === null) this.followClient();
-    else if (this.parts === null) this.announceEnd();
-  }
-
-  private followClient(): void {
-    const { signal } = this.req.webRequest;
-
-    // Once the body is open, its stream tells
-    const leave = (): void => {
-      if (this.result === null) this.close();
-    };
-
-    if (signal.aborted) queueMicrotask(leave);
-    else signal.addEventListener(ClientConnection.abortEvent, leave, { once: true });
-  }
-
-  // Bun does not tell when the bytes are out, so "finish" means the answer is complete
-  private announceEnd(): void {
-    queueMicrotask(() => {
-      if (this.isClosed) return;
-
-      this.isFinished = true;
-      this.emit(BunHttpResponse.events.finish);
-      this.close();
-    });
-  }
-
-  private close(): void {
-    if (this.isClosed) return;
-
-    this.isClosed = true;
-    this.emit(BunHttpResponse.events.close);
-  }
-
-  private openParts(): ResponseBody {
-    this.writeImplicitHead();
-
-    const isHead = this.req.originalMethod === BunHttpResponse.headMethod;
-
-    const parts = new ResponseBody(!isHead && !this.forbidsBody(), () => {
-      this.req.settle();
-    });
-
-    // First: a status that is not valid must not leave a stream nobody reads
-    const response = new Response(parts.stream, this.buildInit());
-
-    this.parts = parts;
-    this.forwardEvents(parts);
-    this.finish(response);
-
-    // A source may be quiet for longer than an idle connection
-    this.req.liftTimeout();
-
-    return parts;
-  }
-
-  private forwardEvents(parts: ResponseBody): void {
-    const { drain, finish, close, error } = BunHttpResponse.events;
-    const { signal } = this.req.webRequest;
-
-    parts.on(drain, () => this.emit(drain));
-    parts.on(finish, () => this.emit(finish));
-
-    parts.on(close, () => {
-      this.close();
-    });
-
-    // As in Node, only whoever called destroy() knows the error
-    parts.on(error, () => undefined);
-
-    const leave = (): void => {
-      parts.destroy();
-    };
-
-    if (signal.aborted) leave();
-    else signal.addEventListener(ClientConnection.abortEvent, leave, { once: true });
-  }
-
-  /** Whether a library got a 500 for something unsupported, so nothing else may run. */
-  public get isRefused(): boolean {
-    return this.wasRefused;
-  }
-
-  /** Refuses with an error in a guard, so the route does not run: the client may repeat the request. */
-  public refuseListener(feature: string, event: string | undefined): this {
-    const isInRoute = !this.isInMiddleware && !this.headersSent;
-
-    if (isInRoute && BunHttpResponse.lastEvents.has(event)) {
-      throw new UnsupportedFeatureError(feature);
-    }
-
-    return this.refuse(feature);
-  }
-
-  /**
-   * Answers 500 and logs what is missing; whatever the library does next has no effect.
-   *
-   * Why: it often runs in a callback, where an error would end the process.
-   */
-  public refuse(feature: string): this {
-    if (this.result !== null) return this;
-
-    BunHttpResponse.logger.error(new UnsupportedFeatureError(feature));
-
-    // Such as "Cache-Control: max-age" of a file: nobody may keep the error
-    this.headers = null;
-    this.statusCode = HttpStatus.INTERNAL_SERVER_ERROR;
-
-    // Not through end(): a library may have replaced it with one that gets here again
-    this.finish(new Response(null, this.buildInit()));
-    this.wasRefused = true;
-
-    return this;
-  }
-
   /** Redirects with a 302 unless a status comes first. */
   public redirect(url: string): void;
   public redirect(statusCode: number, url: string): void;
@@ -608,20 +325,11 @@ export class BunHttpResponse extends WatchedEmitter {
   /** Answers with a bare 500, or cuts an answer that has begun; also when a library broke the object. */
   public static abandon(response: BunHttpResponse): void {
     try {
-      if (response.parts === null) response.sendServerError();
-      else response.destroy();
+      if (response.isStreaming) response.destroy();
+      else response.sendServerError();
     } catch {
       response.resolveResult?.(new Response(null, { status: HttpStatus.INTERNAL_SERVER_ERROR }));
     }
-  }
-
-  /** The response, once a handler sends it. */
-  public takeResult(): Promise<Response> {
-    return new Promise((resolve) => {
-      this.resolveResult = resolve;
-
-      if (this.result !== null) resolve(this.result);
-    });
   }
 
   // After a reply, what was sent: Response.json() adds a content type of its own
@@ -630,8 +338,6 @@ export class BunHttpResponse extends WatchedEmitter {
   }
 
   private openHeaders(): Headers {
-    // Written to and forgotten
-    if (this.wasRefused) return new Headers();
     if (this.headersSent) throw new ResponseAlreadySentError();
 
     this.headers ??= new Headers();
@@ -705,19 +411,21 @@ export class BunHttpResponse extends WatchedEmitter {
   }
 
   private finishWith(body: string | BinaryBody | null): void {
-    this.writeImplicitHead();
+    const head = this.prepareHead();
 
     // A listener of the headers may have changed the status
     const isBodiless = body !== null && this.forbidsBody();
 
-    this.finish(new Response(isBodiless ? null : body, this.buildInit()));
+    this.finish(new Response(isBodiless ? null : body, head));
   }
 
   // Libraries add their headers in a writeHead() of their own
-  private writeImplicitHead(): void {
-    if (this.isHeadWritten || this.writeHead === BunHttpResponse.prototype.writeHead) return;
+  protected override prepareHead(): ResponseInit {
+    if (!this.isHeadWritten && this.writeHead !== BunHttpResponse.prototype.writeHead) {
+      this.writeHead(this.statusCode);
+    }
 
-    this.writeHead(this.statusCode);
+    return this.buildInit();
   }
 
   private setDefaultType(body: string | BinaryBody, defaultType: string): void {
@@ -735,17 +443,7 @@ export class BunHttpResponse extends WatchedEmitter {
     }
   }
 
-  // Bun forgets a request it has answered, so we would not learn that the client left
-  private answerAtEnd(parts: ResponseBody, response: Response): void {
-    parts.once(BunHttpResponse.events.close, () => {
-      const { INTERNAL_SERVER_ERROR: status } = HttpStatus;
-
-      // Bun cuts no connection without a body
-      this.resolveResult?.(parts.writableFinished ? response : new Response(null, { status }));
-    });
-  }
-
-  private forbidsBody(): boolean {
+  protected override forbidsBody(): boolean {
     return BunHttpResponse.bodilessStatuses.has(this.statusCode);
   }
 
@@ -764,24 +462,5 @@ export class BunHttpResponse extends WatchedEmitter {
     if (!(this.statusCode >= lowestStatus && this.statusCode <= highestStatus)) {
       throw new InvalidStatusCodeError(this.statusCode, lowestStatus, highestStatus);
     }
-  }
-
-  private finish(response: Response): void {
-    if (this.wasRefused) return;
-    if (this.result !== null) throw new ResponseAlreadySentError();
-
-    this.result = response;
-
-    // First: a broken request must not keep the answer
-    if (this.parts?.stream === null) this.answerAtEnd(this.parts, response);
-    else this.resolveResult?.(response);
-
-    try {
-      this.req.settle();
-    } catch {
-      // Express replaced its prototype; the answer is out
-    }
-
-    if (this.isWatched && this.parts === null) this.announceEnd();
   }
 }

@@ -64,6 +64,9 @@ export class BodyParsers {
   public read(request: BunHttpRequest): Promise<unknown> | null {
     if (this.parsers.length === 0 || BodyReader.isForbidden(request.originalMethod)) return null;
 
+    // Middleware took the body as a stream, as a raw or multipart reader does
+    if (request.isStreamed) return null;
+
     // Each header is read once: this runs on every request with a body
     const { headers } = request.webRequest;
     const contentType = headers.get(HttpHeader.contentType) ?? '';

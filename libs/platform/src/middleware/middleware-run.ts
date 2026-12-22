@@ -35,12 +35,11 @@ export class MiddlewareRun {
   }
 
   public start(): void {
-    this.response.isInMiddleware = true;
     this.runFrom(0);
   }
 
   private runFrom(start: number): void {
-    if (this.isOver || this.response.isRefused) return;
+    if (this.isOver) return;
 
     try {
       this.request.mountAt(0);
@@ -52,7 +51,6 @@ export class MiddlewareRun {
       const layer = this.layers[index];
 
       if (layer === undefined) {
-        this.response.isInMiddleware = false;
         this.exits.pass(this.path);
 
         return;
