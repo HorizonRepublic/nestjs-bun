@@ -1,3 +1,4 @@
+import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import { RouteTable } from '../router/route-table.ts';
 import type { QueryParser } from '../types/options.ts';
 import type { RequestHeaders, RequestServer } from '../types/request.ts';
@@ -19,6 +20,9 @@ export class BunHttpRequest {
   private static readonly ipv6HostStart = '[';
   private static readonly ipv6HostEnd = ']';
   private static readonly portSeparator = ':';
+
+  // What an application waits for itself; pipe() and body parsers begin with other events
+  private static readonly lastEvents: ReadonlySet<unknown> = new Set(['close', 'aborted']);
 
   private static readonly http = 'http';
   private static readonly https = 'https';
@@ -193,13 +197,13 @@ export class BunHttpRequest {
   }
 
   /** Not supported yet: multer and busboy read an upload as a stream; the request gets a 500. */
-  public on(): this {
-    return this.refuseStream();
+  public on(event?: string): this {
+    return this.refuseListener(event);
   }
 
   /** Not supported yet, like `on()` and the rest of a stream below. */
-  public once(): this {
-    return this.refuseStream();
+  public once(event?: string): this {
+    return this.refuseListener(event);
   }
 
   public addListener(): this {
@@ -222,6 +226,10 @@ export class BunHttpRequest {
     return this.refuseStream();
   }
 
+  public destroy(): this {
+    return this.refuseStream();
+  }
+
   /** Nothing is attached, so there is nothing to undo. */
   public unpipe(): this {
     return this;
@@ -231,7 +239,7 @@ export class BunHttpRequest {
     return this;
   }
 
-  public destroy(): this {
+  public off(): this {
     return this;
   }
 
@@ -241,6 +249,15 @@ export class BunHttpRequest {
 
   public listeners(): unknown[] {
     return [];
+  }
+
+  // An error keeps the route from running when a guard waits for the client to leave
+  private refuseListener(event: string | undefined): this {
+    if (!this.res.headersSent && BunHttpRequest.lastEvents.has(event)) {
+      throw new UnsupportedFeatureError(`The "${event}" event of the request`);
+    }
+
+    return this.refuseStream();
   }
 
   private refuseStream(): this {

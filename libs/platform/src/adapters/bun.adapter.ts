@@ -650,7 +650,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     };
 
     const next = (error?: unknown): void => {
-      if (isOver) return;
+      if (isOver || response.isRefused) return;
 
       isOver = BunAdapter.endsRouting(error);
       rest ??= this.listRest(current, request, currentPath);

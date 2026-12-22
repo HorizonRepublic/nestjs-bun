@@ -215,10 +215,12 @@ export class BunHttpResponse {
     encoding?: string | EndCallback,
     callback?: EndCallback,
   ): this {
-    const onSent = [body, encoding, callback].find((argument) => typeof argument === 'function');
-
     if (!this.headersSent) this.sendLast(typeof body === 'function' ? undefined : body, encoding);
-    if (onSent !== undefined) queueMicrotask(onSent);
+
+    // Not a search over the three: most calls have none, and the array would cost each of them
+    if (typeof body === 'function') queueMicrotask(body);
+    else if (typeof encoding === 'function') queueMicrotask(encoding);
+    else if (callback !== undefined) queueMicrotask(callback);
 
     return this;
   }
@@ -340,7 +342,10 @@ export class BunHttpResponse {
 
     // Such as "Cache-Control: max-age" of a file: nobody may keep the error
     this.headers = null;
-    this.sendServerError();
+    this.statusCode = HttpStatus.INTERNAL_SERVER_ERROR;
+
+    // Not through end(): a library may have replaced it with one that gets here again
+    this.sendEmpty();
     this.wasRefused = true;
 
     return this;

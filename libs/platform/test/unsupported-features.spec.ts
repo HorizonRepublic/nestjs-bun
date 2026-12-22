@@ -248,10 +248,96 @@ describe('Unsupported features on BunAdapter, in a request', () => {
     expect(errors).toHaveBeenCalledTimes(1);
   });
 
+  it('answers 500 when middleware drops the request with destroy()', async () => {
+    // Given
+    app.use((incoming: BunHttpRequest) => {
+      incoming.destroy();
+    });
+
+    await app.init();
+
+    // When
+    const { status } = await request(app.getHttpServer()).get('/health');
+
+    // Then
+    expect(status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+    expect(listErrors()).toContain('Reading the request as a stream');
+  });
+
+  it.each(['close', 'aborted'])(
+    'runs no route when a guard waits for "%s" of the request',
+    async (event) => {
+      // Given
+      app.useGlobalGuards({
+        canActivate: (context): boolean => {
+          context.switchToHttp().getRequest<BunHttpRequest>().on(event);
+
+          return true;
+        },
+      });
+
+      await app.init();
+
+      // When
+      const { status } = await request(app.getHttpServer()).get('/health');
+
+      // Then
+      expect(status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+      expect(checked).not.toHaveBeenCalled();
+    },
+  );
+
+  it('reaches no other route once a handler was refused', async () => {
+    // Given
+    const adapter = app.getHttpAdapter();
+
+    adapter.get('/files/:id', (incoming: BunHttpRequest, _response, next) => {
+      incoming.read();
+      next?.();
+    });
+
+    adapter.get('/files/{*path}', () => {
+      checked();
+    });
+
+    await app.init();
+
+    // When
+    const { status } = await request(app.getHttpServer()).get('/files/a');
+
+    // Then
+    expect(status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+    expect(checked).not.toHaveBeenCalled();
+  });
+
+  it('refuses once when a replaced end() asks for something unsupported too', async () => {
+    // Given
+    app.use((_request: unknown, response: BunHttpResponse) => {
+      const end = response.end.bind(response);
+
+      response.end = (...args): BunHttpResponse => {
+        if (!response.headersSent) response.writeHead();
+
+        return end(...args);
+      };
+
+      response.write();
+    });
+
+    await app.init();
+
+    // When
+    const { status } = await request(app.getHttpServer()).get('/health');
+
+    // Then
+    expect(status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+    expect(errors).toHaveBeenCalledTimes(1);
+  });
+
   it('does nothing in the stream methods that have nothing to undo', async () => {
     // Given
     app.use((incoming: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
-      incoming.unpipe().pause().destroy().removeListener();
+      incoming.unpipe().pause().off().removeListener();
       response.off().removeListener().removeAllListeners().emit();
       response.cork();
       response.uncork();
