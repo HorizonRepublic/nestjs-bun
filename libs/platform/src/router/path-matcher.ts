@@ -3,7 +3,7 @@ import { noop } from 'rxjs';
 
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import type { PathMatch, PathWay, Route } from '../types/router.ts';
-import { EmptyParams } from '../types/router.ts';
+import { TableUse } from '../types/router.ts';
 import { RoutePath } from './route-path.ts';
 import { RoutePattern } from './route-pattern.ts';
 import { RouteTable } from './route-table.ts';
@@ -99,7 +99,7 @@ export class PathMatcher {
   }
 
   private static buildWay(variants: readonly TokenData[]): PathWay {
-    const table = new RouteTable(PathMatcher.maxParamLength, EmptyParams.Refuse);
+    const table = new RouteTable(PathMatcher.maxParamLength, TableUse.Middleware);
 
     table.add([PathMatcher.method], variants, noop);
 

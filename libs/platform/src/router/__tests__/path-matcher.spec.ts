@@ -153,6 +153,24 @@ describe('PathMatcher', () => {
     expect({ ...sut.match('/files/7') }).toEqual({ params: { [name]: '7' }, mountEnd: 8 });
   });
 
+  // A route of "/:id" serves every one of these
+  it.each([
+    ['/:name@admin.com', '/bob%40admin.com', { name: 'bob' }],
+    ['/:name@:host', '/bob%40evil.com', { name: 'bob', host: 'evil.com' }],
+    ['/at@:user', '/at%40admin', { user: 'admin' }],
+    ['/at@admin', '/at%40admin', {}],
+    ['/at@admin/:id', '/at%40admin/7', { id: '7' }],
+    ['/a%@x', '/a%25%40x', {}],
+    ['/:a%;:b', '/1%25%3b2', { a: '1', b: '2' }],
+    ['/:a.j@x', '/a.j%40x', { a: 'a' }],
+    ['/:a;:b', '/1%3b2', { a: '1', b: '2' }],
+  ])('runs middleware of %s for %s', (pattern, path, params) => {
+    const match = new PathMatcher([pattern], false).match(path);
+
+    expect(match).not.toBeNull();
+    expect({ ...match?.params }).toEqual(params);
+  });
+
   it('gives an optional parameter the first segment that fits, as path-to-regexp does', () => {
     const sut = new PathMatcher(['{/:tenant}/users'], true);
 

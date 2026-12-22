@@ -67,8 +67,10 @@ export class JsonBodyParser extends BodyParser {
     try {
       return JSON.parse(text, reviver);
     } catch (error) {
-      // Bun's own message quotes the body
-      throw JsonBodyParser.buildInvalidError('The body is not valid JSON', error);
+      // Bun's own error quotes the body, which must not reach a log as the cause
+      const cause = error instanceof SyntaxError ? undefined : error;
+
+      throw JsonBodyParser.buildInvalidError('The body is not valid JSON', cause);
     }
   }
 

@@ -161,6 +161,29 @@ describe('JsonBodyParser', () => {
     await expect(read(buildRequest(body))).rejects.toHaveProperty('message', message);
   });
 
+  it('keeps the body out of what a logger prints of the error, its cause included', async () => {
+    const error: unknown = await Promise.resolve(read(buildRequest('{"a": secret}'))).catch(
+      (reason: unknown) => reason,
+    );
+
+    expect(error).toBeInstanceOf(Error);
+    expect(Bun.inspect(error)).not.toContain('{"a": secret}');
+    expect(Reflect.get(Object(error), 'cause')).toBeUndefined();
+  });
+
+  it('keeps an error of the reviver as the cause', async () => {
+    const failure = new TypeError('not a date');
+
+    const reviver = (): never => {
+      throw failure;
+    };
+
+    await expect(read(buildRequest('{"a": 1}'), { reviver })).rejects.toHaveProperty(
+      'cause',
+      failure,
+    );
+  });
+
   it('takes a body of unknown length up to the limit exactly', async () => {
     // Given
     const chunked = { 'transfer-encoding': 'chunked' };

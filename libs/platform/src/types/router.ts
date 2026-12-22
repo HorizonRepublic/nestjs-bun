@@ -48,15 +48,19 @@ export interface FirstHandler {
   readonly params: RouteParams;
   readonly entry: RouteEntry | null;
 
-  /** A path nobody can decode is refused before middleware reads it. */
+  /** For a target that cannot be decoded, or that Bun changed ("/public/../admin"). */
   readonly skipsMiddleware?: true;
-
-  /** Bun may have rewritten "/a/../admin" unseen: a 404 even when middleware changes the URL. */
-  readonly isRefused?: true;
 }
 
 /** The first route of one path by request method. */
 export type MethodSlots = Map<string, RouteEntry>;
+
+/** A segment with escapes, in the two forms the router of platform-node compares. */
+export interface EscapedSegment {
+  /** Decoded but for "%25" and reserved characters, such as "%40". */
+  readonly routing: string;
+  readonly decoded: string;
+}
 
 /** One way to read the path of a middleware, as its optional groups give several. */
 export interface PathWay {
@@ -78,14 +82,15 @@ export interface PathMatch {
 }
 
 /**
- * What a param left empty means ("/p-" for "/p-:id").
+ * What a table is for, which decides how it reads text next to params.
  *
- * - EndLookup: the request is a miss, as on NodeAdapter
- * - Refuse: this path does not match, as in path-to-regexp
+ * - Routes: a param left empty ("/p-" for "/p-:id") ends the lookup, as on NodeAdapter
+ * - OneRoute: such a path does not match, as in path-to-regexp
+ * - Middleware: the same, and "%40" is also "@", so that no spelling passes a guard
  */
-export const EmptyParams = { EndLookup: 0, Refuse: 1 } as const;
+export const TableUse = { Routes: 0, OneRoute: 1, Middleware: 2 } as const;
 
-export type EmptyParams = (typeof EmptyParams)[keyof typeof EmptyParams];
+export type TableUse = (typeof TableUse)[keyof typeof TableUse];
 
 /** What a segment of a route path holds; Mixed is text and params (":name.:ext"). */
 export const RouteStepKind = { Text: 0, Mixed: 1, Param: 2, Wildcard: 3 } as const;

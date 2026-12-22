@@ -5,13 +5,14 @@ import { MalformedPathError } from '../errors/malformed-path.error.ts';
 import type { RouteHandler, RouteParams } from '../types/route.ts';
 import type {
   BareRoute,
+  EscapedSegment,
   MethodSlots,
   Route,
   RouteEntry,
   RouteMatch,
   RouteStep,
 } from '../types/router.ts';
-import { EmptyParams, RouteStepKind } from '../types/router.ts';
+import { RouteStepKind, TableUse } from '../types/router.ts';
 import { MixedSegment } from './mixed-segment.ts';
 import { RouteNode } from './route-node.ts';
 import { RoutePath } from './route-path.ts';
@@ -99,7 +100,7 @@ export class RouteTable {
 
   public constructor(
     public readonly maxParamLength: number = RouteTable.defaultMaxParamLength,
-    private readonly emptyParams: EmptyParams = EmptyParams.EndLookup,
+    private readonly use: TableUse = TableUse.Routes,
   ) {}
 
   /** Adds a route by its expanded paths; one that shares a path runs once the first calls next(). */
@@ -236,10 +237,10 @@ export class RouteTable {
       node.statics.get(text) ??
       (isEscaped ? node.statics.get(RouteTable.decodeKeepingReserved(text)) : undefined);
 
-    const decoded = isEscaped ? RouteTable.decodeEscaped(text) : null;
+    const escaped = isEscaped ? RouteTable.readEscaped(text) : null;
 
     const ways = node.mixed
-      .filter((mixed) => this.matchSegment(mixed, path, position, end, 0, decoded) >= 0)
+      .filter((mixed) => this.matchSegment(mixed, path, position, end, 0, escaped) >= 0)
       .map(({ next }) => next);
 
     if (child !== undefined) ways.push(child);
@@ -314,7 +315,7 @@ export class RouteTable {
 
             // Static text sent encoded, matched as platform-node's routing path decodes it
             if (child === undefined && isEscaped && node.keys.length > 0) {
-              child = node.statics.get(RouteTable.decodeKeepingReserved(path.slice(position, end)));
+              child = this.findEscaped(node, path.slice(position, end));
             }
 
             if (child !== undefined) {
@@ -337,9 +338,9 @@ export class RouteTable {
           let found = -1;
 
           // Once per segment, however many siblings try it
-          const decoded =
+          const escaped =
             isEscaped && stage <= node.mixed.length
-              ? RouteTable.decodeEscaped(path.slice(position, end))
+              ? RouteTable.readEscaped(path.slice(position, end))
               : null;
 
           while (next === null && stage <= node.mixed.length) {
@@ -349,7 +350,7 @@ export class RouteTable {
 
             if (candidate === undefined) continue;
 
-            found = this.matchSegment(candidate, path, position, end, count, decoded);
+            found = this.matchSegment(candidate, path, position, end, count, escaped);
 
             if (found >= 0) {
               next = candidate.next;
@@ -462,7 +463,7 @@ export class RouteTable {
 
     if (known !== undefined) return known;
 
-    const table = new RouteTable(this.maxParamLength, EmptyParams.Refuse);
+    const table = new RouteTable(this.maxParamLength, TableUse.OneRoute);
 
     table.insert(route, route.variants);
     this.soloTables.set(route, table);
@@ -483,7 +484,7 @@ export class RouteTable {
     );
 
     if (closed.length > 0 && bare.length > 0) {
-      const table = new RouteTable(this.maxParamLength, EmptyParams.Refuse);
+      const table = new RouteTable(this.maxParamLength, TableUse.OneRoute);
 
       table.insert(route, bare);
       this.bareRoutes.push({ route, table });
@@ -513,7 +514,7 @@ export class RouteTable {
       handler: route.handler,
       paramNames: pattern.paramNames,
       endsWithWildcard: pattern.endsWithWildcard,
-      allowsEmpty: pattern.hasMixedSegment && this.emptyParams === EmptyParams.EndLookup,
+      allowsEmpty: pattern.hasMixedSegment && this.use === TableUse.Routes,
       route,
       isShortened,
       slots,
@@ -645,7 +646,7 @@ export class RouteTable {
 
     if (existing !== undefined) return existing.next;
 
-    const mixed = new MixedSegment(texts, new RouteNode(), this.emptyParams);
+    const mixed = new MixedSegment(texts, new RouteNode(), this.use);
 
     known.set(key, mixed);
     this.mixedByNode.set(node, known);
@@ -674,37 +675,75 @@ export class RouteTable {
     return low;
   }
 
-  // Matches the decoded text of an escaped segment and keeps its params decoded, as find-my-way does
+  // An escaped segment is matched in the form the router of platform-node sees
   private matchSegment(
     mixed: MixedSegment,
     path: string,
     position: number,
     end: number,
     count: number,
-    decoded: string | null,
+    escaped: EscapedSegment | null,
   ): number {
-    const found =
-      decoded === null
-        ? this.matchMixed(mixed, path, position, end, count)
-        : this.matchMixed(mixed, decoded, 0, decoded.length, count);
+    if (escaped !== null) return this.matchEscaped(mixed, escaped, count);
+
+    const found = this.matchMixed(mixed, path, position, end, count);
 
     for (let index = count; index < found; index++) {
-      const start = this.starts[index] ?? 0;
-      const stop = this.ends[index] ?? 0;
+      const length = (this.ends[index] ?? 0) - (this.starts[index] ?? 0);
 
-      if (decoded !== null) {
-        const value = decoded.slice(start, stop);
-
-        if (value.length > this.maxParamLength) return RouteTable.tooLong;
-
-        this.values[index] = value;
-        this.ends[index] = RouteTable.decodedValue;
-      } else if (stop - start > this.maxParamLength) {
-        return RouteTable.tooLong;
-      }
+      if (length > this.maxParamLength) return RouteTable.tooLong;
     }
 
     return found;
+  }
+
+  // "%40" stays apart from the "@" of a route, or middleware of "/at@admin" would be passed
+  private matchEscaped(mixed: MixedSegment, escaped: EscapedSegment, count: number): number {
+    const { routing, decoded } = escaped;
+
+    // A route of "/:id" serves "/a%40b", so middleware of "/:user@:host" has to run
+    if (this.use === TableUse.Middleware) {
+      const found = this.matchText(mixed, routing, count, false);
+
+      return found === RouteTable.noMatch ? this.matchText(mixed, decoded, count, true) : found;
+    }
+
+    if (!routing.startsWith(mixed.texts[0] ?? '')) return RouteTable.noMatch;
+
+    return mixed.comparesDecoded
+      ? this.matchText(mixed, decoded, count, true)
+      : this.matchText(mixed, routing, count, false);
+  }
+
+  private matchText(mixed: MixedSegment, text: string, count: number, isDecoded: boolean): number {
+    const found = this.matchMixed(mixed, text, 0, text.length, count);
+
+    for (let index = count; index < found; index++) {
+      const slice = text.slice(this.starts[index], this.ends[index]);
+      const value = isDecoded ? slice : RouteTable.decodeEscaped(slice);
+
+      if (value.length > this.maxParamLength) return RouteTable.tooLong;
+
+      this.values[index] = value;
+      this.ends[index] = RouteTable.decodedValue;
+    }
+
+    return found;
+  }
+
+  private findEscaped(node: RouteNode, text: string): RouteNode | undefined {
+    const child = node.statics.get(RouteTable.decodeKeepingReserved(text));
+
+    return child === undefined && this.use === TableUse.Middleware
+      ? node.statics.get(RoutePattern.encodeText(RouteTable.decodeEscaped(text)))
+      : child;
+  }
+
+  private static readEscaped(text: string): EscapedSegment {
+    return {
+      routing: RouteTable.decodeKeepingReserved(text),
+      decoded: RouteTable.decodeEscaped(text),
+    };
   }
 
   // Right to left, so earlier params take what is left, as find-my-way does

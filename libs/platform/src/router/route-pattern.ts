@@ -59,6 +59,11 @@ export class RoutePattern {
     return this.steps.length === other.steps.length;
   }
 
+  /** Text as the table holds it: a "%" arrives as "%25", which lookup() keeps undecoded. */
+  public static encodeText(text: string): string {
+    return text.replaceAll(RoutePattern.percent, RoutePattern.encodedPercent);
+  }
+
   private static areDifferentTexts(own: RouteStep, theirs: RouteStep): boolean {
     return (
       own.kind === RouteStepKind.Text &&
@@ -78,10 +83,7 @@ export class RoutePattern {
       if (first.type === 'wildcard' && isLast) return { kind: RouteStepKind.Wildcard };
 
       if (first.type === 'text') {
-        // A "%" in the route arrives as "%25", which lookup() keeps undecoded
-        const text = first.value.replaceAll(RoutePattern.percent, RoutePattern.encodedPercent);
-
-        return { kind: RouteStepKind.Text, text };
+        return { kind: RouteStepKind.Text, text: RoutePattern.encodeText(first.value) };
       }
     }
 
