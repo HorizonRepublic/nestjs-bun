@@ -1,6 +1,8 @@
+import { RouteTable } from '../router/route-table.ts';
 import type { QueryParser } from '../types/options.ts';
-import type { ClientAddressLookup, RequestHeaders } from '../types/request.ts';
+import type { RequestHeaders, RequestServer } from '../types/request.ts';
 import type { RouteParams } from '../types/route.ts';
+import { BunHttpServer } from './bun-http-server.ts';
 import { ClientConnection } from './client-connection.ts';
 import { HttpHeader } from './utils/http-header.ts';
 
@@ -17,6 +19,9 @@ export class BunHttpRequest {
   private static readonly ipv6HostEnd = ']';
   private static readonly portSeparator = ':';
 
+  private static readonly http = 'http';
+  private static readonly https = 'https';
+
   public readonly webRequest: Request;
   public readonly method: string;
 
@@ -24,7 +29,7 @@ export class BunHttpRequest {
   public params: RouteParams;
   public body: unknown;
   public hosts: RouteParams | undefined;
-  private readonly server: ClientAddressLookup;
+  private readonly server: RequestServer;
   private readonly parseQuery: QueryParser;
   private cachedUrl: string | undefined;
   private cachedQuery: Record<string, unknown> | undefined;
@@ -34,7 +39,7 @@ export class BunHttpRequest {
   public constructor(
     webRequest: Request,
     params: RouteParams,
-    server: ClientAddressLookup,
+    server: RequestServer,
     parseQuery: QueryParser,
   ) {
     this.webRequest = webRequest;
@@ -71,6 +76,18 @@ export class BunHttpRequest {
     return this.url;
   }
 
+  /** The path as routes see it: decoded, but "%2F" and other reserved characters stay. */
+  public get path(): string {
+    const [path = ''] = this.url.split(BunHttpRequest.queryStart, 1);
+
+    try {
+      return RouteTable.decodeKeepingReserved(path);
+    } catch {
+      // Reaches no route, but the exception filter may still log it
+      return path;
+    }
+  }
+
   /** The parsed query string; flat by default, or what the adapter's querystringParser returns. */
   public get query(): Record<string, unknown> {
     if (this.cachedQuery === undefined) {
@@ -93,6 +110,32 @@ export class BunHttpRequest {
     this.cachedHeaders ??= this.readHeaders().toJSON();
 
     return this.cachedHeaders;
+  }
+
+  /** One header, in any letter case; "referrer" finds "referer" too, as in Express. */
+  public get(name: string): string | undefined {
+    const headers = this.readHeaders();
+    const lowerCaseName = name.toLowerCase();
+    const isReferer = lowerCaseName === HttpHeader.referer || lowerCaseName === HttpHeader.referrer;
+
+    if (isReferer) {
+      const referers = [headers.get(HttpHeader.referrer), headers.get(HttpHeader.referer)];
+
+      // An empty one must not hide the other
+      return referers.find(Boolean) ?? undefined;
+    }
+
+    try {
+      return headers.get(name) ?? undefined;
+    } catch {
+      // Bun throws for a name no header can have
+      return undefined;
+    }
+  }
+
+  /** Same as `get()`. */
+  public header(name: string): string | undefined {
+    return this.get(name);
   }
 
   /** The Web headers; Bun forgets them once it answers, unless they were read before. */
@@ -124,5 +167,24 @@ export class BunHttpRequest {
   /** Address of the client socket; `undefined` once the response is sent. */
   public get ip(): string | undefined {
     return this.server.requestIP(this.webRequest)?.address;
+  }
+
+  /** Always empty: proxy headers are not trusted. */
+  public get ips(): string[] {
+    return [];
+  }
+
+  public get protocol(): string {
+    return this.server.protocol ?? BunHttpRequest.http;
+  }
+
+  public get secure(): boolean {
+    return this.protocol === BunHttpRequest.https;
+  }
+
+  /** Runs right before the answer leaves; the handler may still want the headers after it. */
+  public settle(): void {
+    this.readHeaders();
+    this.server.timeout(this.webRequest, BunHttpServer.idleTimeout);
   }
 }

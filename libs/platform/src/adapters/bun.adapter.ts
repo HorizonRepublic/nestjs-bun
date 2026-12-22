@@ -504,9 +504,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     const request = new BunHttpRequest(webRequest, first.params, server, this.parseQuery);
 
     const response = new BunHttpResponse(() => {
-      // The handler may still want them, a logging filter for one
-      request.readHeaders();
-      server.timeout(webRequest, BunHttpServer.idleTimeout);
+      request.settle();
     });
 
     const result = response.takeResult();
