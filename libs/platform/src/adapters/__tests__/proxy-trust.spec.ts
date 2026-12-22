@@ -53,7 +53,7 @@ describe('ProxyTrust', () => {
     expect(ProxyTrust.fromOption(vague).isProxy('10.0.0.1')).toBe(false);
   });
 
-  it('trusts a peer without an address, such as a Unix socket, only with true', () => {
+  it('trusts a peer whose address is gone only with true', () => {
     expect(ProxyTrust.fromOption(true).isProxy(undefined)).toBe(true);
   });
 

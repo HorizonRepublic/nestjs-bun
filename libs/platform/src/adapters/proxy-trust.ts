@@ -39,7 +39,7 @@ export class ProxyTrust {
     if (option === true) return () => true;
 
     if (typeof option === 'function') {
-      // A Unix socket has no address, and only "true" trusts it
+      // The address is gone after the answer
       return (address, hop) => address !== undefined && option(address, hop) === true;
     }
 
@@ -71,6 +71,11 @@ export class ProxyTrust {
       option,
       'true, false, "loopback", "linklocal", "uniquelocal", addresses, subnets like "10.0.0.0/8", or a function',
     );
+  }
+
+  /** False without the option: then nothing has to be read for it. */
+  public get isOn(): boolean {
+    return this.test !== null;
   }
 
   /** Whether the headers of a request that came from this address count. */

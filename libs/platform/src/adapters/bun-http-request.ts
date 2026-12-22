@@ -223,6 +223,8 @@ export class BunHttpRequest extends RequestStream {
 
   // Null unless it came from a trusted proxy
   private readForwarded(name: string): string | null {
+    if (!this.settings.proxies.isOn) return null;
+
     const value = this.readHeader(name);
 
     return value && this.settings.proxies.isProxy(this.socket.remoteAddress)
@@ -272,6 +274,8 @@ export class BunHttpRequest extends RequestStream {
   }
 
   private listForwarded(): readonly string[] {
+    if (!this.settings.proxies.isOn) return [];
+
     return this.settings.proxies.listForwarded(
       this.socket.remoteAddress,
       this.readHeader(HttpHeader.forwardedFor),
