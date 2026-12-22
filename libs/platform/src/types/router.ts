@@ -61,6 +61,9 @@ export interface PathWay {
 
   /** Ends with "/", which a request must then have too. */
   readonly needsSlash: boolean;
+
+  /** The parameter that holds what follows the mount path. */
+  readonly subPathName: string;
 }
 
 /** What a middleware path took of a request path. */

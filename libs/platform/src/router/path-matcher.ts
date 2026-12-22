@@ -18,9 +18,6 @@ export class PathMatcher {
   // Nest checks the method itself, so the table needs only one
   private static readonly method = 'ANY';
 
-  // No route parameter can have this name, as it holds a "/"
-  private static readonly subPathName = '/';
-
   private static readonly finalSlashes = /\/+$/;
 
   // Requests are compared decoded, so such a path would silently protect nothing
@@ -45,17 +42,17 @@ export class PathMatcher {
 
   /** What the first matching path took of a request path, or null when none matches. */
   public match(path: string): PathMatch | null {
-    for (const { table, needsSlash } of this.ways) {
+    for (const { table, needsSlash, subPathName } of this.ways) {
       const match = table.lookup(PathMatcher.method, path);
 
       if (match === null || match === RouteTable.paramTooLong) continue;
 
       const { params } = match;
-      const subPath = params[PathMatcher.subPathName];
+      const subPath = params[subPathName];
 
       if (needsSlash && subPath === undefined && !path.endsWith('/')) continue;
 
-      delete params[PathMatcher.subPathName];
+      delete params[subPathName];
 
       return { params, mountEnd: this.coversSubPaths ? PathMatcher.findEnd(path, subPath) : 0 };
     }
@@ -76,18 +73,29 @@ export class PathMatcher {
     // The route of "/admin/" also answers "/admin", so its middleware must run there
     const path = givenPath.replace(PathMatcher.finalSlashes, '');
 
-    if (!RoutePath.canExpand(path) || PathMatcher.escape.test(path)) {
+    const variants = RoutePath.canExpand(path) ? RoutePath.expand(path) : [];
+
+    if (variants.length === 0 || variants.some((variant) => PathMatcher.hasEscape(variant))) {
       throw new UnsupportedFeatureError(`Middleware path "${path}"`);
     }
 
     // In a list "/" is only itself, as on NodeAdapter
     const isMount = coversSubPaths && givenPath !== '/';
 
-    return RoutePath.expand(path).map((variant) =>
+    return variants.map((variant) =>
       isMount
-        ? [variant].concat(RoutePath.appendWildcard([variant], PathMatcher.subPathName))
+        ? [variant].concat(RoutePath.appendWildcard([variant], PathMatcher.nameSubPath(variant)))
         : [variant],
     );
+  }
+
+  private static hasEscape({ tokens }: TokenData): boolean {
+    return tokens.some((token) => token.type === 'text' && PathMatcher.escape.test(token.value));
+  }
+
+  // Longer than the whole path, so none of its parameters has this name
+  private static nameSubPath({ originalPath = '' }: TokenData): string {
+    return '/'.repeat(originalPath.length + 1);
   }
 
   private static buildWay(variants: readonly TokenData[]): PathWay {
@@ -95,8 +103,13 @@ export class PathMatcher {
 
     table.add([PathMatcher.method], variants, noop);
 
-    // "/files/" of "/files/{*path}" is not "/files"
-    return { table, needsSlash: variants.some((variant) => RoutePath.endsWithSlash(variant)) };
+    return {
+      table,
+
+      // "/files/" of "/files/{*path}" is not "/files"
+      needsSlash: variants.some((variant) => RoutePath.endsWithSlash(variant)),
+      subPathName: variants[0] === undefined ? '' : PathMatcher.nameSubPath(variants[0]),
+    };
   }
 
   /** False only when no request path can match both; any doubt gives true. */

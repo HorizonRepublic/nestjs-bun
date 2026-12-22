@@ -53,7 +53,15 @@ export class MiddlewareRun {
   private findMatching(start: number): number {
     for (let index = start; index < this.layers.length; index++) {
       const matcher = this.layers[index]?.matcher ?? null;
-      const match = matcher === null ? { params: {}, mountEnd: 0 } : matcher.match(this.path);
+
+      if (matcher === null) {
+        this.request.params = {};
+        this.request.mountAt(0);
+
+        return index;
+      }
+
+      const match = matcher.match(this.path);
 
       if (match !== null) {
         this.request.params = match.params;

@@ -146,6 +146,13 @@ describe('PathMatcher', () => {
     expect(() => new PathMatcher([path], true)).toThrow(UnsupportedFeatureError);
   });
 
+  it.each(['/', '%2F'])('takes %p for the quoted name of a parameter', (name) => {
+    const sut = new PathMatcher([`/files/:"${name}"`], true);
+
+    expect({ ...sut.match('/files/7/a') }).toEqual({ params: { [name]: '7' }, mountEnd: 8 });
+    expect({ ...sut.match('/files/7') }).toEqual({ params: { [name]: '7' }, mountEnd: 8 });
+  });
+
   it('gives an optional parameter the first segment that fits, as path-to-regexp does', () => {
     const sut = new PathMatcher(['{/:tenant}/users'], true);
 

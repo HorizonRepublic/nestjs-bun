@@ -1,0 +1,246 @@
+import type { ArgumentsHost, MiddlewareConsumer, NestModule } from '@nestjs/common';
+import { Controller, Get, Module, RequestMethod } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+
+import request from 'supertest';
+
+import { BunAdapter } from '../src/adapters/bun.adapter.ts';
+import type { BunHttpRequest, BunHttpResponse, NestBunApplication } from '../src/index.ts';
+import type { NextFunction } from '../src/types/route.ts';
+
+const handled = jest.fn();
+
+@Controller()
+class UsersController {
+  @Get('users/:id')
+  public find(): string {
+    handled();
+
+    return 'found';
+  }
+}
+
+describe('Mounted middleware on BunAdapter', () => {
+  let app: NestBunApplication;
+  let seen: string[][];
+
+  const save = (incoming: BunHttpRequest, _response: unknown, next: NextFunction): void => {
+    seen.push([incoming.baseUrl, incoming.url, incoming.originalUrl]);
+    next();
+  };
+
+  const start = async (
+    configure: (consumer: MiddlewareConsumer) => void = () => undefined,
+  ): Promise<void> => {
+    @Module({ controllers: [UsersController] })
+    class MountModule implements NestModule {
+      public configure(consumer: MiddlewareConsumer): void {
+        configure(consumer);
+      }
+    }
+
+    app = await NestFactory.create<NestBunApplication>(MountModule, new BunAdapter(), {
+      logger: false,
+    });
+  };
+
+  const visit = async (url: string): Promise<string[][]> => {
+    await app.init();
+    await request(app.getHttpServer()).get(url);
+
+    return seen;
+  };
+
+  beforeEach(() => {
+    seen = [];
+    handled.mockReset();
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  it.each([
+    ['/users', '/users/7?a=/b', ['/users', '/7?a=/b']],
+    ['/users', '/users?a=1', ['/users', '/?a=1']],
+    ['/users', '/users/', ['/users', '/']],
+    ['/users/', '/users/7/', ['/users', '/7/']],
+    ['/users', '/%75sers/a%2Fb', ['/%75sers', '/a%2Fb']],
+    ['/users/:id', '/users/7/posts//8', ['/users/7', '/posts//8']],
+    [['/cats', '/users', '/users/:id'], '/users/7', ['/users', '/7']],
+    ['/', '/users/7', ['', '/users/7']],
+    [[], '/users/7', ['', '/users/7']],
+    ['//', '/users/7', ['', '/users/7']],
+    [['', '/cats'], '/users/7', ['', '/users/7']],
+    [[['/cats', '/users']], '/users/7', ['/users', '/7']],
+    ['{/:tenant}/users', '/users/users/7', ['/users/users', '/7']],
+  ])('mounts on %j for %s', async (path, url, expected) => {
+    // Given
+    await start();
+    app.use(path, save);
+
+    // When / Then
+    expect(await visit(url)).toEqual([[...expected, url]]);
+  });
+
+  it.each([
+    ['/users', '/usersonly'],
+    ['/users', '/cats/users'],
+    [['/'], '/users/7'],
+  ])('does not run on %j for %s', async (path, url) => {
+    // Given
+    await start();
+    app.use(path, save);
+
+    // When / Then
+    expect(await visit(url)).toEqual([]);
+  });
+
+  it('mounts on a plain string of forRoutes(), but not on a path with a method', async () => {
+    // Given
+    await start((consumer) => {
+      consumer.apply(save).forRoutes('users');
+
+      // Nest runs one function once per request, so this is another one
+      consumer
+        .apply((...args: Parameters<typeof save>) => {
+          save(...args);
+        })
+        .forRoutes({ path: 'users/:id', method: RequestMethod.GET });
+    });
+
+    // When / Then
+    expect(await visit('/users/7')).toEqual([
+      ['/users', '/7', '/users/7'],
+      ['', '/users/7', '/users/7'],
+    ]);
+  });
+
+  it('gives the whole URL back to the middleware and the route after it', async () => {
+    // Given
+    await start();
+
+    app.use('/users', async (_request: unknown, _response: unknown, next: NextFunction) => {
+      await Bun.sleep(1);
+      next();
+    });
+
+    app.use(save);
+
+    // When / Then
+    expect(await visit('/users/7')).toEqual([['', '/users/7', '/users/7']]);
+    expect(handled).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [
+      'next(error)',
+      (_request: unknown, _response: unknown, next: NextFunction): void => {
+        next(new TypeError('refused'));
+      },
+    ],
+    [
+      'a throw',
+      (): void => {
+        throw new TypeError('refused');
+      },
+    ],
+    ['a rejection', (): Promise<void> => Promise.reject(new TypeError('refused'))],
+    [
+      'next() and an error of the route',
+      (_request: unknown, _response: unknown, next: NextFunction): void => {
+        next();
+      },
+    ],
+  ])('gives the whole URL back to an exception filter after %s', async (_case, middleware) => {
+    // Given
+    await start();
+
+    handled.mockImplementation(() => {
+      throw new TypeError('refused');
+    });
+
+    // Reading the body first leaves nothing after the middleware but the route
+    app.useBodyParser('json');
+    app.use('/users', middleware);
+
+    app.useGlobalFilters({
+      catch: (_error: unknown, host: ArgumentsHost): void => {
+        const http = host.switchToHttp();
+
+        save(http.getRequest(), undefined, () => {
+          http.getResponse<BunHttpResponse>().end();
+        });
+      },
+    });
+
+    // When / Then
+    expect(await visit('/users/7')).toEqual([['', '/users/7', '/users/7']]);
+  });
+
+  it('compares the whole URL with excluded routes', async () => {
+    // Given
+    await start((consumer) => consumer.apply(save).exclude('public', 'users/8').forRoutes('users'));
+
+    // When / Then
+    await visit('/users/8');
+    expect(await visit('/users/public')).toEqual([['/users', '/public', '/users/public']]);
+  });
+
+  it('runs no more middleware once one has failed after its next()', async () => {
+    // Given
+    const last = jest.fn();
+
+    await start();
+
+    app.use((_request: unknown, _response: unknown, next: NextFunction) => {
+      next();
+
+      throw new TypeError('late');
+    });
+
+    app.use(async (_request: unknown, _response: unknown, next: NextFunction) => {
+      await Bun.sleep(1);
+      next();
+    });
+
+    app.use('/users', () => {
+      last();
+    });
+
+    // When
+    await visit('/users/7');
+    await Bun.sleep(10);
+
+    // Then
+    expect(last).not.toHaveBeenCalled();
+  });
+
+  it('keeps the URLs of concurrent requests apart', async () => {
+    // Given
+    await start();
+
+    app.use('/users', async (incoming: BunHttpRequest, _response: unknown, next: NextFunction) => {
+      const { url } = incoming;
+
+      await Bun.sleep(1);
+      seen.push([url, incoming.url, incoming.originalUrl]);
+      next();
+    });
+
+    await app.listen(0);
+
+    const origin = await app.getUrl();
+    const ids = Array.from({ length: 50 }, (_, index) => String(index));
+
+    // When
+    await Promise.all(ids.map((id) => fetch(`${origin}/users/${id}`)));
+
+    // Then
+    expect(seen.toSorted(([one], [two]) => (one ?? '').localeCompare(two ?? ''))).toEqual(
+      ids
+        .map((id) => [`/${id}`, `/${id}`, `/users/${id}`])
+        .toSorted(([one], [two]) => (one ?? '').localeCompare(two ?? '')),
+    );
+  });
+});
