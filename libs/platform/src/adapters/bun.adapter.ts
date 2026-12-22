@@ -80,6 +80,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   private readonly parseQuery: QueryParser;
   private readonly table: RouteTable;
   private readonly maxPathSegments: number;
+  private readonly shutdownTimeout: number;
   private notFoundHandler: RouteHandler | null = null;
   private errorHandler: ErrorHandler | null = null;
   private parsesJsonBodies = false;
@@ -91,6 +92,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     this.parseQuery = BunAdapter.readQueryParser(options.querystringParser);
     this.table = new RouteTable(BunAdapter.readMaxParamLength(options.maxParamLength));
     this.maxPathSegments = BunAdapter.readMaxPathSegments(options.maxPathSegments);
+    this.shutdownTimeout = BunAdapter.readShutdownTimeout(options.shutdownTimeout);
   }
 
   public override initHttpServer(options: NestApplicationOptions): void {
@@ -101,7 +103,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     }
 
     this.httpServer = new BunHttpServer({
-      forceCloseConnections: options.forceCloseConnections === true,
+      shutdownTimeout: options.forceCloseConnections === true ? 0 : this.shutdownTimeout,
       buildRoutes: (): NativeRoutes => this.buildRoutes(),
       fetch: (request, server): Promise<Response> =>
         this.handleTable(request, server, null, BunAdapter.noParams),
@@ -381,7 +383,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     if (typeof parser !== 'function') {
       throw new InvalidAdapterOptionError(
         'querystringParser',
-        `got ${typeof parser}`,
+        parser,
         'a function that takes the query string',
       );
     }
@@ -394,14 +396,24 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     // As NodeAdapter checks it: NaN and anything below 1 would reject every parameter
     if (typeof length !== 'number' || !(length >= 1)) {
-      throw new InvalidAdapterOptionError(
-        'maxParamLength',
-        `got ${typeof length === 'number' ? length : typeof length}`,
-        'a number greater than 0',
-      );
+      throw new InvalidAdapterOptionError('maxParamLength', length, 'a number greater than 0');
     }
 
     return length;
+  }
+
+  private static readShutdownTimeout(timeout: unknown): number {
+    if (timeout === undefined) return BunHttpServer.defaultShutdownTimeout;
+
+    if (typeof timeout !== 'number' || !(timeout >= 0)) {
+      throw new InvalidAdapterOptionError(
+        'shutdownTimeout',
+        timeout,
+        'milliseconds from 0, or Infinity',
+      );
+    }
+
+    return timeout;
   }
 
   private static readMaxPathSegments(count: unknown): number {
@@ -416,7 +428,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     if (!isCount) {
       throw new InvalidAdapterOptionError(
         'maxPathSegments',
-        `got ${typeof count === 'number' ? count : typeof count}`,
+        count,
         `an integer from 1 to ${RouteLadder.highestMaxPathSegments}`,
       );
     }

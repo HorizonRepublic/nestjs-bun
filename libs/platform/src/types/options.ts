@@ -11,4 +11,10 @@ export interface BunAdapterOptions {
 
   /** Deepest request path served, in segments, up to 99; a deeper one gets a 404. 32 by default. */
   maxPathSegments?: number;
+
+  /**
+   * Milliseconds `app.close()` waits for running requests before it drops them, 10,000 by default;
+   * `Infinity` waits for all of them, as NodeAdapter does.
+   */
+  shutdownTimeout?: number;
 }

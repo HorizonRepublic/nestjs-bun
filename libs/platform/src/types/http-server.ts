@@ -5,8 +5,8 @@ export type BunHttpServerAddress = Bun.SocketAddress;
 
 /** The adapter's side of the server: routes compiled at start and the fallback handler. */
 export interface BunServeHandlers {
-  /** Whether close() drops the requests still running, as Nest's option of this name asks. */
-  readonly forceCloseConnections: boolean;
+  /** Milliseconds close() waits for running requests; 0 drops them at once. */
+  readonly shutdownTimeout: number;
   buildRoutes(): NativeRoutes;
   fetch(request: Request, server: BunServer): Promise<Response>;
 }

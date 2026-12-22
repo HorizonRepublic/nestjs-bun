@@ -29,6 +29,9 @@ export class BunHttpServer extends EventEmitter {
   /** Seconds a request body may take: Bun counts even a steady trickle as silence. */
   public static readonly bodyTimeout = 60;
 
+  /** Milliseconds: well under the 30 s that Kubernetes gives a container to stop. */
+  public static readonly defaultShutdownTimeout = 10_000;
+
   // How often close() looks whether the last answers are out
   private static readonly drainCheckMs = 10;
 
@@ -81,7 +84,7 @@ export class BunHttpServer extends EventEmitter {
     return this.server?.address ?? null;
   }
 
-  /** Takes no new connections and closes the open ones once their requests are answered. */
+  /** Takes no new connections and closes the open ones once their requests are answered or time is up. */
   public close(callback?: () => void): this {
     if (this.server !== null) this.stopped = this.stop(this.server);
 
@@ -126,17 +129,25 @@ export class BunHttpServer extends EventEmitter {
   }
 
   private async stop(server: BunServer): Promise<void> {
-    if (!this.handlers.forceCloseConnections) await BunHttpServer.drain(server);
+    if (this.handlers.shutdownTimeout > 0) await this.drain(server);
 
     await server.stop(true);
     this.emit(BunHttpServer.events.close);
   }
 
   // stop() alone would also wait for connections that never sent a request
-  private static async drain(server: BunServer): Promise<void> {
+  private async drain(server: BunServer): Promise<void> {
+    const deadline = performance.now() + this.handlers.shutdownTimeout;
+
     void server.stop();
 
-    // oxlint-disable-next-line no-await-in-loop -- Bun has no event for the last answer
-    while (server.pendingRequests > 0) await Bun.sleep(BunHttpServer.drainCheckMs);
+    while (server.pendingRequests > 0 && performance.now() < deadline) {
+      // oxlint-disable-next-line no-await-in-loop -- Bun has no event for the last answer
+      await Bun.sleep(BunHttpServer.drainCheckMs);
+    }
+
+    if (server.pendingRequests > 0) {
+      this.logger.warn(`Requests dropped after shutdownTimeout: ${server.pendingRequests}`);
+    }
   }
 }

@@ -179,16 +179,85 @@ describe('BunAdapter lifecycle', () => {
     expect(await client.closed).toBe('');
   });
 
-  it('drops the running requests with forceCloseConnections', async () => {
+  it('drops a client that does not read its answer once shutdownTimeout is over', async () => {
+    // Given
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    const started = Promise.withResolvers<void>();
+    const answer = new Uint8Array(16 * 1024 * 1024);
+
+    sut = new BunAdapter({ shutdownTimeout: 200 });
+
+    await listen((_request, response) => {
+      response.send(answer);
+      started.resolve();
+    });
+
+    const client = await Bun.connect({
+      hostname: Loopback.host,
+      port: sut.getHttpServer().address()?.port ?? 0,
+      socket: {
+        open: (socket): void => {
+          socket.pause();
+          socket.write('GET / HTTP/1.1\r\nHost: h.test\r\n\r\n');
+        },
+        data: (): void => {},
+      },
+    });
+
+    await started.promise;
+
+    // When
+    const start = performance.now();
+
+    await sut.close();
+
+    const elapsed = performance.now() - start;
+
+    client.terminate();
+
+    // Then: neither at once nor at the idle limit
+    expect(elapsed).toBeGreaterThanOrEqual(200);
+    expect(elapsed).toBeLessThan(2000);
+    expect(warn).toHaveBeenCalledWith('Requests dropped after shutdownTimeout: 1');
+  });
+
+  it('waits for the requests to end with an infinite shutdownTimeout', async () => {
     // Given
     const started = Promise.withResolvers<void>();
 
-    const origin = await listen(
-      () => {
-        started.resolve();
-      },
-      { forceCloseConnections: true },
-    );
+    sut = new BunAdapter({ shutdownTimeout: Number.POSITIVE_INFINITY });
+
+    const origin = await listen(async (_request, response) => {
+      started.resolve();
+      await Bun.sleep(100);
+      response.send('done');
+    });
+
+    const pending = fetch(origin);
+
+    await started.promise;
+
+    // When
+    await sut.close();
+
+    // Then
+    expect(await (await pending).text()).toBe('done');
+  });
+
+  it.each([
+    ['forceCloseConnections', {}, { forceCloseConnections: true }],
+    ['a shutdownTimeout of 0', { shutdownTimeout: 0 }, {}],
+  ])('drops the running requests at once with %s', async (_name, adapterOptions, appOptions) => {
+    // Given
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+
+    sut = new BunAdapter(adapterOptions);
+
+    const started = Promise.withResolvers<void>();
+
+    const origin = await listen(() => {
+      started.resolve();
+    }, appOptions);
 
     const failure = fetch(origin).catch((error: unknown) => error);
 
@@ -199,6 +268,7 @@ describe('BunAdapter lifecycle', () => {
 
     // Then
     expect(await failure).toBeInstanceOf(Error);
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it('logs an error handler that fails and answers 500 without a body', async () => {
