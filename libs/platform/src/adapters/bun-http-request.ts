@@ -36,9 +36,13 @@ export class BunHttpRequest {
   /** The bytes of the body, kept with Nest's "rawBody" option. */
   public rawBody: Buffer | undefined;
   public hosts: RouteParams | undefined;
+
+  /** The path the running middleware is mounted on, as sent; empty elsewhere. */
+  public baseUrl: string;
   private readonly server: RequestServer;
   private readonly parseQuery: QueryParser;
-  private cachedUrl: string | undefined;
+  private cachedOriginalUrl: string | undefined;
+  private mountedUrl: string | undefined;
   private cachedQuery: Record<string, unknown> | undefined;
   private cachedHeaders: RequestHeaders | undefined;
   private cachedSocket: ClientConnection | undefined;
@@ -56,19 +60,44 @@ export class BunHttpRequest {
     this.body = undefined;
     this.rawBody = undefined;
     this.hosts = undefined;
+    this.baseUrl = '';
     this.server = server;
     this.parseQuery = parseQuery;
-    this.cachedUrl = undefined;
+    this.cachedOriginalUrl = undefined;
+    this.mountedUrl = undefined;
     this.cachedQuery = undefined;
     this.cachedHeaders = undefined;
     this.cachedSocket = undefined;
   }
 
-  /** Path and query string, without the origin. */
+  /** Path and query string, without the origin and the path of a mounted middleware. */
   public get url(): string {
-    this.cachedUrl ??= BunHttpRequest.readTarget(this.webRequest.url);
+    return this.mountedUrl ?? this.originalUrl;
+  }
 
-    return this.cachedUrl;
+  /** The URL as sent, also in a mounted middleware. */
+  public get originalUrl(): string {
+    this.cachedOriginalUrl ??= BunHttpRequest.readTarget(this.webRequest.url);
+
+    return this.cachedOriginalUrl;
+  }
+
+  /** Makes url relative to the first characters of the path; 0 gives the whole one back. */
+  public mountAt(end: number): void {
+    if (end === 0) {
+      this.baseUrl = '';
+      this.mountedUrl = undefined;
+
+      return;
+    }
+
+    const rest = this.originalUrl.slice(end);
+
+    this.baseUrl = this.originalUrl.slice(0, end);
+
+    this.mountedUrl = rest.startsWith(BunHttpRequest.pathStart)
+      ? rest
+      : `${BunHttpRequest.pathStart}${rest}`;
   }
 
   /** Path and query of a request URL; without a usable Host, Bun gives them alone. */
@@ -79,10 +108,6 @@ export class BunHttpRequest {
     const hostStart = url.indexOf(separator) + separator.length;
 
     return url.slice(url.indexOf(BunHttpRequest.pathStart, hostStart));
-  }
-
-  public get originalUrl(): string {
-    return this.url;
   }
 
   /** The path as routes see it: decoded, but "%2F" and other reserved characters stay. */

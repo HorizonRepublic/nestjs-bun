@@ -11,6 +11,9 @@ import type { MiddlewareExits, MiddlewareLayer } from '../types/middleware.ts';
 export class MiddlewareRun {
   private static readonly skipRoute = 'route';
 
+  // After an error the rest must not run, even when one that waited calls next()
+  private isOver = false;
+
   public constructor(
     private readonly layers: readonly MiddlewareLayer[],
     private readonly path: string,
@@ -24,11 +27,14 @@ export class MiddlewareRun {
   }
 
   private runFrom(start: number): void {
+    if (this.isOver) return;
+
     try {
       const index = this.findMatching(start);
       const layer = this.layers[index];
 
       if (layer === undefined) {
+        this.request.mountAt(0);
         this.exits.pass();
 
         return;
@@ -39,7 +45,7 @@ export class MiddlewareRun {
       // Not through next(): a rejection without a reason would let the request pass
       if (result !== undefined) void this.watch(result);
     } catch (error) {
-      this.exits.fail(error);
+      this.fail(error);
     }
   }
 
@@ -47,10 +53,11 @@ export class MiddlewareRun {
   private findMatching(start: number): number {
     for (let index = start; index < this.layers.length; index++) {
       const matcher = this.layers[index]?.matcher ?? null;
-      const params = matcher === null ? {} : matcher.match(this.path);
+      const match = matcher === null ? { params: {}, mountEnd: 0 } : matcher.match(this.path);
 
-      if (params !== null) {
-        this.request.params = params;
+      if (match !== null) {
+        this.request.params = match.params;
+        this.request.mountAt(match.mountEnd);
 
         return index;
       }
@@ -65,6 +72,7 @@ export class MiddlewareRun {
     return (error) => {
       if (Boolean(error) && error !== MiddlewareRun.skipRoute) {
         hasPassed = true;
+        this.endAtError();
         this.exits.stop(error);
 
         return;
@@ -82,7 +90,18 @@ export class MiddlewareRun {
     try {
       await result;
     } catch (error) {
-      this.exits.fail(error);
+      this.fail(error);
     }
+  }
+
+  private fail(error: unknown): void {
+    this.endAtError();
+    this.exits.fail(error);
+  }
+
+  // Exception filters see the whole URL
+  private endAtError(): void {
+    this.isOver = true;
+    this.request.mountAt(0);
   }
 }

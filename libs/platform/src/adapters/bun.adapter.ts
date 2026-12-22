@@ -359,9 +359,19 @@ export class BunAdapter extends AbstractHttpAdapter<
     response.appendHeader(name, value);
   }
 
-  /** Runs functions before every route, also when none matches; paths are not supported yet. */
-  public override use(...handlers: readonly unknown[]): void {
-    this.middleware.add(handlers.flat());
+  /** Runs functions before the routes, also when none matches; below one path or a list of them. */
+  public override use(...args: readonly unknown[]): void {
+    const [first, ...handlers] = args;
+    const paths = [first].flat(Infinity);
+
+    // An empty list names no path, so its middleware runs for all of them
+    if (paths.length > 0 && paths.every((path) => typeof path === 'string')) {
+      const isRoot = first === '' || first === BunAdapter.rootPath;
+
+      this.middleware.add(handlers.flat(), isRoot ? null : new PathMatcher(paths, true));
+    } else {
+      this.middleware.add(args.flat());
+    }
   }
 
   /** What `consumer.apply(...).forRoutes(...)` registers each of its paths with. */
@@ -375,10 +385,11 @@ export class BunAdapter extends AbstractHttpAdapter<
       const isExact = path.endsWith(BunAdapter.exactPathEnd);
       const plainPath = this.normalizePath(isExact ? path.slice(0, -1) : path);
 
+      const isMount = coversSubPaths && !isExact;
+
+      // Null for "/", which leaves the URL as it is
       const matcher =
-        coversSubPaths && !isExact && plainPath === BunAdapter.rootPath
-          ? null
-          : new PathMatcher(plainPath, coversSubPaths && !isExact);
+        isMount && plainPath === BunAdapter.rootPath ? null : new PathMatcher([plainPath], isMount);
 
       this.middleware.add([handler], matcher);
     };
@@ -616,7 +627,7 @@ export class BunAdapter extends AbstractHttpAdapter<
 
       if (!this.middleware.isEmpty && first.skipsMiddleware !== true) {
         const layers = this.middleware.listFor(first.entry?.route ?? null);
-        const path = BunAdapter.cutQuery(request.url);
+        const path = BunAdapter.cutQuery(request.originalUrl);
 
         new MiddlewareRun(layers, path, request, response, {
           pass: (): void => {
@@ -674,7 +685,11 @@ export class BunAdapter extends AbstractHttpAdapter<
   private listRest(first: FirstHandler, request: BunHttpRequest): Iterator<RouteMatch, void> {
     if (first.entry === null) return [].values();
 
-    return this.table.listRest(request.method, BunAdapter.cutQuery(request.url), first.entry);
+    return this.table.listRest(
+      request.method,
+      BunAdapter.cutQuery(request.originalUrl),
+      first.entry,
+    );
   }
 
   private async continueAfter(
