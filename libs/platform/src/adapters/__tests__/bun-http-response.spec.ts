@@ -143,6 +143,30 @@ describe('BunHttpResponse', () => {
     },
   );
 
+  it.each([
+    [Symbol('a'), 'Symbol(a)'],
+    [Array.isArray, String(Array.isArray)],
+  ])('sends %p as plain text, as NodeAdapter does', async (body, text) => {
+    // When
+    sut.send(body);
+
+    // Then
+    const response = await sut.takeResult();
+
+    expect(await response.text()).toBe(text);
+    expect(response.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+  });
+
+  it('shows the headers it sent to code that runs after the reply', () => {
+    // When
+    sut.json({ id: 1 });
+
+    // Then
+    expect(sut.hasHeader('Content-Type')).toBe(true);
+    expect(sut.get('Content-Type')).toStartWith('application/json');
+    expect(sut.get('Set-Cookie')).toBeUndefined();
+  });
+
   it('can still answer after a value that has no JSON form', async () => {
     // Given
     expect(() => sut.json({ id: 1n })).toThrow(TypeError);

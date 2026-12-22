@@ -139,17 +139,19 @@ export class BunHttpResponse {
 
   /** Set-Cookie gives a list, as its lines cannot be joined into one. */
   public getHeader(name: string): string | string[] | undefined {
-    if (this.headers === null) return undefined;
+    const headers = this.readHeaders();
 
-    if (name.toLowerCase() === HttpHeader.setCookie && this.headers.has(name)) {
-      return this.headers.getSetCookie();
+    if (headers === null) return undefined;
+
+    if (name.toLowerCase() === HttpHeader.setCookie && headers.has(name)) {
+      return headers.getSetCookie();
     }
 
-    return this.headers.get(name) ?? undefined;
+    return headers.get(name) ?? undefined;
   }
 
   public hasHeader(name: string): boolean {
-    return this.headers?.has(name) ?? false;
+    return this.readHeaders()?.has(name) ?? false;
   }
 
   public removeHeader(name: string): void {
@@ -164,10 +166,13 @@ export class BunHttpResponse {
       this.sendBody(body, MediaType.octetStream);
     } else if (Reply.isStream(body)) {
       throw new UnsupportedFeatureError('A stream or file in response.send()');
-    } else if (typeof body === 'string' || typeof body === 'bigint') {
-      this.sendBody(String(body), MediaType.plainText);
-    } else {
+    } else if (typeof body === 'string') {
+      this.sendBody(body, MediaType.plainText);
+    } else if (typeof body === 'object' || typeof body === 'number' || typeof body === 'boolean') {
       this.json(body);
+    } else {
+      // oxlint-disable-next-line typescript/no-base-to-string -- no object gets here
+      this.sendBody(String(body), MediaType.plainText);
     }
 
     return this;
@@ -231,6 +236,11 @@ export class BunHttpResponse {
     });
   }
 
+  // After a reply, what was sent: Response.json() adds a content type of its own
+  private readHeaders(): Headers | null {
+    return this.result?.headers ?? this.headers;
+  }
+
   private openHeaders(): Headers {
     if (this.result !== null) throw new ResponseAlreadySentError();
 
@@ -272,8 +282,9 @@ export class BunHttpResponse {
       return;
     }
 
+    // Read first: asking a new, empty Headers is a needless native call
+    const contentType = this.headers?.get(HttpHeader.contentType) ?? null;
     const headers = this.openHeaders();
-    const contentType = headers.get(HttpHeader.contentType);
 
     if (contentType === null) {
       headers.set(HttpHeader.contentType, defaultType);
