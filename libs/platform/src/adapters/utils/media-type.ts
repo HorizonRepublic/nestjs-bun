@@ -8,6 +8,7 @@ export abstract class MediaType {
   public static readonly jsonUtf8: string = `${MediaType.json}${MediaType.charsetParameter}`;
   public static readonly plainText: string = `text/plain${MediaType.charsetParameter}`;
   public static readonly octetStream = 'application/octet-stream';
+  private static readonly binaryExtension = 'bin';
 
   private static readonly jsonSuffix = '+json';
   private static readonly subtypeSeparator = '/';
@@ -26,10 +27,16 @@ export abstract class MediaType {
   public static resolve(type: string): string {
     if (type.includes(MediaType.subtypeSeparator)) return MediaType.addCharset(type);
 
-    // Bun types a file by its name alone, so none has to exist
-    const { type: known } = Bun.file(`file.${type}`);
+    return MediaType.addCharset(MediaType.findByExtension(type) ?? MediaType.octetStream);
+  }
 
-    return MediaType.addCharset(ContentType.readMediaType(known));
+  /** "html" or ".html" gives "text/html"; null for an extension Bun does not know. */
+  public static findByExtension(extension: string): string | null {
+    // Bun types a file by its name alone, so none has to exist
+    const type = ContentType.readMediaType(Bun.file(`file.${extension}`).type);
+    const isKnown = type !== MediaType.octetStream || extension.endsWith(MediaType.binaryExtension);
+
+    return isKnown ? type : null;
   }
 
   /** Text goes out as UTF-8; a browser left to guess may read it as something else. */

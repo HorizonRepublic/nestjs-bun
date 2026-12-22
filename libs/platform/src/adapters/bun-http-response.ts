@@ -1,9 +1,11 @@
 import { HttpStatus } from '@nestjs/common';
 
+import { InvalidCookieError } from '../errors/invalid-cookie.error.ts';
 import { InvalidHeaderValueError } from '../errors/invalid-header-value.error.ts';
 import { InvalidStatusCodeError } from '../errors/invalid-status-code.error.ts';
 import { ResponseAlreadySentError } from '../errors/response-already-sent.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
+import type { CookieOptions } from '../types/cookie.ts';
 import type { BinaryBody, EndCallback, HeaderList, HeaderValue } from '../types/response.ts';
 import { ResponseStream } from './response-stream.ts';
 import { HttpHeader } from './utils/http-header.ts';
@@ -11,6 +13,7 @@ import { MediaType } from './utils/media-type.ts';
 import { RedirectNote } from './utils/redirect-note.ts';
 import { RedirectUrl } from './utils/redirect-url.ts';
 import { Reply } from './utils/reply.ts';
+import { SetCookie } from './utils/set-cookie.ts';
 import { VaryHeader } from './utils/vary-header.ts';
 
 /**
@@ -115,6 +118,31 @@ export class BunHttpResponse extends ResponseStream {
     return this.appendHeader(name, value);
   }
 
+  /** Sets a cookie as Express does; an object goes as "j:" and its JSON. */
+  public cookie(name: string, value: unknown, options: CookieOptions = {}): this {
+    // oxlint-disable-next-line typescript/no-base-to-string -- no object gets there
+    const text = typeof value === 'object' ? `j:${JSON.stringify(value)}` : String(value);
+
+    return this.append(
+      HttpHeader.setCookie,
+      SetCookie.serialize(name, options.signed ? this.signCookie(text) : text, options),
+    );
+  }
+
+  /** Path and domain have to be those the cookie was set with. */
+  public clearCookie(name: string, options: CookieOptions = {}): this {
+    return this.cookie(name, '', { ...options, maxAge: null, expires: new Date(1) });
+  }
+
+  // cookie-parser leaves its secret on the request
+  private signCookie(text: string): string {
+    const secret: unknown = Reflect.get(this.req, 'secret');
+
+    if (typeof secret !== 'string' || secret === '') throw new InvalidCookieError('secret');
+
+    return `s:${SetCookie.sign(text, secret)}`;
+  }
+
   public get(name: string): string | string[] | undefined {
     return this.getHeader(name);
   }
@@ -195,6 +223,7 @@ export class BunHttpResponse extends ResponseStream {
       this.headers === null &&
       !this.isHeadWritten &&
       !this.isWrapped() &&
+      !this.isSendReplaced() &&
       !this.forbidsBody();
 
     if (isPlain) {
@@ -204,12 +233,27 @@ export class BunHttpResponse extends ResponseStream {
       this.finish(
         Response.json(value, { status: this.statusCode, headers: BunHttpResponse.onlyJson }),
       );
+    } else if (this.isSendReplaced() && !this.forbidsBody()) {
+      this.jsonThroughSend(value);
     } else {
       // Made first: a value that cannot be sent must not leave its type to the error
       this.sendBody(JSON.stringify(value), MediaType.jsonUtf8);
     }
 
     return this;
+  }
+
+  /** Middleware replaces it to log or change every body, as Express passes them all through it. */
+  public isSendReplaced(): boolean {
+    return this.send !== BunHttpResponse.prototype.send;
+  }
+
+  private jsonThroughSend(value: unknown): void {
+    const text = JSON.stringify(value);
+
+    if (!this.isHeadWritten) this.setDefaultType(text, MediaType.jsonUtf8);
+
+    this.send(text);
   }
 
   /** Sends a file as it is on the disk: Bun reads it, keeps its length and answers ranges. */

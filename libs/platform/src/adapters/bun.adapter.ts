@@ -367,7 +367,8 @@ export class BunAdapter extends AbstractHttpAdapter<
     }
 
     if (body === null || body === undefined) {
-      response.end();
+      if (response.isSendReplaced()) response.send();
+      else response.end();
     } else if (Reply.isBinary(body)) {
       response.send(body);
     } else if (Reply.isScalar(body)) {
@@ -548,7 +549,7 @@ export class BunAdapter extends AbstractHttpAdapter<
       );
     }
 
-    this.table.add(methods, variants, handler);
+    this.table.add(methods, variants, handler, path);
   }
 
   private static readQueryParser(parser: unknown): QueryParser {
@@ -776,6 +777,7 @@ export class BunAdapter extends AbstractHttpAdapter<
             current = this.followRequest(first, request, path);
             currentPath = path;
             request.params = current.params;
+            request.matched = current.entry;
             this.callHandler(current.handler, request, response, next, fail);
           },
           stop: next,
@@ -786,6 +788,8 @@ export class BunAdapter extends AbstractHttpAdapter<
 
         return;
       }
+
+      request.matched = first.entry;
 
       const body = this.bodyParsers.read(request);
 
@@ -907,7 +911,10 @@ export class BunAdapter extends AbstractHttpAdapter<
 
       const match = isOver ? undefined : rest.next().value;
 
-      if (match !== undefined) request.params = match.params;
+      if (match !== undefined) {
+        request.params = match.params;
+        request.matched = match.entry;
+      }
 
       this.callHandler(match?.handler ?? this.answerNotFound, request, response, next, fail);
     } catch (failure) {

@@ -11,6 +11,7 @@ const pass: RouteHandler = (_request, _response, next) => {
 const users: Route = {
   order: 0,
   methods: ['GET'],
+  path: '/users',
   variants: RoutePath.expand('/users/:id'),
   handler: pass,
 };

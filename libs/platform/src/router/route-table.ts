@@ -108,8 +108,9 @@ export class RouteTable {
     methods: readonly string[],
     variants: readonly TokenData[],
     handler: RouteHandler,
+    path = '',
   ): void {
-    this.insert({ order: this.routes.length, methods, variants, handler }, variants);
+    this.insert({ order: this.routes.length, methods, path, variants, handler }, variants);
   }
 
   /** Matches a request path without its query; null when no route does. */

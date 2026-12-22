@@ -42,6 +42,8 @@
     "http-adapters/e2e/request-options.spec.ts > Adapter options for requests (node) > should leave the query string flat by default",
     "http-adapters/e2e/request-options.spec.ts > Adapter options for requests (node) > should parse nested objects and arrays in the query string with the parser it is given",
     "http-adapters/e2e/request-options.spec.ts > Adapter options for requests (node) > should read the client address, protocol and host a trusted proxy forwards",
+    "http-adapters/e2e/request-route.spec.ts > req.route (node) > should be the route the handler runs for, not the URL",
+    "http-adapters/e2e/request-route.spec.ts > req.route (node) > should list every method for a route of all methods",
     "http-adapters/e2e/reserved-characters.spec.ts > Reserved characters in the text of routes (node) > should run the middleware of a route for its plain path",
     "http-adapters/e2e/reserved-characters.spec.ts > Reserved characters in the text of routes (node) > should run the middleware of the route that serves \"/avatars/alice-avatar%402x.png\"",
     "http-adapters/e2e/reserved-characters.spec.ts > Reserved characters in the text of routes (node) > should run the middleware of the route that serves \"/discounts/100%25\"",
@@ -202,6 +204,7 @@
     "http-adapters/e2e/wildcard-routes.spec.ts > with middleware applied to their controllers > Wildcard and optional routes (node) > should run the middleware for HEAD requests to a catch-all",
     "http-adapters/e2e/wrapped-send.spec.ts > Replies through a res.send() or res.json() a middleware wrapped (node) > should hand a text body to the wrapped res.send()",
     "http-adapters/e2e/wrapped-send.spec.ts > Replies through a res.send() or res.json() a middleware wrapped (node) > should hand an empty reply to the wrapped res.send()",
-    "http-adapters/e2e/wrapped-send.spec.ts > Replies through a res.send() or res.json() a middleware wrapped (node) > should hand the body of an exception to them as well"
+    "http-adapters/e2e/wrapped-send.spec.ts > Replies through a res.send() or res.json() a middleware wrapped (node) > should hand the body of an exception to them as well",
+    "http-adapters/e2e/wrapped-send.spec.ts > Replies through a res.send() or res.json() a middleware wrapped (node) > should send the body the wrapped res.json() reshaped"
   ]
 }

@@ -8,6 +8,9 @@ export interface Route {
   /** When it was added; the order next() goes through the routes. */
   readonly order: number;
   readonly methods: readonly string[];
+
+  /** As registered, for `request.route`. */
+  readonly path: string;
   readonly variants: readonly TokenData[];
   readonly handler: RouteHandler;
 }
