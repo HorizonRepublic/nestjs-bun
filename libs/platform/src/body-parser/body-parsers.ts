@@ -64,6 +64,9 @@ export class BodyParsers {
   public read(request: BunHttpRequest): Promise<unknown> | null {
     if (this.parsers.length === 0 || BodyReader.isForbidden(request.originalMethod)) return null;
 
+    // Middleware took the body as a stream, as a raw or multipart reader does
+    if (request.isStreamed) return null;
+
     // Each header is read once: this runs on every request with a body
     const { headers } = request.webRequest;
     const contentType = headers.get(HttpHeader.contentType) ?? '';
@@ -81,10 +84,21 @@ export class BodyParsers {
     BodyParsers.assertNotCompressed(headers.get(HttpHeader.contentEncoding));
 
     return BodyParsers.parse(
-      BodyReader.read(request.webRequest, length, match.parser.limit),
+      BodyParsers.readBytes(request, length, match.parser.limit),
       match,
       request,
     );
+  }
+
+  // Middleware that listens for the body as well gets the same bytes
+  private static readBytes(
+    request: BunHttpRequest,
+    length: string | null,
+    limit: number,
+  ): Promise<Uint8Array> {
+    return request.isShared
+      ? BodyReader.readShared(request, limit)
+      : BodyReader.read(request.webRequest, length, limit);
   }
 
   private static create(

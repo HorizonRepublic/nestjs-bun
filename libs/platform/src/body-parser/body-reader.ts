@@ -1,3 +1,5 @@
+import type { Readable } from 'node:stream';
+
 import { HttpStatus, RequestMethod } from '@nestjs/common';
 
 import { HttpHeader } from '../adapters/utils/http-header.ts';
@@ -47,6 +49,30 @@ export abstract class BodyReader {
     if (size > limit) throw BodyReader.buildTooLargeError();
 
     return request.bytes();
+  }
+
+  /** Reads a body that others listen to as well; throws a 413 past the limit. */
+  public static readShared(source: Readable, limit: number): Promise<Uint8Array> {
+    return new Promise((resolve, reject) => {
+      const parts: Buffer[] = [];
+      let size = 0;
+
+      source.on('data', (part: Buffer | string) => {
+        const bytes =
+          typeof part === 'string' ? Buffer.from(part, source.readableEncoding ?? 'utf8') : part;
+
+        size += bytes.length;
+
+        if (size > limit) reject(BodyReader.buildTooLargeError());
+        else parts.push(bytes);
+      });
+
+      source.once('end', () => {
+        resolve(Buffer.concat(parts));
+      });
+
+      source.once('error', reject);
+    });
   }
 
   /** The same bytes as a Buffer; not free, so only where one is needed. */

@@ -5,13 +5,15 @@ import type { RouteParams } from '../types/route.ts';
 import { BunHttpResponse } from './bun-http-response.ts';
 import { BunHttpServer } from './bun-http-server.ts';
 import { ClientConnection } from './client-connection.ts';
+import { RequestStream } from './request-stream.ts';
 import { HttpHeader } from './utils/http-header.ts';
 
 /**
- * The request Nest handlers receive: the Web `Request` plus the fields Nest reads and writes.
+ * The request Nest handlers receive: the Web `Request` plus the fields Nest reads and writes,
+ * and a readable stream for Node's libraries.
  * `body` and `hosts` are public and writable because Nest assigns them.
  */
-export class BunHttpRequest {
+export class BunHttpRequest extends RequestStream {
   // Separators of an absolute URL and of a Host header
   private static readonly authorityStart = '//';
   private static readonly pathStart = '/';
@@ -20,19 +22,16 @@ export class BunHttpRequest {
   private static readonly ipv6HostEnd = ']';
   private static readonly portSeparator = ':';
 
-  private static readonly streamFeature = 'Reading the request as a stream';
-
   private static readonly http = 'http';
   private static readonly https = 'https';
 
-  public readonly webRequest: Request;
   public readonly originalMethod: string;
 
   /** Middleware may change it, which then picks another route. */
   public method: string;
 
   /** For code that only holds the request, such as a request-scoped provider. */
-  public readonly res: BunHttpResponse;
+  public override readonly res: BunHttpResponse;
 
   /** Those of the route now running: each route that next() reaches sets its own. */
   public params: RouteParams;
@@ -44,7 +43,6 @@ export class BunHttpRequest {
 
   /** The path the running middleware is mounted on, as sent; empty elsewhere. */
   public baseUrl: string;
-  private readonly server: RequestServer;
   private readonly parseQuery: QueryParser;
   private cachedOriginalUrl: string | undefined;
   private changedUrl: string | null;
@@ -61,7 +59,7 @@ export class BunHttpRequest {
     server: RequestServer,
     parseQuery: QueryParser,
   ) {
-    this.webRequest = webRequest;
+    super(webRequest, server);
     this.originalMethod = webRequest.method;
     this.method = this.originalMethod;
     this.res = new BunHttpResponse(this);
@@ -70,7 +68,6 @@ export class BunHttpRequest {
     this.rawBody = undefined;
     this.hosts = undefined;
     this.baseUrl = '';
-    this.server = server;
     this.parseQuery = parseQuery;
     this.cachedOriginalUrl = undefined;
     this.changedUrl = null;
@@ -192,73 +189,6 @@ export class BunHttpRequest {
 
     // Not the Web headers: a guard may have changed this object
     return Object.hasOwn(this.headers, lowerCaseName) ? this.headers[lowerCaseName] : undefined;
-  }
-
-  /** Not supported yet: multer and busboy read an upload as a stream; the request gets a 500. */
-  public on(event?: string): this {
-    return this.refuseListener(event);
-  }
-
-  /** Not supported yet, like `on()` and the rest of a stream below. */
-  public once(event?: string): this {
-    return this.refuseListener(event);
-  }
-
-  public addListener(): this {
-    return this.refuseStream();
-  }
-
-  public pipe<Destination>(destination: Destination): Destination {
-    this.refuseStream();
-
-    return destination;
-  }
-
-  public read(): null {
-    this.refuseStream();
-
-    return null;
-  }
-
-  public resume(): this {
-    return this.refuseStream();
-  }
-
-  public destroy(): this {
-    return this.refuseStream();
-  }
-
-  /** Nothing is attached, so there is nothing to undo. */
-  public unpipe(): this {
-    return this;
-  }
-
-  public pause(): this {
-    return this;
-  }
-
-  public off(): this {
-    return this;
-  }
-
-  public removeListener(): this {
-    return this;
-  }
-
-  public listeners(): unknown[] {
-    return [];
-  }
-
-  private refuseListener(event: string | undefined): this {
-    this.res.refuseListener(BunHttpRequest.streamFeature, event);
-
-    return this;
-  }
-
-  private refuseStream(): this {
-    this.res.refuse(BunHttpRequest.streamFeature);
-
-    return this;
   }
 
   /** Same as `get()`. */
