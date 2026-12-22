@@ -24,7 +24,10 @@ export class BunHttpRequest {
   private static readonly https = 'https';
 
   public readonly webRequest: Request;
-  public readonly method: string;
+  public readonly originalMethod: string;
+
+  /** Middleware may change it, which then picks another route. */
+  public method: string;
 
   /** For code that only holds the request, such as a request-scoped provider. */
   public readonly res: BunHttpResponse;
@@ -42,7 +45,10 @@ export class BunHttpRequest {
   private readonly server: RequestServer;
   private readonly parseQuery: QueryParser;
   private cachedOriginalUrl: string | undefined;
+  private changedUrl: string | null;
   private mountedUrl: string | undefined;
+  private mountPath: string;
+  private hasAddedSlash: boolean;
   private cachedQuery: Record<string, unknown> | undefined;
   private cachedHeaders: RequestHeaders | undefined;
   private cachedSocket: ClientConnection | undefined;
@@ -54,7 +60,8 @@ export class BunHttpRequest {
     parseQuery: QueryParser,
   ) {
     this.webRequest = webRequest;
-    this.method = webRequest.method;
+    this.originalMethod = webRequest.method;
+    this.method = this.originalMethod;
     this.res = new BunHttpResponse(this);
     this.params = params;
     this.body = undefined;
@@ -64,7 +71,10 @@ export class BunHttpRequest {
     this.server = server;
     this.parseQuery = parseQuery;
     this.cachedOriginalUrl = undefined;
+    this.changedUrl = null;
     this.mountedUrl = undefined;
+    this.mountPath = '';
+    this.hasAddedSlash = false;
     this.cachedQuery = undefined;
     this.cachedHeaders = undefined;
     this.cachedSocket = undefined;
@@ -72,10 +82,27 @@ export class BunHttpRequest {
 
   /** Path and query string, without the origin and the path of a mounted middleware. */
   public get url(): string {
-    return this.mountedUrl ?? this.originalUrl;
+    if (this.mountedUrl !== undefined) return this.mountedUrl;
+
+    // Not "??": a missing new value must not bring the original route back
+    if (this.changedUrl !== null) return this.changedUrl;
+
+    return this.originalUrl;
   }
 
-  /** The URL as sent, also in a mounted middleware. */
+  /** Middleware may change it, which then picks another route; relative to the mount path too. */
+  public set url(value: string) {
+    if (this.mountedUrl === undefined) {
+      this.changedUrl = value;
+
+      return;
+    }
+
+    this.mountedUrl = value;
+    this.changedUrl = `${this.mountPath}${this.hasAddedSlash ? value.slice(1) : value}`;
+  }
+
+  /** The URL as sent, whatever middleware did to url. */
   public get originalUrl(): string {
     this.cachedOriginalUrl ??= BunHttpRequest.readTarget(this.webRequest.url);
 
@@ -84,20 +111,18 @@ export class BunHttpRequest {
 
   /** Makes url relative to the first characters of the path; 0 gives the whole one back. */
   public mountAt(end: number): void {
-    if (end === 0) {
-      this.baseUrl = '';
-      this.mountedUrl = undefined;
+    if (end === 0 && this.mountedUrl === undefined) return;
 
-      return;
-    }
+    this.mountedUrl = undefined;
+    this.mountPath = this.url.slice(0, end);
+    this.baseUrl = this.mountPath;
 
-    const rest = this.originalUrl.slice(end);
+    if (end === 0) return;
 
-    this.baseUrl = this.originalUrl.slice(0, end);
+    const rest = this.url.slice(end);
 
-    this.mountedUrl = rest.startsWith(BunHttpRequest.pathStart)
-      ? rest
-      : `${BunHttpRequest.pathStart}${rest}`;
+    this.hasAddedSlash = !rest.startsWith(BunHttpRequest.pathStart);
+    this.mountedUrl = this.hasAddedSlash ? `${BunHttpRequest.pathStart}${rest}` : rest;
   }
 
   /** Path and query of a request URL; without a usable Host, Bun gives them alone. */
@@ -110,9 +135,15 @@ export class BunHttpRequest {
     return url.slice(url.indexOf(BunHttpRequest.pathStart, hostStart));
   }
 
+  public static cutQuery(target: string): string {
+    const queryStart = target.indexOf(BunHttpRequest.queryStart);
+
+    return queryStart === -1 ? target : target.slice(0, queryStart);
+  }
+
   /** The path as routes see it: decoded, but "%2F" and other reserved characters stay. */
   public get path(): string {
-    const [path = ''] = this.url.split(BunHttpRequest.queryStart, 1);
+    const path = BunHttpRequest.cutQuery(this.url);
 
     try {
       return RouteTable.decodeKeepingReserved(path);
@@ -124,6 +155,7 @@ export class BunHttpRequest {
 
   /** The parsed query string; flat by default, or what the adapter's querystringParser returns. */
   public get query(): Record<string, unknown> {
+    // Kept when url changes, as on NodeAdapter: parsing again would undo what a sanitizer removed
     if (this.cachedQuery === undefined) {
       const url = this.url;
       const queryStart = url.indexOf(BunHttpRequest.queryStart);

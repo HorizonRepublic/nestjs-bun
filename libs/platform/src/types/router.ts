@@ -50,6 +50,9 @@ export interface FirstHandler {
 
   /** A path nobody can decode is refused before middleware reads it. */
   readonly skipsMiddleware?: true;
+
+  /** Bun may have rewritten "/a/../admin" unseen: a 404 even when middleware changes the URL. */
+  readonly isRefused?: true;
 }
 
 /** The first route of one path by request method. */

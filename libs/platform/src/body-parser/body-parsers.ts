@@ -62,7 +62,7 @@ export class BodyParsers {
    * Throws a RequestBodyError, at once or through the promise, for a refused body.
    */
   public read(request: BunHttpRequest): Promise<unknown> | null {
-    if (this.parsers.length === 0 || BodyReader.isForbidden(request.method)) return null;
+    if (this.parsers.length === 0 || BodyReader.isForbidden(request.originalMethod)) return null;
 
     // Each header is read once: this runs on every request with a body
     const { headers } = request.webRequest;
