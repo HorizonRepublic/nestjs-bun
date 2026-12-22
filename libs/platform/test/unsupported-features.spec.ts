@@ -1,5 +1,3 @@
-import { Readable } from 'node:stream';
-
 import { Controller, Get, HttpStatus, Logger, Module, Post, UseInterceptors } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -119,40 +117,10 @@ describe('Unsupported features on BunAdapter, in a request', () => {
 
   const listErrors = (): string => errors.mock.calls.flat().map(String).join();
 
-  it('answers 500 and names the gap when a stream is piped into the response later', async () => {
-    // Given: as express.static does, from a callback of the file system
-    app.use('/files', (_request: unknown, response: NodeJS.WritableStream) => {
-      setTimeout(() => {
-        Readable.from(['a', 'b']).pipe(response);
-      }, 1);
-    });
-
-    await app.init();
-
-    // When
-    const file = await request(app.getHttpServer()).get('/files/a.txt');
-    const health = await request(app.getHttpServer()).get('/health');
-
-    // Then
-    expect(file.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
-    expect(health.text).toBe('ok');
-    expect(listErrors()).toContain('response.on()');
-  });
-
-  it.each([
-    'on',
-    'once',
-    'addListener',
-    'prependListener',
-    'write',
-    'writeHead',
-    'flushHeaders',
-    'setTimeout',
-    'destroy',
-  ] as const)('answers 500 and names response.%s()', async (method) => {
+  it('answers 500 and names response.setTimeout()', async () => {
     // Given
     app.use((_request: unknown, response: BunHttpResponse) => {
-      response[method]();
+      response.setTimeout(0).setTimeout(1000);
     });
 
     await app.init();
@@ -162,7 +130,7 @@ describe('Unsupported features on BunAdapter, in a request', () => {
 
     // Then
     expect(status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
-    expect(listErrors()).toContain(`response.${method}()`);
+    expect(listErrors()).toContain('response.setTimeout()');
   });
 
   it('answers 500 and names the gap for an upload through multer', async () => {
@@ -202,10 +170,11 @@ describe('Unsupported features on BunAdapter, in a request', () => {
     // Given
     app.use((incoming: BunHttpRequest, response: BunHttpResponse) => {
       setTimeout(() => {
-        response.set('cache-control', 'max-age=60').once().json({ late: true });
+        response.set('cache-control', 'max-age=60');
+        incoming.on();
+        response.json({ late: true });
         response.set('etag', 'x').status(HttpStatus.OK).send('later');
-        response.write();
-        response.off().removeListener().emit();
+        response.writeHead(HttpStatus.OK).write('later');
         incoming.on().removeListener();
       }, 1);
     });
@@ -223,12 +192,7 @@ describe('Unsupported features on BunAdapter, in a request', () => {
   });
 
   it.each([
-    ['response.on("finish")', (_i: BunHttpRequest, r: BunHttpResponse): unknown => r.on('finish')],
-    [
-      'response.once("close")',
-      (_i: BunHttpRequest, r: BunHttpResponse): unknown => r.once('close'),
-    ],
-    ['response.on("end")', (_i: BunHttpRequest, r: BunHttpResponse): unknown => r.on('end')],
+    ['response.setTimeout()', (_i: BunHttpRequest, r: BunHttpResponse): unknown => r.setTimeout(1)],
     ['request.on("data")', (i: BunHttpRequest): unknown => i.on()],
   ])('does not run the route after %s and next()', async (_call, act) => {
     // Given
@@ -264,17 +228,11 @@ describe('Unsupported features on BunAdapter, in a request', () => {
     expect(listErrors()).toContain('Reading the request as a stream');
   });
 
-  it.each([
-    [
-      'the response',
-      (_incoming: BunHttpRequest, response: BunHttpResponse): unknown => response.on('close'),
-    ],
-    ['the request', (incoming: BunHttpRequest): unknown => incoming.on('close')],
-  ])('keeps the process when middleware listens to %s in a callback', async (_name, listen) => {
+  it('keeps the process when middleware listens to the request in a callback', async () => {
     // Given: an error in a callback would end the process
-    app.use((incoming: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
+    app.use((incoming: BunHttpRequest, _response: unknown, next: NextFunction) => {
       setTimeout(() => {
-        listen(incoming, response);
+        incoming.on('close');
         next();
       }, 1);
     });
@@ -337,16 +295,16 @@ describe('Unsupported features on BunAdapter, in a request', () => {
 
   it('refuses once when a replaced end() asks for something unsupported too', async () => {
     // Given
-    app.use((_request: unknown, response: BunHttpResponse) => {
+    app.use((incoming: BunHttpRequest, response: BunHttpResponse) => {
       const end = response.end.bind(response);
 
       response.end = (...args): BunHttpResponse => {
-        if (!response.headersSent) response.writeHead();
+        incoming.read();
 
         return end(...args);
       };
 
-      response.write();
+      incoming.read();
     });
 
     await app.init();
@@ -363,10 +321,7 @@ describe('Unsupported features on BunAdapter, in a request', () => {
     // Given
     app.use((incoming: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
       incoming.unpipe().pause().off().removeListener();
-      response.off().removeListener().removeAllListeners().emit();
-      response.cork();
-      response.uncork();
-      response.set('x-count', incoming.listeners().length + response.listenerCount());
+      response.set('x-count', incoming.listeners().length);
       next();
     });
 

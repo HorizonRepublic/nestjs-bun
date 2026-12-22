@@ -310,6 +310,11 @@ export class BunHttpRequest {
     return this.protocol === BunHttpRequest.https;
   }
 
+  /** For an answer sent in parts, until settle(). */
+  public liftTimeout(): void {
+    this.server.timeout(this.webRequest, 0);
+  }
+
   /** Runs right before the answer leaves; the handler may still want the headers after it. */
   public settle(): void {
     this.readHeaders();

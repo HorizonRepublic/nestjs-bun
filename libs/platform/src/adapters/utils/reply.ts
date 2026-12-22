@@ -1,11 +1,13 @@
 import { STATUS_CODES } from 'node:http';
 
 import type { BinaryBody } from '../../types/response.ts';
+import { MediaType } from './media-type.ts';
 
 /** What kind of value a Nest handler returned, which decides how the reply is encoded. */
 export abstract class Reply {
   private static readonly unknownStatus = 'Error';
   private static readonly pipeMethod = 'pipe';
+  private static readonly encodedText = 'text/plain';
 
   /** Strings, numbers, booleans and bigints go out as plain text. */
   public static isScalar(body: unknown): body is string | number | boolean | bigint {
@@ -36,6 +38,13 @@ export abstract class Reply {
       body instanceof Blob ||
       body instanceof Response
     );
+  }
+
+  /** The type of a body that came without one; encoded text is not in UTF-8. */
+  public static nameType(body: string | BinaryBody, isEncoded: boolean): string {
+    if (isEncoded) return Reply.encodedText;
+
+    return typeof body === 'string' ? MediaType.plainText : MediaType.octetStream;
   }
 
   /** 404 gives "Not Found"; a status without a name gives its number. */

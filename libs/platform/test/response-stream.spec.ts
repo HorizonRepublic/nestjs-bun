@@ -1,0 +1,668 @@
+import { EventEmitter } from 'node:events';
+import { connect } from 'node:net';
+import { pipeline, Readable } from 'node:stream';
+import { setTimeout as wait } from 'node:timers/promises';
+
+import { Controller, Get, HttpStatus, Logger, Module, Res } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+
+import { BunAdapter } from '../src/adapters/bun.adapter.ts';
+import type { BunHttpRequest, BunHttpResponse, NestBunApplication } from '../src/index.ts';
+import { Loopback } from '../src/testing/loopback.ts';
+import { RawHttp } from '../src/testing/raw-http.ts';
+import type { NextFunction } from '../src/types/route.ts';
+
+type Act = (response: BunHttpResponse, request: BunHttpRequest) => void;
+
+const partSize = 65_536;
+
+const failAfterFirst = async function* failAfterFirst(): AsyncGenerator<string> {
+  yield 'first';
+  await wait(5);
+
+  throw new RangeError('the source broke');
+};
+
+@Controller()
+class RepliesController {
+  @Get('json')
+  public json(): object {
+    return { name: 'x' };
+  }
+
+  @Get('empty')
+  public empty(): void {
+    // No body
+  }
+
+  @Get('sent')
+  public send(@Res() response: BunHttpResponse): void {
+    response.type('html').send('<p>');
+  }
+
+  @Get('broken')
+  public break(@Res() response: BunHttpResponse): void {
+    response.write('part');
+
+    throw new RangeError('after the first part');
+  }
+}
+
+@Module({ controllers: [RepliesController] })
+class RepliesModule {}
+
+describe('BunHttpResponse as a stream', () => {
+  let app: NestBunApplication;
+  let origin: string;
+  let errors: ReturnType<typeof jest.spyOn>;
+
+  beforeEach(async () => {
+    errors = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+    app = await NestFactory.create<NestBunApplication>(RepliesModule, new BunAdapter(), {
+      logger: false,
+    });
+  });
+
+  afterEach(async () => {
+    errors.mockRestore();
+    await app.close();
+  });
+
+  const listen = async (): Promise<void> => {
+    await app.listen(0, Loopback.host);
+    origin = Loopback.buildOrigin(app.getHttpServer());
+  };
+
+  const answerWith = async (act: Act): Promise<void> => {
+    app.use('/stream', (request: BunHttpRequest, response: BunHttpResponse) => {
+      act(response, request);
+    });
+
+    await listen();
+  };
+
+  const readEnded = async (path: string): Promise<unknown[]> => {
+    const sut = await fetch(`${origin}${path}`);
+
+    return [sut.headers.get('x-ended'), sut.headers.get('content-type'), await sut.text()];
+  };
+
+  const readPort = (): number => Number(new URL(origin).port);
+
+  describe('writing', () => {
+    it('is an emitter whose methods work before there is a listener', async () => {
+      // Given
+      const seen: unknown[] = [];
+
+      await answerWith((response) => {
+        response.removeAllListeners().off('close', () => undefined);
+
+        seen.push(
+          response instanceof EventEmitter,
+          response.emit('none'),
+          response.listenerCount('close'),
+          response.eventNames(),
+        );
+
+        response.end();
+      });
+
+      // When
+      await fetch(`${origin}/stream`);
+
+      // Then
+      expect(seen).toEqual([true, false, 0, []]);
+    });
+
+    it('sends the parts of write() with the head of writeHead()', async () => {
+      // Given
+      await answerWith((response) => {
+        response.setHeader('x-kept', 'yes');
+
+        response.writeHead(HttpStatus.CREATED, 'Fine', {
+          'x-a': 1,
+          'set-cookie': ['a=1', 'b=2'],
+        });
+
+        response.write('YQ==', 'base64');
+        setTimeout(() => response.end(new TextEncoder().encode('b').buffer), 1);
+      });
+
+      // When
+      const sut = await fetch(`${origin}/stream`);
+
+      // Then
+      expect(sut.status).toBe(HttpStatus.CREATED);
+      expect(sut.headers.get('x-kept')).toBe('yes');
+      expect(sut.headers.get('x-a')).toBe('1');
+      expect(sut.headers.getSetCookie()).toEqual(['a=1', 'b=2']);
+      expect(await sut.text()).toBe('ab');
+    });
+
+    it.each([
+      ['flat', ['x-a', '1', 'x-a', '2']],
+      [
+        'in pairs',
+        [
+          ['x-a', '1'],
+          ['x-a', '2'],
+        ] as const,
+      ],
+    ])('takes the headers of writeHead() as a list, %s', async (_kind, headers) => {
+      // Given
+      await answerWith((response) => {
+        response.setHeader('x-a', 'replaced').writeHead(HttpStatus.OK, headers).end('x');
+      });
+
+      // When
+      const sut = await fetch(`${origin}/stream`);
+
+      // Then
+      expect(sut.headers.get('x-a')).toBe('1, 2');
+    });
+
+    it('fixes the headers with writeHead(), and refuses a second one', async () => {
+      // Given
+      const failures: string[] = [];
+
+      const collect = (act: () => unknown): void => {
+        try {
+          act();
+        } catch (error) {
+          failures.push(String(error));
+        }
+      };
+
+      await answerWith((response) => {
+        response.writeHead(HttpStatus.OK);
+        failures.push(String(response.headersSent));
+        collect(() => response.setHeader('x-a', '1'));
+        collect(() => response.writeHead(HttpStatus.OK));
+        response.end('x');
+      });
+
+      // When
+      const sut = await fetch(`${origin}/stream`);
+
+      // Then
+      expect(await sut.text()).toBe('x');
+
+      expect(failures).toEqual([
+        'true',
+        expect.stringContaining('already sent'),
+        expect.stringContaining('already sent'),
+      ]);
+    });
+
+    it('sends the head at once with flushHeaders()', async () => {
+      // Given
+      const isRead = Promise.withResolvers<void>();
+
+      await answerWith((response) => {
+        response.setHeader('x-a', '1').flushHeaders();
+        response.flushHeaders();
+        void isRead.promise.then(() => response.end('late'));
+      });
+
+      // When
+      const sut = await fetch(`${origin}/stream`);
+
+      isRead.resolve();
+
+      // Then
+      expect(sut.headers.get('x-a')).toBe('1');
+      expect(await sut.text()).toBe('late');
+    });
+
+    it('answers HEAD without the parts, and still tells about the end', async () => {
+      // Given
+      const isFinished = Promise.withResolvers<boolean>();
+
+      await answerWith((response) => {
+        response.setHeader('content-length', 2);
+
+        pipeline(Readable.from(['a', 'b']), response, (error) => {
+          isFinished.resolve(!error);
+        });
+      });
+
+      // When
+      const sut = await fetch(`${origin}/stream`, { method: 'HEAD' });
+
+      // Then
+      expect(sut.headers.get('content-length')).toBe('2');
+      expect(await isFinished.promise).toBe(true);
+    });
+
+    it('refuses a write() after the end without an error nobody handles', async () => {
+      // Given
+      const seen: unknown[] = [];
+
+      await answerWith((response, request) => {
+        if (request.url.endsWith('?heard')) {
+          response.on('error', (error) => seen.push(String(error)));
+        }
+
+        response.end('x');
+
+        const isTaken = response.write('y', (error) => seen.push(error instanceof Error));
+
+        seen.push(isTaken);
+      });
+
+      // When
+      const unheard = await fetch(`${origin}/stream`);
+
+      const logged = errors.mock.calls.length;
+
+      await fetch(`${origin}/stream?heard`);
+
+      // Then
+      expect(await unheard.text()).toBe('x');
+      expect(logged).toBe(1);
+      expect(errors).toHaveBeenCalledTimes(1);
+
+      expect(seen).toEqual([true, false, expect.stringContaining('already sent'), true, false]);
+    });
+
+    it('tells libraries the state they ask for', async () => {
+      // Given
+      const seen: unknown[] = [];
+
+      const collect = (response: BunHttpResponse): void => {
+        const { writable, writableEnded, writableLength, writableNeedDrain, _header } = response;
+
+        seen.push([writable, writableEnded, writableLength, writableNeedDrain, _header]);
+      };
+
+      await answerWith((response) => {
+        collect(response);
+        response.cork();
+
+        // oxlint-disable-next-line no-underscore-dangle -- express-session calls it
+        response._implicitHeader();
+        collect(response);
+        response.write('abc');
+        response.cork();
+        response.write(Buffer.alloc(partSize));
+        collect(response);
+        response.uncork();
+        response.end();
+        collect(response);
+        seen.push(response.socket.readable, response.socket.writable);
+      });
+
+      // When
+      await fetch(`${origin}/stream`);
+
+      // Then
+      expect(seen).toEqual([
+        [true, false, 0, false, false],
+        [true, false, 0, false, true],
+        [true, false, partSize + 3, true, true],
+        [false, true, partSize + 3, false, true],
+        true,
+        true,
+      ]);
+    });
+
+    it('ends a stream once, and answers a status without a body with none', async () => {
+      // Given
+      await answerWith((response) => {
+        response.status(HttpStatus.NO_CONTENT).write('dropped');
+        response.end('dropped too').end();
+      });
+
+      // When
+      const sut = await fetch(`${origin}/stream`);
+
+      // Then
+      expect(sut.status).toBe(HttpStatus.NO_CONTENT);
+      expect(await sut.text()).toBe('');
+    });
+  });
+
+  describe('events', () => {
+    it.each([
+      ['a whole answer', (response: BunHttpResponse): unknown => response.json({})],
+      [
+        'an answer in parts',
+        (response: BunHttpResponse): unknown => {
+          response.write('a');
+
+          return response.end('b');
+        },
+      ],
+    ])('emits "finish" and then "close" after %s', async (_kind, reply) => {
+      // Given
+      const seen: string[] = [];
+      const isClosed = Promise.withResolvers<void>();
+
+      await answerWith((response) => {
+        response.once('finish', () => seen.push(`finish ${response.writableFinished}`));
+
+        response.prependListener('close', () => {
+          seen.push('close');
+          isClosed.resolve();
+        });
+
+        reply(response);
+        response.end(() => seen.push('end'));
+      });
+
+      // When
+      await fetch(`${origin}/stream`);
+      await isClosed.promise;
+
+      // Then
+      expect(seen).toEqual(['finish true', 'end', 'close']);
+    });
+
+    it('tells a listener that comes after the answer', async () => {
+      // Given
+      const isFinished = Promise.withResolvers<void>();
+
+      await answerWith((response) => {
+        response.send('x').on('finish', isFinished.resolve);
+      });
+
+      // When
+      await fetch(`${origin}/stream`);
+
+      // Then
+      await expect(isFinished.promise).resolves.toBeUndefined();
+    });
+
+    it.each([
+      ['before the answer', (): void => undefined],
+      [
+        'in the middle of it',
+        (response: BunHttpResponse): void => {
+          response.write('part');
+        },
+      ],
+    ])('emits "close" without "finish" when the client leaves %s', async (_when, begin) => {
+      // Given
+      const started = Promise.withResolvers<void>();
+      const ended = Promise.withResolvers<unknown>();
+      const onFinish = jest.fn();
+
+      await answerWith((response) => {
+        response.on('finish', onFinish);
+
+        response.socket.on('error', () => undefined).addListener('close', () => undefined);
+
+        response.prependOnceListener('close', () => {
+          ended.resolve([response.destroyed, response.writable, response.socket.destroyed]);
+        });
+
+        begin(response);
+        started.resolve();
+      });
+
+      const client = connect(readPort(), Loopback.host);
+
+      client.write('GET /stream HTTP/1.1\r\nHost: x\r\n\r\n');
+      await started.promise;
+
+      // When
+      client.destroy();
+
+      // Then
+      expect(await ended.promise).toEqual([true, false, true]);
+      expect(onFinish).not.toHaveBeenCalled();
+    });
+
+    it('closes a stream that begins after the client has left', async () => {
+      // Given
+      const started = Promise.withResolvers<void>();
+      const ended = Promise.withResolvers<unknown>();
+
+      await answerWith((response, request) => {
+        request.webRequest.signal.addEventListener('abort', () => {
+          response.on('close', () => {
+            ended.resolve(response.writableFinished);
+          });
+
+          response.write('nobody reads it');
+        });
+
+        started.resolve();
+      });
+
+      const client = connect(readPort(), Loopback.host);
+
+      client.write('GET /stream HTTP/1.1\r\nHost: x\r\n\r\n');
+      await started.promise;
+
+      // When
+      client.destroy();
+
+      // Then
+      expect(await ended.promise).toBe(false);
+    });
+  });
+
+  describe('a source piped into it', () => {
+    it('sends all of it, also when that starts in a later callback', async () => {
+      // Given
+      const parts = Array.from({ length: 100 }, (_item, index) => Buffer.alloc(partSize, index));
+
+      await answerWith((response) => {
+        setTimeout(() => Readable.from(parts).pipe(response), 1);
+      });
+
+      // When
+      const sut = await fetch(`${origin}/stream`);
+
+      // Then
+      expect(Buffer.concat(parts).equals(Buffer.from(await sut.arrayBuffer()))).toBe(true);
+    });
+
+    it('cuts the connection when the source fails, so half of it is no whole answer', async () => {
+      // Given
+      const failure = Promise.withResolvers<unknown>();
+
+      await answerWith((response) => {
+        pipeline(Readable.from(failAfterFirst()), response, failure.resolve);
+      });
+
+      // When
+      const sut = await RawHttp.send(readPort(), 'GET /stream HTTP/1.1\r\nHost: x');
+
+      // Then: a whole one ends with an empty chunk
+      expect(sut).toContain('first');
+      expect(sut).not.toMatch(/\r\n0\r\n\r\n$/);
+      expect(await failure.promise).toBeInstanceOf(RangeError);
+    });
+
+    it('waits for a client that does not read', async () => {
+      // Given
+      let sent = 0;
+      const isClosed = Promise.withResolvers<void>();
+
+      const source = new Readable({
+        read(): void {
+          sent += 1;
+          this.push(Buffer.alloc(partSize));
+        },
+        destroy: (_error, callback): void => {
+          callback(null);
+          isClosed.resolve();
+        },
+      });
+
+      await answerWith((response) => {
+        pipeline(source, response, () => undefined);
+      });
+
+      const client = connect(readPort(), Loopback.host);
+
+      client.pause();
+      client.write('GET /stream HTTP/1.1\r\nHost: x\r\n\r\n');
+
+      // When
+      await wait(200);
+
+      const early = sent;
+
+      await wait(200);
+
+      // Then
+      expect(early).toBeGreaterThan(0);
+      expect(sent).toBe(early);
+
+      client.destroy();
+      await isClosed.promise;
+    });
+  });
+
+  describe('destroy()', () => {
+    it.each([
+      ['before the answer', (): void => undefined],
+      [
+        'in the middle of it',
+        (response: BunHttpResponse): void => {
+          response.write('part');
+        },
+      ],
+    ])('cuts the connection %s', async (_when, begin) => {
+      // Given
+      await answerWith((response) => {
+        begin(response);
+        setTimeout(() => response.destroy(new RangeError('given up')), 5);
+      });
+
+      // When
+      const sut = await RawHttp.send(readPort(), 'GET /stream HTTP/1.1\r\nHost: x');
+
+      // Then
+      expect(sut).not.toMatch(/\r\n0\r\n\r\n$/);
+      expect(sut).not.toContain('Content-Length');
+    });
+
+    it('leaves an answer that is out alone', async () => {
+      // Given
+      await answerWith((response) => {
+        response.end('x').destroy();
+      });
+
+      // When
+      const sut = await fetch(`${origin}/stream`);
+
+      // Then
+      expect(await sut.text()).toBe('x');
+    });
+
+    it('cuts an answer whose handler fails after the first part', async () => {
+      // Given
+      await listen();
+
+      // When
+      const sut = await RawHttp.send(readPort(), 'GET /broken HTTP/1.1\r\nHost: x');
+
+      // Then
+      expect(sut).not.toMatch(/\r\n0\r\n\r\n$/);
+    });
+  });
+
+  describe('replaced methods', () => {
+    it('sends every reply through an end() that middleware replaced', async () => {
+      // Given: as express-session does, which saves the session first
+      app.use((_request: unknown, response: BunHttpResponse, next: NextFunction) => {
+        const end = response.end.bind(response);
+
+        response.end = (body): BunHttpResponse => {
+          response.setHeader('x-ended', 'yes');
+          setTimeout(() => end(body), 1);
+
+          return response;
+        };
+
+        next();
+      });
+
+      await listen();
+
+      // When / Then
+      expect(await readEnded('/json')).toEqual([
+        'yes',
+        'application/json; charset=utf-8',
+        '{"name":"x"}',
+      ]);
+
+      expect(await readEnded('/sent')).toEqual(['yes', 'text/html; charset=utf-8', '<p>']);
+      expect(await readEnded('/empty')).toEqual(['yes', null, '']);
+      expect((await readEnded('/none'))[0]).toBe('yes');
+    });
+
+    it.each(['/json', '/empty', '/stream'])(
+      'calls a replaced writeHead() once before the head of %s leaves',
+      async (path) => {
+        // Given: as on-headers does
+        app.use((_request: unknown, response: BunHttpResponse, next: NextFunction) => {
+          const writeHead = response.writeHead.bind(response);
+
+          response.writeHead = (...args): BunHttpResponse => {
+            response.appendHeader('x-late', String(response.getHeader('content-type')));
+
+            return writeHead(...args);
+          };
+
+          next();
+        });
+
+        await answerWith((response) => {
+          response.type('text').write('a');
+          response.end();
+        });
+
+        const types: Record<string, string> = {
+          '/json': 'application/json; charset=utf-8',
+          '/empty': 'undefined',
+          '/stream': 'text/plain; charset=utf-8',
+        };
+
+        // When
+        const sut = await fetch(`${origin}${path}`);
+
+        // Then
+        expect(sut.headers.get('x-late')).toBe(types[path] ?? '');
+      },
+    );
+
+    it('answers 500 when a replaced end() fails', async () => {
+      // Given
+      app.use((_request: unknown, response: BunHttpResponse, next: NextFunction) => {
+        response.end = (): never => {
+          throw new RangeError('broken library');
+        };
+
+        next();
+      });
+
+      await listen();
+
+      // When
+      const sut = await fetch(`${origin}/json`);
+
+      // Then
+      expect(sut.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+    });
+  });
+
+  it('keeps a quiet stream open for longer than an idle connection', async () => {
+    // Given
+    await answerWith((response) => {
+      response.write('a');
+      setTimeout(() => response.end('b'), 12_000);
+    });
+
+    // When
+    const sut = await fetch(`${origin}/stream`);
+
+    // Then
+    expect(await sut.text()).toBe('ab');
+  }, 20_000);
+});

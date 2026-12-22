@@ -1,3 +1,5 @@
+import type { EventEmitter } from 'node:events';
+
 /** One header line, or one line per item. */
 export type HeaderValue = string | number | readonly string[];
 
@@ -32,3 +34,15 @@ export interface HttpError extends Error {
 
 /** What Node's `response.end()` calls once the answer is on its way. */
 export type EndCallback = () => void;
+
+/** What Node's `response.write()` calls once the part is on its way, or was refused. */
+export type WriteCallback = (error?: Error | null) => void;
+
+/** The headers `response.writeHead()` takes: an object, or names and values, flat or in pairs. */
+export type HeaderList =
+  | Readonly<Record<string, HeaderValue>>
+  | readonly HeaderValue[]
+  | readonly (readonly [name: string, value: HeaderValue])[];
+
+/** A listener as Node declares it. */
+export type AnyListener = Parameters<EventEmitter['on']>[1];
