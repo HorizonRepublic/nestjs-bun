@@ -283,6 +283,15 @@ describe('BunAdapter', () => {
     expect(() => new BunAdapter(options)).toThrow(InvalidAdapterOptionError);
   });
 
+  it.each([-1, Number.NaN, '100', null])('rejects shutdownTimeout %p', (shutdownTimeout) => {
+    // Plain JavaScript callers can pass anything
+    const options: BunAdapterOptions = {};
+
+    Reflect.set(options, 'shutdownTimeout', shutdownTimeout);
+
+    expect(() => new BunAdapter(options)).toThrow(InvalidAdapterOptionError);
+  });
+
   it('answers 414 past maxParamLength on whole-segment and in-segment params alike', async () => {
     // Given
     const limited = new BunAdapter({ maxParamLength: 3 });
