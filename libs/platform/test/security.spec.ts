@@ -114,28 +114,51 @@ describe('Security features of Nest on BunAdapter', () => {
       expect(sut.status).toBe(status);
     });
 
-    it('keeps a path out of the exclusion that only looks like it', async () => {
+    it.each([
+      ['an escaped one', '/webhooks/%2e%2e/orders'],
+      ['one Bun shortens to an excluded path', '/webhooks/pay%3f/../orders'],
+    ])('lets no cross-site request in through %s', async (_what, path) => {
       // Given
-      app.enableCsrfProtection({ exclude: ['webhooks/{*path}'] });
+      const onRequest = jest.fn();
 
-      // Rewriting must not help either: the check has run by then
-      app.use((incoming: BunHttpRequest, _response: unknown, next: NextFunction) => {
-        incoming.url = '/orders';
+      app.enableCsrfProtection({ exclude: ['webhooks/:name'] });
+
+      app.use((_incoming: unknown, _response: unknown, next: NextFunction) => {
+        onRequest();
         next();
       });
 
       await app.listen(0, Loopback.host);
 
-      const port = Number(new URL(await app.getUrl()).port);
-
       // When: fetch() would resolve the dots itself
       const sut = await RawHttp.send(
-        port,
-        'POST /webhooks/%2e%2e/orders HTTP/1.1\r\nHost: x\r\nOrigin: https://evil.test',
+        Number(new URL(await app.getUrl()).port),
+        `POST ${path} HTTP/1.1\r\nHost: x\r\nOrigin: https://evil.test`,
       );
 
       // Then
-      expect(RawHttp.readStatus(sut)).toBe(HttpStatus.FORBIDDEN);
+      expect(RawHttp.readStatus(sut)).toBeOneOf([HttpStatus.FORBIDDEN, HttpStatus.NOT_FOUND]);
+      expect(onRequest).not.toHaveBeenCalled();
+      expect(handled).not.toHaveBeenCalled();
+    });
+
+    it('checks a request again when middleware changes its method', async () => {
+      // Given: as method-override does
+      app.use((incoming: BunHttpRequest, _response: unknown, next: NextFunction) => {
+        incoming.method = 'POST';
+        next();
+      });
+
+      app.enableCsrfProtection();
+      await app.init();
+
+      // When
+      const { status } = await request(app.getHttpServer())
+        .get('/orders')
+        .set('sec-fetch-site', 'cross-site');
+
+      // Then
+      expect(status).toBe(HttpStatus.FORBIDDEN);
       expect(handled).not.toHaveBeenCalled();
     });
   });

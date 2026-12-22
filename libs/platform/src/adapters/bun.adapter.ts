@@ -669,6 +669,9 @@ export class BunAdapter extends AbstractHttpAdapter<
             // One that failed after its next() has already been answered
             if (isOver) return;
 
+            // As method-override does: a GET that became a POST has not been checked as one
+            if (request.method !== request.originalMethod) this.runSecurityHook(request, response);
+
             // Middleware saw the parameters of its own path
             current = this.followRequest(first, request, path);
             currentPath = path;
