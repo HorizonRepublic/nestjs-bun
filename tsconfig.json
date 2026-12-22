@@ -20,6 +20,15 @@
       "path": "./libs/platform/test"
     },
     {
+      "path": "./libs/platform-ws"
+    },
+    {
+      "path": "./libs/platform-ws/bench"
+    },
+    {
+      "path": "./libs/platform-ws/test"
+    },
+    {
       "path": "./tools/http-bench"
     },
     {

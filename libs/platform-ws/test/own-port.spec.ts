@@ -1,0 +1,135 @@
+import type { Type } from '@nestjs/common';
+import { ConnectedSocket, SubscribeMessage, WebSocketGateway } from '@nestjs/websockets';
+import type { OnGatewayConnection } from '@nestjs/websockets';
+
+import type { BunHttpRequest } from '@nestjs-bun/platform';
+
+import type { BunGatewayOptions, BunWsAdapterOptions, BunWsClient } from '../src/index.ts';
+import { TestingClient } from '../src/testing/testing-client.ts';
+import { TestingGateways } from '../src/testing/testing-gateways.ts';
+
+const host = '127.0.0.1';
+
+const findFreePort = async (): Promise<number> => {
+  const server = Bun.serve({ port: 0, hostname: host, fetch: () => new Response() });
+
+  const { port = 0 } = server;
+
+  await server.stop(true);
+
+  return port;
+};
+
+const buildGateway = (port: number, options: BunGatewayOptions, name: string): Type => {
+  @WebSocketGateway(port, options)
+  class PortGateway implements OnGatewayConnection {
+    public handleConnection(client: BunWsClient, { ip }: BunHttpRequest): void {
+      client.data['ip'] = ip;
+    }
+
+    @SubscribeMessage('ip')
+    public tellIp(@ConnectedSocket() client: BunWsClient): object {
+      return { event: 'ip', data: client.data['ip'] };
+    }
+
+    @SubscribeMessage('who')
+    public answer(): object {
+      return { event: 'who', data: name };
+    }
+  }
+
+  return PortGateway;
+};
+
+describe('Gateways on a port of their own', () => {
+  let sut: TestingGateways | undefined;
+  let port: number;
+
+  const start = async (providers: Type[], options: BunWsAdapterOptions = {}): Promise<void> => {
+    sut = await TestingGateways.start({ providers }, options);
+  };
+
+  const ask = async (path: string): Promise<unknown> => {
+    const client = await TestingClient.open(`ws://${host}:${port}${path}`);
+
+    client.send('who');
+
+    const [answer] = await client.take(1);
+
+    client.socket.close();
+
+    return answer;
+  };
+
+  beforeEach(async () => {
+    sut = undefined;
+    port = await findFreePort();
+  });
+
+  afterEach(async () => {
+    await sut?.app.close();
+  });
+
+  it('share it by their paths', async () => {
+    // Given
+    await start([
+      buildGateway(port, { host }, 'first'),
+      buildGateway(port, { host, path: '/second' }, 'second'),
+    ]);
+
+    // Then
+    expect(await ask('/')).toEqual({ event: 'who', data: 'first' });
+    expect(await ask('/second')).toEqual({ event: 'who', data: 'second' });
+    await expect(ask('/third')).rejects.toThrow('refused');
+  });
+
+  it('believe the proxies of trustProxy', async () => {
+    // Given
+    await start([buildGateway(port, { host }, 'only')], { trustProxy: 'loopback' });
+
+    const client = await TestingClient.open(`ws://${host}:${port}/`, {
+      headers: { 'x-forwarded-for': '203.0.113.7' },
+    });
+
+    // When
+    client.send('ip');
+
+    // Then
+    expect(await client.take(1)).toEqual([{ event: 'ip', data: '203.0.113.7' }]);
+    client.socket.close();
+  });
+
+  it('answer a plain request with 426', async () => {
+    // Given
+    await start([buildGateway(port, { host }, 'only')]);
+
+    // When
+    const response = await fetch(`http://${host}:${port}/`);
+
+    // Then
+    expect([response.status, await response.text()]).toEqual([426, 'Upgrade Required']);
+  });
+
+  it('free it with the application', async () => {
+    // Given
+    await start([buildGateway(port, { host }, 'only')]);
+    await sut?.app.close();
+    sut = undefined;
+
+    // When
+    const again = Bun.serve({ port, hostname: host, fetch: () => new Response('free') });
+
+    // Then
+    expect(await (await fetch(again.url)).text()).toBe('free');
+    await again.stop(true);
+  });
+
+  it.each<[string, BunGatewayOptions, BunGatewayOptions]>([
+    ['another host', { host }, { path: '/b' }],
+    ['a larger maxPayload', { host, maxPayload: 10 }, { host, path: '/b', maxPayload: 20 }],
+  ])('refuse %s for the second gateway', async (_name, first, second) => {
+    await expect(
+      start([buildGateway(port, first, 'a'), buildGateway(port, second, 'b')]),
+    ).rejects.toMatchObject({ name: 'GatewayConflictError' });
+  });
+});

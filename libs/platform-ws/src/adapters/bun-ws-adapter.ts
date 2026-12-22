@@ -1,0 +1,193 @@
+import { Logger } from '@nestjs/common';
+import type { INestApplicationContext, WsMessageHandler } from '@nestjs/common';
+import { normalizePath } from '@nestjs/common/internal';
+import { AbstractWsAdapter } from '@nestjs/websockets';
+
+import { BunAdapter } from '@nestjs-bun/platform';
+import type { BunHttpServer } from '@nestjs-bun/platform';
+
+import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
+import { MissingBunServerError } from '../errors/missing-bun-server.error.ts';
+import { UnsupportedGatewayOptionError } from '../errors/unsupported-gateway-option.error.ts';
+import type { BunGatewayOptions, BunWsAdapterOptions } from '../types/options.ts';
+import { BunWsClient } from './bun-ws-client.ts';
+import { BunWsServer } from './bun-ws-server.ts';
+import { Handshake } from './handshake.ts';
+import { UpgradeRouter } from './upgrade-router.ts';
+import { WsLimits } from './utils/ws-limits.ts';
+
+/** A port that only gateways use. */
+interface OwnPort {
+  readonly host: string | undefined;
+  readonly router: UpgradeRouter;
+  readonly http: BunAdapter;
+}
+
+/** Serves Nest's WebSocket gateways on Bun: `app.useWebSocketAdapter(new BunWsAdapter(app))`. */
+export class BunWsAdapter extends AbstractWsAdapter {
+  // Nest's port for "the one of the application"
+  private static readonly sharedPort = 0;
+
+  // What the "ws" package answers a plain request with; HttpStatus of Nest lacks it
+  private static readonly upgradeRequired = 426;
+
+  // How often close() looks whether the handlers are done
+  private static readonly drainCheckMs = 10;
+
+  private static readonly knownOptions: Readonly<Record<keyof BunGatewayOptions, true>> = {
+    path: true,
+    host: true,
+    maxPayload: true,
+    verifyClient: true,
+    handleProtocols: true,
+    allowedOrigins: true,
+  };
+
+  // Where one would think that a client is checked, or how to get the same
+  private static readonly hints: Readonly<Record<string, string>> = {
+    allowRequest: 'check clients with "verifyClient"',
+    cors: 'browsers do not apply CORS to WebSocket, so use "allowedOrigins"',
+    namespace: 'it belongs to Socket.IO, so use "path"',
+    perMessageDeflate: 'set it for the whole adapter',
+  };
+
+  private readonly logger = new Logger(BunWsAdapter.name);
+  private readonly limits: WsLimits;
+  private readonly ownPorts = new Map<number, OwnPort>();
+  private sharedRouter: UpgradeRouter | null = null;
+
+  public constructor(
+    app?: INestApplicationContext | BunHttpServer,
+    private readonly options: BunWsAdapterOptions = {},
+  ) {
+    super(app);
+    this.limits = new WsLimits(options);
+  }
+
+  public override create(port: number, options: BunGatewayOptions = {}): BunWsServer {
+    const server = this.createWithoutListener(options);
+
+    if (port === BunWsAdapter.sharedPort) this.shareRouter().add(server);
+    else this.serveOwnPort(port, server, options.host);
+
+    return server;
+  }
+
+  /** The server of a gateway in an application without HTTP, which no client can reach. */
+  public override createWithoutListener(options: BunGatewayOptions = {}): BunWsServer {
+    BunWsAdapter.assertKnownOptions(options);
+
+    const { maxPayload = this.limits.maxPayload } = options;
+
+    return new BunWsServer(
+      normalizePath(options.path),
+      WsLimits.checkPayload(maxPayload),
+      new Handshake(options, options.allowedOrigins ?? this.options.allowedOrigins),
+    );
+  }
+
+  // One that does nothing could be the check that keeps strangers out
+  private static assertKnownOptions(options: BunGatewayOptions): void {
+    for (const [name, value] of Object.entries(options)) {
+      if (value === undefined || Object.hasOwn(BunWsAdapter.knownOptions, name)) continue;
+
+      const hint = BunWsAdapter.hints[name] ?? 'remove it';
+
+      throw new UnsupportedGatewayOptionError(name, hint);
+    }
+  }
+
+  private shareRouter(): UpgradeRouter {
+    if (this.sharedRouter !== null) return this.sharedRouter;
+
+    const server: Partial<BunHttpServer> | undefined = this.httpServer;
+
+    if (typeof server?.handleUpgrades !== 'function') throw new MissingBunServerError();
+
+    this.sharedRouter = new UpgradeRouter(this.limits);
+    server.handleUpgrades(this.sharedRouter);
+
+    return this.sharedRouter;
+  }
+
+  private serveOwnPort(port: number, server: BunWsServer, host: string | undefined): void {
+    const known = this.ownPorts.get(port);
+
+    if (known === undefined) {
+      this.openPort(port, server, host);
+
+      return;
+    }
+
+    // The port listens already, on what its first gateway has asked for
+    if (host !== known.host) {
+      throw new GatewayConflictError(`Gateways on port ${port} need the same "host".`);
+    }
+
+    if (server.maxPayload > known.router.maxPayload) {
+      throw new GatewayConflictError(
+        `Declare the gateway with the largest "maxPayload" on port ${port} first.`,
+      );
+    }
+
+    known.router.add(server);
+  }
+
+  private openPort(port: number, server: BunWsServer, host: string | undefined): void {
+    const { trustProxy = false } = this.options;
+    const router = new UpgradeRouter(this.limits);
+    const http = new BunAdapter({ trustProxy });
+
+    router.add(server);
+    http.initHttpServer({});
+
+    http.setNotFoundHandler((_request, response) => {
+      response.status(BunWsAdapter.upgradeRequired).send('Upgrade Required');
+    });
+
+    const httpServer = http.getHttpServer();
+
+    httpServer.on('error', (error: unknown) => {
+      this.logger.error(error);
+    });
+
+    httpServer.handleUpgrades(router);
+    httpServer.listen(port, host);
+    this.ownPorts.set(port, { host, router, http });
+  }
+
+  public override bindClientDisconnect(client: BunWsClient, callback: () => void): void {
+    client.once(BunWsClient.events.close, callback);
+  }
+
+  public override bindMessageHandlers(client: BunWsClient, handlers: WsMessageHandler[]): void {
+    client.queue.bind(new Map(handlers.map(({ message, callback }) => [message, callback])));
+  }
+
+  public override async close(server: BunWsServer): Promise<void> {
+    server.close();
+
+    if (this.limits.gracePeriod !== null) {
+      await BunWsAdapter.drain(server, this.limits.gracePeriod);
+    }
+
+    for (const client of server.clients) client.close(BunWsClient.goingAway, 'Going Away');
+  }
+
+  // Bun has no event for it, and handlers may start others until the last one ends
+  private static async drain({ clients }: BunWsServer, gracePeriod: number): Promise<void> {
+    const deadline = performance.now() + gracePeriod;
+
+    for (const { queue } of clients) queue.stop();
+
+    while (performance.now() < deadline && clients.values().some(({ queue }) => !queue.isIdle)) {
+      // oxlint-disable-next-line no-await-in-loop -- looks again after a pause
+      await Bun.sleep(BunWsAdapter.drainCheckMs);
+    }
+  }
+
+  public override async dispose(): Promise<void> {
+    await Promise.all(this.ownPorts.values().map(({ http }) => http.close()));
+    this.ownPorts.clear();
+  }
+}
