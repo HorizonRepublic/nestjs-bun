@@ -212,13 +212,18 @@ export class BunHttpRequest extends RequestStream {
     return this.webRequest.headers;
   }
 
-  // Goes by the headers middleware left, without building their object for one of them
-  private readHeader(name: string): string | undefined {
-    if (this.cachedHeaders === undefined) return this.readHeaders().get(name) ?? undefined;
-
-    const value: unknown = this.cachedHeaders[name];
+  /** One by its lower-case name, as middleware left it; does not build the object of all of them. */
+  public readHeader(name: string): string | undefined {
+    const value = this.readRawHeader(name);
 
     return typeof value === 'string' ? value : undefined;
+  }
+
+  /** The same, but whatever middleware has put there, such as a number. */
+  public readRawHeader(name: string): unknown {
+    return this.cachedHeaders === undefined
+      ? (this.readHeaders().get(name) ?? undefined)
+      : this.cachedHeaders[name];
   }
 
   // Null unless it came from a trusted proxy
