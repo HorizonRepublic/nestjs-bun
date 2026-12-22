@@ -1,6 +1,5 @@
-import { EventEmitter } from 'node:events';
 import { connect } from 'node:net';
-import { pipeline, Readable } from 'node:stream';
+import { pipeline, Readable, Stream } from 'node:stream';
 import { setTimeout as wait } from 'node:timers/promises';
 
 import type { ArgumentsHost } from '@nestjs/common';
@@ -105,10 +104,11 @@ describe('BunHttpResponse as a stream', () => {
         response.removeAllListeners().off('close', () => undefined);
 
         seen.push(
-          response instanceof EventEmitter,
+          response instanceof Stream,
           response.emit('none'),
           response.listenerCount('close'),
           response.eventNames(),
+          response.req.eventNames(),
         );
 
         response.end();
@@ -118,7 +118,7 @@ describe('BunHttpResponse as a stream', () => {
       await fetch(`${origin}/stream`);
 
       // Then
-      expect(seen).toEqual([true, false, 0, []]);
+      expect(seen).toEqual([true, false, 0, [], []]);
     });
 
     it('sends the parts of write() with the head of writeHead()', async () => {

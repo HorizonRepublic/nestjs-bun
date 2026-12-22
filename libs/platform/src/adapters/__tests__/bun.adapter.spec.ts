@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  StreamableFile,
   VERSION_NEUTRAL,
   VersioningType,
   HttpStatus,
@@ -456,12 +455,6 @@ describe('BunAdapter', () => {
       'httpsOptions',
       (adapter: BunAdapter): void => {
         adapter.initHttpServer({ httpsOptions: {} });
-      },
-    ],
-    [
-      'StreamableFile replies',
-      (adapter: BunAdapter): void => {
-        adapter.reply(TestingRequest.create().res, new StreamableFile(new Uint8Array()));
       },
     ],
   ])('fails fast on %s, which it does not support yet', (_feature, act) => {

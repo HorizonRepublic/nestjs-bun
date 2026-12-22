@@ -1,0 +1,89 @@
+import { constants, read, ReadStream } from 'node:fs';
+import { access } from 'node:fs/promises';
+import type { Readable } from 'node:stream';
+
+import type { FileStream } from '../../types/response.ts';
+
+/**
+ * The file a stream has opened, for Bun to send instead: faster, and with its length.
+ *
+ * Why: it is found by its descriptor, as by now its name may belong to another file.
+ */
+export abstract class FileSource {
+  // Opening one of these gives the file of that descriptor, on Linux and on others
+  private static readonly descriptorFolder: string =
+    process.platform === 'linux' ? '/proc/self/fd/' : '/dev/fd/';
+
+  private static readonly fileSystemSymbol = 'kFs';
+
+  /** Whether the bytes of a stream are those of a file, and nobody waits for them. */
+  public static isUntouched(source: Readable): source is FileStream {
+    return (
+      source instanceof ReadStream &&
+      FileSource.ownsDescriptor(source) &&
+      source.bytesRead === 0 &&
+      source.readableLength === 0 &&
+      source.readableFlowing === null &&
+      source.readableEncoding === null &&
+      !FileSource.hasListeners(source) &&
+      FileSource.readsPlainly(source)
+    );
+  }
+
+  // One the application has opened may be in the middle of its file, and is not ours to close
+  private static ownsDescriptor(source: ReadStream): boolean {
+    return typeof source.path === 'string' && Reflect.get(source, 'autoClose') === true;
+  }
+
+  // Its events would not come, or too early
+  private static hasListeners(source: Readable): boolean {
+    return ['data', 'readable', 'end', 'close'].some((event) => source.listenerCount(event) > 0);
+  }
+
+  // A class or a file system of its own may decrypt the bytes or hide some
+  private static readsPlainly(source: ReadStream): boolean {
+    const symbol = Object.getOwnPropertySymbols(source).find(
+      ({ description }) => description === FileSource.fileSystemSymbol,
+    );
+
+    const fileSystem: unknown = symbol === undefined ? null : Reflect.get(source, symbol);
+
+    return (
+      typeof fileSystem === 'object' &&
+      fileSystem !== null &&
+      Reflect.get(fileSystem, 'read') === read &&
+      Object.getPrototypeOf(source) === ReadStream.prototype
+    );
+  }
+
+  /** Null for anything but a plain file. The stream has to stay open until Bun has opened it too. */
+  public static async open(source: FileStream): Promise<Blob | null> {
+    const { start = 0, end = Number.POSITIVE_INFINITY } = source;
+
+    try {
+      const descriptor = await FileSource.waitForDescriptor(source);
+      const path = `${FileSource.descriptorFolder}${descriptor}`;
+      const file = Bun.file(path);
+
+      // Bun opens it again, for which the process may have lost the permission
+      const [status] = await Promise.all([file.stat(), access(path, constants.R_OK)]);
+
+      if (!status.isFile()) return null;
+
+      const isWhole = start === 0 && end >= status.size;
+
+      return isWhole ? file : file.slice(start, Math.min(end + 1, status.size));
+    } catch {
+      // The stream itself reports what is wrong with the file
+      return null;
+    }
+  }
+
+  private static waitForDescriptor(source: FileStream): Promise<number> {
+    if (typeof source.fd === 'number') return Promise.resolve(source.fd);
+
+    return new Promise((resolve, reject) => {
+      source.once('open', resolve).once('error', reject);
+    });
+  }
+}

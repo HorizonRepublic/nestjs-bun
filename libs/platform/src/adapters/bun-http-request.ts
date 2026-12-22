@@ -246,8 +246,8 @@ export class BunHttpRequest extends RequestStream {
   }
 
   /** Runs right before the answer leaves; the handler may still want the headers after it. */
-  public settle(): void {
+  public settle(seconds: number = BunHttpServer.idleTimeout): void {
     this.readHeaders();
-    this.server.timeout(this.webRequest, BunHttpServer.idleTimeout);
+    this.server.timeout(this.webRequest, seconds);
   }
 }

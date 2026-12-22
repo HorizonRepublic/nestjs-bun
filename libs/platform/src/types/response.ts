@@ -1,4 +1,7 @@
 import type { EventEmitter } from 'node:events';
+import type { ReadStream } from 'node:fs';
+
+import type { StreamableFile } from '@nestjs/common';
 
 /** One header line, or one line per item. */
 export type HeaderValue = string | number | readonly string[];
@@ -43,6 +46,16 @@ export type HeaderList =
   | Readonly<Record<string, HeaderValue>>
   | readonly HeaderValue[]
   | readonly (readonly [name: string, value: HeaderValue])[];
+
+/** What `fs.createReadStream()` gives; Node's types leave out some fields. */
+export type FileStream = ReadStream & {
+  readonly fd: number | null;
+  readonly start?: number;
+  readonly end?: number;
+};
+
+/** What the error handler of a StreamableFile answers through. */
+export type FileErrorResponse = Parameters<StreamableFile['errorHandler']>[1];
 
 /** A listener as Node declares it. */
 export type AnyListener = Parameters<EventEmitter['on']>[1];

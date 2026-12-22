@@ -3,6 +3,7 @@ import { HttpStatus, Logger } from '@nestjs/common';
 import { ResponseAlreadySentError } from '../errors/response-already-sent.error.ts';
 import type { BinaryBody, EndCallback, WriteCallback } from '../types/response.ts';
 import type { BunHttpRequest } from './bun-http-request.ts';
+import { BunHttpServer } from './bun-http-server.ts';
 import { ClientConnection } from './client-connection.ts';
 import { ResponseBody } from './response-body.ts';
 import { WatchedEmitter } from './utils/watched-emitter.ts';
@@ -32,6 +33,7 @@ export abstract class ResponseStream extends WatchedEmitter {
   private isFinished = false;
   private isClosed = false;
   private isTimed = false;
+  private hasFile = false;
 
   public constructor(public readonly req: BunHttpRequest) {
     super();
@@ -45,7 +47,7 @@ export abstract class ResponseStream extends WatchedEmitter {
   protected abstract prepareHead(): ResponseInit;
 
   /** Whether the status is one that carries no body. */
-  protected abstract forbidsBody(): boolean;
+  public abstract forbidsBody(): boolean;
 
   /** Sends a part of the body; false asks to wait for "drain", as the client reads slower. */
   public write(
@@ -222,13 +224,17 @@ export abstract class ResponseStream extends WatchedEmitter {
 
   // Bun does not tell when the bytes are out, so "finish" means the answer is complete
   private announceEnd(): void {
-    queueMicrotask(() => {
+    const announce = (): void => {
       if (this.isClosed) return;
 
       this.isFinished = true;
       this.emit(ResponseStream.events.finish);
       this.close();
-    });
+    };
+
+    // Later for a file: a listener may delete it, and Bun opens it only now
+    if (this.hasFile) setImmediate(announce);
+    else queueMicrotask(announce);
   }
 
   private close(): void {
@@ -296,8 +302,10 @@ export abstract class ResponseStream extends WatchedEmitter {
   }
 
   /** Sends the one answer; a second is an error. */
-  protected finish(response: Response): void {
+  protected finish(response: Response, hasFile = false): void {
     if (this.result !== null) throw new ResponseAlreadySentError();
+
+    this.hasFile = hasFile;
 
     this.result = response;
 
@@ -306,7 +314,7 @@ export abstract class ResponseStream extends WatchedEmitter {
     else this.resolveResult?.(response);
 
     try {
-      this.req.settle();
+      this.req.settle(hasFile ? BunHttpServer.downloadTimeout : BunHttpServer.idleTimeout);
     } catch {
       // Express replaced its prototype; the answer is out
     }

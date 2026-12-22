@@ -1,0 +1,213 @@
+import type { Readable } from 'node:stream';
+import { Transform } from 'node:stream';
+
+import type { StreamableFile } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
+
+import { InvalidChunkError } from '../errors/invalid-chunk.error.ts';
+import { StreamClosedError } from '../errors/stream-closed.error.ts';
+import type { FileErrorResponse, FileStream } from '../types/response.ts';
+import type { BunHttpResponse } from './bun-http-response.ts';
+import { FileSource } from './utils/file-source.ts';
+import { HttpHeader } from './utils/http-header.ts';
+import { MediaType } from './utils/media-type.ts';
+
+/** Sends a StreamableFile, which is also what Nest makes of a generator or a web stream. */
+export class FileReply {
+  private static readonly logger = new Logger(FileReply.name);
+  private static readonly headMethod = 'HEAD';
+
+  private readonly source: Readable;
+
+  public constructor(
+    private readonly file: StreamableFile,
+    private readonly response: BunHttpResponse,
+  ) {
+    this.source = file.getStream();
+  }
+
+  public send(): void {
+    const { source, response } = this;
+
+    // Here an exception filter can still answer
+    response.assertStatus();
+
+    // One that failed before emits nothing more
+    if (source.destroyed && !source.readableEnded) {
+      this.fail(source.errored ?? new StreamClosedError());
+
+      return;
+    }
+
+    if (response.forbidsBody()) {
+      response.end();
+      source.destroy();
+
+      return;
+    }
+
+    this.setHeaders();
+
+    // Asked first: following the source adds listeners
+    const isFile = FileSource.isUntouched(source);
+
+    this.followSource();
+
+    // A head that is out has no length, and libraries that replaced a method want to see the parts
+    if (response.isReplaced || response.headersSent) this.sendParts();
+    else if (this.isBuffered()) response.end(source.read());
+    else if (isFile) void this.sendFile(source);
+    else this.sendParts();
+  }
+
+  // Such as a StreamableFile made of bytes: sent whole, it keeps its length
+  private isBuffered(): boolean {
+    const { source } = this;
+
+    return (
+      !source.readableObjectMode &&
+      source.readableEncoding === null &&
+      source.readableLength > 0 &&
+      source.readableLength === this.file.getHeaders().length
+    );
+  }
+
+  private setHeaders(): void {
+    const { type, disposition, length } = this.file.getHeaders();
+
+    this.setHeader(HttpHeader.contentType, type);
+    this.setHeader(HttpHeader.contentDisposition, disposition);
+    this.setHeader(HttpHeader.contentLength, length);
+  }
+
+  private setHeader(name: string, value: string | string[] | number | undefined): void {
+    if (value === undefined || this.response.hasHeader(name)) return;
+
+    this.response.setHeader(name, Array.isArray(value) ? value.join() : value);
+  }
+
+  private followSource(): void {
+    const { source, response } = this;
+
+    source.once('error', (error) => {
+      this.fail(error);
+    });
+
+    // Closed early without an error, it would leave the client waiting
+    source.once('close', () => {
+      if (!source.readableEnded && !source.errored && !response.writableEnded) {
+        this.fail(new StreamClosedError());
+      }
+    });
+
+    // pipe() leaves the source open when the client leaves
+    response.once('close', () => {
+      if (!source.readableEnded) source.destroy();
+    });
+  }
+
+  private async sendFile(source: FileStream): Promise<void> {
+    const file = await FileSource.open(source);
+
+    // It failed or its client left while we looked
+    if (source.destroyed) return;
+
+    try {
+      if (file === null || this.response.headersSent) this.sendParts();
+      else this.response.sendBlob(file);
+    } catch (failure) {
+      this.giveUp(failure);
+    }
+  }
+
+  private sendParts(): void {
+    const { source, response } = this;
+
+    if (response.req.originalMethod !== FileReply.headMethod) {
+      (source.readableObjectMode ? FileReply.checkParts(source) : source).pipe(response);
+
+      return;
+    }
+
+    // Nothing is read for HEAD, but a file that cannot be opened is still an error
+    const end = (): void => {
+      response.end();
+    };
+
+    if (source.readableEnded) end();
+    else source.once('readable', end).once('end', end);
+  }
+
+  // A response cannot write other values, and would throw where nothing catches it
+  private static checkParts(source: Readable): Readable {
+    const checked = new Transform({
+      objectMode: true,
+      highWaterMark: 1,
+      transform: (part: unknown, _encoding, callback): void => {
+        callback(null, part);
+      },
+    });
+
+    source.on('data', (part: unknown) => {
+      if (typeof part === 'string' || part instanceof Uint8Array) return;
+
+      checked.destroy();
+      source.destroy(new InvalidChunkError(typeof part));
+    });
+
+    return source.pipe(checked);
+  }
+
+  // The error handler of the application answers
+  private fail(error: Error): void {
+    void this.runErrorHandler(error);
+  }
+
+  private async runErrorHandler(error: Error): Promise<void> {
+    try {
+      // Typed as returning nothing, but the one of an application may be async
+      const handle: (error: Error, response: FileErrorResponse) => unknown = this.file.errorHandler;
+
+      await handle(error, this.createHandlerResponse());
+    } catch (failure) {
+      this.giveUp(failure);
+    }
+  }
+
+  // Nothing would catch it here, and the client would wait forever
+  private giveUp(failure: unknown): void {
+    FileReply.logger.error(failure);
+
+    if (!this.response.writableEnded) this.response.destroy();
+  }
+
+  private createHandlerResponse(): FileErrorResponse {
+    const { response } = this;
+
+    return {
+      get destroyed(): boolean {
+        return response.destroyed;
+      },
+      get headersSent(): boolean {
+        return response.headersSent;
+      },
+      get statusCode(): number {
+        return response.statusCode;
+      },
+      set statusCode(statusCode: number) {
+        response.statusCode = statusCode;
+      },
+      send: (body: string): void => {
+        // In place of the headers of the file
+        response.removeHeader(HttpHeader.contentLength);
+        response.setHeader(HttpHeader.contentType, MediaType.plainText).send(body);
+      },
+      end: (): void => {
+        response.end();
+      },
+      destroy: (error?: Error): void => {
+        response.destroy(error);
+      },
+    };
+  }
+}

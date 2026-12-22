@@ -32,6 +32,9 @@ export class BunHttpServer extends EventEmitter {
   /** Seconds a request body may take: Bun counts even a steady trickle as silence. */
   public static readonly bodyTimeout = 60;
 
+  /** Seconds a client may pause the download of a file, as a player does with a video. */
+  public static readonly downloadTimeout = 120;
+
   /** Milliseconds: well under the 30 s that Kubernetes gives a container to stop. */
   public static readonly defaultShutdownTimeout = 10_000;
 
