@@ -8,7 +8,7 @@ export abstract class MediaType {
   public static readonly jsonUtf8: string = `${MediaType.json}${MediaType.charsetParameter}`;
   public static readonly plainText: string = `text/plain${MediaType.charsetParameter}`;
   public static readonly octetStream = 'application/octet-stream';
-  private static readonly binaryExtension = 'bin';
+  private static readonly binaryExtensions: ReadonlySet<string> = new Set(['bin', '.bin']);
 
   private static readonly jsonSuffix = '+json';
   private static readonly subtypeSeparator = '/';
@@ -34,7 +34,7 @@ export abstract class MediaType {
   public static findByExtension(extension: string): string | null {
     // Bun types a file by its name alone, so none has to exist
     const type = ContentType.readMediaType(Bun.file(`file.${extension}`).type);
-    const isKnown = type !== MediaType.octetStream || extension.endsWith(MediaType.binaryExtension);
+    const isKnown = type !== MediaType.octetStream || MediaType.binaryExtensions.has(extension);
 
     return isKnown ? type : null;
   }

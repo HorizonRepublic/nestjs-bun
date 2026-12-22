@@ -143,6 +143,19 @@ describe('The rest of the request and response API', () => {
     expect(await (await ask('/cats/1')).json()).toMatchObject({ route: { path: '/cats/:id' } });
   });
 
+  it('answers once when a replaced send() calls json() itself', async () => {
+    // Given
+    app.use((_request: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
+      const json = response.json.bind(response);
+
+      Object.assign(response, { send: (data: unknown) => json({ data }) });
+      next();
+    });
+
+    // Then
+    expect(await (await ask('/cats/text')).json()).toEqual({ data: '{"data":"Tom"}' });
+  });
+
   it('ends an answer in parts that has begun, though middleware replaced send()', async () => {
     // Given
     const sent = jest.fn();
@@ -239,6 +252,7 @@ describe('request.is()', () => {
     ['text/plain', ['html', 'json'], false],
     ['application/octet-stream', ['nope'], false],
     ['application/octet-stream', ['bin'], 'bin'],
+    ['application/octet-stream', ['cabin'], false],
     ['application/json, text/html', ['json'], false],
     ['nonsense', ['*/*'], false],
     ['a/b', ['a/b/c', 'a'], false],

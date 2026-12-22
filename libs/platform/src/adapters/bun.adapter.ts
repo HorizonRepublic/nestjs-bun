@@ -548,10 +548,12 @@ export class BunAdapter extends AbstractHttpAdapter<
       );
     }
 
-    this.table.add(methods, variants, handler, {
-      path,
-      methods: Object.fromEntries(methods.map((method) => [method.toLowerCase(), true])),
-    });
+    const names = methods.map((method) => [method.toLowerCase(), true]);
+
+    // Frozen, as all requests of the route get the same one
+    const description = Object.freeze({ path, methods: Object.freeze(Object.fromEntries(names)) });
+
+    this.table.add(methods, variants, handler, description);
   }
 
   private static readQueryParser(parser: unknown): QueryParser {

@@ -52,6 +52,7 @@ export class BunHttpResponse extends ResponseStream {
   private headers: Headers | null = null;
   private cachedLocals: Record<string, unknown> | undefined = undefined;
   private isHeadWritten = false;
+  private hasJsonPassedSend = false;
 
   /** True after writeHead() too, as in Node: the headers can no longer change. */
   public get headersSent(): boolean {
@@ -234,7 +235,7 @@ export class BunHttpResponse extends ResponseStream {
       this.finish(
         Response.json(value, { status: this.statusCode, headers: BunHttpResponse.onlyJson }),
       );
-    } else if (this.isSendReplaced() && !this.forbidsBody()) {
+    } else if (this.isSendReplaced() && !this.hasJsonPassedSend && !this.forbidsBody()) {
       this.jsonThroughSend(value);
     } else {
       // Made first: a value that cannot be sent must not leave its type to the error
@@ -262,6 +263,8 @@ export class BunHttpResponse extends ResponseStream {
 
     if (!this.isHeadWritten) this.setDefaultType(text, MediaType.jsonUtf8);
 
+    // A replacement that calls json() itself would otherwise never end
+    this.hasJsonPassedSend = true;
     this.send(text);
   }
 
