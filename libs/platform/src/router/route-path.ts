@@ -67,6 +67,20 @@ export abstract class RoutePath {
     return new TokenData(tokens, path.originalPath);
   }
 
+  /** Each path followed by "/" and a wildcard; one that ends with a wildcard already has it. */
+  public static appendWildcard(paths: readonly TokenData[], name: string): TokenData[] {
+    return paths
+      .filter(({ tokens }) => tokens.at(-1)?.type !== 'wildcard')
+      .map((path) => {
+        const { tokens } = RoutePath.trimSlash(path);
+
+        return new TokenData(
+          [...tokens, RoutePath.root, { type: 'wildcard', name }],
+          path.originalPath,
+        );
+      });
+  }
+
   private static countGroups(tokens: Token[]): number {
     return tokens.reduce(
       (count, token) =>

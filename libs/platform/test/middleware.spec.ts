@@ -1,6 +1,16 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import { Body, Controller, Get, HttpStatus, Module, Param, Post } from '@nestjs/common';
+import type { MiddlewareConsumer, NestModule } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpStatus,
+  Module,
+  Param,
+  Post,
+  RequestMethod,
+} from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
 import request from 'supertest';
@@ -93,6 +103,25 @@ describe('app.use() on BunAdapter', () => {
     // Then
     expect(bodies).toEqual([undefined, { name: 'John' }]);
     expect(response.body).toEqual({ body: { name: 'John' } });
+  });
+
+  it('gives middleware for every path no parameters, as it has none', async () => {
+    // Given
+    const params: unknown[] = [];
+
+    app.use((incoming: BunHttpRequest, _response: unknown, next: NextFunction) => {
+      params.push(incoming.params);
+      next();
+    });
+
+    await app.init();
+
+    // When
+    const response = await request(app.getHttpServer()).get('/users/7');
+
+    // Then
+    expect(params).toEqual([{}]);
+    expect(response.body).toEqual({ id: '7' });
   });
 
   it('answers without the route when middleware does not call next()', async () => {
@@ -241,5 +270,162 @@ describe('app.use() on BunAdapter', () => {
     // Then
     expect(found).toEqual(ids.map((id) => ({ id, stored: `/users/${id}` })));
     expect(posted).toEqual(ids.map((id) => ({ body: { id }, stored: `/echo?${id}` })));
+  });
+});
+
+describe('MiddlewareConsumer on BunAdapter', () => {
+  let app: NestBunApplication;
+  let seen: { url: string; params: unknown }[];
+
+  const save = (incoming: BunHttpRequest, _response: unknown, next: NextFunction): void => {
+    seen.push({ url: incoming.url, params: { ...incoming.params } });
+    next();
+  };
+
+  const listen = async (
+    configure: (consumer: MiddlewareConsumer) => void,
+    prefix = '',
+  ): Promise<void> => {
+    @Module({ controllers: [EchoController] })
+    class ConfiguredModule implements NestModule {
+      public configure(consumer: MiddlewareConsumer): void {
+        configure(consumer);
+      }
+    }
+
+    app = await NestFactory.create<NestBunApplication>(ConfiguredModule, new BunAdapter(), {
+      logger: false,
+    });
+
+    app.setGlobalPrefix(prefix);
+    await app.init();
+  };
+
+  const visit = async (...urls: string[]): Promise<string[]> => {
+    await Promise.all(urls.map((url) => request(app.getHttpServer()).get(url)));
+
+    // They may finish in any order
+    return seen.map(({ url }) => url).toSorted((one, two) => urls.indexOf(one) - urls.indexOf(two));
+  };
+
+  beforeEach(() => {
+    seen = [];
+    handled.mockReset();
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  it('runs for the routes of a controller, however their path is written', async () => {
+    // Given
+    await listen((consumer) => consumer.apply(save).forRoutes(EchoController));
+
+    // When
+    const urls = await visit('/users/7', '/users/7/', '/%75sers/7', '/users/7?a=1', '/cats');
+
+    // Then
+    expect(urls).toEqual(['/users/7', '/users/7/', '/%75sers/7', '/users/7?a=1']);
+    expect(handled).toHaveBeenCalledTimes(4);
+  });
+
+  it('covers the sub-paths of a plain string, but not a longer name', async () => {
+    // Given
+    await listen((consumer) => consumer.apply(save).forRoutes('users'));
+
+    // When
+    const urls = await visit('/users', '/users/7', '/users/7/posts', '/usersonly', '/cats');
+
+    // Then
+    expect(urls).toEqual(['/users', '/users/7', '/users/7/posts']);
+  });
+
+  it('covers a path without its final "/", as the route answers there too', async () => {
+    // Given
+    await listen((consumer) => consumer.apply(save).forRoutes('users/:id/'));
+
+    // When / Then
+    expect(await visit('/users/7', '/users/7/')).toEqual(['/users/7', '/users/7/']);
+  });
+
+  it('never gives middleware the parameters of another one', async () => {
+    // Given
+    await listen((consumer) =>
+      consumer.apply(save).forRoutes({ path: 'users/:other', method: RequestMethod.POST }, '/'),
+    );
+
+    // When
+    await visit('/users/7');
+
+    // Then
+    expect(seen).toEqual([{ url: '/users/7', params: {} }]);
+  });
+
+  it('covers only the path itself and its method when given a method', async () => {
+    // Given
+    await listen((consumer) =>
+      consumer
+        .apply(save)
+        .forRoutes(
+          { path: 'users/:id', method: RequestMethod.GET },
+          { path: 'cats', method: RequestMethod.POST },
+        ),
+    );
+
+    // When
+    const urls = await visit('/users/7', '/users/7/posts', '/cats');
+
+    // Then
+    expect(urls).toEqual(['/users/7']);
+  });
+
+  it('covers a global prefix itself and everything below it', async () => {
+    // Given
+    await listen((consumer) => consumer.apply(save).forRoutes('*'), 'api');
+
+    // When / Then
+    expect(await visit('/api', '/api/users/7', '/apis')).toEqual(['/api', '/api/users/7']);
+  });
+
+  it('leaves out excluded routes', async () => {
+    // Given
+    await listen((consumer) => consumer.apply(save).exclude('users/8').forRoutes(EchoController));
+
+    // When / Then
+    expect(await visit('/users/7', '/users/8', '/users/8/')).toEqual(['/users/7']);
+  });
+
+  it('gives middleware the parameters of its path and the route its own', async () => {
+    // Given
+    await listen((consumer) =>
+      consumer.apply(save).forRoutes({ path: ':kind/:name', method: RequestMethod.GET }),
+    );
+
+    // When
+    const response = await request(app.getHttpServer()).get('/users/7');
+
+    // Then
+    expect(seen).toEqual([{ url: '/users/7', params: { kind: 'users', name: '7' } }]);
+    expect(response.body).toEqual({ id: '7' });
+  });
+
+  it('sees the parsed body', async () => {
+    // Given
+    const bodies: unknown[] = [];
+
+    await listen((consumer) =>
+      consumer
+        .apply((incoming: BunHttpRequest, _response: unknown, next: NextFunction) => {
+          bodies.push(incoming.body);
+          next();
+        })
+        .forRoutes(EchoController),
+    );
+
+    // When
+    await request(app.getHttpServer()).post('/echo').send({ name: 'John' });
+
+    // Then
+    expect(bodies).toEqual([{ name: 'John' }]);
   });
 });

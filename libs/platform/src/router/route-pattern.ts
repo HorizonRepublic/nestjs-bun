@@ -41,6 +41,32 @@ export class RoutePattern {
     return new RoutePattern(isRoot ? [] : steps, paramNames);
   }
 
+  /** Whether some request path may match both; false only when that is certain. */
+  public mayOverlap(other: RoutePattern): boolean {
+    for (const [index, own] of this.steps.entries()) {
+      const theirs = other.steps[index];
+
+      if (theirs === undefined) return false;
+
+      // A wildcard takes whatever the other has from here on
+      if (own.kind === RouteStepKind.Wildcard || theirs.kind === RouteStepKind.Wildcard) {
+        return true;
+      }
+
+      if (RoutePattern.areDifferentTexts(own, theirs)) return false;
+    }
+
+    return this.steps.length === other.steps.length;
+  }
+
+  private static areDifferentTexts(own: RouteStep, theirs: RouteStep): boolean {
+    return (
+      own.kind === RouteStepKind.Text &&
+      theirs.kind === RouteStepKind.Text &&
+      own.text !== theirs.text
+    );
+  }
+
   private static readStep(segment: Token[], isLast: boolean, variant: TokenData): RouteStep {
     const [first] = segment;
 
