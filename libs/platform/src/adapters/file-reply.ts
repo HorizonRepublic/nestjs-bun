@@ -53,8 +53,8 @@ export class FileReply {
 
     this.followSource();
 
-    // Libraries that replaced a method want to see the parts
-    if (response.isReplaced) this.sendParts();
+    // A head that is out has no length, and libraries that replaced a method want to see the parts
+    if (response.isReplaced || response.headersSent) this.sendParts();
     else if (this.isBuffered()) response.end(source.read());
     else if (isFile) void this.sendFile(source);
     else this.sendParts();
@@ -112,8 +112,12 @@ export class FileReply {
     // It failed or its client left while we looked
     if (source.destroyed) return;
 
-    if (file === null) this.sendParts();
-    else this.response.sendBlob(file);
+    try {
+      if (file === null || this.response.headersSent) this.sendParts();
+      else this.response.sendBlob(file);
+    } catch (failure) {
+      this.giveUp(failure);
+    }
   }
 
   private sendParts(): void {
@@ -166,10 +170,15 @@ export class FileReply {
 
       await handle(error, this.createHandlerResponse());
     } catch (failure) {
-      FileReply.logger.error(failure);
-
-      if (!this.response.writableEnded) this.response.destroy();
+      this.giveUp(failure);
     }
+  }
+
+  // Nothing would catch it here, and the client would wait forever
+  private giveUp(failure: unknown): void {
+    FileReply.logger.error(failure);
+
+    if (!this.response.writableEnded) this.response.destroy();
   }
 
   private createHandlerResponse(): FileErrorResponse {

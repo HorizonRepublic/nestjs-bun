@@ -1,4 +1,10 @@
-import fileSystem, { createReadStream, existsSync, renameSync, writeFileSync } from 'node:fs';
+import fileSystem, {
+  createReadStream,
+  existsSync,
+  ReadStream,
+  renameSync,
+  writeFileSync,
+} from 'node:fs';
 import { mkdtemp, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,12 +17,19 @@ import type { INestApplication } from '@nestjs/common';
 import type { BunHttpResponse } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 import { TestingApp } from '../src/testing/testing-app.ts';
+import { TestingRequest } from '../src/testing/testing-request.ts';
 
 const text = '0123456789';
 const watched = jest.fn();
 let folder: string;
 
 const findPath = (name: string): string => join(folder, name);
+
+class ShoutingStream extends ReadStream {
+  public override push(part: unknown): boolean {
+    return super.push(part instanceof Uint8Array ? Buffer.concat([part, Buffer.from('!')]) : part);
+  }
+}
 
 const failLater = async function* failLater(): AsyncGenerator<string> {
   yield 'first';
@@ -122,6 +135,39 @@ class FilesController {
     source.on('end', () => watched('end')).on('close', () => watched('close'));
 
     return new StreamableFile(source);
+  }
+
+  @Get('unshifted')
+  public sendUnshifted(): StreamableFile {
+    const source = createReadStream(findPath('server-name.txt'));
+
+    source.unshift(Buffer.from('header '));
+
+    return new StreamableFile(source);
+  }
+
+  @Get('subclass')
+  public sendSubclass(): StreamableFile {
+    // Its types take only the options of a Readable
+    const source: ReadStream = Reflect.construct(ShoutingStream, [findPath('server-name.txt')]);
+
+    return new StreamableFile(source);
+  }
+
+  @Get('flushed')
+  public sendFlushed(@Res({ passthrough: true }) response: BunHttpResponse): StreamableFile {
+    response.type('application/x-early').flushHeaders();
+
+    return this.sendWhole();
+  }
+
+  @Get('invalid')
+  public sendInvalid(@Res({ passthrough: true }) response: BunHttpResponse): StreamableFile {
+    queueMicrotask(() => {
+      setImmediate(() => response.status(Number.NaN));
+    });
+
+    return this.sendWhole();
   }
 
   @Get('temporary')
@@ -289,6 +335,8 @@ describe('StreamableFile on BunAdapter', () => {
     ['generated', 'ab'],
     ['replaced', 'old content'],
     ['masked', 'x'.repeat(text.length)],
+    ['unshifted', `header ${text}`],
+    ['subclass', `${text}!`],
   ])('sends what the stream of /%s reads', async (path, body) => {
     // When
     const sut = await fetch(`${origin}/${path}`);
@@ -309,6 +357,47 @@ describe('StreamableFile on BunAdapter', () => {
 
     // Then: with its length, so not piped
     expect(new Set(answers)).toEqual(new Set(['6 chosen']));
+  });
+
+  it('gives a client longer to take a file than a short answer', async () => {
+    // Given
+    const limits: number[] = [];
+
+    const { res } = TestingRequest.create(
+      undefined,
+      {},
+      {
+        timeout: (_request, seconds) => limits.push(seconds),
+      },
+    );
+
+    // When
+    app
+      .getHttpAdapter()
+      .reply(res, new StreamableFile(createReadStream(findPath('server-name.txt'))));
+
+    await res.takeResult();
+
+    // Then
+    expect(limits).toEqual([120]);
+  });
+
+  it('sends a file whose handler has sent the headers already', async () => {
+    // When
+    const sut = await fetch(`${origin}/flushed`);
+
+    // Then
+    expect(sut.headers.get('content-type')).toBe('application/x-early');
+    expect(await sut.text()).toBe(text);
+  });
+
+  it('ends a request whose status turns invalid while the file is opened', async () => {
+    // When
+    const sut = fetch(`${origin}/invalid`);
+
+    // Then
+    await expect(sut).rejects.toThrow('closed');
+    expect(errors).toHaveBeenCalledTimes(1);
   });
 
   it('emits "end" and "close" of a source somebody listens to', async () => {

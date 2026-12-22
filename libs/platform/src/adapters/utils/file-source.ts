@@ -20,6 +20,7 @@ export abstract class FileSource {
     return (
       source instanceof ReadStream &&
       source.bytesRead === 0 &&
+      source.readableLength === 0 &&
       source.readableFlowing === null &&
       source.readableEncoding === null &&
       !FileSource.hasListeners(source) &&
@@ -32,7 +33,7 @@ export abstract class FileSource {
     return ['data', 'readable', 'end', 'close'].some((event) => source.listenerCount(event) > 0);
   }
 
-  // A file system of its own may decrypt the bytes or hide some
+  // A class or a file system of its own may decrypt the bytes or hide some
   private static readsPlainly(source: ReadStream): boolean {
     const symbol = Object.getOwnPropertySymbols(source).find(
       ({ description }) => description === FileSource.fileSystemSymbol,
@@ -44,7 +45,7 @@ export abstract class FileSource {
       typeof fileSystem === 'object' &&
       fileSystem !== null &&
       Reflect.get(fileSystem, 'read') === read &&
-      Reflect.get(source, '_read') === Reflect.get(ReadStream.prototype, '_read')
+      Object.getPrototypeOf(source) === ReadStream.prototype
     );
   }
 
