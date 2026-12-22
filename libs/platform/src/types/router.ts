@@ -1,6 +1,7 @@
 import type { TokenData } from 'path-to-regexp';
 
 import type { RouteTable } from '../router/route-table.ts';
+import type { RequestRoute } from './request.ts';
 import type { RouteHandler, RouteParams } from './route.ts';
 
 /** A route as registered: its methods and the group-free paths it stands for. */
@@ -8,6 +9,9 @@ export interface Route {
   /** When it was added; the order next() goes through the routes. */
   readonly order: number;
   readonly methods: readonly string[];
+
+  /** What `request.route` gives, one object for every request. */
+  readonly description: RequestRoute | undefined;
   readonly variants: readonly TokenData[];
   readonly handler: RouteHandler;
 }

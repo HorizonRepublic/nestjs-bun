@@ -20,3 +20,11 @@ export interface RequestApp {
 
 /** The part of the server a request needs. */
 export type RequestServer = Pick<BunServer, 'requestIP' | 'timeout' | 'protocol'>;
+
+/** What `request.route` tells, as in Express. */
+export interface RequestRoute {
+  readonly path: string;
+
+  /** By their names in lower case. */
+  readonly methods: Readonly<Record<string, boolean>>;
+}

@@ -3,6 +3,7 @@ import { RouteTable } from '../router/route-table.ts';
 import type {
   RequestApp,
   RequestHeaders,
+  RequestRoute,
   RequestServer,
   RequestSettings,
 } from '../types/request.ts';
@@ -13,6 +14,7 @@ import { ProxyTrust } from './proxy-trust.ts';
 import { RequestStream } from './request-stream.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { TimeLimits } from './utils/time-limits.ts';
+import { TypeMatch } from './utils/type-match.ts';
 
 /**
  * The request Nest handlers receive: the Web `Request` plus the fields Nest reads and writes,
@@ -48,6 +50,9 @@ export class BunHttpRequest extends RequestStream {
 
   /** The path the running middleware is mounted on, as sent; empty elsewhere. */
   public baseUrl: string;
+
+  /** The route now running, as registered, for code that reports by route; none before it. */
+  public route: RequestRoute | undefined;
   private cachedTarget: string | undefined;
   private changedUrl: string | null;
   private mountedUrl: string | undefined;
@@ -73,6 +78,7 @@ export class BunHttpRequest extends RequestStream {
     this.rawBody = undefined;
     this.hosts = undefined;
     this.baseUrl = '';
+    this.route = undefined;
     this.cachedTarget = target;
     this.changedUrl = null;
     this.mountedUrl = undefined;
@@ -235,6 +241,21 @@ export class BunHttpRequest extends RequestStream {
     return value && this.settings.proxies.isProxy(this.socket.remoteAddress)
       ? ProxyTrust.readFirst(value)
       : null;
+  }
+
+  /**
+   * Compares the type of the body with "json", "text/*" or "+json": gives the first that fits,
+   * false for none and null without a body.
+   */
+  public is(...types: readonly (string | readonly string[])[]): string | false | null {
+    // One of no bytes counts too, as in Express
+    const hasBody =
+      this.readHeader(HttpHeader.transferEncoding) !== undefined ||
+      this.readHeader(HttpHeader.contentLength) !== undefined;
+
+    if (!hasBody) return null;
+
+    return TypeMatch.find(this.readHeader(HttpHeader.contentType), types.flat());
   }
 
   /** The host the client asked for, without the port; brackets are kept for IPv6 hosts. */
