@@ -3,12 +3,16 @@ import {
   BadRequestException,
   HttpException,
   HttpStatus,
+  Logger,
   RequestMethod,
   StreamableFile,
 } from '@nestjs/common';
+import { SSE_METADATA } from '@nestjs/common/internal';
 import type { SecurityRequestHook, VersionValue } from '@nestjs/common/internal';
 import { AbstractHttpAdapter } from '@nestjs/core';
+import { LegacyRouteConverter } from '@nestjs/core/internal';
 
+import { BodyReader } from '../body-parser/body-reader.ts';
 import { JsonBodyParser } from '../body-parser/json-body-parser.ts';
 import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.error.ts';
 import { MalformedPathError } from '../errors/malformed-path.error.ts';
@@ -19,6 +23,7 @@ import { RoutePath } from '../router/route-path.ts';
 import { RouteTable } from '../router/route-table.ts';
 import type { ListenCallback } from '../types/http-server.ts';
 import type { BunAdapterOptions, QueryParser } from '../types/options.ts';
+import type { HeaderValue } from '../types/response.ts';
 import type {
   BunServer,
   ErrorHandler,
@@ -30,6 +35,8 @@ import type { FirstHandler, LadderRung, RouteMatch, RungParams } from '../types/
 import { BunHttpRequest } from './bun-http-request.ts';
 import { BunHttpResponse } from './bun-http-response.ts';
 import { BunHttpServer } from './bun-http-server.ts';
+import { HttpHeader } from './utils/http-header.ts';
+import { MediaType } from './utils/media-type.ts';
 import { QueryString } from './utils/query.ts';
 import { Reply } from './utils/reply.ts';
 
@@ -47,6 +54,8 @@ export class BunAdapter extends AbstractHttpAdapter<
 > {
   // What integrations read through getType() to branch on the platform
   private static readonly platformType = 'bun';
+
+  private static readonly lowestErrorStatus: number = HttpStatus.BAD_REQUEST;
 
   // Where a handler registered without a path is mounted, as in Express
   private static readonly rootPath = '/';
@@ -67,6 +76,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   // The fetch fallback has no rung, so nothing shows its raw segments
   private static readonly noParams: RungParams = {};
 
+  private readonly logger = new Logger(BunAdapter.name);
   private readonly parseQuery: QueryParser;
   private readonly table: RouteTable;
   private readonly maxPathSegments: number;
@@ -86,7 +96,12 @@ export class BunAdapter extends AbstractHttpAdapter<
   public override initHttpServer(options: NestApplicationOptions): void {
     if (options.httpsOptions !== undefined) throw new UnsupportedFeatureError('httpsOptions');
 
+    if (options.return503OnClosing === true) {
+      throw new UnsupportedFeatureError('return503OnClosing');
+    }
+
     this.httpServer = new BunHttpServer({
+      forceCloseConnections: options.forceCloseConnections === true,
       buildRoutes: (): NativeRoutes => this.buildRoutes(),
       fetch: (request, server): Promise<Response> =>
         this.handleTable(request, server, null, BunAdapter.noParams),
@@ -162,11 +177,10 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   public override listen(
-    port: string | number,
-    hostnameOrCallback?: string | ListenCallback,
-    callback?: ListenCallback,
+    port: string | number | undefined,
+    ...options: readonly (string | number | ListenCallback | undefined)[]
   ): void {
-    this.httpServer.listen(port, hostnameOrCallback, callback);
+    this.httpServer.listen(port, ...options);
   }
 
   public override close(): Promise<void> {
@@ -179,6 +193,11 @@ export class BunAdapter extends AbstractHttpAdapter<
 
   public override getType(): string {
     return BunAdapter.platformType;
+  }
+
+  /** "/files/*" of earlier Nest versions becomes "/files/{*path}", with a warning. */
+  public override normalizePath(path: string): string {
+    return LegacyRouteConverter.tryConvert(path);
   }
 
   public isRouteOrderSensitive(): boolean {
@@ -241,8 +260,26 @@ export class BunAdapter extends AbstractHttpAdapter<
     } else if (Reply.isScalar(body)) {
       response.sendText(String(body));
     } else {
-      response.sendJson(body);
+      BunAdapter.replyObject(response, body, statusCode);
     }
+  }
+
+  private static replyObject(response: BunHttpResponse, body: object, statusCode = 0): void {
+    const isFailed = response.statusCode >= BunAdapter.lowestErrorStatus;
+    const contentType = response.getHeader(HttpHeader.contentType);
+
+    // The handler may have set text/html before it failed, and errors often quote the request
+    if (
+      contentType !== null &&
+      !MediaType.isJson(contentType) &&
+      Math.max(statusCode, Reply.readStatus(body)) >= BunAdapter.lowestErrorStatus
+    ) {
+      response.removeHeader(HttpHeader.contentType);
+    }
+
+    response.sendJson(
+      isFailed && body instanceof Error ? Reply.describeStatus(response.statusCode) : body,
+    );
   }
 
   public override end(response: BunHttpResponse, message?: string): void {
@@ -265,11 +302,11 @@ export class BunAdapter extends AbstractHttpAdapter<
     return response.getHeader(name);
   }
 
-  public override setHeader(response: BunHttpResponse, name: string, value: string): void {
+  public override setHeader(response: BunHttpResponse, name: string, value: HeaderValue): void {
     response.setHeader(name, value);
   }
 
-  public override appendHeader(response: BunHttpResponse, name: string, value: string): void {
+  public override appendHeader(response: BunHttpResponse, name: string, value: HeaderValue): void {
     response.appendHeader(name, value);
   }
 
@@ -318,6 +355,10 @@ export class BunAdapter extends AbstractHttpAdapter<
     const routeHandler = typeof pathOrHandler === 'function' ? pathOrHandler : handler;
 
     if (routeHandler === undefined) return;
+
+    if (Reflect.getMetadata(SSE_METADATA, routeHandler) === true) {
+      throw new UnsupportedFeatureError('Server-sent events (@Sse())');
+    }
 
     // Past six groups NodeAdapter falls back to path-to-regexp, not ported yet
     if (!RoutePath.canExpand(path)) throw new UnsupportedFeatureError(`Route path "${path}"`);
@@ -454,13 +495,33 @@ export class BunAdapter extends AbstractHttpAdapter<
     return queryStart === -1 ? target : target.slice(0, queryStart);
   }
 
-  private async handleRequest(
+  // The answer goes out once it is sent, even when the handler still has work to do
+  private handleRequest(
     first: FirstHandler,
     webRequest: Request,
     server: BunServer,
   ): Promise<Response> {
     const request = new BunHttpRequest(webRequest, first.params, server, this.parseQuery);
-    const response = new BunHttpResponse();
+
+    const response = new BunHttpResponse(() => {
+      // The handler may still want them, a logging filter for one
+      request.readHeaders();
+      server.timeout(webRequest, BunHttpServer.idleTimeout);
+    });
+
+    const result = response.takeResult();
+
+    void this.run(first, request, response, server);
+
+    return result;
+  }
+
+  private async run(
+    first: FirstHandler,
+    request: BunHttpRequest,
+    response: BunHttpResponse,
+    server: BunServer,
+  ): Promise<void> {
     let rest: Iterator<RouteMatch, void> | null = null;
 
     // An error ends routing for good: a next() after it must not reach another route
@@ -479,7 +540,13 @@ export class BunAdapter extends AbstractHttpAdapter<
     };
 
     try {
-      const body = this.parsesJsonBodies ? JsonBodyParser.read(webRequest) : null;
+      // Bun lifts the limit itself once a body is in; before that a silent client must not stay
+      server.timeout(
+        request.webRequest,
+        BodyReader.isExpected(request.webRequest) ? BunHttpServer.bodyTimeout : 0,
+      );
+
+      const body = this.parsesJsonBodies ? JsonBodyParser.read(request.webRequest) : null;
 
       // Only a request with a body pays for an await
       if (body !== null) request.body = await body;
@@ -489,8 +556,6 @@ export class BunAdapter extends AbstractHttpAdapter<
       endRouting();
       await this.handleError(error, request, response);
     }
-
-    return response.takeResult();
   }
 
   private listRest(first: FirstHandler, request: BunHttpRequest): Iterator<RouteMatch, void> {
@@ -524,9 +589,8 @@ export class BunAdapter extends AbstractHttpAdapter<
         request.params = match.params;
         await this.runNext(match.handler, request, response, next, endRouting);
       }
-    } catch {
-      // A failing continuation would otherwise leave the request without a response
-      response.sendServerError();
+    } catch (failure) {
+      this.failRequest(failure, response);
     }
   }
 
@@ -574,8 +638,18 @@ export class BunAdapter extends AbstractHttpAdapter<
       return;
     }
 
-    await this.errorHandler(error, request, response, () => {
-      response.sendEmpty();
-    });
+    try {
+      await this.errorHandler(error, request, response, () => {
+        response.sendEmpty();
+      });
+    } catch (failure) {
+      this.failRequest(failure, response);
+    }
+  }
+
+  // Without this, a failing filter would leave the request unanswered and the log empty
+  private failRequest(failure: unknown, response: BunHttpResponse): void {
+    this.logger.error(failure);
+    response.sendServerError();
   }
 }

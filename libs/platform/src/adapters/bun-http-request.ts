@@ -1,8 +1,8 @@
 import type { QueryParser } from '../types/options.ts';
 import type { ClientAddressLookup, RequestHeaders } from '../types/request.ts';
 import type { RouteParams } from '../types/route.ts';
+import { ClientConnection } from './client-connection.ts';
 import { HttpHeader } from './utils/http-header.ts';
-import { QueryString } from './utils/query.ts';
 
 /**
  * The request Nest handlers receive: the Web `Request` plus the fields Nest reads and writes.
@@ -29,12 +29,13 @@ export class BunHttpRequest {
   private cachedUrl: string | undefined;
   private cachedQuery: Record<string, unknown> | undefined;
   private cachedHeaders: RequestHeaders | undefined;
+  private cachedSocket: ClientConnection | undefined;
 
   public constructor(
     webRequest: Request,
     params: RouteParams,
     server: ClientAddressLookup,
-    parseQuery: QueryParser = (query) => QueryString.parseRequestQuery(query),
+    parseQuery: QueryParser,
   ) {
     this.webRequest = webRequest;
     this.method = webRequest.method;
@@ -46,6 +47,7 @@ export class BunHttpRequest {
     this.cachedUrl = undefined;
     this.cachedQuery = undefined;
     this.cachedHeaders = undefined;
+    this.cachedSocket = undefined;
   }
 
   /** Path and query string, without the origin. */
@@ -88,14 +90,19 @@ export class BunHttpRequest {
 
   /** Header names in lower case. */
   public get headers(): RequestHeaders {
-    this.cachedHeaders ??= this.webRequest.headers.toJSON();
+    this.cachedHeaders ??= this.readHeaders().toJSON();
 
     return this.cachedHeaders;
   }
 
+  /** The Web headers; Bun forgets them once it answers, unless they were read before. */
+  public readHeaders(): Headers {
+    return this.webRequest.headers;
+  }
+
   /** Host header without the port; brackets are kept for IPv6 hosts. */
   public get hostname(): string | undefined {
-    const host = this.webRequest.headers.get(HttpHeader.host);
+    const host = this.readHeaders().get(HttpHeader.host);
 
     if (host === null) return undefined;
 
@@ -105,6 +112,13 @@ export class BunHttpRequest {
     const portStart = host.indexOf(BunHttpRequest.portSeparator, portSearchStart);
 
     return portStart === -1 ? host : host.slice(0, portStart);
+  }
+
+  /** One object per request, as Nest keeps its listeners by it. */
+  public get socket(): ClientConnection {
+    this.cachedSocket ??= new ClientConnection(this.webRequest.signal);
+
+    return this.cachedSocket;
   }
 
   /** Address of the client socket; `undefined` once the response is sent. */

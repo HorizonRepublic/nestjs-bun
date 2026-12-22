@@ -1,30 +1,49 @@
 import { HttpStatus } from '@nestjs/common';
 
+import type { HeaderValue } from '../types/response.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { MediaType } from './utils/media-type.ts';
+import { RedirectUrl } from './utils/redirect-url.ts';
 
 /**
  * Collects the status and headers Nest sets, then builds the one `Response` for the request.
  * `statusCode` is public because Nest and middleware assign it directly.
  */
 export class BunHttpResponse {
+  // RFC 9110: these carry no body
+  private static readonly bodilessStatuses: ReadonlySet<number> = new Set([
+    HttpStatus.NO_CONTENT,
+    HttpStatus.RESET_CONTENT,
+    HttpStatus.NOT_MODIFIED,
+  ]);
+
   public statusCode: number = HttpStatus.OK;
   private headers: Headers | null = null;
   private result: Response | null = null;
   private resolveResult: ((response: Response) => void) | null = null;
 
+  public constructor(private readonly onSent?: () => void) {}
+
   public get headersSent(): boolean {
     return this.result !== null;
   }
 
-  public setHeader(name: string, value: string): void {
+  /** An array gives one header line per item, which Set-Cookie depends on. */
+  public setHeader(name: string, value: HeaderValue): void {
     this.headers ??= new Headers();
-    this.headers.set(name, value);
+
+    if (Array.isArray(value)) {
+      this.headers.delete(name);
+      this.appendHeader(name, value);
+    } else {
+      this.headers.set(name, String(value));
+    }
   }
 
-  public appendHeader(name: string, value: string): void {
+  public appendHeader(name: string, value: HeaderValue): void {
     this.headers ??= new Headers();
-    this.headers.append(name, value);
+
+    for (const line of [value].flat()) this.headers.append(name, line);
   }
 
   public getHeader(name: string): string | null {
@@ -42,49 +61,65 @@ export class BunHttpResponse {
   }
 
   public sendEmpty(): void {
+    if (this.forbidsBody()) this.removeHeader(HttpHeader.contentType);
+
     this.finish(new Response(null, this.buildInit()));
   }
 
   /** Plain text unless a content type was set, as `NodeAdapter` replies. */
   public sendText(text: string): void {
-    this.setDefaultContentType(MediaType.plainText);
-    this.finish(new Response(text, this.buildInit()));
+    this.sendBody(text, MediaType.plainText);
   }
 
   public sendJson(value: unknown): void {
-    if (this.getHeader(HttpHeader.contentType) === null) {
+    if (this.getHeader(HttpHeader.contentType) === null && !this.forbidsBody()) {
       this.finish(Response.json(value, this.buildInit()));
 
       return;
     }
 
-    this.finish(new Response(JSON.stringify(value), this.buildInit()));
+    this.sendBody(JSON.stringify(value), MediaType.json);
   }
 
-  public sendBytes(bytes: Uint8Array | ArrayBuffer | DataView): void {
-    this.setDefaultContentType(MediaType.octetStream);
-    this.finish(new Response(bytes, this.buildInit()));
+  public sendBytes(bytes: NodeJS.ArrayBufferView | ArrayBuffer): void {
+    this.sendBody(bytes, MediaType.octetStream);
   }
 
   public redirect(statusCode: number, url: string): void {
     this.statusCode = statusCode;
-    this.setHeader(HttpHeader.location, url);
-    this.finish(new Response(null, this.buildInit()));
+    this.setHeader(HttpHeader.location, RedirectUrl.encode(url));
+    this.sendEmpty();
   }
 
-  /** The response, at once when it is sent, otherwise once a handler sends it. */
-  public takeResult(): Response | Promise<Response> {
-    if (this.result !== null) return this.result;
-
+  /** The response, once a handler sends it. */
+  public takeResult(): Promise<Response> {
     return new Promise((resolve) => {
       this.resolveResult = resolve;
+
+      if (this.result !== null) resolve(this.result);
     });
   }
 
-  private setDefaultContentType(contentType: string): void {
-    if (this.getHeader(HttpHeader.contentType) === null) {
-      this.setHeader(HttpHeader.contentType, contentType);
+  private sendBody(body: string | NodeJS.ArrayBufferView | ArrayBuffer, defaultType: string): void {
+    if (this.forbidsBody()) {
+      this.sendEmpty();
+
+      return;
     }
+
+    const contentType = this.getHeader(HttpHeader.contentType);
+
+    if (contentType === null) {
+      this.setHeader(HttpHeader.contentType, defaultType);
+    } else if (typeof body === 'string') {
+      this.setHeader(HttpHeader.contentType, MediaType.addCharset(contentType));
+    }
+
+    this.finish(new Response(body, this.buildInit()));
+  }
+
+  private forbidsBody(): boolean {
+    return BunHttpResponse.bodilessStatuses.has(this.statusCode);
   }
 
   private buildInit(): ResponseInit {
@@ -98,6 +133,7 @@ export class BunHttpResponse {
     if (this.result !== null) return;
 
     this.result = response;
+    this.onSent?.();
     this.resolveResult?.(response);
   }
 }

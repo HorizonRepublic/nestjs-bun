@@ -2,7 +2,10 @@ import type { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import type { BunHttpResponse } from '../adapters/bun-http-response.ts';
 
 /** Bun server type used by the adapter. */
-export type BunServer = Bun.Server<undefined>;
+export type BunServer = Bun.Server<undefined> & {
+  /** What the socket is bound to; Bun has it, its types do not. */
+  readonly address?: Bun.SocketAddress | null;
+};
 
 /** Route parameters by name; a wildcard gives the segments it took. */
 export type RouteParams = Record<string, string | string[]>;

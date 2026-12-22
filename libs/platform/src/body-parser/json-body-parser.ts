@@ -1,4 +1,4 @@
-import { HttpStatus, RequestMethod } from '@nestjs/common';
+import { HttpStatus } from '@nestjs/common';
 
 import { HttpHeader } from '../adapters/utils/http-header.ts';
 import { MediaType } from '../adapters/utils/media-type.ts';
@@ -13,12 +13,6 @@ export abstract class JsonBodyParser {
   /** 100 kB, the default of every Nest platform. */
   public static readonly limit: number = 100 * 1024;
 
-  // Bun.serve hands over no body for these, whatever the headers say
-  private static readonly methodsWithoutBody: ReadonlySet<string> = new Set([
-    RequestMethod[RequestMethod.GET],
-    RequestMethod[RequestMethod.HEAD],
-  ]);
-
   private static readonly charsetPrefix = 'utf-';
   private static readonly identityEncoding = 'identity';
   private static readonly notSpace = /[^ \t\n\r\uFEFF]/;
@@ -28,7 +22,7 @@ export abstract class JsonBodyParser {
    * Throws a RequestBodyError, at once or through the promise, for a refused body.
    */
   public static read(request: Request): Promise<unknown> | null {
-    if (JsonBodyParser.methodsWithoutBody.has(request.method)) return null;
+    if (BodyReader.isForbidden(request.method)) return null;
 
     // Each header is read once: this runs on every request with a body
     const { headers } = request;
