@@ -1,4 +1,4 @@
-import { Controller, Get, HttpStatus, Module, Param } from '@nestjs/common';
+import { Controller, Get, HttpStatus, Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
 import { BunAdapter } from '../src/adapters/bun.adapter.ts';
@@ -9,8 +9,8 @@ import type { NextFunction } from '../src/types/route.ts';
 @Controller()
 class TargetsController {
   @Get('at@:user')
-  public find(@Param('user') user: string): string {
-    return user;
+  public find(): string {
+    return 'found';
   }
 }
 
