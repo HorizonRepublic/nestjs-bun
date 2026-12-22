@@ -1,15 +1,26 @@
 import { HttpStatus } from '@nestjs/common';
 
-import type { HeaderValue } from '../types/response.ts';
+import { InvalidHeaderValueError } from '../errors/invalid-header-value.error.ts';
+import { InvalidStatusCodeError } from '../errors/invalid-status-code.error.ts';
+import { ResponseAlreadySentError } from '../errors/response-already-sent.error.ts';
+import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
+import type { BinaryBody, HeaderValue } from '../types/response.ts';
+import type { BunHttpRequest } from './bun-http-request.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { MediaType } from './utils/media-type.ts';
+import { RedirectNote } from './utils/redirect-note.ts';
 import { RedirectUrl } from './utils/redirect-url.ts';
+import { Reply } from './utils/reply.ts';
 
 /**
- * Collects the status and headers Nest sets, then builds the one `Response` for the request.
- * `statusCode` is public because Nest and middleware assign it directly.
+ * The response handlers and exception filters get: the part of Express's API NodeAdapter has.
+ *
+ * Why: it only collects the status and headers; the first reply builds the one `Response`.
  */
 export class BunHttpResponse {
+  private static readonly lowestStatus: number = HttpStatus.OK;
+  private static readonly highestStatus = 599;
+
   // RFC 9110: these carry no body
   private static readonly bodilessStatuses: ReadonlySet<number> = new Set([
     HttpStatus.NO_CONTENT,
@@ -17,78 +28,203 @@ export class BunHttpResponse {
     HttpStatus.NOT_MODIFIED,
   ]);
 
+  // Bun lets most control characters through; Node refuses them
+  private static readonly forbiddenInHeader = /[^\t\x20-\x7e\x80-\xff]/;
+
+  private static readonly varyOnAccept = 'Accept';
+  private static readonly varyOnAll = '*';
+  private static readonly listSeparator = ',';
+
+  /** Public because Nest and middleware assign it directly. */
   public statusCode: number = HttpStatus.OK;
   private headers: Headers | null = null;
   private result: Response | null = null;
   private resolveResult: ((response: Response) => void) | null = null;
+  private cachedLocals: Record<string, unknown> | undefined = undefined;
 
-  public constructor(private readonly onSent?: () => void) {}
+  public constructor(public readonly req: BunHttpRequest) {}
 
   public get headersSent(): boolean {
     return this.result !== null;
   }
 
-  /** An array gives one header line per item, which Set-Cookie depends on. */
-  public setHeader(name: string, value: HeaderValue): void {
-    this.headers ??= new Headers();
+  /** Values that guards, interceptors and handlers share for one request. */
+  public get locals(): Record<string, unknown> {
+    if (this.cachedLocals === undefined) {
+      const locals: Record<string, unknown> = Object.create(null);
 
-    if (Array.isArray(value)) {
-      this.headers.delete(name);
-      this.appendHeader(name, value);
-    } else {
-      this.headers.set(name, String(value));
+      this.cachedLocals = locals;
     }
+
+    return this.cachedLocals;
   }
 
-  public appendHeader(name: string, value: HeaderValue): void {
-    this.headers ??= new Headers();
-
-    for (const line of [value].flat()) this.headers.append(name, line);
+  public set locals(value: Record<string, unknown>) {
+    this.cachedLocals = value;
   }
 
-  public getHeader(name: string): string | null {
-    return this.headers?.get(name) ?? null;
+  public status(statusCode: number): this {
+    this.statusCode = statusCode;
+
+    return this;
+  }
+
+  /** Sets one header, or every header of an object; a content type gets its charset. */
+  public set(name: string, value: HeaderValue): this;
+  public set(headers: Readonly<Record<string, HeaderValue>>): this;
+  public set(
+    nameOrHeaders: string | Readonly<Record<string, HeaderValue>>,
+    value: HeaderValue = '',
+  ): this {
+    if (typeof nameOrHeaders === 'string') {
+      const isContentType = nameOrHeaders.toLowerCase() === HttpHeader.contentType;
+
+      return isContentType ? this.type(String(value)) : this.setHeader(nameOrHeaders, value);
+    }
+
+    for (const [name, item] of Object.entries(nameOrHeaders)) this.set(name, item);
+
+    return this;
+  }
+
+  /** Same as `set()`. */
+  public header(name: string, value: HeaderValue): this;
+  public header(headers: Readonly<Record<string, HeaderValue>>): this;
+  public header(
+    nameOrHeaders: string | Readonly<Record<string, HeaderValue>>,
+    value: HeaderValue = '',
+  ): this {
+    return typeof nameOrHeaders === 'string'
+      ? this.set(nameOrHeaders, value)
+      : this.set(nameOrHeaders);
+  }
+
+  /** Takes a media type or a file extension: "text/html", "html". */
+  public type(type: string): this {
+    return this.setHeader(HttpHeader.contentType, MediaType.resolve(type));
+  }
+
+  public append(name: string, value: HeaderValue): this {
+    return this.appendHeader(name, value);
+  }
+
+  public get(name: string): string | string[] | undefined {
+    return this.getHeader(name);
+  }
+
+  /** An array gives Set-Cookie one line per item; other headers join the items. */
+  public setHeader(name: string, value: HeaderValue): this {
+    const headers = this.openHeaders();
+
+    if (typeof value === 'object') {
+      headers.delete(name);
+
+      return this.appendHeader(name, value);
+    }
+
+    headers.set(name, BunHttpResponse.readLine(name, value));
+
+    return this;
+  }
+
+  public appendHeader(name: string, value: HeaderValue): this {
+    const headers = this.openHeaders();
+
+    for (const line of [value].flat()) {
+      headers.append(name, BunHttpResponse.readLine(name, line));
+    }
+
+    return this;
+  }
+
+  /** Set-Cookie gives a list, as its lines cannot be joined into one. */
+  public getHeader(name: string): string | string[] | undefined {
+    const headers = this.readHeaders();
+
+    if (headers === null) return undefined;
+
+    if (name.toLowerCase() === HttpHeader.setCookie && headers.has(name)) {
+      return headers.getSetCookie();
+    }
+
+    return headers.get(name) ?? undefined;
+  }
+
+  public hasHeader(name: string): boolean {
+    return this.readHeaders()?.has(name) ?? false;
   }
 
   public removeHeader(name: string): void {
-    this.headers?.delete(name);
+    this.openHeaders().delete(name);
+  }
+
+  /** Objects, numbers and booleans go out as JSON, bytes as binary, the rest as plain text. */
+  public send(body?: unknown): this {
+    if (body === undefined || body === null) {
+      this.sendEmpty();
+    } else if (Reply.isBinary(body)) {
+      this.sendBody(body, MediaType.octetStream);
+    } else if (Reply.isStream(body)) {
+      throw new UnsupportedFeatureError('A stream or file in response.send()');
+    } else if (typeof body === 'string') {
+      this.sendBody(body, MediaType.plainText);
+    } else if (typeof body === 'object' || typeof body === 'number' || typeof body === 'boolean') {
+      this.json(body);
+    } else {
+      // oxlint-disable-next-line typescript/no-base-to-string -- no object gets here
+      this.sendBody(String(body), MediaType.plainText);
+    }
+
+    return this;
+  }
+
+  public json(value?: unknown): this {
+    const isPlain =
+      typeof value === 'object' && !this.hasHeader(HttpHeader.contentType) && !this.forbidsBody();
+
+    if (isPlain) {
+      this.finish(Response.json(value, this.buildInit()));
+    } else {
+      this.sendBody(JSON.stringify(value), MediaType.jsonUtf8);
+    }
+
+    return this;
+  }
+
+  /** Sends the name of the status as text: 404 gives "Not Found". */
+  public sendStatus(statusCode: number): this {
+    return this.status(statusCode)
+      .setHeader(HttpHeader.contentType, MediaType.plainText)
+      .send(Reply.nameStatus(statusCode));
+  }
+
+  /** Does nothing after a reply, so it is safe as a last resort. */
+  public end(body?: string | BinaryBody): this {
+    return this.headersSent ? this : this.send(body);
+  }
+
+  /** Redirects with a 302 unless a status comes first. */
+  public redirect(url: string): void;
+  public redirect(statusCode: number, url: string): void;
+  public redirect(...target: [url: string] | [statusCode: number, url: string]): void {
+    const [statusCode, url] = target.length === 1 ? [HttpStatus.FOUND, target[0]] : target;
+    const location = RedirectUrl.encode(url);
+    const note = RedirectNote.build(statusCode, location, this.req.headers[HttpHeader.accept]);
+
+    this.status(statusCode).setHeader(HttpHeader.location, location);
+    this.varyByAccept();
+
+    if (note === null) {
+      this.sendEmpty();
+    } else {
+      this.setHeader(HttpHeader.contentType, note.contentType).send(note.body);
+    }
   }
 
   /** A bare 500 for failures outside Nest's exception layer; no error detail leaves the server. */
   public sendServerError(): void {
     this.statusCode = HttpStatus.INTERNAL_SERVER_ERROR;
-    this.sendEmpty();
-  }
-
-  public sendEmpty(): void {
-    if (this.forbidsBody()) this.removeHeader(HttpHeader.contentType);
-
-    this.finish(new Response(null, this.buildInit()));
-  }
-
-  /** Plain text unless a content type was set, as `NodeAdapter` replies. */
-  public sendText(text: string): void {
-    this.sendBody(text, MediaType.plainText);
-  }
-
-  public sendJson(value: unknown): void {
-    if (this.getHeader(HttpHeader.contentType) === null && !this.forbidsBody()) {
-      this.finish(Response.json(value, this.buildInit()));
-
-      return;
-    }
-
-    this.sendBody(JSON.stringify(value), MediaType.json);
-  }
-
-  public sendBytes(bytes: NodeJS.ArrayBufferView | ArrayBuffer): void {
-    this.sendBody(bytes, MediaType.octetStream);
-  }
-
-  public redirect(statusCode: number, url: string): void {
-    this.statusCode = statusCode;
-    this.setHeader(HttpHeader.location, RedirectUrl.encode(url));
-    this.sendEmpty();
+    this.end();
   }
 
   /** The response, once a handler sends it. */
@@ -100,19 +236,60 @@ export class BunHttpResponse {
     });
   }
 
-  private sendBody(body: string | NodeJS.ArrayBufferView | ArrayBuffer, defaultType: string): void {
+  // After a reply, what was sent: Response.json() adds a content type of its own
+  private readHeaders(): Headers | null {
+    return this.result?.headers ?? this.headers;
+  }
+
+  private openHeaders(): Headers {
+    if (this.result !== null) throw new ResponseAlreadySentError();
+
+    this.headers ??= new Headers();
+
+    return this.headers;
+  }
+
+  private static readLine(name: string, value: string | number): string {
+    const line = String(value);
+
+    if (BunHttpResponse.forbiddenInHeader.test(line)) throw new InvalidHeaderValueError(name);
+
+    return line;
+  }
+
+  // The note depends on Accept, so a cache must not serve it to everyone
+  private varyByAccept(): void {
+    const vary = this.headers?.get(HttpHeader.vary) ?? '';
+
+    const lines = vary.toLowerCase().split(BunHttpResponse.listSeparator);
+    const names = new Set(lines.map((name) => name.trim()));
+
+    if (names.has(BunHttpResponse.varyOnAll) || names.has(HttpHeader.accept)) return;
+
+    this.appendHeader(HttpHeader.vary, BunHttpResponse.varyOnAccept);
+  }
+
+  private sendEmpty(): void {
+    if (this.forbidsBody()) this.headers?.delete(HttpHeader.contentType);
+
+    this.finish(new Response(null, this.buildInit()));
+  }
+
+  private sendBody(body: string | BinaryBody, defaultType: string): void {
     if (this.forbidsBody()) {
       this.sendEmpty();
 
       return;
     }
 
-    const contentType = this.getHeader(HttpHeader.contentType);
+    // Read first: asking a new, empty Headers is a needless native call
+    const contentType = this.headers?.get(HttpHeader.contentType) ?? null;
+    const headers = this.openHeaders();
 
     if (contentType === null) {
-      this.setHeader(HttpHeader.contentType, defaultType);
+      headers.set(HttpHeader.contentType, defaultType);
     } else if (typeof body === 'string') {
-      this.setHeader(HttpHeader.contentType, MediaType.addCharset(contentType));
+      headers.set(HttpHeader.contentType, MediaType.addCharset(contentType));
     }
 
     this.finish(new Response(body, this.buildInit()));
@@ -122,18 +299,23 @@ export class BunHttpResponse {
     return BunHttpResponse.bodilessStatuses.has(this.statusCode);
   }
 
+  // Bun would send an undefined status as a 200
   private buildInit(): ResponseInit {
-    const headers = this.headers;
+    const { headers, statusCode: status } = this;
+    const { lowestStatus, highestStatus } = BunHttpResponse;
 
-    return headers === null ? { status: this.statusCode } : { status: this.statusCode, headers };
+    if (!(status >= lowestStatus && status <= highestStatus)) {
+      throw new InvalidStatusCodeError(status, lowestStatus, highestStatus);
+    }
+
+    return headers === null ? { status } : { status, headers };
   }
 
-  // Only the first response counts, as headers cannot be sent twice on Node
   private finish(response: Response): void {
-    if (this.result !== null) return;
+    if (this.result !== null) throw new ResponseAlreadySentError();
 
     this.result = response;
-    this.onSent?.();
+    this.req.settle();
     this.resolveResult?.(response);
   }
 }

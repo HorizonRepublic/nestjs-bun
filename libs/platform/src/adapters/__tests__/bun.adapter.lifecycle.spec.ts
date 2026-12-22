@@ -57,7 +57,7 @@ describe('BunAdapter lifecycle', () => {
     const work = Promise.withResolvers<void>();
 
     const origin = await listen(async (_request, response) => {
-      response.sendText('sent');
+      response.send('sent');
       await work.promise;
     });
 
@@ -80,7 +80,7 @@ describe('BunAdapter lifecycle', () => {
     const origin = await listen(async (request, response) => {
       if (wait !== null) await wait();
 
-      response.sendText('sent');
+      response.send('sent');
       await Bun.sleep(20);
       seen.resolve([request.url, request.headers['x-id']]);
     });
@@ -102,13 +102,13 @@ describe('BunAdapter lifecycle', () => {
     try {
       await listen(async (_request, response) => {
         await Bun.sleep(9000);
-        response.sendText('late');
+        response.send('late');
       });
 
       sut.post('/', (request) => request.webRequest.text());
 
       sut.get('/fast', (_request, response) => {
-        response.sendText('fast');
+        response.send('fast');
       });
 
       const port = sut.getHttpServer().address()?.port ?? 0;
@@ -140,7 +140,7 @@ describe('BunAdapter lifecycle', () => {
       started.resolve();
       await Bun.sleep(100);
       isDone = true;
-      response.sendText('done');
+      response.send('done');
     });
 
     const pending = fetch(origin);
@@ -164,7 +164,7 @@ describe('BunAdapter lifecycle', () => {
   it('closes without waiting for a client that is half way through a request', async () => {
     // Given
     await listen((_request, response) => {
-      response.sendEmpty();
+      response.end();
     });
 
     const client = await connect(sut.getHttpServer().address()?.port ?? 0, 'GET / HT');
@@ -353,8 +353,10 @@ describe('BunAdapter lifecycle', () => {
     const started = Promise.withResolvers<void>();
     const left = Promise.withResolvers<boolean>();
     const removed = jest.fn();
+    let wasDestroyed = true;
 
     const origin = await listen((request) => {
+      wasDestroyed = request.socket.destroyed;
       request.socket.once('close', removed);
       request.socket.removeListener('close', removed);
 
@@ -374,6 +376,7 @@ describe('BunAdapter lifecycle', () => {
     client.abort();
 
     // Then
+    expect(wasDestroyed).toBe(false);
     expect(await left.promise).toBe(true);
     expect(removed).not.toHaveBeenCalled();
     expect(await failure).toBeInstanceOf(Error);
@@ -390,7 +393,7 @@ describe('BunAdapter lifecycle', () => {
         thrown.resolve(error);
       }
 
-      response.sendEmpty();
+      response.end();
     });
 
     // When

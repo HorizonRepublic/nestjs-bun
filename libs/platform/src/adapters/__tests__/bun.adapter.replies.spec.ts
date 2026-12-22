@@ -1,6 +1,6 @@
 import { HttpStatus } from '@nestjs/common';
 
-import { BunHttpResponse } from '../bun-http-response.ts';
+import { TestingRequest } from '../../testing/testing-request.ts';
 import { BunAdapter } from '../bun.adapter.ts';
 
 const html = 'text/html';
@@ -8,7 +8,7 @@ const jsonType = 'application/json;charset=utf-8';
 
 // What a client gets when Nest replies after the handler set a content type of its own
 const reply = async (body: unknown, status?: number, contentType?: string): Promise<Response> => {
-  const response = new BunHttpResponse();
+  const response = TestingRequest.create().res;
 
   if (contentType !== undefined) response.setHeader('content-type', contentType);
 
@@ -107,7 +107,7 @@ describe('BunAdapter replies', () => {
     ['/\uD800', '/%EF%BF%BD'],
   ])('redirects to %j as %s', async (url, expected) => {
     // Given
-    const response = new BunHttpResponse();
+    const response = TestingRequest.create().res;
 
     // When
     new BunAdapter().redirect(response, HttpStatus.FOUND, url);
@@ -150,7 +150,7 @@ describe('BunAdapter replies', () => {
 
   it('sends one Set-Cookie line per item of an array', async () => {
     // Given
-    const response = new BunHttpResponse();
+    const response = TestingRequest.create().res;
     const adapter = new BunAdapter();
 
     // When
@@ -166,10 +166,33 @@ describe('BunAdapter replies', () => {
     expect(sut.body).toBeNull();
   });
 
+  it('ignores an empty reply after the handler sent one itself', async () => {
+    // Given
+    const response = TestingRequest.create().res.send('sent');
+
+    // When
+    new BunAdapter().reply(response, undefined);
+
+    // Then
+    expect(await (await response.takeResult()).text()).toBe('sent');
+  });
+
+  it('takes a file extension as a content type, as @Header() may give one', () => {
+    // Given
+    const sut = new BunAdapter();
+    const { res: response } = TestingRequest.create();
+
+    // When
+    sut.setHeader(response, 'Content-Type', 'html');
+
+    // Then
+    expect(sut.getHeader(response, 'content-type')).toBe('text/html; charset=utf-8');
+  });
+
   it('replaces a header set twice', () => {
     // Given
     const sut = new BunAdapter();
-    const response = new BunHttpResponse();
+    const response = TestingRequest.create().res;
 
     // When
     sut.setHeader(response, 'x-one', '1');
@@ -182,7 +205,7 @@ describe('BunAdapter replies', () => {
   it('knows whether a response was sent', () => {
     // Given
     const sut = new BunAdapter();
-    const response = new BunHttpResponse();
+    const response = TestingRequest.create().res;
 
     // When / Then
     expect(sut.isHeadersSent(response)).toBe(false);

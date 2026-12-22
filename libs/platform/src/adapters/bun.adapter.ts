@@ -33,7 +33,7 @@ import type {
 } from '../types/route.ts';
 import type { FirstHandler, LadderRung, RouteMatch, RungParams } from '../types/router.ts';
 import { BunHttpRequest } from './bun-http-request.ts';
-import { BunHttpResponse } from './bun-http-response.ts';
+import type { BunHttpResponse } from './bun-http-response.ts';
 import { BunHttpServer } from './bun-http-server.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { MediaType } from './utils/media-type.ts';
@@ -256,11 +256,11 @@ export class BunAdapter extends AbstractHttpAdapter<
     if (body instanceof StreamableFile) throw new UnsupportedFeatureError('StreamableFile');
 
     if (body === null || body === undefined) {
-      response.sendEmpty();
+      response.end();
     } else if (Reply.isBinary(body)) {
-      response.sendBytes(body);
+      response.send(body);
     } else if (Reply.isScalar(body)) {
-      response.sendText(String(body));
+      response.send(String(body));
     } else {
       BunAdapter.replyObject(response, body, statusCode);
     }
@@ -272,24 +272,20 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     // The handler may have set text/html before it failed, and errors often quote the request
     if (
-      contentType !== null &&
+      typeof contentType === 'string' &&
       !MediaType.isJson(contentType) &&
       Math.max(statusCode, Reply.readStatus(body)) >= BunAdapter.lowestErrorStatus
     ) {
       response.removeHeader(HttpHeader.contentType);
     }
 
-    response.sendJson(
+    response.json(
       isFailed && body instanceof Error ? Reply.describeStatus(response.statusCode) : body,
     );
   }
 
   public override end(response: BunHttpResponse, message?: string): void {
-    if (message === undefined) {
-      response.sendEmpty();
-    } else {
-      response.sendText(message);
-    }
+    response.end(message);
   }
 
   public override redirect(response: BunHttpResponse, statusCode: number, url: string): void {
@@ -300,12 +296,15 @@ export class BunAdapter extends AbstractHttpAdapter<
     return response.headersSent;
   }
 
-  public override getHeader(response: BunHttpResponse, name: string): string | null {
+  public override getHeader(
+    response: BunHttpResponse,
+    name: string,
+  ): string | string[] | undefined {
     return response.getHeader(name);
   }
 
   public override setHeader(response: BunHttpResponse, name: string, value: HeaderValue): void {
-    response.setHeader(name, value);
+    response.set(name, value);
   }
 
   public override appendHeader(response: BunHttpResponse, name: string, value: HeaderValue): void {
@@ -514,14 +513,9 @@ export class BunAdapter extends AbstractHttpAdapter<
     server: BunServer,
   ): Promise<Response> {
     const request = new BunHttpRequest(webRequest, first.params, server, this.parseQuery);
+    const result = request.res.takeResult();
 
-    const response = new BunHttpResponse(() => {
-      request.settle();
-    });
-
-    const result = response.takeResult();
-
-    void this.run(first, request, response, server);
+    void this.run(first, request, request.res, server);
 
     return result;
   }
@@ -627,13 +621,13 @@ export class BunAdapter extends AbstractHttpAdapter<
   private async handleNotFound(request: BunHttpRequest, response: BunHttpResponse): Promise<void> {
     if (this.notFoundHandler === null) {
       response.statusCode = HttpStatus.NOT_FOUND;
-      response.sendEmpty();
+      response.end();
 
       return;
     }
 
     await this.notFoundHandler(request, response, () => {
-      response.sendEmpty();
+      response.end();
     });
   }
 
@@ -650,7 +644,7 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     try {
       await this.errorHandler(error, request, response, () => {
-        response.sendEmpty();
+        response.end();
       });
     } catch (failure) {
       this.failRequest(failure, response);

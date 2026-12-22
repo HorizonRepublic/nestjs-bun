@@ -14,16 +14,17 @@ import { RequestBodyError } from '../../errors/request-body.error.ts';
 import { UnsupportedFeatureError } from '../../errors/unsupported-feature.error.ts';
 import { Loopback } from '../../testing/loopback.ts';
 import { RawHttp } from '../../testing/raw-http.ts';
+import { TestingRequest } from '../../testing/testing-request.ts';
 import type { BunAdapterOptions } from '../../types/options.ts';
 import type { RouteHandler } from '../../types/route.ts';
 import type { BunHttpRequest } from '../bun-http-request.ts';
-import { BunHttpResponse } from '../bun-http-response.ts';
+import type { BunHttpResponse } from '../bun-http-response.ts';
 import { BunAdapter } from '../bun.adapter.ts';
 
 const noop = (): void => {};
 
 const replyOk = (_request: BunHttpRequest, response: BunHttpResponse): void => {
-  response.sendText('ok');
+  response.send('ok');
 };
 
 // Tells the route that answered a HEAD request, which has no body
@@ -31,14 +32,14 @@ const answerWith =
   (status: number): RouteHandler =>
   (_request, response) => {
     response.statusCode = status;
-    response.sendEmpty();
+    response.end();
   };
 
 // Names the route that answered
 const replyWith =
   (name: string): RouteHandler =>
   (_request, response) => {
-    response.sendText(name);
+    response.send(name);
   };
 
 describe('BunAdapter', () => {
@@ -77,7 +78,7 @@ describe('BunAdapter', () => {
 
     adapter.get('/search', (request: BunHttpRequest, response: BunHttpResponse) => {
       seen = request.query;
-      response.sendEmpty();
+      response.end();
     });
 
     await Loopback.listen(adapter.getHttpServer());
@@ -128,7 +129,7 @@ describe('BunAdapter', () => {
 
   it('ends a response with a message as plain text', async () => {
     // Given
-    const response = new BunHttpResponse();
+    const response = TestingRequest.create().res;
 
     // When
     sut.end(response, 'bye');
@@ -141,7 +142,7 @@ describe('BunAdapter', () => {
 
   it('reads, sets and appends response headers', () => {
     // Given
-    const response = new BunHttpResponse();
+    const response = TestingRequest.create().res;
 
     // When
     sut.setHeader(response, 'x-one', '1');
@@ -301,7 +302,7 @@ describe('BunAdapter', () => {
     limited.setErrorHandler(
       (error: unknown, _request: BunHttpRequest, response: BunHttpResponse) => {
         response.statusCode = error instanceof HttpException ? error.getStatus() : 0;
-        response.sendEmpty();
+        response.end();
       },
     );
 
@@ -332,11 +333,11 @@ describe('BunAdapter', () => {
     sut.initHttpServer({});
 
     sut.get('/files/{*path}', (request: BunHttpRequest, response: BunHttpResponse) => {
-      response.sendJson(request.params);
+      response.json(request.params);
     });
 
     sut.get('/items/:id', (request: BunHttpRequest, response: BunHttpResponse) => {
-      response.sendJson(request.params);
+      response.json(request.params);
     });
 
     sut.get('/u/:name@:host', noop);
@@ -420,7 +421,7 @@ describe('BunAdapter', () => {
     [
       'StreamableFile replies',
       (adapter: BunAdapter): void => {
-        adapter.reply(new BunHttpResponse(), new StreamableFile(new Uint8Array()));
+        adapter.reply(TestingRequest.create().res, new StreamableFile(new Uint8Array()));
       },
     ],
   ])('fails fast on %s, which it does not support yet', (_feature, act) => {
@@ -454,7 +455,7 @@ describe('BunAdapter routing parity with NodeAdapter', () => {
       response.statusCode =
         mapped instanceof HttpException ? mapped.getStatus() : HttpStatus.INTERNAL_SERVER_ERROR;
 
-      response.sendEmpty();
+      response.end();
     });
   });
 
@@ -740,7 +741,7 @@ describe('BunAdapter routing parity with NodeAdapter', () => {
 
     sut.head('/x', (_request: BunHttpRequest, response: BunHttpResponse) => {
       response.statusCode = HttpStatus.NO_CONTENT;
-      response.sendEmpty();
+      response.end();
     });
 
     await listen();
@@ -1017,7 +1018,7 @@ const answerForHost =
   (host: string, name: string): RouteHandler =>
   (request, response, next) => {
     if (request.hostname === host) {
-      response.sendJson({ name, params: request.params });
+      response.json({ name, params: request.params });
     } else {
       next();
     }
@@ -1045,7 +1046,7 @@ describe('BunAdapter when a handler calls next()', () => {
 
     sut.setErrorHandler((_error, _request, response) => {
       response.statusCode = HttpStatus.BAD_GATEWAY;
-      response.sendEmpty();
+      response.end();
     });
   });
 
@@ -1110,7 +1111,7 @@ describe('BunAdapter when a handler calls next()', () => {
   it.each(['/none', '/a//b'])('hands %s to the not-found handler', async (path) => {
     // Given
     sut.setNotFoundHandler((request, response) => {
-      response.sendText(`${sut.getRequestMethod(request)} ${sut.getRequestUrl(request)}`);
+      response.send(`${sut.getRequestMethod(request)} ${sut.getRequestUrl(request)}`);
     });
 
     // When
@@ -1125,7 +1126,7 @@ describe('BunAdapter when a handler calls next()', () => {
     const ip = Promise.withResolvers<string | undefined>();
 
     sut.get('/', (request, response) => {
-      response.sendEmpty();
+      response.end();
 
       setTimeout(() => {
         ip.resolve(request.ip);
@@ -1227,7 +1228,7 @@ describe('BunAdapter when a handler calls next()', () => {
     sut.setErrorHandler(async (_error, _request, response) => {
       await Bun.sleep(5);
       response.statusCode = HttpStatus.BAD_GATEWAY;
-      response.sendEmpty();
+      response.end();
     });
 
     sut.get('/admin/:id', first);
@@ -1236,7 +1237,7 @@ describe('BunAdapter when a handler calls next()', () => {
 
     sut.get('/:area/:id', (_request, response) => {
       reached++;
-      response.sendText('secret');
+      response.send('secret');
     });
 
     const origin = await listen();

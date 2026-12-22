@@ -1,10 +1,11 @@
-import { HttpStatus } from '@nestjs/common';
+import { STATUS_CODES } from 'node:http';
+
+import type { BinaryBody } from '../../types/response.ts';
 
 /** What kind of value a Nest handler returned, which decides how the reply is encoded. */
 export abstract class Reply {
   private static readonly unknownStatus = 'Error';
-  private static readonly nameSeparator = '_';
-  private static readonly wordSeparator = ' ';
+  private static readonly pipeMethod = 'pipe';
 
   /** Strings, numbers, booleans and bigints go out as plain text. */
   public static isScalar(body: unknown): body is string | number | boolean | bigint {
@@ -17,8 +18,29 @@ export abstract class Reply {
   }
 
   /** Byte containers go out as `application/octet-stream`. */
-  public static isBinary(body: unknown): body is NodeJS.ArrayBufferView | ArrayBuffer {
+  public static isBinary(body: unknown): body is BinaryBody {
     return ArrayBuffer.isView(body) || body instanceof ArrayBuffer;
+  }
+
+  /** Streams, files and Web responses; as JSON they would lose their content. */
+  public static isStream(body: unknown): boolean {
+    const isNodeStream =
+      typeof body === 'object' &&
+      body !== null &&
+      Reply.pipeMethod in body &&
+      typeof body[Reply.pipeMethod] === 'function';
+
+    return (
+      isNodeStream ||
+      body instanceof ReadableStream ||
+      body instanceof Blob ||
+      body instanceof Response
+    );
+  }
+
+  /** 404 gives "Not Found"; a status without a name gives its number. */
+  public static nameStatus(statusCode: number): string {
+    return STATUS_CODES[statusCode] ?? String(statusCode);
   }
 
   /** The status an error body names; Nest's own bodies always do. */
@@ -28,13 +50,6 @@ export abstract class Reply {
 
   /** What replaces an Error: its fields may hold secrets, such as a failed call's config. */
   public static describeStatus(statusCode: number): { statusCode: number; message: string } {
-    const words = (HttpStatus[statusCode] ?? Reply.unknownStatus).split(Reply.nameSeparator);
-
-    // BAD_GATEWAY reads "Bad Gateway", as Node names it
-    const message = words
-      .map((word) => `${word.charAt(0).toUpperCase()}${word.slice(1).toLowerCase()}`)
-      .join(Reply.wordSeparator);
-
-    return { statusCode, message };
+    return { statusCode, message: STATUS_CODES[statusCode] ?? Reply.unknownStatus };
   }
 }
