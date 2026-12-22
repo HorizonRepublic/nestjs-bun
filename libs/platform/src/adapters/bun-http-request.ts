@@ -2,6 +2,7 @@ import { RouteTable } from '../router/route-table.ts';
 import type { QueryParser } from '../types/options.ts';
 import type { RequestHeaders, RequestServer } from '../types/request.ts';
 import type { RouteParams } from '../types/route.ts';
+import { BunHttpResponse } from './bun-http-response.ts';
 import { BunHttpServer } from './bun-http-server.ts';
 import { ClientConnection } from './client-connection.ts';
 import { HttpHeader } from './utils/http-header.ts';
@@ -25,6 +26,9 @@ export class BunHttpRequest {
   public readonly webRequest: Request;
   public readonly method: string;
 
+  /** For code that only holds the request, such as a request-scoped provider. */
+  public readonly res: BunHttpResponse;
+
   /** Those of the route now running: each route that next() reaches sets its own. */
   public params: RouteParams;
   public body: unknown;
@@ -44,6 +48,7 @@ export class BunHttpRequest {
   ) {
     this.webRequest = webRequest;
     this.method = webRequest.method;
+    this.res = new BunHttpResponse(this);
     this.params = params;
     this.body = undefined;
     this.hosts = undefined;

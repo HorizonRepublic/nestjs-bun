@@ -91,6 +91,14 @@ describe('BunHttpRequest', () => {
     expect(sut.hostname).toBeUndefined();
   });
 
+  it('links the request and its response', () => {
+    // Given
+    const sut = TestingRequest.create();
+
+    // Then
+    expect(sut.res.req).toBe(sut);
+  });
+
   it('reads one header in any letter case', () => {
     // Given
     const sut = TestingRequest.create(undefined, { 'X-Request-Id': 'abc' });

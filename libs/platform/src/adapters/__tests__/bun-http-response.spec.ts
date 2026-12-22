@@ -1,12 +1,19 @@
+import { Readable } from 'node:stream';
+
 import { HttpStatus } from '@nestjs/common';
 
-import { BunHttpResponse } from '../bun-http-response.ts';
+import { InvalidHeaderValueError } from '../../errors/invalid-header-value.error.ts';
+import { InvalidStatusCodeError } from '../../errors/invalid-status-code.error.ts';
+import { ResponseAlreadySentError } from '../../errors/response-already-sent.error.ts';
+import { UnsupportedFeatureError } from '../../errors/unsupported-feature.error.ts';
+import { TestingRequest } from '../../testing/testing-request.ts';
+import type { BunHttpResponse } from '../bun-http-response.ts';
 
 describe('BunHttpResponse', () => {
   let sut: BunHttpResponse;
 
   beforeEach(() => {
-    sut = new BunHttpResponse();
+    sut = TestingRequest.create().res;
   });
 
   it('sends the status and headers it collected', async () => {
@@ -17,7 +24,7 @@ describe('BunHttpResponse', () => {
     sut.appendHeader('set-cookie', 'b=2');
 
     // When
-    sut.sendEmpty();
+    sut.end();
 
     // Then
     const response = await sut.takeResult();
@@ -35,12 +42,12 @@ describe('BunHttpResponse', () => {
     sut.removeHeader('x-one');
 
     // Then
-    expect(sut.getHeader('x-one')).toBeNull();
+    expect(sut.getHeader('x-one')).toBeUndefined();
   });
 
   it('sends bytes as application/octet-stream', async () => {
     // When
-    sut.sendBytes(new Uint8Array([1, 2, 3]));
+    sut.send(new Uint8Array([1, 2, 3]));
 
     // Then
     const response = await sut.takeResult();
@@ -54,7 +61,7 @@ describe('BunHttpResponse', () => {
     sut.setHeader('content-type', 'application/problem+json');
 
     // When
-    sut.sendJson({ title: 'Oops' });
+    sut.json({ title: 'Oops' });
 
     // Then
     const response = await sut.takeResult();
@@ -68,21 +75,318 @@ describe('BunHttpResponse', () => {
     const pending = sut.takeResult();
 
     // When
-    sut.sendText('late');
+    sut.send('late');
 
     // Then
     expect(await (await pending).text()).toBe('late');
   });
 
-  it('keeps the first response when a handler sends twice', async () => {
+  it('chains the status, headers and body as an exception filter does', async () => {
+    // When
+    sut
+      .status(HttpStatus.CONFLICT)
+      .set({ 'x-one': '1', 'x-two': 2 })
+      .header('x-three', ['3', '4'])
+      .append('x-one', '5')
+      .json({ message: 'taken' });
+
+    // Then
+    const response = await sut.takeResult();
+
+    expect(response.status).toBe(HttpStatus.CONFLICT);
+    expect(response.headers.get('x-one')).toBe('1, 5');
+    expect(response.headers.get('x-two')).toBe('2');
+    expect(response.headers.get('x-three')).toBe('3, 4');
+    expect(await response.json()).toEqual({ message: 'taken' });
+  });
+
+  it.each([
+    ['text', 'text', 'text/plain; charset=utf-8'],
+    [42, '42', 'application/json; charset=utf-8'],
+    [true, 'true', 'application/json; charset=utf-8'],
+    [10n, '10', 'text/plain; charset=utf-8'],
+    [{ a: 1 }, '{"a":1}', 'application/json;charset=utf-8'],
+    [{ pipe: 'steel' }, '{"pipe":"steel"}', 'application/json;charset=utf-8'],
+    [new Uint8Array([97]).buffer, 'a', 'application/octet-stream'],
+    [undefined, '', null],
+    [null, '', null],
+  ])('sends %p as the body %j', async (body, text, contentType) => {
+    // When
+    sut.send(body);
+
+    // Then
+    const response = await sut.takeResult();
+
+    expect(await response.text()).toBe(text);
+    expect(response.headers.get('content-type')).toBe(contentType);
+  });
+
+  it.each([
+    [null, 'null'],
+    ['text', '"text"'],
+    [undefined, ''],
+  ])('sends %p through json() as the body %j', async (value, text) => {
+    // When
+    sut.json(value);
+
+    // Then
+    const response = await sut.takeResult();
+
+    expect(await response.text()).toBe(text);
+    expect(response.headers.get('content-type')).toStartWith('application/json');
+  });
+
+  it.each([new ReadableStream(), Readable.from(['a']), Bun.file('a.txt'), new Response('a')])(
+    'refuses a stream or a file instead of sending its fields',
+    (stream) => {
+      expect(() => sut.send(stream)).toThrow(UnsupportedFeatureError);
+    },
+  );
+
+  it.each([
+    [Symbol('a'), 'Symbol(a)'],
+    [Array.isArray, String(Array.isArray)],
+  ])('sends %p as plain text, as NodeAdapter does', async (body, text) => {
+    // When
+    sut.send(body);
+
+    // Then
+    const response = await sut.takeResult();
+
+    expect(await response.text()).toBe(text);
+    expect(response.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+  });
+
+  it('shows the headers it sent to code that runs after the reply', () => {
+    // When
+    sut.json({ id: 1 });
+
+    // Then
+    expect(sut.hasHeader('Content-Type')).toBe(true);
+    expect(sut.get('Content-Type')).toStartWith('application/json');
+    expect(sut.get('Set-Cookie')).toBeUndefined();
+  });
+
+  it('can still answer after a value that has no JSON form', async () => {
     // Given
-    sut.sendText('first');
+    expect(() => sut.json({ id: 1n })).toThrow(TypeError);
 
     // When
-    sut.sendText('second');
+    sut.status(HttpStatus.INTERNAL_SERVER_ERROR).json({ message: 'failed' });
+
+    // Then
+    const response = await sut.takeResult();
+
+    expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+  });
+
+  it('sends the name of a status', async () => {
+    // Given
+    sut.type('html');
+
+    // When
+    sut.sendStatus(HttpStatus.NOT_FOUND);
+
+    // Then
+    const response = await sut.takeResult();
+
+    expect(response.status).toBe(HttpStatus.NOT_FOUND);
+    expect(await response.text()).toBe('Not Found');
+    expect(response.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+  });
+
+  it('sends the number of a status without a name', async () => {
+    // When
+    sut.sendStatus(599);
+
+    // Then
+    expect(await (await sut.takeResult()).text()).toBe('599');
+  });
+
+  it.each([
+    ['html', 'text/html; charset=utf-8'],
+    ['.json', 'application/json; charset=utf-8'],
+    ['png', 'image/png'],
+    ['no-such-extension', 'application/octet-stream'],
+    ['text/css', 'text/css; charset=utf-8'],
+    ['application/json-patch+json', 'application/json-patch+json'],
+    ['text/css; charset=latin1', 'text/css; charset=latin1'],
+  ])('turns the type %j into %j', (type, expected) => {
+    expect(sut.type(type).get('Content-Type')).toBe(expected);
+    expect(sut.set('Content-Type', type).get('content-type')).toBe(expected);
+  });
+
+  it('gives Set-Cookie lines as a list and no header as undefined', () => {
+    // Given
+    expect(sut.hasHeader('set-cookie')).toBe(false);
+    expect(sut.setHeader('x-two', '2').getHeader('set-cookie')).toBeUndefined();
+
+    // When
+    sut.append('Set-Cookie', 'a=1').append('Set-Cookie', ['b=2']);
+
+    // Then
+    expect(sut.getHeader('Set-Cookie')).toEqual(['a=1', 'b=2']);
+    expect(sut.hasHeader('Set-Cookie')).toBe(true);
+    expect(sut.getHeader('x-one')).toBeUndefined();
+  });
+
+  it('keeps values for one request in locals', () => {
+    // Given
+    const other = TestingRequest.create().res;
+
+    // When
+    sut.locals['user'] = 'ann';
+
+    // Then
+    expect(sut.locals['user']).toBe('ann');
+    expect(other.locals['user']).toBeUndefined();
+    expect('constructor' in sut.locals).toBe(false);
+  });
+
+  it('lets code replace locals', () => {
+    // When
+    sut.locals = { user: 'bob' };
+
+    // Then
+    expect(sut.locals).toEqual({ user: 'bob' });
+  });
+
+  it('redirects with a 302 and a note for the client', async () => {
+    // When
+    sut.redirect('/a b');
+
+    // Then
+    const response = await sut.takeResult();
+
+    expect(response.status).toBe(HttpStatus.FOUND);
+    expect(response.headers.get('location')).toBe('/a%20b');
+    expect(response.headers.get('vary')).toBe('Accept');
+    expect(await response.text()).toBe('Found. Redirecting to /a%20b');
+  });
+
+  it('redirects without a body to a client that takes no text', async () => {
+    // Given
+    sut = TestingRequest.create(undefined, { accept: 'image/png' }).res;
+
+    // When
+    sut.redirect(HttpStatus.SEE_OTHER, '/next');
+
+    // Then
+    const response = await sut.takeResult();
+
+    expect(response.status).toBe(HttpStatus.SEE_OTHER);
+    expect(response.body).toBeNull();
+  });
+
+  it('replaces a content type set before a redirect', async () => {
+    // When
+    sut.type('png').redirect('/next');
+
+    // Then
+    const response = await sut.takeResult();
+
+    expect(response.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+  });
+
+  it.each([
+    ['Origin', 'Origin, Accept'],
+    ['origin, ACCEPT', 'origin, ACCEPT'],
+    ['*', '*'],
+  ])('adds Accept to the Vary header %j once', (vary, expected) => {
+    // Given
+    sut.setHeader('vary', vary);
+
+    // When
+    sut.redirect('/next');
+
+    // Then
+    expect(sut.getHeader('vary')).toBe(expected);
+  });
+
+  it('ignores end() after a reply', async () => {
+    // Given
+    sut.send('first');
+
+    // When
+    sut.end('second');
 
     // Then
     expect(sut.headersSent).toBe(true);
     expect(await (await sut.takeResult()).text()).toBe('first');
+  });
+
+  it.each([
+    ['send', (): unknown => sut.send('second')],
+    ['json', (): unknown => sut.json({})],
+    [
+      'redirect',
+      (): unknown => {
+        sut.redirect('/next');
+
+        return undefined;
+      },
+    ],
+    ['setHeader', (): unknown => sut.setHeader('x-one', '1')],
+    ['appendHeader', (): unknown => sut.appendHeader('x-one', '1')],
+    [
+      'removeHeader',
+      (): unknown => {
+        sut.removeHeader('x-one');
+
+        return undefined;
+      },
+    ],
+  ])('refuses %s() after a reply and keeps the first one', async (_name, act) => {
+    // Given
+    sut.send('first');
+
+    // When / Then
+    expect(act).toThrow(ResponseAlreadySentError);
+    expect(await (await sut.takeResult()).text()).toBe('first');
+  });
+
+  it.each([{ id: 2 }, undefined])('refuses a second reply of %p after a JSON one', (body) => {
+    // Given
+    sut.json({ id: 1 });
+
+    // When / Then
+    expect(() => sut.send(body)).toThrow(ResponseAlreadySentError);
+  });
+
+  it.each(['a\tb', 'caf\u00e9'])('takes the header value %j, as Node does', (value) => {
+    expect(sut.setHeader('x-one', value).getHeader('x-one')).toBe(value);
+  });
+
+  it.each(['a\u0001b', 'a\u007fb', 'a\r\nset-cookie: x=1', '\u0416'])(
+    'refuses the header value %j without showing it',
+    (value) => {
+      // Given
+      const error = new InvalidHeaderValueError('x-one');
+
+      // When / Then
+      expect(() => sut.setHeader('x-one', value)).toThrow(error);
+      expect(() => sut.appendHeader('x-one', [value])).toThrow(error);
+      expect(error.message).not.toContain(value);
+    },
+  );
+
+  it.each([Number.NaN, 0, 101, 199, 600])('refuses the status %p', (statusCode) => {
+    expect(() => sut.status(statusCode).json({})).toThrow(InvalidStatusCodeError);
+
+    expect(() => {
+      sut.redirect(statusCode, '/next');
+    }).toThrow(InvalidStatusCodeError);
+  });
+
+  it('refuses an undefined status, which Bun would send as a 200', () => {
+    // Given: what JavaScript code or an untyped error can pass
+    const statusCode: number = JSON.parse('{}').status;
+
+    // When
+    sut.statusCode = statusCode;
+
+    // Then
+    expect(() => sut.json({})).toThrow(InvalidStatusCodeError);
+    expect(sut.headersSent).toBe(false);
   });
 });
