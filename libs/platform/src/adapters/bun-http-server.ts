@@ -12,6 +12,7 @@ import type {
 } from '../types/http-server.ts';
 import type { BunListenOptions, ListenTarget } from '../types/listen.ts';
 import type { BunServer } from '../types/route.ts';
+import type { BunHttpRequest } from './bun-http-request.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { ListenAddress } from './utils/listen-address.ts';
 import { MediaType } from './utils/media-type.ts';
@@ -27,7 +28,11 @@ export class BunHttpServer extends EventEmitter {
     error: 'error',
     listening: 'listening',
     close: 'close',
+    request: 'request',
   } as const;
+
+  // Bun tells of no connection; who listens only counts them, as Apollo Server does to close
+  private static readonly silentEvents: readonly unknown[] = ['connection', 'secureConnection'];
 
   // EventEmitter's own, sent before a listener is added
   private static readonly newListener = 'newListener';
@@ -41,6 +46,9 @@ export class BunHttpServer extends EventEmitter {
   // How often close() looks whether the last answers are out
   private static readonly drainCheckMs = 10;
 
+  // A field, as every request asks for it; stays true after the last listener has left
+  private hasWatcher = false;
+
   private readonly logger = new Logger(BunHttpServer.name);
   private server: BunServer | null = null;
   private gatewayHandler: GatewayHandler | null = null;
@@ -48,14 +56,18 @@ export class BunHttpServer extends EventEmitter {
 
   public constructor(private readonly handlers: BunServeHandlers) {
     super();
-    this.on(BunHttpServer.newListener, BunHttpServer.assertEmitted);
+
+    this.on(BunHttpServer.newListener, (event) => {
+      BunHttpServer.assertEmitted(event);
+      this.hasWatcher ||= event === BunHttpServer.events.request;
+    });
   }
 
   // Others would wait forever, such as "upgrade": handleGateways() is for that
-  private static assertEmitted(this: void, event: string | symbol): void {
+  private static assertEmitted(event: string | symbol): void {
     const emitted: readonly unknown[] = Object.values(BunHttpServer.events);
 
-    if (emitted.includes(event)) return;
+    if (emitted.includes(event) || BunHttpServer.silentEvents.includes(event)) return;
 
     throw new UnsupportedFeatureError(`The "${String(event)}" event of the HTTP server`);
   }
@@ -80,6 +92,13 @@ export class BunHttpServer extends EventEmitter {
 
   public get gateways(): GatewayHandler | null {
     return this.gatewayHandler;
+  }
+
+  /** Tells the listeners of "request", which only watch: the routes answer. */
+  public announce(request: BunHttpRequest): void {
+    if (!this.hasWatcher) return;
+
+    this.emit(BunHttpServer.events.request, request, request.res);
   }
 
   /** Lets one handler take requests and WebSockets; Bun wants to know before it listens. */

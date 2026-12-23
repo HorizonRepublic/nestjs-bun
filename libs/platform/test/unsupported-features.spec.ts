@@ -43,7 +43,7 @@ describe('Unsupported features on BunAdapter, at startup', () => {
     expect(() => new BunAdapter({ ...unset })).not.toThrow();
   });
 
-  it.each(['upgrade', 'request', 'connection'])(
+  it.each(['upgrade', 'checkContinue', 'clientError'])(
     'refuses a listener of the server for "%s", which it never emits',
     async (event) => {
       const app = await createApp();
