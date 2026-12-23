@@ -1,0 +1,85 @@
+import { resolve } from 'node:path';
+
+import { InvalidSendFileError } from '../../errors/invalid-send-file.error.ts';
+import type { DotfilesRule, SendFileOptions, SendFileSettings } from '../../types/send-file.ts';
+
+/** Checks the options of `response.sendFile()` and fills in the defaults of Express. */
+export abstract class FileOptions {
+  private static readonly dotfilesRules: readonly DotfilesRule[] = ['allow', 'deny', 'ignore'];
+
+  private static readonly known: Readonly<Record<keyof SendFileOptions, true>> = {
+    root: true,
+    dotfiles: true,
+    headers: true,
+    maxAge: true,
+    immutable: true,
+    cacheControl: true,
+    lastModified: true,
+    etag: true,
+    acceptRanges: true,
+    index: true,
+  };
+
+  // A year, the most a cache should be told
+  private static readonly longestSeconds = 31_536_000;
+  private static readonly duration = /^(\d+(?:\.\d+)?) ?(ms|s|m|h|d|w|y)?$/;
+
+  private static readonly unitMs: Readonly<Record<string, number>> = {
+    ms: 1,
+    s: 1000,
+    m: 60_000,
+    h: 3_600_000,
+    d: 86_400_000,
+    w: 604_800_000,
+    y: 31_557_600_000,
+  };
+
+  public static read(options: SendFileOptions): SendFileSettings {
+    FileOptions.assertKnown(options);
+
+    const { root, dotfiles = 'ignore', headers = {}, index = 'index.html' } = options;
+
+    if (!FileOptions.dotfilesRules.includes(dotfiles)) {
+      throw new InvalidSendFileError('option "dotfiles"', '"allow", "deny" or "ignore"');
+    }
+
+    return {
+      root: root === undefined || root === '' ? null : resolve(root),
+      dotfiles,
+      headers,
+      cacheControl: options.cacheControl === false ? null : FileOptions.describeCache(options),
+      hasLastModified: options.lastModified !== false,
+      hasEtag: options.etag !== false,
+      acceptsRanges: options.acceptRanges !== false,
+      index: index === false ? [] : [index].flat(),
+    };
+  }
+
+  // A mistyped "root" or "dotfiles" would open more than was meant
+  private static assertKnown(options: SendFileOptions): void {
+    for (const [name, value] of Object.entries(options)) {
+      if (value === undefined || Object.hasOwn(FileOptions.known, name)) continue;
+
+      throw new InvalidSendFileError(`option "${name}"`, Object.keys(FileOptions.known).join(', '));
+    }
+  }
+
+  private static describeCache({ maxAge = 0, immutable = false }: SendFileOptions): string {
+    const seconds = Math.floor(FileOptions.readMs(maxAge) / 1000);
+    const text = `public, max-age=${Math.min(seconds, FileOptions.longestSeconds)}`;
+
+    return immutable ? `${text}, immutable` : text;
+  }
+
+  private static readMs(maxAge: unknown): number {
+    if (typeof maxAge === 'number' && maxAge >= 0) return maxAge;
+
+    const [, amount, unit = 'ms'] = FileOptions.duration.exec(String(maxAge)) ?? [];
+
+    if (typeof maxAge !== 'string' || amount === undefined) {
+      throw new InvalidSendFileError('option "maxAge"', 'milliseconds, or a text such as "1d"');
+    }
+
+    return Number(amount) * (FileOptions.unitMs[unit] ?? 1);
+  }
+}

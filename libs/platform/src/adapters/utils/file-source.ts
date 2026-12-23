@@ -1,8 +1,8 @@
-import { constants, read, ReadStream } from 'node:fs';
-import { access } from 'node:fs/promises';
+import { read, ReadStream } from 'node:fs';
 import type { Readable } from 'node:stream';
 
 import type { FileStream } from '../../types/response.ts';
+import { FileAccess } from './file-access.ts';
 
 /**
  * The file a stream has opened, for Bun to send instead: faster, and with its length.
@@ -65,14 +65,13 @@ export abstract class FileSource {
       const path = `${FileSource.descriptorFolder}${descriptor}`;
       const file = Bun.file(path);
 
-      // Bun opens it again, for which the process may have lost the permission
-      const [status] = await Promise.all([
-        // Not by path: on macOS two calls at once for one path of /dev/fd can fail
-        Bun.file(descriptor).stat(),
-        access(path, constants.R_OK),
-      ]);
+      // Not by path: on macOS two calls at once for one path of /dev/fd can fail
+      const status = await Bun.file(descriptor).stat();
 
       if (!status.isFile()) return null;
+
+      // Bun opens it again, for which the process may have lost the permission
+      await FileAccess.assertReadable(path, status);
 
       const isWhole = start === 0 && end >= status.size;
 

@@ -1,4 +1,6 @@
-import { HttpStatus } from '@nestjs/common';
+import { Readable } from 'node:stream';
+
+import { HttpStatus, StreamableFile } from '@nestjs/common';
 
 import { InvalidCookieError } from '../errors/invalid-cookie.error.ts';
 import { InvalidHeaderValueError } from '../errors/invalid-header-value.error.ts';
@@ -6,8 +8,19 @@ import { InvalidStatusCodeError } from '../errors/invalid-status-code.error.ts';
 import { ResponseAlreadySentError } from '../errors/response-already-sent.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import type { CookieOptions } from '../types/cookie.ts';
-import type { BinaryBody, EndCallback, HeaderList, HeaderValue } from '../types/response.ts';
+import type {
+  BinaryBody,
+  EndCallback,
+  FileErrorResponse,
+  HeaderList,
+  HeaderValue,
+} from '../types/response.ts';
+import type { SendFileCallback, SendFileOptions } from '../types/send-file.ts';
+import { FileReply } from './file-reply.ts';
 import { ResponseStream } from './response-stream.ts';
+import { SentFile } from './sent-file.ts';
+import { FileOptions } from './utils/file-options.ts';
+import { FilePath } from './utils/file-path.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { MediaType } from './utils/media-type.ts';
 import { RedirectNote } from './utils/redirect-note.ts';
@@ -27,6 +40,7 @@ export class BunHttpResponse extends ResponseStream {
 
   private static readonly lowestStatus: number = HttpStatus.OK;
   private static readonly highestStatus = 599;
+  private static readonly lowestError = 400;
 
   // RFC 9110: these carry no body
   private static readonly bodilessStatuses: ReadonlySet<number> = new Set([
@@ -199,14 +213,16 @@ export class BunHttpResponse extends ResponseStream {
     this.openHeaders().delete(name);
   }
 
-  /** Objects, numbers and booleans go out as JSON, bytes as binary, the rest as plain text. */
+  /** Objects, numbers and booleans go out as JSON, bytes and streams as binary, the rest as text. */
   public send(body?: unknown): this {
-    if (body === undefined || body === null) {
+    if (body instanceof Readable) {
+      this.sendStream(body);
+    } else if (body === undefined || body === null) {
       this.sendEmpty();
     } else if (Reply.isBinary(body)) {
       this.sendBody(body, MediaType.octetStream);
     } else if (Reply.isStream(body)) {
-      throw new UnsupportedFeatureError('A stream or file in response.send()');
+      throw new UnsupportedFeatureError('A web stream, Blob or Response in response.send()');
     } else if (typeof body === 'string') {
       this.sendBody(body, MediaType.plainText);
     } else if (typeof body === 'object' || typeof body === 'number' || typeof body === 'boolean') {
@@ -217,6 +233,68 @@ export class BunHttpResponse extends ResponseStream {
     }
 
     return this;
+  }
+
+  /**
+   * Sends a file by its absolute path, or one below the option "root", as Express does:
+   * with its type, ETag and Last-Modified, answering 304 and ranges.
+   *
+   * Without a callback, a missing file reaches the exception filters as a 404.
+   */
+  public sendFile(path: string, callback?: SendFileCallback): void;
+  public sendFile(
+    path: string,
+    options?: SendFileOptions | null,
+    callback?: SendFileCallback,
+  ): void;
+  public sendFile(
+    path: string,
+    given?: SendFileOptions | SendFileCallback | null,
+    callback?: SendFileCallback,
+  ): void {
+    const isCallback = typeof given === 'function';
+    const settings = FileOptions.read(isCallback ? {} : (given ?? {}));
+
+    FilePath.assertUsable(path, settings);
+
+    void new SentFile(this, path, settings, (isCallback ? given : callback) ?? null).send();
+  }
+
+  private sendStream(source: Readable): void {
+    if (this.headersSent) {
+      // Nobody reads it, and it may still fail to open its file
+      source.on('error', () => undefined).destroy();
+
+      throw new ResponseAlreadySentError();
+    }
+
+    const file = new StreamableFile(source).setErrorHandler((error, response) => {
+      this.answerStreamError(error, response);
+    });
+
+    new FileReply(file, this).send();
+  }
+
+  // The message may name a path on the server
+  private answerStreamError(error: Error, response: FileErrorResponse): void {
+    if (response.destroyed) return;
+
+    if (response.headersSent) {
+      this.destroy();
+
+      return;
+    }
+
+    const isDirectory = 'code' in error && error.code === 'EISDIR';
+    const status = isDirectory ? HttpStatus.NOT_FOUND : Reply.readStatus(error);
+
+    response.statusCode =
+      status >= BunHttpResponse.lowestError && status <= BunHttpResponse.highestStatus
+        ? status
+        : HttpStatus.INTERNAL_SERVER_ERROR;
+
+    this.setHeader(HttpHeader.contentTypeOptions, 'nosniff');
+    response.send(Reply.nameStatus(response.statusCode));
   }
 
   public json(value?: unknown): this {

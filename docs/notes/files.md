@@ -1,0 +1,44 @@
+# Sending files
+
+| From a handler                               | Use it for                                                  |
+| -------------------------------------------- | ----------------------------------------------------------- |
+| `return new StreamableFile(stream)`          | anything a stream or a buffer gives; interceptors still run |
+| `response.sendFile(path, options, callback)` | a file on the disk, with caching, 304 and ranges            |
+| `response.send(stream)`                      | a Node.js stream, together with `@Res()`                    |
+
+Bun reads a file itself, so it goes out with its length and without passing through JavaScript.
+
+## `response.sendFile()`
+
+```ts
+@Get('manuals/:name')
+read(@Param('name') name: string, @Res() response: BunHttpResponse) {
+  response.sendFile(name, { root: '/srv/manuals', maxAge: '1d' });
+}
+```
+
+It works as in Express: the type comes from the extension, `ETag` and `Last-Modified` from the file, and conditional requests and single ranges are answered.
+
+- **Give a `root` when the path comes from a request.** Nothing leads out of it: `..` is a 403. Symbolic links are followed, so nobody else should be able to create them there.
+- **Names that start with a dot are a 404**, for folders of the path too; `dotfiles` allows them or answers 403.
+- **A missing file goes to your exception filters** as a 404 that does not tell the path. With a callback, answering is up to you: `(error) => { ... }`, where `error.code` is `ENOENT`.
+- **Without an error the callback runs once the file is handed to Bun**, and may delete it. Bun does not tell when the last byte is out.
+
+| Option                 | Default        |                                                        |
+| ---------------------- | -------------- | ------------------------------------------------------ |
+| `root`                 | none           | folder of a relative path                              |
+| `dotfiles`             | `'ignore'`     | or `'allow'`, `'deny'`                                 |
+| `maxAge`, `immutable`  | `0`, `false`   | `Cache-Control`; milliseconds or a text such as `'1d'` |
+| `cacheControl`         | `true`         | `false` sends no `Cache-Control`                       |
+| `etag`, `lastModified` | `true`         |                                                        |
+| `acceptRanges`         | `true`         |                                                        |
+| `headers`              | none           | set only when the file is sent                         |
+| `index`                | `'index.html'` | for a path that ends with a slash; `false` for none    |
+
+## Coming from Express
+
+- An unknown option throws, as a mistyped `root` would open more than you meant. `start`, `end` and `extensions` are not supported.
+- An error answer carries neither the `ETag` nor the `Cache-Control` of the file.
+- Conditions and ranges count for `GET` and `HEAD` only.
+- Several ranges at once get the whole file.
+- `response.send(stream)` sends the stream, where Express would send its fields as JSON.

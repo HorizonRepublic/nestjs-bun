@@ -19,6 +19,9 @@ export abstract class TestingRequest {
     parseQuery: (query) => QueryString.parseRequestQuery(query),
     limits: new TimeLimits(),
     proxies: ProxyTrust.fromOption(),
+    reportError: (error) => {
+      throw error;
+    },
   };
 
   public static create(
