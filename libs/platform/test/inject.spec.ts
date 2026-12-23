@@ -10,7 +10,6 @@ import {
   HttpCode,
   Module,
   Post,
-  Query,
   Req,
   Res,
   StreamableFile,
@@ -19,6 +18,7 @@ import type { NestNodeApplication } from '@nestjs/platform-node';
 import { NodeAdapter } from '@nestjs/platform-node';
 import { Test } from '@nestjs/testing';
 
+import { InjectFailedError } from '../src/errors/inject-failed.error.ts';
 import type {
   BunHttpRequest,
   BunHttpResponse,
@@ -55,11 +55,6 @@ class InjectController {
     };
   }
 
-  @Get('query')
-  public query(@Query() query: Record<string, unknown>): object {
-    return { ...query };
-  }
-
   @Get('text')
   public text(): string {
     return 'plain text';
@@ -75,8 +70,13 @@ class InjectController {
   public cookies(@Res() response: BunHttpResponse): void {
     response.cookie('sid', 'a b', { httpOnly: true, path: '/', maxAge: 1000, sameSite: 'lax' });
     response.cookie('theme', 'dark');
-    response.append('Set-Cookie', 'odd=%E0%A4; Secure; Partitioned; Domain=cats.example');
+    response.append('Set-Cookie', 'odd=a%3Db; Secure; Partitioned; Domain=cats.example');
     response.send('ok');
+  }
+
+  @Get('odd-cookie')
+  public oddCookie(@Res() response: BunHttpResponse): void {
+    response.append('Set-Cookie', 'odd=%E0%A4').send('ok');
   }
 
   @Get('broken')
@@ -91,7 +91,7 @@ class InjectController {
 
     for await (const part of request) parts.push(Buffer.from(part));
 
-    return { text: Buffer.concat(parts).toString() };
+    return { type: request.headers['content-type'], text: Buffer.concat(parts).toString() };
   }
 }
 
@@ -137,14 +137,26 @@ describe('app.inject()', () => {
     'a path with no route': { url: '/nowhere' },
     'the path option': { path: '/seen/1' },
     'a full URL': { url: 'https://cats.example:8443/seen/1' },
-    'a URL in parts': { url: { pathname: '/query', query: { a: '1' } } },
+    'a URL in parts': { url: { pathname: '/seen/1', query: { a: '1' } } },
+    'a full URL without a port': { url: 'https://cats.example/seen/1' },
+    'a URL with a fragment': { url: '/seen/1?a=1#top' },
+    'a query with a name of the URL': { url: '/seen/1?a=1&b=2', query: { a: '9' } },
+    'a query as text next to one of the URL': { url: '/seen/1?a=1', query: 'b=2' },
+    'an empty list in the query': { url: '/seen/1?a=1', query: { a: [] } },
     'an authority': { url: '/seen/1', authority: 'cats.example' },
     'a Host header': { url: '/seen/1', headers: { Host: 'dogs.example:81' } },
     'a client address': { url: '/seen/1', remoteAddress: '10.1.2.3' },
-    'a query as text': { url: '/query', query: 'a=1&b=2' },
-    'a query as an object': { url: '/query?z=0', query: { a: 'x y', b: ['1', '2'] } },
+    'a query as text': { url: '/seen/1', query: 'a=1&b=2' },
+    'a query as an object': { url: '/seen/1?z=0', query: { a: 'x y', b: ['1', '2'] } },
     'a header twice': { url: '/seen/1', headers: { 'x-token': ['a', 'b'] } },
     'cookies by name': { url: '/seen/1', cookies: { sid: 'a b', theme: 'dark' } },
+    'cookies of another path': {
+      url: '/seen/1',
+      cookies: [
+        { name: 'a', value: '1', path: '/seen' },
+        { name: 'b', value: '2', path: '/other' },
+      ],
+    },
     'cookies next to a header': { url: '/seen/1', headers: { cookie: 'a=1' }, cookies: { b: '2' } },
     'a JSON body': { method: 'POST', url: '/seen/1', payload: { name: 'Tom' } },
     'a list as a body': { method: 'post', url: '/seen/1', body: [1, 2] },
@@ -192,7 +204,7 @@ describe('app.inject()', () => {
     });
 
     // Then
-    expect(response.json()).toEqual({ text: 'one two' });
+    expect(response.json()).toMatchObject({ text: 'one two' });
   });
 
   it('sends a FormData with its boundary', async () => {
@@ -202,10 +214,18 @@ describe('app.inject()', () => {
     form.set('name', 'Tom');
 
     // When
-    const response = await sut.inject({ method: 'POST', url: '/upload', payload: form });
+    const response = await sut.inject({
+      method: 'POST',
+      url: '/upload',
+      headers: { 'content-type': 'multipart/form-data' },
+      payload: form,
+    });
 
     // Then
-    expect(response.json<{ text: string }>().text).toContain('name="name"');
+    const { type, text } = response.json<{ type: string; text: string }>();
+    const [, boundary = 'none'] = type.split('boundary=');
+
+    expect(text).toContain(boundary.replaceAll('"', ''));
   });
 
   it('gives the body as bytes and as a stream', async () => {
@@ -232,10 +252,10 @@ describe('app.inject()', () => {
 
   it('rejects when the body fails on its way', async () => {
     // When
-    const [result] = await Promise.allSettled([sut.inject('/broken')]);
+    const failure: unknown = await sut.inject('/broken').catch((error: unknown) => error);
 
     // Then
-    expect(result.status).toBe('rejected');
+    expect(failure).toBeInstanceOf(InjectFailedError);
   });
 
   it('sends one request however often the chain is awaited', async () => {
@@ -314,6 +334,28 @@ describe('app.inject()', () => {
 
     // Then
     expect(response.body).toBe('plain text');
+  });
+
+  it('sends what an object held when it was given', async () => {
+    // Given
+    const options = { url: '/seen/1' };
+    const first = sut.inject(options);
+
+    options.url = '/seen/2';
+
+    // When
+    const response = await first;
+
+    // Then
+    expect(response.json()).toMatchObject({ params: { id: '1' } });
+  });
+
+  it('gives a cookie that cannot be decoded as it is', async () => {
+    // When
+    const { cookies } = await sut.inject('/odd-cookie');
+
+    // Then
+    expect(cookies).toEqual([{ name: 'odd', value: '%E0%A4' }]);
   });
 
   it('refuses an option it does not know', () => {

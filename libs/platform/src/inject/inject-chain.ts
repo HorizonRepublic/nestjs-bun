@@ -27,7 +27,8 @@ export class InjectChain implements Promise<InjectResponse> {
     options: string | InjectOptions,
     private readonly dispatch: InjectDispatch,
   ) {
-    this.settings = typeof options === 'string' ? { url: options } : options;
+    // A copy, as the caller may reuse the object before the request goes out
+    this.settings = typeof options === 'string' ? { url: options } : { ...options };
     InjectedRequest.assertKnownOptions(this.settings);
 
     // Sent also when nobody waits for the answer

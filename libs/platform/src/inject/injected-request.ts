@@ -4,7 +4,13 @@ import { HttpHeader } from '../adapters/utils/http-header.ts';
 import { MediaType } from '../adapters/utils/media-type.ts';
 import { BodyReader } from '../body-parser/body-reader.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
-import type { InjectCookies, InjectOptions, InjectQuery, InjectUrl } from '../types/inject.ts';
+import type {
+  InjectCookies,
+  InjectOptions,
+  InjectQuery,
+  InjectUrl,
+  SentCookie,
+} from '../types/inject.ts';
 import type { RequestServer } from '../types/request.ts';
 
 /**
@@ -15,10 +21,11 @@ import type { RequestServer } from '../types/request.ts';
 export abstract class InjectedRequest {
   private static readonly defaultMethod = 'GET';
   private static readonly defaultOrigin = 'http://localhost';
-  private static readonly defaultPort = '80';
+  private static readonly https = 'https:';
+  private static readonly httpPort = '80';
+  private static readonly httpsPort = '443';
   private static readonly defaultAddress = '127.0.0.1';
   private static readonly pathStart = '/';
-  private static readonly queryStart = '?';
   private static readonly ipv6Separator = ':';
   private static readonly chunked = 'chunked';
 
@@ -81,6 +88,9 @@ export abstract class InjectedRequest {
 
     if (query !== undefined) InjectedRequest.addQuery(url, query);
 
+    // No client sends it
+    url.hash = '';
+
     return url;
   }
 
@@ -105,15 +115,20 @@ export abstract class InjectedRequest {
     return url;
   }
 
+  // A name given here replaces the one of the URL, in its place
   private static addQuery(url: URL, query: InjectQuery): void {
-    if (typeof query === 'string') {
-      url.search = query.startsWith(InjectedRequest.queryStart) ? query.slice(1) : query;
+    const given = typeof query === 'string' ? new URLSearchParams(query) : null;
 
-      return;
-    }
+    const groups =
+      given === null
+        ? Object.entries(query).map(([name, value]) => [name, [value].flat()] as const)
+        : [...new Set(given.keys())].map((name) => [name, given.getAll(name)] as const);
 
-    for (const [name, value] of Object.entries(query)) {
-      for (const item of [value].flat()) url.searchParams.append(name, String(item));
+    for (const [name, [first, ...others]] of groups) {
+      if (first === undefined) url.searchParams.delete(name);
+      else url.searchParams.set(name, String(first));
+
+      for (const value of others) url.searchParams.append(name, String(value));
     }
   }
 
@@ -127,30 +142,47 @@ export abstract class InjectedRequest {
     }
 
     if (!headers.has(HttpHeader.host)) {
-      const port = url.port || InjectedRequest.defaultPort;
-
-      headers.set(HttpHeader.host, options.authority ?? `${url.hostname}:${port}`);
+      headers.set(HttpHeader.host, options.authority ?? InjectedRequest.nameHost(url));
     }
 
-    if (options.cookies !== undefined) InjectedRequest.addCookies(headers, options.cookies);
+    if (options.cookies !== undefined) {
+      InjectedRequest.addCookies(headers, options.cookies, url.pathname);
+    }
 
     return headers;
   }
 
-  private static addCookies(headers: Headers, cookies: InjectCookies): void {
-    const pairs: (readonly [string, string | { readonly value: string }])[] = Array.isArray(cookies)
-      ? cookies.map(({ name, value }) => [name, value])
-      : Object.entries(cookies);
+  private static nameHost({ hostname, port, protocol }: URL): string {
+    const { https, httpPort, httpsPort } = InjectedRequest;
 
-    const lines = pairs.map(([name, value]) => {
-      const text = typeof value === 'string' ? value : value.value;
+    return `${hostname}:${port || (protocol === https ? httpsPort : httpPort)}`;
+  }
 
-      return `${name}=${encodeURIComponent(text)}`;
-    });
+  private static addCookies(headers: Headers, cookies: InjectCookies, pathname: string): void {
+    const list: readonly SentCookie[] = Array.isArray(cookies)
+      ? cookies
+      : Object.entries(cookies).map(([name, cookie]) =>
+          typeof cookie === 'object'
+            ? { name, value: cookie.value, path: cookie.path }
+            : { name, value: cookie },
+        );
+
+    const lines = list
+      .filter(({ path = InjectedRequest.pathStart }) => InjectedRequest.isBelow(pathname, path))
+      .map(({ name, value }) => `${name}=${encodeURIComponent(value)}`);
 
     const sent = headers.get(HttpHeader.cookie);
 
     headers.set(HttpHeader.cookie, [...(sent === null ? [] : [sent]), ...lines].join('; '));
+  }
+
+  private static isBelow(pathname: string, folder: string): boolean {
+    const { pathStart } = InjectedRequest;
+
+    return (
+      pathname === folder ||
+      pathname.startsWith(folder.endsWith(pathStart) ? folder : `${folder}${pathStart}`)
+    );
   }
 
   private static buildBody(payload: unknown, headers: Headers): Bun.BodyInit | null {
@@ -163,6 +195,9 @@ export abstract class InjectedRequest {
     const unmeasured = InjectedRequest.readUnmeasured(payload);
 
     if (unmeasured !== null) {
+      // Only Request knows the boundary of a form
+      if (payload instanceof FormData) headers.delete(HttpHeader.contentType);
+
       headers.set(HttpHeader.transferEncoding, InjectedRequest.chunked);
 
       return unmeasured;
@@ -173,7 +208,6 @@ export abstract class InjectedRequest {
     return InjectedRequest.measure(JSON.stringify(payload), headers);
   }
 
-  // Request itself names the type of a form and of a Blob
   private static readUnmeasured(payload: unknown): Bun.BodyInit | null {
     const isNative =
       payload instanceof ReadableStream || payload instanceof FormData || payload instanceof Blob;

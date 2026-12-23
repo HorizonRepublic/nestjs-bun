@@ -20,10 +20,17 @@ export type InjectHeaders = Readonly<
   Record<string, string | number | readonly (string | number)[] | undefined>
 >;
 
+/** A cookie to send; one with a path goes only to what is below it. */
+export interface SentCookie {
+  readonly name: string;
+  readonly value: string | number;
+  readonly path?: string | undefined;
+}
+
 /** By name, or as the `cookies` of an earlier answer. */
 export type InjectCookies =
-  | Readonly<Record<string, string | { readonly value: string }>>
-  | readonly { readonly name: string; readonly value: string }[];
+  | Readonly<Record<string, string | number | Omit<SentCookie, 'name'>>>
+  | readonly SentCookie[];
 
 /** What `app.inject()` sends. */
 export interface InjectOptions {

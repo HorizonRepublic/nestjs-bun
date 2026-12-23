@@ -2,6 +2,7 @@ import { Readable } from 'node:stream';
 
 import { HttpHeader } from '../adapters/utils/http-header.ts';
 import { Reply } from '../adapters/utils/reply.ts';
+import { InjectFailedError } from '../errors/inject-failed.error.ts';
 import type { InjectedCookie, InjectResponse } from '../types/inject.ts';
 import type { RequestHeaders } from '../types/request.ts';
 
@@ -24,9 +25,9 @@ export class InjectedResponse implements InjectResponse {
   /** Reads the body to its end; rejects when it fails on the way. */
   public static async read(response: Response, method: string): Promise<InjectedResponse> {
     const headers = response.headers.toJSON();
-    const bytes = Buffer.from(await response.arrayBuffer());
+    const bytes = await InjectedResponse.readBody(response);
 
-    // Bun.serve adds it as the answer leaves, for HEAD too
+    // Bun.serve adds it for HEAD too; one sent in parts would go without it
     if (response.body !== null) headers[HttpHeader.contentLength] ??= String(bytes.length);
 
     return new InjectedResponse(
@@ -34,6 +35,14 @@ export class InjectedResponse implements InjectResponse {
       headers,
       method === InjectedResponse.headMethod ? Buffer.alloc(0) : bytes,
     );
+  }
+
+  private static async readBody(response: Response): Promise<Buffer> {
+    try {
+      return Buffer.from(await response.arrayBuffer());
+    } catch (error) {
+      throw new InjectFailedError(error);
+    }
   }
 
   public get body(): string {
