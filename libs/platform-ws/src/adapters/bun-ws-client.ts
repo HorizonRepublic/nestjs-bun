@@ -1,5 +1,7 @@
 import { EventEmitter } from 'node:events';
 
+import { Logger } from '@nestjs/common';
+
 import { SocketClosedError } from '../errors/socket-closed.error.ts';
 import type { SendCallback, SendOptions, WsPayload } from '../types/message.ts';
 import type { BunSocket } from '../types/socket.ts';
@@ -18,6 +20,8 @@ export class BunWsClient extends EventEmitter {
     ping: 'ping',
     pong: 'pong',
   } as const;
+
+  private static readonly logger = new Logger(BunWsClient.name);
 
   // The states, which code for the "ws" package reads from a client
   public readonly CONNECTING = 0;
@@ -112,7 +116,16 @@ export class BunWsClient extends EventEmitter {
 
     this.unsent = [];
 
-    for (const callback of callbacks) callback(...(error === undefined ? [] : [error]));
+    for (const callback of callbacks) this.callBack(callback, error);
+  }
+
+  // One that throws must not keep the others, or the "close" event, from coming
+  private callBack(callback: SendCallback, error: Error | undefined): void {
+    try {
+      callback(...(error === undefined ? [] : [error]));
+    } catch (failure) {
+      BunWsClient.logger.error(failure);
+    }
   }
 
   public ping(data?: string | Bun.BufferSource): void {

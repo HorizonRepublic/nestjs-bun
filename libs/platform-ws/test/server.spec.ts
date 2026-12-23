@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import {
   ConnectedSocket,
   MessageBody,
@@ -453,6 +454,34 @@ describe('BunWsServer and its clients', () => {
     expect(results).toHaveLength(21);
     expect(results.filter((name) => name === 'SocketClosedError').length).toBeGreaterThan(18);
     stalled.destroy();
+  });
+
+  it('calls every callback and handleDisconnect() also when a callback throws', async () => {
+    // Given
+    const errors = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+    await start();
+
+    const stalled = await TestingClient.openStalled(sut.port);
+    const { promise: closed, resolve } = Promise.withResolvers<unknown>();
+    const client = RoomGateway.last;
+
+    const callback = jest.fn(() => {
+      throw new TypeError('on purpose');
+    });
+
+    client?.once('close', resolve);
+
+    for (let count = 0; count < 3; count++) client?.send('x'.repeat(4 * mebibyte), callback);
+
+    // When
+    stalled.destroy();
+    await closed;
+
+    // Then
+    expect(callback).toHaveBeenCalledTimes(3);
+    expect(errors).toHaveBeenCalledTimes(3);
+    errors.mockRestore();
   });
 
   it('calls back only once a slow client has read the message', async () => {

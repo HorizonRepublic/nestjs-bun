@@ -28,11 +28,11 @@ export class UpgradeSocket extends EventEmitter {
     this.owner ??= server;
   }
 
-  /** The server that has taken the client; null when no listener did, and later is too late. */
+  /** The server that has taken the client; null when none did, or a listener refused the client. */
   public settle(): BunWsServer | null {
     this.isAnswered = true;
 
-    return this.owner;
+    return this.isDestroyed ? null : this.owner;
   }
 
   /** What the "ws" package answers the handshake with; it could not go on without a real socket. */

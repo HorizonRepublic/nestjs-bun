@@ -251,6 +251,23 @@ describe('BunSubscriptionServer', () => {
     expect(socket.settle()).toBe(first);
   });
 
+  it.each([
+    ['before', true],
+    ['after', false],
+  ])('leaves out a client that a listener refused %s it was claimed', (_when, isFirst) => {
+    // Given
+    const socket = new UpgradeSocket();
+
+    // When
+    if (isFirst) socket.destroy();
+    socket.claim(new BunSubscriptionServer());
+    socket.destroy();
+
+    // Then
+    expect(socket.settle()).toBeNull();
+    expect(errors).not.toHaveBeenCalled();
+  });
+
   it.each(['write', 'end'] as const)('tells a listener that calls %s() what to use', (method) => {
     expect(() => {
       new UpgradeSocket()[method]();
