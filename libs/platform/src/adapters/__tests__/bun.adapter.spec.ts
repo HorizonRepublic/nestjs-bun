@@ -438,9 +438,9 @@ describe('BunAdapter', () => {
       },
     ],
     [
-      'httpsOptions',
+      'a PFX in httpsOptions',
       (adapter: BunAdapter): void => {
-        adapter.initHttpServer({ httpsOptions: {} });
+        adapter.initHttpServer({ httpsOptions: { pfx: 'x' } });
       },
     ],
   ])('fails fast on %s, which it does not support yet', (_feature, act) => {

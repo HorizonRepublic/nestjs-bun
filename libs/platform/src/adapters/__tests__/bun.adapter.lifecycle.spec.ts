@@ -395,12 +395,4 @@ describe('BunAdapter lifecycle', () => {
     // Then
     expect(await thrown.promise).toBeInstanceOf(UnsupportedFeatureError);
   });
-
-  it('refuses return503OnClosing', () => {
-    expect(() => {
-      sut.initHttpServer({ return503OnClosing: true });
-    }).toThrow(UnsupportedFeatureError);
-
-    sut.initHttpServer({});
-  });
 });

@@ -11,6 +11,8 @@ import type {
   ListenCallback,
 } from '../types/http-server.ts';
 import type { BunServer } from '../types/route.ts';
+import { HttpHeader } from './utils/http-header.ts';
+import { MediaType } from './utils/media-type.ts';
 import { TimeLimits } from './utils/time-limits.ts';
 
 /**
@@ -137,6 +139,26 @@ export class BunHttpServer extends EventEmitter {
     return this;
   }
 
+  /** Answers every new request with a 503; those running and open WebSockets go on. */
+  public refuseRequests(): void {
+    this.server?.reload({
+      websocket: this.gatewayHandler?.websocket ?? {},
+      routes: {},
+      fetch: () => BunHttpServer.buildUnavailable(),
+    });
+  }
+
+  // As NodeAdapter answers; a balancer that sees the closed connection goes elsewhere
+  private static buildUnavailable(): Response {
+    return new Response('Service Unavailable', {
+      status: HttpStatus.SERVICE_UNAVAILABLE,
+      headers: {
+        [HttpHeader.connection]: 'close',
+        [HttpHeader.contentType]: MediaType.plainText,
+      },
+    });
+  }
+
   // As net.Server does, no port is any free one; "PORT" is often unset
   private static readPort(port: number | string | undefined): number {
     const number = Number(port ?? 0);
@@ -153,6 +175,7 @@ export class BunHttpServer extends EventEmitter {
       port,
       ...(hostname === undefined ? {} : { hostname }),
       websocket: this.gatewayHandler?.websocket ?? {},
+      ...(handlers.tls === null ? {} : { tls: handlers.tls }),
       development: false,
       idleTimeout: handlers.limits.idle,
       maxRequestBodySize: Math.max(BunHttpServer.defaultMaxBodySize, handlers.readMaxBodySize()),
