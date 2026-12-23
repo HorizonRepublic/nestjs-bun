@@ -1,0 +1,294 @@
+import type { INestApplication } from '@nestjs/common';
+import { Body, Controller, Get, Module, Param, Post } from '@nestjs/common';
+import type { RequestHandler } from '@nestjs/common/internal';
+import { NestFactory } from '@nestjs/core';
+import type { AbstractHttpAdapter } from '@nestjs/core';
+import { NodeAdapter } from '@nestjs/platform-node';
+
+import type { BunHttpRequest, BunHttpResponse } from '../src/index.ts';
+import { BunAdapter } from '../src/index.ts';
+import { Loopback } from '../src/testing/loopback.ts';
+import { RawHttp } from '../src/testing/raw-http.ts';
+import type { NextFunction } from '../src/types/route.ts';
+
+@Controller()
+class PagesController {
+  @Get('page')
+  public show(): string {
+    return 'page';
+  }
+
+  @Get('items/:id')
+  public find(@Param('id') id: string): string {
+    return id;
+  }
+
+  @Post('page')
+  public echo(@Body() body: object): object {
+    return body;
+  }
+}
+
+@Module({ controllers: [PagesController] })
+class PagesModule {}
+
+type TestedAdapter = Pick<AbstractHttpAdapter, 'get' | 'use'>;
+type Handler = RequestHandler<BunHttpRequest, BunHttpResponse>;
+
+type Setup = (adapter: TestedAdapter, note: (name: string) => Handler) => void;
+
+const answer: Handler = (_request, response) => {
+  response.status(200).end('answered');
+};
+
+const runScenario = async (
+  adapter: AbstractHttpAdapter,
+  setUp: Setup,
+  path: string,
+  init: RequestInit = {},
+): Promise<object> => {
+  const seen: string[] = [];
+  const app = await NestFactory.create(PagesModule, adapter, { logger: false });
+
+  const note =
+    (name: string): Handler =>
+    (_request, _response, next): void => {
+      seen.push(name);
+      next?.();
+    };
+
+  setUp(adapter, note);
+
+  await app.listen(0, Loopback.host);
+
+  const response = await fetch(`${await app.getUrl()}${path}`, init);
+  const text = await response.text();
+
+  await app.close();
+
+  return { status: response.status, text, seen };
+};
+
+const rewrite: Handler = (request, _response, next) => {
+  request.url = '/new';
+  next?.();
+};
+
+describe('Middleware added after a route', () => {
+  it.each<[string, string, readonly string[], Setup]>([
+    [
+      'does not run for that route',
+      '/docs',
+      ['first'],
+      (adapter, note): void => {
+        adapter.use('/', note('first'));
+        adapter.get('/docs', answer);
+        adapter.use('/', note('second'));
+      },
+    ],
+    [
+      'runs for the routes that come later',
+      '/page',
+      ['first', 'second'],
+      (adapter, note): void => {
+        adapter.use('/', note('first'));
+        adapter.get('/docs', answer);
+        adapter.use('/', note('second'));
+      },
+    ],
+    [
+      'runs when the route calls next() and a later one takes over',
+      '/docs',
+      ['route', 'guard'],
+      (adapter, note): void => {
+        adapter.get('/docs', note('route'));
+        adapter.use('/docs', note('guard'));
+        adapter.get('/docs', answer);
+      },
+    ],
+    [
+      'lets the later routes go on among themselves',
+      '/docs',
+      ['route', 'guard', 'later route'],
+      (adapter, note): void => {
+        adapter.get('/docs', note('route'));
+        adapter.use('/docs', note('guard'));
+        adapter.get('/docs', note('later route'));
+        adapter.get('/:name', answer);
+      },
+    ],
+    [
+      'leaves the later routes their parameters',
+      '/items/7',
+      [],
+      (adapter): void => {
+        adapter.get('/docs', answer);
+      },
+    ],
+    [
+      'does not run for a path that a route made impossible to decode',
+      '/docs',
+      [],
+      (adapter, note): void => {
+        adapter.get('/docs', (request, _response, next) => {
+          request.url = '/none/%/x';
+          next?.();
+        });
+
+        adapter.use('/', note('late'));
+      },
+    ],
+    [
+      'runs when no route takes the path',
+      '/none',
+      ['first', 'second'],
+      (adapter, note): void => {
+        adapter.use('/', note('first'));
+        adapter.get('/docs', answer);
+        adapter.use('/', note('second'));
+      },
+    ],
+    [
+      'answers with a later route only for a path it rewrote',
+      '/old',
+      ['late'],
+      (adapter, note): void => {
+        adapter.get('/new', note('early'));
+
+        adapter.use('/', rewrite);
+
+        adapter.get('/new', note('late'));
+        adapter.get('/new', answer);
+      },
+    ],
+  ])('%s, as on Node', async (_name, path, order, setUp) => {
+    // When
+    const sut = await runScenario(new BunAdapter(), setUp, path);
+
+    // Then
+    expect(sut).toMatchObject({ seen: order });
+    expect(sut).toEqual(await runScenario(new NodeAdapter(), setUp, path));
+  });
+
+  it('reads the body for the routes that come after the parsers', async () => {
+    // Given
+    const init = {
+      method: 'POST',
+      body: '{"a":1}',
+      headers: { 'content-type': 'application/json' },
+    };
+
+    // When
+    const sut = await runScenario(
+      new BunAdapter(),
+      (adapter, note) => {
+        adapter.get('/docs', note('route'));
+      },
+      '/page',
+      init,
+    );
+
+    // Then
+    expect(sut).toMatchObject({ status: 201, text: '{"a":1}' });
+  });
+
+  it('answers 414 when no later route takes a param that is too long', async () => {
+    // Given
+    const path = `/users/${'a'.repeat(101)}`;
+
+    // When
+    const sut = await runScenario(
+      new BunAdapter(),
+      (adapter, note) => {
+        adapter.get('/users/:id', answer);
+        adapter.use('/', note('late'));
+      },
+      path,
+    );
+
+    // Then
+    expect(sut).toMatchObject({ status: 414, seen: ['late'] });
+  });
+
+  describe('that takes its time', () => {
+    let app: INestApplication;
+    let adapter: BunAdapter;
+
+    beforeEach(async () => {
+      adapter = new BunAdapter();
+      app = await NestFactory.create(PagesModule, adapter, { logger: false });
+    });
+
+    afterEach(async () => {
+      await app.close();
+    });
+
+    it('is not passed by a second next() of the route before it', async () => {
+      // Given
+      const onLateRoute = jest.fn(answer);
+
+      adapter.get(
+        '/docs',
+        (_request: BunHttpRequest, _response: BunHttpResponse, next: NextFunction) => {
+          next();
+          next();
+        },
+      );
+
+      adapter.use(async (_request: BunHttpRequest, response: BunHttpResponse) => {
+        await Bun.sleep(5);
+        response.status(401).end();
+      });
+
+      adapter.get('/docs', onLateRoute);
+      adapter.get('/:name', onLateRoute);
+      await app.listen(0, Loopback.host);
+
+      // When
+      const response = await fetch(`${await app.getUrl()}/docs`);
+
+      // Then
+      expect(response.status).toBe(401);
+      expect(onLateRoute).not.toHaveBeenCalled();
+    });
+
+    it('does not hide an error of the route before it', async () => {
+      // Given
+      adapter.get(
+        '/docs',
+        (_request: BunHttpRequest, _response: BunHttpResponse, next: NextFunction) => {
+          next();
+          next(new TypeError('broken'));
+        },
+      );
+
+      adapter.use(
+        async (_request: BunHttpRequest, _response: BunHttpResponse, next: NextFunction) => {
+          await Bun.sleep(5);
+          next();
+        },
+      );
+
+      await app.listen(0, Loopback.host);
+
+      // When / Then
+      expect((await fetch(`${await app.getUrl()}/docs`)).status).toBe(500);
+    });
+
+    it('is not reached by a path that Bun changed', async () => {
+      // Given
+      adapter.get('/docs', answer);
+      adapter.use(answer);
+      await app.listen(0, Loopback.host);
+
+      // When
+      const sut = await RawHttp.send(
+        Loopback.readPort(app.getHttpServer()),
+        'GET /private/../page HTTP/1.1\r\nHost: h.test',
+      );
+
+      // Then
+      expect(sut).toStartWith('HTTP/1.1 404');
+    });
+  });
+});

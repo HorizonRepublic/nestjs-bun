@@ -1,13 +1,15 @@
-import type { BunHttpRequest } from '../adapters/bun-http-request.ts';
+import { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import type { BunHttpResponse } from '../adapters/bun-http-response.ts';
 import { MiddlewareRun } from '../middleware/middleware-run.ts';
 import type { MiddlewareExits } from '../types/middleware.ts';
 import type { NextFunction, RouteHandler } from '../types/route.ts';
 import type { FirstHandler, RouteMatch } from '../types/router.ts';
 import type { RequestRouter } from './request-router.ts';
+import type { RouteStage } from './route-stage.ts';
+import { RouteTable } from './route-table.ts';
 
 /**
- * One request on its way through the middleware and the routes.
+ * One request on its way through the stages: their middleware, then their routes.
  *
  * Why no async methods: every request would pay for one more promise.
  */
@@ -16,16 +18,21 @@ export class RequestRun implements MiddlewareExits {
   private static readonly skipRouter = 'router';
   private static readonly skipRoute = 'route';
 
+  private readonly response: BunHttpResponse;
+
   // An error ends routing for good: a next() after it must not reach another route
   private isOver = false;
 
+  private stage: RouteStage;
   private rest: Iterator<RouteMatch, void> | null = null;
-  private current: FirstHandler;
+  private next: NextFunction;
 
-  // Handlers get them without their object
-  private readonly next: NextFunction = (error) => {
-    this.goOn(error);
-  };
+  // What the current route was looked up with
+  private url: string;
+  private method: string;
+
+  // What answers when no stage has a route: a 404, or a 414 of one that had a param too long
+  private fallback: RouteHandler;
 
   private readonly onRejected = (error: unknown): void => {
     this.end(error);
@@ -33,34 +40,21 @@ export class RequestRun implements MiddlewareExits {
 
   public constructor(
     private readonly router: RequestRouter,
-    private readonly first: FirstHandler,
+    private current: FirstHandler,
     private readonly request: BunHttpRequest,
-    private readonly response: BunHttpResponse,
-    private path: string | null,
   ) {
-    this.current = first;
+    this.response = request.res;
+    this.stage = router.firstStage;
+    this.url = request.url;
+    this.method = request.method;
+    this.fallback = router.actions.answerNotFound;
+    this.next = this.createNext();
   }
 
   public start(): void {
-    const { router, first, request, response } = this;
-
     try {
-      router.actions.checkSecurity(request, response);
-
-      if (!router.middleware.isEmpty && first.skipsMiddleware !== true) {
-        const route = first.entry?.route ?? null;
-
-        new MiddlewareRun(router.middleware, route, request, response, this).start();
-
-        return;
-      }
-
-      request.route = first.entry?.route.description;
-
-      const body = router.actions.readBody(request);
-
-      if (body === null) this.callHandler(first.handler);
-      else void this.callWithBody(body, first.handler);
+      this.router.actions.checkSecurity(this.request, this.response);
+      this.enterStage();
     } catch (error) {
       this.end(error);
     }
@@ -77,12 +71,11 @@ export class RequestRun implements MiddlewareExits {
       router.actions.checkSecurity(request, this.response);
     }
 
+    if (request.url !== this.url || request.method !== this.method) this.follow(path);
+
     // Middleware saw the parameters of its own path
-    this.current = router.followRequest(this.first, request, path);
-    this.path = path;
     request.params = this.current.params;
-    request.route = this.current.entry?.route.description;
-    this.callHandler(this.current.handler);
+    this.callRoute();
   }
 
   public stop(error: unknown): void {
@@ -98,14 +91,92 @@ export class RequestRun implements MiddlewareExits {
     return Boolean(error) && error !== RequestRun.skipRoute;
   }
 
+  // Handlers get it without its object. A second call must not pass the middleware of the next stage
+  private createNext(): NextFunction {
+    const { stage } = this;
+
+    return (error) => {
+      const isFailure = RequestRun.endsRouting(error) && error !== RequestRun.skipRouter;
+
+      if (stage === this.stage || isFailure) this.goOn(error);
+    };
+  }
+
+  private enterStage(): void {
+    const { current, request, response, stage } = this;
+    const { middleware } = stage;
+
+    if (!middleware.isEmpty && current.skipsMiddleware !== true) {
+      new MiddlewareRun(middleware, current.entry?.route ?? null, request, response, this).start();
+
+      return;
+    }
+
+    const body = middleware.readsBody ? this.router.actions.readBody(request) : null;
+
+    if (body === null) this.callRoute();
+    else void this.callWithBody(body);
+  }
+
+  // The route of the URL and method that middleware left on the request
+  private follow(path: string): void {
+    const { request } = this;
+
+    this.url = request.url;
+    this.method = request.method;
+    this.current = this.router.findRoute(this.stage, this.method, path);
+  }
+
+  private callRoute(): void {
+    const { entry, handler, skipsMiddleware } = this.current;
+
+    this.request.route = entry?.route.description;
+
+    if (entry !== null || skipsMiddleware === true) {
+      this.callHandler(handler);
+
+      return;
+    }
+
+    if (handler !== this.router.actions.answerNotFound) this.fallback = handler;
+
+    this.leaveStage();
+  }
+
+  private leaveStage(): void {
+    const { next } = this.stage;
+
+    if (next === null) {
+      this.callHandler(this.fallback);
+
+      return;
+    }
+
+    try {
+      const path = BunHttpRequest.cutQuery(this.request.url);
+
+      if (this.request.url !== this.url) RouteTable.assertDecodable(this.request.url, path);
+
+      this.stage = next;
+      this.rest = null;
+      this.next = this.createNext();
+      this.follow(path);
+      this.request.params = this.current.params;
+      this.enterStage();
+    } catch (error) {
+      this.end(error);
+    }
+  }
+
   // What next() does after a route, or after the middleware with an error
   private goOn(error: unknown): void {
     if (this.isOver) return;
 
     this.isOver = RequestRun.endsRouting(error);
 
-    if (this.isOver && error !== RequestRun.skipRouter) {
-      this.end(error);
+    if (this.isOver) {
+      if (error === RequestRun.skipRouter) this.callHandler(this.router.actions.answerNotFound);
+      else this.end(error);
 
       return;
     }
@@ -118,21 +189,28 @@ export class RequestRun implements MiddlewareExits {
   }
 
   private callNextRoute(): void {
-    const { router, request } = this;
+    const { current, request, stage } = this;
 
-    this.rest ??= router.listRest(this.current.entry, request, this.path);
+    if (current.entry !== null) {
+      const path = BunHttpRequest.cutQuery(this.url);
 
-    const match = this.isOver ? undefined : this.rest.next().value;
-
-    if (match !== undefined) {
-      request.params = match.params;
-      request.route = match.entry.route.description;
+      this.rest ??= stage.table.listRest(this.method, path, current.entry);
     }
 
-    this.callHandler(match?.handler ?? router.actions.answerNotFound);
+    const match = this.rest?.next().value;
+
+    if (match === undefined) {
+      this.leaveStage();
+
+      return;
+    }
+
+    request.params = match.params;
+    request.route = match.entry.route.description;
+    this.callHandler(match.handler);
   }
 
-  private async callWithBody(body: Promise<unknown>, handler: RouteHandler): Promise<void> {
+  private async callWithBody(body: Promise<unknown>): Promise<void> {
     try {
       this.request.body = await body;
     } catch (error) {
@@ -141,7 +219,7 @@ export class RequestRun implements MiddlewareExits {
       return;
     }
 
-    this.callHandler(handler);
+    this.callRoute();
   }
 
   private callHandler(handler: RouteHandler): void {

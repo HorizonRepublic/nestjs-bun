@@ -324,7 +324,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     return {
       caseSensitive: true,
       ignoreTrailingSlash: true,
-      maxParamLength: this.router.table.maxParamLength,
+      maxParamLength: this.router.maxParamLength,
     };
   }
 
@@ -358,7 +358,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     parseForm?: FormParser,
   ): this {
     this.bodyParsers.add(type, options, rawBody, parseForm);
-    this.router.middleware.addBodyReader();
+    this.router.addBodyReader();
 
     return this;
   }
@@ -475,9 +475,9 @@ export class BunAdapter extends AbstractHttpAdapter<
     if (paths.length > 0 && paths.every((path) => typeof path === 'string')) {
       const isRoot = first === '' || first === BunAdapter.rootPath;
 
-      this.router.middleware.add(handlers.flat(), isRoot ? null : new PathMatcher(paths, true));
+      this.router.use(handlers.flat(), isRoot ? null : new PathMatcher(paths, true));
     } else {
-      this.router.middleware.add(args.flat());
+      this.router.use(args.flat());
     }
   }
 
@@ -498,7 +498,7 @@ export class BunAdapter extends AbstractHttpAdapter<
       const matcher =
         isMount && plainPath === BunAdapter.rootPath ? null : new PathMatcher([plainPath], isMount);
 
-      this.router.middleware.add([handler], matcher);
+      this.router.use([handler], matcher);
     };
   }
 
@@ -630,7 +630,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     // Frozen, as all requests of the route get the same one
     const description = Object.freeze({ path, methods: Object.freeze(Object.fromEntries(names)) });
 
-    this.router.table.add(
+    this.router.addRoute(
       methods,
       variants,
       wildcard === null ? handler : BunAdapter.keepFirstSlash(wildcard, handler),
@@ -798,7 +798,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     this.httpServer.announce(request);
 
     if (this.hooks === null) {
-      this.router.run(first, request, request.res);
+      this.router.run(first, request);
     } else {
       this.hooks.start(request, request.res, (error) => {
         if (error) void this.handleError(error, request, request.res);
