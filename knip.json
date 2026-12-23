@@ -29,11 +29,10 @@
       }
     },
     "libs/platform": {
-      "entry": ["bench/*.bench.ts", "test/conformance-setup.ts"],
+      "entry": ["bench/*.bench.ts"],
       "bun": {
         "entry": ["**/*.spec.ts"]
-      },
-      "ignoreDependencies": ["cookie-signature", "express", "http-errors", "multer"]
+      }
     },
     "tools/micro-bench": {
       "entry": ["src/testing/fixtures/*.bench.ts"],

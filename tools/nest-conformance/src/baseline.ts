@@ -13,28 +13,67 @@ export abstract class ConformanceBaseline {
     };
   }
 
-  /** The baseline file for a run: sorted and without duplicates, so updates diff cleanly. */
-  public static build(tag: string, passing: string[]): ConformanceBaselineFile {
-    const unique = [...new Set(passing)].toSorted();
+  /** What the control, a run on NodeAdapter, tells about the baseline; empty when it agrees. */
+  public static describeControl(
+    baseline: ConformanceBaselineFile,
+    passing: string[],
+    failing: string[],
+  ): string[] {
+    const known = new Set(baseline.failingOnControl);
+    const { regressed } = ConformanceBaseline.compare(baseline, passing);
+    const unknown = failing.filter((id) => !known.has(id));
 
-    return { tag, passing: unique };
+    return [
+      ...regressed.map((id) => `Counted for BunAdapter, but fails on the control: ${id}`),
+      ...unknown.map((id) => `Fails on the control, and is not listed as such: ${id}`),
+    ];
+  }
+
+  /** The baseline file for a run: sorted and without duplicates, so updates diff cleanly. */
+  public static build(
+    tag: string,
+    passing: string[],
+    failingOnControl: string[],
+  ): ConformanceBaselineFile {
+    return {
+      tag,
+      passing: ConformanceBaseline.sortUnique(passing),
+      failingOnControl: ConformanceBaseline.sortUnique(failingOnControl),
+    };
+  }
+
+  private static sortUnique(ids: string[]): string[] {
+    return [...new Set(ids)].toSorted();
   }
 
   public static format(baseline: ConformanceBaselineFile): string {
     return `${JSON.stringify(baseline, null, 2)}\n`;
   }
 
-  /** Reads a committed baseline file; fails on anything but a tag and a list of case ids. */
+  /** Reads a committed baseline file; fails on anything but a tag and lists of case ids. */
   public static parse(text: string): ConformanceBaselineFile {
     const value: unknown = JSON.parse(text);
-    const isObject = typeof value === 'object' && value !== null;
-    const tag = isObject && 'tag' in value ? value.tag : undefined;
-    const passing = isObject && 'passing' in value ? value.passing : undefined;
-    const isCaseList = Array.isArray(passing) && passing.every((id) => typeof id === 'string');
 
-    if (typeof tag !== 'string' || !isCaseList) throw new InvalidBaselineError();
+    if (!ConformanceBaseline.isBaseline(value)) throw new InvalidBaselineError();
 
-    return { tag, passing };
+    return value;
+  }
+
+  private static isBaseline(value: unknown): value is ConformanceBaselineFile {
+    return (
+      typeof value === 'object' &&
+      value !== null &&
+      'tag' in value &&
+      typeof value.tag === 'string' &&
+      'passing' in value &&
+      ConformanceBaseline.isCaseList(value.passing) &&
+      'failingOnControl' in value &&
+      ConformanceBaseline.isCaseList(value.failingOnControl)
+    );
+  }
+
+  private static isCaseList(value: unknown): value is string[] {
+    return Array.isArray(value) && value.every((id) => typeof id === 'string');
   }
 
   /** What to tell the author; empty when the run matches the baseline. */

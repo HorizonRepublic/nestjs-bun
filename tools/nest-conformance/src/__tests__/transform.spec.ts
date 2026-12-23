@@ -202,3 +202,31 @@ describe('SuiteTransform.markTypes', () => {
     );
   });
 });
+
+describe('SuiteTransform.dropFastifyUploads', () => {
+  it('compares the other two adapters', () => {
+    // Given
+    const source = [
+      "const adapterNames = ['express', 'fastify', 'node'] as const;",
+      '    expect(results.fastify).toEqual(results.express);',
+      '    expect(results.node).toEqual(results.express);',
+      '      expect(readdirSync(dirs.fastify)).toEqual([]);',
+      '',
+    ].join('\n');
+
+    // When / Then
+    expect(SuiteTransform.dropFastifyUploads(source)).toBe(
+      [
+        "const adapterNames = ['express', 'node'] as const;",
+        '    expect(results.node).toEqual(results.express);',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('fails when upstream names the adapters in another way', () => {
+    expect(() => SuiteTransform.dropFastifyUploads('const names = [];')).toThrow(
+      PatchAnchorMissingError,
+    );
+  });
+});

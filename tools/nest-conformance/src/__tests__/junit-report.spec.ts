@@ -31,7 +31,22 @@ describe('JunitReport.readPassingCases', () => {
   });
 });
 
+describe('JunitReport.readFailingCases', () => {
+  it('lists failures and errors, but no skipped case', () => {
+    expect(JunitReport.readFailingCases(report)).toEqual([
+      'e2e/a.spec.ts > Routes (node) > answers 404',
+      'e2e/a.spec.ts > Routes (node) > throws',
+    ]);
+  });
+});
+
 describe('JunitReport.listFiles', () => {
+  it.each(['(unnamed)', '(unhandled error)'])('does not count the placeholder %s', (name) => {
+    const placeholder = `<testcase name="${name}" file="e2e/b.spec.ts"><failure /></testcase>`;
+
+    expect(JunitReport.listFiles(placeholder).size).toBe(0);
+  });
+
   it('lists each file once, also one whose cases all fail', () => {
     expect([...JunitReport.listFiles(report)]).toEqual(['e2e/a.spec.ts']);
   });

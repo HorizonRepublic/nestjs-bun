@@ -18,7 +18,7 @@ import { type AdapterName, createApp, PNG, txt } from './utils.js';
 
 type Send = (http: ReturnType<typeof request>) => request.Test;
 
-const adapterNames = ['express', 'fastify', 'node'] as const;
+const adapterNames = ['express', 'node'] as const;
 
 /**
  * Every scenario sends the same request to an Express application (the
@@ -67,7 +67,6 @@ describe('File upload: Express (multer), Fastify and Node parity', () => {
       const res = await send(request(on[adapterName].getHttpServer()));
       results[adapterName] = { status: res.status, body: res.body };
     }
-    expect(results.fastify).toEqual(results.express);
     expect(results.node).toEqual(results.express);
     return results.express;
   }
@@ -278,7 +277,6 @@ describe('File upload: Express (multer), Fastify and Node parity', () => {
       );
       expect(disk).toEqual(expected);
       expect(readdirSync(dirs.express)).toEqual([]);
-      expect(readdirSync(dirs.fastify)).toEqual([]);
       expect(readdirSync(dirs.node)).toEqual([]);
 
       const streamed = await expectParity(http =>
@@ -761,7 +759,6 @@ describe('File upload: Express (multer), Fastify and Node parity', () => {
       );
       expect(res.status).toBe(413);
       expect(readdirSync(dirs.express)).toEqual([]);
-      expect(readdirSync(dirs.fastify)).toEqual([]);
       expect(readdirSync(dirs.node)).toEqual([]);
     });
 
@@ -784,7 +781,6 @@ describe('File upload: Express (multer), Fastify and Node parity', () => {
       // Removed once the response has been sent.
       await vi.waitFor(() => {
         expect(readdirSync(dirs.express)).toEqual([]);
-        expect(readdirSync(dirs.fastify)).toEqual([]);
         expect(readdirSync(dirs.node)).toEqual([]);
       });
     });

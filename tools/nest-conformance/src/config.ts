@@ -26,6 +26,7 @@ export abstract class ConformanceConfig {
       'graceful-shutdown',
       'hello-world',
       'http-adapters',
+      'microservices/src/tcp-tls',
       'nest-application',
       'query-method',
       'route-conflict',
@@ -34,16 +35,24 @@ export abstract class ConformanceConfig {
       'versioning',
     ].map((folder) => `${ConformanceConfig.upstream.suiteRoot}/${folder}`),
 
-    // Specs of FastifyAdapter alone, and those that need a package we do not have
-    skipped: /\/[\w-]*fastify[\w-]*\.spec\.ts$|\/sse\/e2e\//,
+    // Specs of FastifyAdapter alone, of an option given to express(), and those that need
+    // a package we do not have
+    skipped:
+      /\/[\w-]*(?:fastify|strict-routing|all-method-versioning)[\w-]*\.spec\.ts$|\/sse\/e2e\//,
     outputDirectory: 'libs/platform/test/conformance',
   };
 
   /** The adapter the baseline tracks. */
   public static readonly baselineAdapter = 'bun';
 
+  /** The adapter that tells which cases are not about Express or Fastify. */
+  public static readonly controlAdapter = 'node';
+
   /** Cases BunAdapter passes; a case that stops passing fails the build. */
   public static readonly baselineFile = 'libs/platform/test/conformance-baseline.json';
+
+  /** Cases that fail now and then on any adapter: this one listens again on a port just closed. */
+  public static readonly unstable: RegExp = /get-url\/.*should be able to get the IPv4 address/;
 
   /** Where a local baseline run writes the suite's JUnit report. */
   public static readonly localReportFile = 'node_modules/.cache/conformance/bun.xml';

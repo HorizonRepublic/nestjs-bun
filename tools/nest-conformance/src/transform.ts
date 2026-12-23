@@ -10,6 +10,10 @@ import type { UpstreamFile } from './types/sync.ts';
 /** Patches upstream files so the suite runs on the target adapter. */
 export abstract class SuiteTransform {
   private static readonly adaptersModule = `${ConformanceConfig.upstream.suiteRoot}/http-adapters/src/adapters.ts`;
+  private static readonly uploadSpec = `${ConformanceConfig.upstream.suiteRoot}/file-upload/e2e/parity.spec.ts`;
+  private static readonly fastifyExpectation =
+    /^ *expect\((?:results\.fastify|readdirSync\(dirs\.fastify\))\)[^\n]*\n/gm;
+
   private static readonly suiteTsconfig = `${ConformanceConfig.upstream.suiteRoot}/http-adapters/tsconfig.json`;
   private static readonly nodeAdapterImport =
     "import { NodeAdapter } from '@nestjs/platform-node';";
@@ -40,7 +44,12 @@ export abstract class SuiteTransform {
         ? SuiteTransform.patchAdaptersModule(file.content)
         : SuiteTransform.useTargetAdapter(file.content, file.path);
 
-    return header + SuiteTransform.markTypes(patched);
+    const own =
+      file.path === SuiteTransform.uploadSpec
+        ? SuiteTransform.dropFastifyUploads(patched)
+        : patched;
+
+    return header + SuiteTransform.markTypes(own);
   }
 
   /** Runs the "node" cases on the target adapter and skips the other adapters. */
@@ -100,6 +109,18 @@ export abstract class SuiteTransform {
     }
 
     return targetImport + withTargetAdapter;
+  }
+
+  /** The upload suite compares three adapters in each case; FastifyAdapter is not run here. */
+  public static dropFastifyUploads(source: string): string {
+    const withoutFastify = SuiteTransform.replaceOnce(
+      source,
+      "const adapterNames = ['express', 'fastify', 'node'] as const;",
+      "const adapterNames = ['express', 'node'] as const;",
+      SuiteTransform.uploadSpec,
+    );
+
+    return withoutFastify.replaceAll(SuiteTransform.fastifyExpectation, '');
   }
 
   /** Imports the interfaces of Nest and Express as types: Bun keeps an import that a decorated method names. */
