@@ -19,7 +19,7 @@ For a request from a trusted proxy:
 
 - `req.ip` is the last address that is not a trusted proxy, and `req.ips` lists the addresses from there on.
 - `req.protocol` and `req.secure` come from `X-Forwarded-Proto`.
-- `req.host` and `req.hostname`, which also picks routes by host, come from `X-Forwarded-Host`.
+- `req.hostname`, which also picks routes by host, comes from `X-Forwarded-Host`.
 
 Read these while the request runs, or in a listener of the response (`finish`, `close`). Other work that goes on after the answer no longer sees the connection, so there they may be missing or name the proxy.
 

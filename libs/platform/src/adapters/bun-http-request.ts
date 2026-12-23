@@ -258,14 +258,9 @@ export class BunHttpRequest extends RequestStream {
     return TypeMatch.find(this.readHeader(HttpHeader.contentType), types.flat());
   }
 
-  /** The host the client asked for, with the port if it named one. */
-  public get host(): string | undefined {
-    return this.readForwarded(HttpHeader.forwardedHost) ?? this.readHeader(HttpHeader.host);
-  }
-
-  /** The same without the port; brackets are kept for IPv6 hosts. */
+  /** The host the client asked for, without the port; brackets are kept for IPv6 hosts. */
   public get hostname(): string | undefined {
-    const { host } = this;
+    const host = this.readForwarded(HttpHeader.forwardedHost) ?? this.readHeader(HttpHeader.host);
 
     if (!host) return undefined;
 

@@ -46,7 +46,7 @@ export class OriginPolicy {
 
     // Only browsers send it, and only their users can be tricked into connecting
     if (this.isOpen || origin === undefined) return true;
-    if (OriginPolicy.isOwn(origin, request.host)) return true;
+    if (OriginPolicy.isOwn(origin, request.hostname)) return true;
 
     if (this.check !== null) {
       // JavaScript code may give anything, such as the user it has found
@@ -61,15 +61,15 @@ export class OriginPolicy {
     );
   }
 
-  // Not the protocol: behind a proxy that ends TLS it is unknown
-  private static isOwn(origin: string, host: string | undefined): boolean {
+  // Not the port, which cookies ignore too, nor the protocol, which a proxy may hide
+  private static isOwn(origin: string, hostname: string | undefined): boolean {
     const page = URL.parse(origin);
 
-    if (page === null || host === undefined || !OriginPolicy.webProtocols.has(page.protocol)) {
+    if (page === null || hostname === undefined || !OriginPolicy.webProtocols.has(page.protocol)) {
       return false;
     }
 
-    // Parsed too, or "example.com:443" would differ from "example.com"
-    return URL.parse(`${page.protocol}//${host}`)?.host === page.host;
+    // Parsed too: clients may write it in capitals
+    return URL.parse(`${page.protocol}//${hostname}`)?.hostname === page.hostname;
   }
 }

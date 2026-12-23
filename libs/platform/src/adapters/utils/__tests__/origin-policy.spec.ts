@@ -14,7 +14,7 @@ describe('OriginPolicy', () => {
     ['http://api.test', 'api.test'],
     ['https://api.test', 'api.test:443'],
     ['https://api.test', 'API.test'],
-    ['http://api.test:3000', 'api.test:3000'],
+    ['http://api.test:5173', 'api.test:3000'],
     ['http://[::1]:3000', '[::1]:3000'],
   ])('lets a page of %s in on the host %s', async (origin, host) => {
     expect(await allows(origin, undefined, host)).toBe(true);
@@ -24,7 +24,6 @@ describe('OriginPolicy', () => {
     'https://evil.test',
     'https://api.test.evil.test',
     'https://sub.api.test',
-    'https://api.test:8443',
     'https://api.test@evil.test',
     'ftp://api.test',
     'null',
