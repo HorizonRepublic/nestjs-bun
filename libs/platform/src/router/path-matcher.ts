@@ -4,6 +4,7 @@ import { noop } from 'rxjs';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import type { PathMatch, PathWay, Route } from '../types/router.ts';
 import { TableUse } from '../types/router.ts';
+import { LoosePattern } from './loose-pattern.ts';
 import { RoutePath } from './route-path.ts';
 import { RoutePattern } from './route-pattern.ts';
 import { RouteTable } from './route-table.ts';
@@ -26,7 +27,9 @@ export class PathMatcher {
 
   // One per way to read a path, fullest first: the first that matches is the mount path
   private readonly ways: readonly PathWay[];
-  private readonly patterns: readonly RoutePattern[];
+
+  // Null where a wildcard before the end may take anything
+  private readonly patterns: readonly RoutePattern[] | null;
 
   public constructor(
     paths: readonly string[],
@@ -35,7 +38,7 @@ export class PathMatcher {
     const ways = paths.flatMap((path) => PathMatcher.expand(path, coversSubPaths));
 
     this.ways = ways.map((variants) => PathMatcher.buildWay(variants));
-    this.patterns = ways.flatMap((variants) => PathMatcher.compile(variants));
+    this.patterns = PathMatcher.compile(ways.flat());
   }
 
   /** What the first matching path took of a request path, or null when none matches. */
@@ -112,13 +115,18 @@ export class PathMatcher {
 
   /** False only when no request path can match both; any doubt gives true. */
   public mayMeet(route: Route): boolean {
-    const patterns = PathMatcher.compile(route.variants);
+    const own = this.patterns;
+    const theirs = PathMatcher.compile(route.variants);
 
-    return this.patterns.some((own) => patterns.some((other) => own.mayOverlap(other)));
+    if (own === null || theirs === null) return true;
+
+    return own.some((pattern) => theirs.some((other) => pattern.mayOverlap(other)));
   }
 
   // Without the final "/", which a request may add or leave out
-  private static compile(variants: readonly TokenData[]): RoutePattern[] {
+  private static compile(variants: readonly TokenData[]): RoutePattern[] | null {
+    if (variants.some((variant) => LoosePattern.isNeeded(variant))) return null;
+
     return variants.map((variant) => RoutePattern.compile(RoutePath.trimSlash(variant)));
   }
 }

@@ -1,5 +1,5 @@
+import { PathDecoder } from '../router/path-decoder.ts';
 import { RequestTarget } from '../router/request-target.ts';
-import { RouteTable } from '../router/route-table.ts';
 import type {
   RequestApp,
   RequestHeaders,
@@ -155,7 +155,7 @@ export class BunHttpRequest extends RequestStream {
     const path = BunHttpRequest.cutQuery(this.url);
 
     try {
-      return RouteTable.decodeKeepingReserved(path);
+      return PathDecoder.decodeKeepingReserved(path);
     } catch {
       // Reaches no route, but the exception filter may still log it
       return path;

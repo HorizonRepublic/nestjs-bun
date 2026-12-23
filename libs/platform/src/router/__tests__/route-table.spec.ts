@@ -653,8 +653,8 @@ describe('RouteTable on paths a small slip would lose', () => {
     expect(describeLookup(routes, method, path)).toEqual(expected);
   });
 
-  it('refuses a wildcard that is not the last segment', () => {
-    expect(() => buildTable([['GET', '/a/*x/b']])).toThrow(UnsupportedFeatureError);
+  it('refuses text before a last wildcard, which would lose to a param it wins against', () => {
+    expect(() => buildTable([['GET', '/a/v-*x']])).toThrow(UnsupportedFeatureError);
   });
 });
 
