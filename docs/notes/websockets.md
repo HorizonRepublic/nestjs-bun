@@ -6,7 +6,7 @@
 app.useWebSocketAdapter(new BunWsAdapter(app));
 ```
 
-Clients send `{ "event": "chat", "data": ... }` and get what the handler returns, as with `WsAdapter` of `@nestjs/platform-ws`. It speaks plain WebSocket: Socket.IO clients cannot connect.
+Clients send `{ "event": "chat", "data": ... }` and get what the handler returns, as with `WsAdapter` of `@nestjs/platform-ws`. It speaks plain WebSocket; for Socket.IO clients see [Socket.IO gateways](socket-io.md).
 
 ## Who may connect
 

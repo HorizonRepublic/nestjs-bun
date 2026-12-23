@@ -1,0 +1,88 @@
+import { HttpStatus, Logger } from '@nestjs/common';
+
+import type { BunHttpRequest, GatewayHandler } from '@nestjs-bun/platform';
+
+import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
+import type { SocketData } from '../types/engine.ts';
+import type { SocketEngine } from './socket-engine.ts';
+
+/** The Socket.IO servers on one port: brings each request to the server of its path. */
+export class EngineRouter implements GatewayHandler {
+  private static readonly messageTooBig = 1009;
+
+  private readonly logger = new Logger(EngineRouter.name);
+  private readonly engines = new Map<string, SocketEngine>();
+
+  public constructor(private readonly maxSendBufferSize: number) {}
+
+  // One for all paths, as Bun has it; a smaller one is checked for each message
+  public get maxPayload(): number {
+    return Math.max(...this.engines.values().map(({ maxPayload }) => maxPayload));
+  }
+
+  public get websocket(): Bun.WebSocketHandler<SocketData> {
+    return {
+      maxPayloadLength: this.maxPayload,
+
+      // The engine sends pings of its own
+      idleTimeout: 0,
+      sendPings: false,
+
+      // Without the second, Bun would silently leave messages out
+      backpressureLimit: this.maxSendBufferSize,
+      closeOnBackpressureLimit: true,
+
+      open: (socket): void => {
+        socket.data.engine.engine.onWebSocketOpen(socket);
+      },
+      message: (socket, message): void => {
+        const { engine } = socket.data;
+
+        if (Buffer.byteLength(message) > engine.maxPayload) {
+          socket.close(EngineRouter.messageTooBig);
+        } else {
+          engine.engine.onWebSocketMessage(socket, message);
+        }
+      },
+      close: (socket, code, reason): void => {
+        socket.data.engine.engine.onWebSocketClose(socket, code, reason);
+      },
+
+      // A listener of the application failed; without this the process would end
+      error: (error): void => {
+        this.logger.error(error);
+      },
+    };
+  }
+
+  public add(engine: SocketEngine): void {
+    // It would silently take the clients of the other, past its checks
+    if (this.engines.has(engine.path)) {
+      throw new GatewayConflictError(
+        `Two Socket.IO servers on the path "${engine.path}"; use namespaces, or the same options.`,
+      );
+    }
+
+    this.engines.set(engine.path, engine);
+  }
+
+  public remove(engine: SocketEngine): void {
+    if (this.engines.get(engine.path) === engine) this.engines.delete(engine.path);
+  }
+
+  public serves(path: string): boolean {
+    return this.engines.has(path);
+  }
+
+  public async handle(
+    request: BunHttpRequest,
+    webRequest: Request,
+    server: Bun.Server<unknown>,
+    path: string,
+  ): Promise<Response | undefined> {
+    return (
+      this.engines.get(path)?.handle(request, webRequest, server) ??
+      new Response(null, { status: HttpStatus.SERVICE_UNAVAILABLE })
+    );
+  }
+}

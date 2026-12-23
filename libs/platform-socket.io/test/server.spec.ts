@@ -1,0 +1,311 @@
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { WebSocketGateway, WebSocketServer, SubscribeMessage } from '@nestjs/websockets';
+import type { OnGatewayConnection } from '@nestjs/websockets';
+
+import type { Server, Socket } from 'socket.io';
+
+import { BunAdapter } from '@nestjs-bun/platform';
+import type { NestBunApplication } from '@nestjs-bun/platform';
+
+import { BunIoAdapter, GatewayConflictError } from '../src/index.ts';
+import type { IoServer, IoServerOptions } from '../src/index.ts';
+import { Loopback } from '../src/testing/loopback.ts';
+import { TestingSockets } from '../src/testing/testing-sockets.ts';
+
+describe('Servers of BunIoAdapter', () => {
+  it('serves gateways on different paths apart', async () => {
+    // Given
+    @WebSocketGateway({ path: '/one' })
+    class OneGateway {
+      @SubscribeMessage('name')
+      public name(): string {
+        return 'one';
+      }
+    }
+
+    @WebSocketGateway({ path: '/two', maxHttpBufferSize: 100 })
+    class TwoGateway {
+      @SubscribeMessage('name')
+      public name(): string {
+        return 'two';
+      }
+    }
+
+    const sut = await TestingSockets.start({ providers: [OneGateway, TwoGateway] });
+
+    // When
+    const one = await sut.open('/', { path: '/one', transports: ['websocket'] });
+    const two = await sut.open('/', { path: '/two', transports: ['websocket'] });
+    const large = 'a'.repeat(200);
+
+    // Then
+    expect(await one.emitWithAck('name', large)).toBe('one');
+    expect(await two.emitWithAck('name')).toBe('two');
+
+    two.emit('name', large);
+    expect(await TestingSockets.once(two, 'disconnect')).toBe('transport close');
+    expect(await one.emitWithAck('name')).toBe('one');
+
+    await sut.close();
+  });
+
+  it('serves a gateway on a port of its own, until the application closes', async () => {
+    // Given
+    const port = await Loopback.findFreePort();
+
+    @WebSocketGateway(port)
+    class OwnGateway {
+      @SubscribeMessage('name')
+      public name(): string {
+        return 'own';
+      }
+    }
+
+    const sut = await TestingSockets.start({ providers: [OwnGateway] });
+
+    // When
+    const client = await sut.open('/', {}, port);
+
+    // Then
+    expect(await client.emitWithAck('name')).toBe('own');
+    expect((await fetch(`http://127.0.0.1:${port}/`)).status).toBe(404);
+    expect((await sut.ask('transport=polling')).status).toBe(404);
+
+    await sut.close();
+    await expect(fetch(`http://127.0.0.1:${port}/`)).rejects.toThrow('Unable to connect');
+  });
+
+  it('shares a port of its own between paths, the largest messages first', async () => {
+    // Given
+    const port = await Loopback.findFreePort();
+
+    @WebSocketGateway(port, { path: '/small', maxHttpBufferSize: 10 })
+    class SmallGateway {}
+
+    @WebSocketGateway(port, { path: '/large' })
+    class LargeGateway {}
+
+    // Then
+    await expect(TestingSockets.start({ providers: [SmallGateway, LargeGateway] })).rejects.toThrow(
+      GatewayConflictError,
+    );
+
+    const sut = await TestingSockets.start({ providers: [LargeGateway, SmallGateway] });
+
+    await sut.open('/', { path: '/small' }, port);
+    await sut.open('/', { path: '/large' }, port);
+    await sut.close();
+  });
+
+  it('refuses a second server on a path', () => {
+    // Given
+    const http = new BunAdapter();
+
+    http.initHttpServer({});
+
+    const sut = new BunIoAdapter(http.getHttpServer());
+
+    sut.createIOServer(0);
+
+    // Then
+    expect(() => sut.createIOServer(0)).toThrow(GatewayConflictError);
+  });
+
+  it('frees the path of a server that closed', async () => {
+    // Given
+    const http = new BunAdapter();
+
+    http.initHttpServer({});
+
+    const httpServer = http.getHttpServer();
+    const sut = new BunIoAdapter(httpServer);
+    const server = sut.createIOServer(0);
+
+    await new Promise<void>((resolve) => {
+      httpServer.listen(0, '127.0.0.1', resolve);
+    });
+
+    const poll = async (): Promise<number> => {
+      const port = httpServer.address()?.port ?? 0;
+      const url = `http://127.0.0.1:${port}/socket.io/?EIO=4&transport=polling`;
+
+      return (await fetch(url)).status;
+    };
+
+    // One that takes its time, such as that of Redis
+    const isLeft = Promise.withResolvers<void>();
+
+    server.of('/').adapter.close = (): Promise<void> => isLeft.promise;
+
+    // When
+    const statuses = [await poll()];
+    const closing = sut.close(server);
+
+    statuses.push(await poll());
+    isLeft.resolve();
+    await closing;
+    sut.createIOServer(0);
+    statuses.push(await poll());
+
+    // Then
+    expect(statuses).toEqual([200, 503, 200]);
+
+    await http.close();
+  });
+
+  it('takes messages above the 16 MiB that Bun allows by default', async () => {
+    // Given
+    @WebSocketGateway({ maxHttpBufferSize: 2e7 })
+    class LargeGateway {
+      @SubscribeMessage('size')
+      public measure(_client: Socket, text: string): number {
+        return text.length;
+      }
+    }
+
+    const sut = await TestingSockets.start({ providers: [LargeGateway] });
+    const client = await sut.open('/', { transports: ['websocket'] });
+
+    // Then
+    expect(await client.emitWithAck('size', 'a'.repeat(1.8e7))).toBe(1.8e7);
+
+    await sut.close();
+  });
+
+  it('works through a subclass written for IoAdapter', async () => {
+    // Given
+    class ConfiguredAdapter extends BunIoAdapter {
+      public override createIOServer(port: number, options?: IoServerOptions): IoServer {
+        const server = super.createIOServer(
+          port,
+          Object.assign({}, options, { cors: { origin: 'https://app.test' } }),
+        );
+
+        server.use((socket, next) => {
+          socket.data.user = 'ann';
+          next();
+        });
+
+        return server;
+      }
+    }
+
+    @WebSocketGateway()
+    class UserGateway {
+      @SubscribeMessage('user')
+      public user(client: Socket): unknown {
+        return client.data.user;
+      }
+    }
+
+    @Module({ providers: [UserGateway] })
+    class UserModule {}
+
+    const app = await NestFactory.create<NestBunApplication>(UserModule, new BunAdapter(), {
+      logger: false,
+    });
+
+    app.useWebSocketAdapter(new ConfiguredAdapter(app));
+    await app.listen(0, '127.0.0.1');
+
+    // When
+    const client = TestingSockets.attach(app);
+    const page = await client.open('/', { extraHeaders: { origin: 'https://app.test' } });
+
+    // Then
+    expect(await page.emitWithAck('user')).toBe('ann');
+
+    expect(
+      (await client.ask('transport=polling', { headers: { origin: 'https://evil.test' } })).status,
+    ).toBe(403);
+
+    await client.close();
+  });
+
+  it('drops a client that does not read, and only that one', async () => {
+    // Given
+    const reasons: string[] = [];
+
+    @WebSocketGateway()
+    class FloodGateway implements OnGatewayConnection {
+      @WebSocketServer()
+      private readonly server!: Server;
+
+      public handleConnection(client: Socket): void {
+        client.on('disconnect', (reason) => reasons.push(reason));
+      }
+
+      @SubscribeMessage('flood')
+      public flood(): number {
+        for (let sent = 0; sent < 200; sent += 1) {
+          this.server.to('slow').emit('data', 'a'.repeat(1e5));
+        }
+
+        return 1;
+      }
+
+      @SubscribeMessage('slow')
+      public async join(client: Socket): Promise<number> {
+        await client.join('slow');
+
+        return 1;
+      }
+    }
+
+    const sut = await TestingSockets.start(
+      { providers: [FloodGateway] },
+      { maxSendBufferSize: 1e6 },
+    );
+
+    const good = await sut.open('/', { transports: ['websocket'] });
+
+    // A bare socket that stops reading once it is in
+    const { promise: isJoined, resolve } = Promise.withResolvers<void>();
+
+    const slow = await Bun.connect({
+      hostname: '127.0.0.1',
+      port: sut.port,
+      socket: {
+        data: (socket, data): void => {
+          const text = data.toString();
+
+          if (text.includes('101 Switching')) {
+            socket.write(Loopback.maskText('40'));
+            socket.write(Loopback.maskText('420["slow"]'));
+          }
+
+          if (text.includes('430[1]')) {
+            socket.pause();
+            resolve();
+          }
+        },
+      },
+    });
+
+    slow.write(
+      [
+        'GET /socket.io/?EIO=4&transport=websocket HTTP/1.1',
+        'Host: 127.0.0.1',
+        'Connection: Upgrade',
+        'Upgrade: websocket',
+        'Sec-WebSocket-Version: 13',
+        'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',
+        '\r\n',
+      ].join('\r\n'),
+    );
+
+    await isJoined;
+
+    // When
+    expect(await good.emitWithAck('flood')).toBe(1);
+    await Bun.sleep(50);
+
+    // Then
+    expect(reasons).toEqual(['transport close']);
+    expect(await good.emitWithAck('slow')).toBe(1);
+
+    slow.end();
+    await sut.close();
+  });
+});
