@@ -11,6 +11,13 @@ class CatsController {
   public list(): string {
     return 'cats';
   }
+
+  @Get('slow')
+  public async wait(): Promise<string> {
+    await Bun.sleep(50);
+
+    return 'slow';
+  }
 }
 
 @Module({ controllers: [CatsController] })
@@ -51,6 +58,39 @@ describe('Events of the HTTP server', () => {
     // Then
     expect(await answers[0]?.text()).toBe('cats');
     expect(seen).toEqual(['/cats', 'finished 200', '/none', 'finished 404']);
+  });
+
+  it('takes a listener that comes after listen()', async () => {
+    // Given
+    const onRequest = jest.fn();
+
+    await app.listen(0, '127.0.0.1');
+    app.getHttpServer().on('request', onRequest);
+
+    // When
+    await fetch(`${await app.getUrl()}/cats`);
+
+    // Then
+    expect(onRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers what runs when a tool closes the server before the application does', async () => {
+    // Given
+    const { promise: started, resolve: start } = Promise.withResolvers<unknown>();
+
+    app.getHttpServer().on('request', start);
+    await app.listen(0, '127.0.0.1');
+
+    const answer = fetch(`${await app.getUrl()}/slow`);
+
+    await started;
+
+    // When
+    app.getHttpServer().close();
+    await app.close();
+
+    // Then
+    expect(await (await answer).text()).toBe('slow');
   });
 
   it.each(['connection', 'secureConnection'])(

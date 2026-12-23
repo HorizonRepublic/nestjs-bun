@@ -860,7 +860,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     // Before the hooks, which take their time too and may answer by themselves
     this.limitTime(webRequest, server);
 
-    if (this.httpServer.isWatched) this.httpServer.announce(request);
+    this.httpServer.announce(request);
 
     if (this.hooks === null) {
       this.run(first, request, request.res);

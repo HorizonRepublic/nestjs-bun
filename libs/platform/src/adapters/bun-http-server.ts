@@ -46,8 +46,8 @@ export class BunHttpServer extends EventEmitter {
   // How often close() looks whether the last answers are out
   private static readonly drainCheckMs = 10;
 
-  /** Whether anybody listens for "request"; a field, as every request asks for it. */
-  public isWatched = false;
+  // A field, as every request asks for it; stays true after the last listener has left
+  private hasWatcher = false;
 
   private readonly logger = new Logger(BunHttpServer.name);
   private server: BunServer | null = null;
@@ -59,7 +59,7 @@ export class BunHttpServer extends EventEmitter {
 
     this.on(BunHttpServer.newListener, (event) => {
       BunHttpServer.assertEmitted(event);
-      this.isWatched ||= event === BunHttpServer.events.request;
+      this.hasWatcher ||= event === BunHttpServer.events.request;
     });
   }
 
@@ -96,6 +96,8 @@ export class BunHttpServer extends EventEmitter {
 
   /** Tells the listeners of "request", which only watch: the routes answer. */
   public announce(request: BunHttpRequest): void {
+    if (!this.hasWatcher) return;
+
     this.emit(BunHttpServer.events.request, request, request.res);
   }
 
