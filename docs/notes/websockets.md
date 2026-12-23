@@ -21,7 +21,9 @@ new BunWsAdapter(app, { allowedOrigins: ['https://app.example.com'] });
 })
 ```
 
-- **Check the origin if you use cookies.** Browsers send them along from any page, and CORS does not apply to WebSocket. Without `allowedOrigins`, any page may connect. Requests without an `Origin` header do not come from a browser page and pass.
+- **Only pages of the own host may connect**, on any port. Browsers send cookies along from every page, and CORS does not apply to WebSocket. `allowedOrigins` adds others: a text, a RegExp, a list of both, or a function `(origin, req) => boolean`; `'*'` lets every page in. End a RegExp with `$`, or `https://app.example.com.evil.com` matches too.
+- **Clients without an `Origin` header pass**: mobile applications and other servers send none, so check them with `verifyClient`.
+- **Behind a proxy that changes `Host`**, set [`trustProxy`](proxies.md) or list the origin.
 - **`verifyClient` returns a boolean** or a promise of one, or takes a callback `(isAllowed, status, message, headers)`. If it fails, the client gets a 500.
 - **Gateways on one path share one server**, with the options of the one Nest finds first. Nest refuses to start when a later one brings another `verifyClient`, but only warns about its other options.
 - **Browsers cannot set `Authorization`** on a WebSocket. Use a cookie, or a short-lived token in the query or the first message.
@@ -54,6 +56,7 @@ Topics belong to one path of one process. For several processes, pass messages o
 
 ## Coming from `WsAdapter`
 
+- Pages of other hosts are refused with a 403 unless `allowedOrigins` lists them.
 - An option that would do nothing throws at startup, `cors` among them; Nest itself only warns about those of a second gateway on the same path.
 - A gateway on a port of its own without a `path` serves `/`, not every path.
 - `client.readyState` goes from 1 to 3 at once.

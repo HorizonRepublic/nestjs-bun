@@ -3,7 +3,7 @@ import type { INestApplicationContext, WsMessageHandler } from '@nestjs/common';
 import { normalizePath } from '@nestjs/common/internal';
 import { AbstractWsAdapter } from '@nestjs/websockets';
 
-import { BunAdapter } from '@nestjs-bun/platform';
+import { BunAdapter, OriginPolicy } from '@nestjs-bun/platform';
 import type { BunHttpServer } from '@nestjs-bun/platform';
 
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
@@ -53,6 +53,7 @@ export class BunWsAdapter extends AbstractWsAdapter {
 
   private readonly logger = new Logger(BunWsAdapter.name);
   private readonly limits: WsLimits;
+  private readonly origins: OriginPolicy;
   private readonly ownPorts = new Map<number, OwnPort>();
   private sharedRouter: UpgradeRouter | null = null;
 
@@ -62,6 +63,7 @@ export class BunWsAdapter extends AbstractWsAdapter {
   ) {
     super(app);
     this.limits = new WsLimits(options);
+    this.origins = new OriginPolicy(options.allowedOrigins);
   }
 
   public override create(port: number, options: BunGatewayOptions = {}): BunWsServer {
@@ -82,7 +84,7 @@ export class BunWsAdapter extends AbstractWsAdapter {
     return new BunWsServer(
       normalizePath(options.path),
       WsLimits.checkPayload(maxPayload),
-      new Handshake(options, this.options.allowedOrigins),
+      new Handshake(options, this.origins),
     );
   }
 
@@ -102,10 +104,10 @@ export class BunWsAdapter extends AbstractWsAdapter {
 
     const server: Partial<BunHttpServer> | undefined = this.httpServer;
 
-    if (typeof server?.handleUpgrades !== 'function') throw new MissingBunServerError();
+    if (typeof server?.handleGateways !== 'function') throw new MissingBunServerError();
 
     this.sharedRouter = new UpgradeRouter(this.limits);
-    server.handleUpgrades(this.sharedRouter);
+    server.handleGateways(this.sharedRouter);
 
     return this.sharedRouter;
   }
@@ -154,7 +156,7 @@ export class BunWsAdapter extends AbstractWsAdapter {
       this.ownPorts.delete(port);
     });
 
-    httpServer.handleUpgrades(router);
+    httpServer.handleGateways(router);
     httpServer.listen(port, host);
     this.ownPorts.set(port, { host, router, http });
   }

@@ -2,7 +2,7 @@ import { STATUS_CODES } from 'node:http';
 
 import { HttpStatus, Logger } from '@nestjs/common';
 
-import type { BunHttpRequest } from '@nestjs-bun/platform';
+import type { BunHttpRequest, OriginPolicy } from '@nestjs-bun/platform';
 
 import type {
   BunGatewayOptions,
@@ -22,18 +22,20 @@ export class Handshake {
 
   private static readonly unauthorized: Refusal = { status: HttpStatus.UNAUTHORIZED };
 
+  private static readonly forbidden: Refusal = { status: HttpStatus.FORBIDDEN };
+
   private readonly logger = new Logger(Handshake.name);
 
   public constructor(
     private readonly options: Pick<BunGatewayOptions, 'handleProtocols' | 'verifyClient'>,
-    private readonly allowedOrigins: readonly string[] | undefined,
+    private readonly origins: OriginPolicy,
   ) {}
 
   /** Null for a client that may connect. */
   public async refuse(request: BunHttpRequest): Promise<Refusal | null> {
-    if (!this.allowsOrigin(request)) return { status: HttpStatus.FORBIDDEN };
-
     try {
+      if (!(await this.origins.allows(request))) return Handshake.forbidden;
+
       return await this.verify(request);
     } catch (error) {
       this.logger.error(error);
@@ -65,17 +67,6 @@ export class Handshake {
       status,
       ...(headers === undefined ? {} : { headers }),
     });
-  }
-
-  // Only browsers send it, and only their users can be tricked into connecting
-  private allowsOrigin({ headers }: BunHttpRequest): boolean {
-    const { origin } = headers;
-
-    return (
-      this.allowedOrigins === undefined ||
-      origin === undefined ||
-      this.allowedOrigins.includes(origin)
-    );
   }
 
   private async verify(request: BunHttpRequest): Promise<Refusal | null> {

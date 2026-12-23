@@ -1,6 +1,6 @@
 import { HttpStatus, Logger } from '@nestjs/common';
 
-import type { BunHttpRequest, UpgradeHandler } from '@nestjs-bun/platform';
+import type { BunHttpRequest, GatewayHandler } from '@nestjs-bun/platform';
 
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
 import type { WsMessage } from '../types/message.ts';
@@ -12,9 +12,11 @@ import { MessageQueue } from './message-queue.ts';
 import type { WsLimits } from './utils/ws-limits.ts';
 
 /** The gateways on one port: brings each client to the server of its path. */
-export class UpgradeRouter implements UpgradeHandler {
+export class UpgradeRouter implements GatewayHandler {
   private static readonly messageTooBig = 1009;
   private static readonly protocolHeader = 'sec-websocket-protocol';
+  private static readonly upgradeHeader = 'upgrade';
+  private static readonly webSocket = 'websocket';
 
   private readonly logger = new Logger(UpgradeRouter.name);
   private readonly servers = new Map<string, BunWsServer>();
@@ -75,11 +77,15 @@ export class UpgradeRouter implements UpgradeHandler {
     this.servers.set(server.path, server);
   }
 
-  public serves(path: string): boolean {
-    return this.servers.has(path);
+  // A plain request to the same path is for a route
+  public serves(path: string, { headers }: Request): boolean {
+    return (
+      this.servers.has(path) &&
+      headers.get(UpgradeRouter.upgradeHeader)?.toLowerCase() === UpgradeRouter.webSocket
+    );
   }
 
-  public async upgrade(
+  public async handle(
     request: BunHttpRequest,
     webRequest: Request,
     bunServer: Bun.Server<unknown>,

@@ -63,7 +63,7 @@ describe('BunWsAdapter', () => {
 
   it('refuses a second server on a path, which would take the clients of the first', () => {
     // Given
-    const server: object = Object.assign(new EventEmitter(), { handleUpgrades: jest.fn() });
+    const server: object = Object.assign(new EventEmitter(), { handleGateways: jest.fn() });
     const sut = new BunWsAdapter(Object.assign(server));
     const first = sut.create(0, { path: 'chat' });
 

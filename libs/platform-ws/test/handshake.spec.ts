@@ -127,13 +127,13 @@ describe('Handshake of BunWsAdapter', () => {
 
     // When
     const client = await TestingClient.open(sut.buildUrl('/?token=1'), {
-      headers: { cookie: 'session=1', origin: 'https://app.test' },
+      headers: { cookie: 'session=1', origin: 'https://127.0.0.1' },
     });
 
     await Bun.sleep(5);
 
     // Then
-    expect(origins).toEqual(['https://app.test', false, 'session=1']);
+    expect(origins).toEqual(['https://127.0.0.1', false, 'session=1']);
     expect(seen).toHaveLength(1);
 
     expect(seen[0]?.request).toMatchObject({
@@ -161,6 +161,44 @@ describe('Handshake of BunWsAdapter', () => {
 
     // Then
     expect(response.status).toBe(status);
+  });
+
+  it.each([
+    ['http://127.0.0.1:5173', 101],
+    ['https://app.test', 403],
+  ])('by default answers a page of %s with %d', async (origin, status) => {
+    // Given
+    await start({});
+
+    // Then
+    expect((await ask({ origin })).status).toBe(status);
+  });
+
+  it('lets nobody in when the check of the origin fails', async () => {
+    // Given
+    await start(
+      {},
+      {
+        allowedOrigins: (): never => {
+          throw new TypeError('secret');
+        },
+      },
+    );
+
+    // When
+    const response = await ask({ origin: 'https://app.test' });
+
+    // Then
+    expect([response.status, await response.text()]).toEqual([500, 'Internal Server Error']);
+    expect(seen).toEqual([]);
+  });
+
+  it('leaves a plain request on its path to the routes', async () => {
+    // Given
+    await start({});
+
+    // Then
+    expect((await ask({ upgrade: 'h2c' })).status).toBe(404);
   });
 
   it.each<[string, BunGatewayOptions['handleProtocols'], string]>([
