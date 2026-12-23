@@ -10,4 +10,6 @@ What a view gets, the later winning: `defaultContext`, `app.setLocal()`, `respon
 
 Do not return a whole query or body from a `@Render()` handler. The adapter keeps `settings` and `cache` to itself, and gives ejs its options apart from the data. Other engines get both in one object, as from Express, so a name in the data, such as `layout`, may be an option to them.
 
+ejs adds the path and lines of the view to the message of an error, so do not send `exception.message` from a filter of your own.
+
 A view name never leads out of the folders of the views, except through a link you put there.

@@ -2,7 +2,8 @@ import { mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { Controller, Get, Header, HttpStatus, Module, Query, Render } from '@nestjs/common';
+import type { ArgumentsHost, ExceptionFilter } from '@nestjs/common';
+import { Catch, Controller, Get, Header, HttpStatus, Module, Query, Render } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
 // @ts-expect-error -- the package ships no types
@@ -61,6 +62,13 @@ const views = join(folder, 'views');
 
 const showUser = (_file: string, { user, name }: Record<string, unknown>): string =>
   `${String(user)} ${String(name)}`;
+
+@Catch(TypeError)
+class ConflictFilter implements ExceptionFilter<TypeError> {
+  public catch(_error: TypeError, host: ArgumentsHost): void {
+    host.switchToHttp().getResponse<BunHttpResponse>().status(HttpStatus.CONFLICT).send('taken');
+  }
+}
 
 const failAsNotFound = (): never => {
   throw Object.assign(new TypeError('no such cat'), {
@@ -379,6 +387,49 @@ describe('@Render() on BunAdapter', () => {
 
     // Then
     expect(await load).toHaveProperty('renderFile');
+  });
+
+  it('leaves an error of the application to its own filter', async () => {
+    // Given
+    app.useGlobalFilters(new ConflictFilter());
+
+    await useEngine({
+      engine: {
+        tpl: (): never => {
+          throw Object.assign(new TypeError('taken'), { statusCode: HttpStatus.CONFLICT });
+        },
+      },
+    });
+
+    // When
+    const response = await app.inject('/page');
+
+    // Then
+    expect(response.statusCode).toBe(HttpStatus.CONFLICT);
+  });
+
+  it('takes an object that stands for a text from a compiled template', async () => {
+    // Given
+    const safe = { toString: (): string => 'safe' };
+
+    await useEngine({ engine: { tpl: { compile: (): (() => object) => () => safe } } });
+
+    // When
+    const response = await app.inject('/page');
+
+    // Then
+    expect(response.body).toBe('safe');
+  });
+
+  it('takes a function under the name of nunjucks', async () => {
+    // Given
+    await useEngine({ engine: { nunjucks: (): string => 'wrapped' }, viewExt: 'tpl' });
+
+    // When
+    const response = await app.inject('/page');
+
+    // Then
+    expect(response.body).toBe('wrapped');
   });
 
   it('refuses nunjucks by its name', () => {

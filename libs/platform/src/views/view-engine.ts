@@ -58,7 +58,7 @@ export abstract class ViewEngine {
         return async (data) => {
           const html = await template.call(engine, data, { filepath: file });
 
-          return typeof html === 'string' ? html : '';
+          return ViewEngine.toText(html);
         };
       }
     }
@@ -74,7 +74,9 @@ export abstract class ViewEngine {
   public static assertSupported(name: string, engine: unknown): void {
     const { Environment: environment } = ViewEngine.readMembers(engine);
 
-    if (name === ViewEngine.nunjucks || typeof environment === 'function') {
+    const isPackage = name === ViewEngine.nunjucks && !ViewEngine.isFunction(engine);
+
+    if (isPackage || typeof environment === 'function') {
       throw new UnsupportedFeatureError(ViewEngine.nunjucks);
     }
   }
@@ -139,6 +141,12 @@ export abstract class ViewEngine {
     wait().catch(reject);
 
     return promise;
+  }
+
+  // Some engines give an object that stands for a text
+  private static toText(html: unknown): string {
+    // oxlint-disable-next-line typescript/no-base-to-string -- the engine means it as a text
+    return html === undefined || html === null ? '' : String(html);
   }
 
   private static isEjs(engine: unknown): boolean {

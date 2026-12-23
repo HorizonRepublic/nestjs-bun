@@ -90,7 +90,11 @@ export class ViewRenderer {
 
   // Nest sends the message of these, to which ejs adds the path and lines of the view
   private static hideSource(error: unknown): unknown {
-    const isSent = typeof error === 'object' && error !== null && 'statusCode' in error;
+    const isSent =
+      typeof error === 'object' &&
+      error !== null &&
+      'statusCode' in error &&
+      (!(error instanceof Error) || 'expose' in error || 'code' in error);
 
     return isSent ? new ViewError('The view failed with an HTTP error', { cause: error }) : error;
   }
