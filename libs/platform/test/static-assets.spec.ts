@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { ArgumentsHost, INestApplication } from '@nestjs/common';
-import { Controller, Get, Logger, Module, Param } from '@nestjs/common';
+import { Controller, Get, Logger, Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { NodeAdapter } from '@nestjs/platform-node';
@@ -30,8 +30,8 @@ class PagesController {
   }
 
   @Get('assets/:name')
-  public name(@Param('name') name: string): string {
-    return `route ${name}`;
+  public answerBelow(): string {
+    return 'route below the prefix';
   }
 }
 
