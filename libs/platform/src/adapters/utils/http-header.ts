@@ -3,6 +3,7 @@ export abstract class HttpHeader {
   public static readonly contentType = 'content-type';
   public static readonly contentLength = 'content-length';
   public static readonly contentTypeOptions = 'x-content-type-options';
+  public static readonly contentSecurityPolicy = 'content-security-policy';
   public static readonly contentDisposition = 'content-disposition';
   public static readonly contentEncoding = 'content-encoding';
   public static readonly contentLanguage = 'content-language';

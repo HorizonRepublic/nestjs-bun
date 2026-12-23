@@ -16,6 +16,7 @@ import {
   StreamableFile,
 } from '@nestjs/common';
 import type {
+  RouteInfo,
   RouteMatchingOptions,
   SecurityRequestHook,
   VersionValue,
@@ -69,6 +70,7 @@ import { BunHttpRequest } from './bun-http-request.ts';
 import { BunHttpResponse } from './bun-http-response.ts';
 import { BunHttpServer } from './bun-http-server.ts';
 import { FileReply } from './file-reply.ts';
+import { NotFoundScope } from './not-found-scope.ts';
 import { ProxyTrust } from './proxy-trust.ts';
 import { RequestHooks } from './request-hooks.ts';
 import { CallbackOnce } from './utils/callback-once.ts';
@@ -139,6 +141,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   private hooks: RequestHooks | null = null;
   private securityHook: SecurityRequestHook<BunHttpRequest> | null = null;
   private notFoundHandler: RouteHandler | null = null;
+  private notFoundScope: NotFoundScope | null = null;
   private readonly answerNotFound: RouteHandler = (request, response) =>
     this.handleNotFound(request, response);
 
@@ -307,8 +310,17 @@ export class BunAdapter extends AbstractHttpAdapter<
     this.errorHandler = handler;
   }
 
-  public override setNotFoundHandler(handler: RouteHandler): void {
+  public override setNotFoundHandler(
+    handler: RouteHandler,
+    prefix?: string,
+    excludedRoutes: readonly RouteInfo[] = [],
+  ): void {
     this.notFoundHandler = handler;
+
+    this.notFoundScope = NotFoundScope.create(
+      prefix,
+      excludedRoutes.map(({ path }) => this.normalizePath(path)),
+    );
   }
 
   public override registerParserMiddleware(_prefix?: string, rawBody = false): void {
@@ -571,10 +583,13 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   private addRoute(methods: readonly string[], path: string, handler: RouteHandler): void {
+    const wildcard = RoutePath.findBareWildcard(path);
+
     // Past six groups NodeAdapter falls back to path-to-regexp, not ported yet
     if (!RoutePath.canExpand(path)) throw new UnsupportedFeatureError(`Route path "${path}"`);
 
-    const variants = RoutePath.expand(path);
+    // Such a route matches "/" too, where its wildcard is empty
+    const variants = RoutePath.expand(wildcard === null ? path : `{${path}}`);
 
     // Refused here rather than answered 404 on every request
     if (!variants.some((variant) => RoutePath.isReachable(variant, this.maxPathSegments))) {
@@ -588,7 +603,21 @@ export class BunAdapter extends AbstractHttpAdapter<
     // Frozen, as all requests of the route get the same one
     const description = Object.freeze({ path, methods: Object.freeze(Object.fromEntries(names)) });
 
-    this.table.add(methods, variants, handler, description);
+    this.table.add(
+      methods,
+      variants,
+      wildcard === null ? handler : BunAdapter.keepFirstSlash(wildcard, handler),
+      description,
+    );
+  }
+
+  // Without a slash before it, a wildcard takes the first one too, as an empty segment
+  private static keepFirstSlash(name: string, handler: RouteHandler): RouteHandler {
+    return (request, response, next) => {
+      request.params[name] = ['', ...[request.params[name] ?? ''].flat()];
+
+      return handler(request, response, next);
+    };
   }
 
   private static readQueryParser(parser: unknown): QueryParser {
@@ -1013,6 +1042,15 @@ export class BunAdapter extends AbstractHttpAdapter<
     if (this.notFoundHandler === null) {
       response.statusCode = HttpStatus.NOT_FOUND;
       response.end();
+
+      return;
+    }
+
+    // Middleware answers it, and still called next()
+    if (response.headersSent) return;
+
+    if (this.notFoundScope?.covers(BunHttpRequest.cutQuery(request.url)) === false) {
+      NotFoundScope.answerOutside(request);
 
       return;
     }
