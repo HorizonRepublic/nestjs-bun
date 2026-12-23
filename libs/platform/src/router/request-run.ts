@@ -1,5 +1,4 @@
 import { BunHttpRequest } from '../adapters/bun-http-request.ts';
-import type { BunHttpResponse } from '../adapters/bun-http-response.ts';
 import { MiddlewareRun } from '../middleware/middleware-run.ts';
 import type { MiddlewareExits } from '../types/middleware.ts';
 import type { NextFunction, RouteHandler } from '../types/route.ts';
@@ -18,42 +17,33 @@ export class RequestRun implements MiddlewareExits {
   private static readonly skipRouter = 'router';
   private static readonly skipRoute = 'route';
 
-  private readonly response: BunHttpResponse;
-
   // An error ends routing for good: a next() after it must not reach another route
   private isOver = false;
 
   private stage: RouteStage;
   private rest: Iterator<RouteMatch, void> | null = null;
-  private next: NextFunction;
 
-  // What the current route was looked up with
-  private url: string;
-  private method: string;
+  // The hook has to see a GET that became a POST, as method-override does
+  private checkedMethod: string | null = null;
 
-  // What answers when no stage has a route: a 404, or a 414 of one that had a param too long
-  private fallback: RouteHandler;
-
-  private readonly onRejected = (error: unknown): void => {
-    this.end(error);
-  };
+  // Answers a param that was too long, when no later stage has a route
+  private fallback: RouteHandler | null = null;
 
   public constructor(
     private readonly router: RequestRouter,
     private current: FirstHandler,
     private readonly request: BunHttpRequest,
+
+    // What the current route was looked up with; null for the request as it came
+    private url: string | null = null,
+    private method: string | null = null,
   ) {
-    this.response = request.res;
     this.stage = router.firstStage;
-    this.url = request.url;
-    this.method = request.method;
-    this.fallback = router.actions.answerNotFound;
-    this.next = this.createNext();
   }
 
   public start(): void {
     try {
-      this.router.actions.checkSecurity(this.request, this.response);
+      this.checkSecurity();
       this.enterStage();
     } catch (error) {
       this.end(error);
@@ -64,14 +54,11 @@ export class RequestRun implements MiddlewareExits {
     // One that failed after its next() has already been answered
     if (this.isOver) return;
 
-    const { router, request } = this;
+    const { request } = this;
 
-    // As method-override does: a GET that became a POST has not been checked as one
-    if (request.method !== request.originalMethod) {
-      router.actions.checkSecurity(request, this.response);
-    }
+    this.checkSecurity();
 
-    if (request.url !== this.url || request.method !== this.method) this.follow(path);
+    if (this.isChanged()) this.follow(path);
 
     // Middleware saw the parameters of its own path
     request.params = this.current.params;
@@ -103,11 +90,17 @@ export class RequestRun implements MiddlewareExits {
   }
 
   private enterStage(): void {
-    const { current, request, response, stage } = this;
+    const { current, request, stage } = this;
     const { middleware } = stage;
 
     if (!middleware.isEmpty && current.skipsMiddleware !== true) {
-      new MiddlewareRun(middleware, current.entry?.route ?? null, request, response, this).start();
+      new MiddlewareRun(
+        middleware,
+        current.entry?.route ?? null,
+        request,
+        request.res,
+        this,
+      ).start();
 
       return;
     }
@@ -118,13 +111,31 @@ export class RequestRun implements MiddlewareExits {
     else void this.callWithBody(body);
   }
 
+  private checkSecurity(): void {
+    const { request } = this;
+
+    if (request.method === this.checkedMethod) return;
+
+    this.checkedMethod = request.method;
+    this.router.actions.checkSecurity(request, request.res);
+  }
+
+  private isChanged(): boolean {
+    const { method, request, url } = this;
+
+    return (
+      request.url !== (url ?? request.target) ||
+      request.method !== (method ?? request.originalMethod)
+    );
+  }
+
   // The route of the URL and method that middleware left on the request
   private follow(path: string): void {
     const { request } = this;
 
     this.url = request.url;
     this.method = request.method;
-    this.current = this.router.findRoute(this.stage, this.method, path);
+    this.current = this.router.findRoute(this.stage, request.method, path);
   }
 
   private callRoute(): void {
@@ -147,7 +158,7 @@ export class RequestRun implements MiddlewareExits {
     const { next } = this.stage;
 
     if (next === null) {
-      this.callHandler(this.fallback);
+      this.callHandler(this.fallback ?? this.router.actions.answerNotFound);
 
       return;
     }
@@ -155,11 +166,10 @@ export class RequestRun implements MiddlewareExits {
     try {
       const path = BunHttpRequest.cutQuery(this.request.url);
 
-      if (this.request.url !== this.url) RouteTable.assertDecodable(this.request.url, path);
+      if (this.isChanged()) RouteTable.assertDecodable(this.request.url, path);
 
       this.stage = next;
       this.rest = null;
-      this.next = this.createNext();
       this.follow(path);
       this.request.params = this.current.params;
       this.enterStage();
@@ -182,9 +192,10 @@ export class RequestRun implements MiddlewareExits {
     }
 
     try {
+      this.checkSecurity();
       this.callNextRoute();
     } catch (failure) {
-      this.router.actions.failRequest(failure, this.response);
+      this.end(failure);
     }
   }
 
@@ -192,9 +203,9 @@ export class RequestRun implements MiddlewareExits {
     const { current, request, stage } = this;
 
     if (current.entry !== null) {
-      const path = BunHttpRequest.cutQuery(this.url);
+      const path = BunHttpRequest.cutQuery(this.url ?? request.target);
 
-      this.rest ??= stage.table.listRest(this.method, path, current.entry);
+      this.rest ??= stage.table.listRest(request.method, path, current.entry);
     }
 
     const match = this.rest?.next().value;
@@ -214,20 +225,24 @@ export class RequestRun implements MiddlewareExits {
     try {
       this.request.body = await body;
     } catch (error) {
-      this.end(error);
+      this.fail(error);
 
       return;
     }
 
-    this.callRoute();
+    // The route before may have failed after its next()
+    if (!this.isOver) this.callRoute();
   }
 
   private callHandler(handler: RouteHandler): void {
     try {
-      const returned = handler(this.request, this.response, this.next);
+      const returned = handler(this.request, this.request.res, this.createNext());
 
-      if (returned instanceof Promise) returned.then(undefined, this.onRejected);
-      else if (returned !== undefined) void this.watch(returned);
+      if (returned instanceof Promise) {
+        returned.then(undefined, (error) => {
+          this.end(error);
+        });
+      } else if (returned !== undefined) void this.watch(returned);
     } catch (error) {
       this.end(error);
     }
@@ -244,6 +259,6 @@ export class RequestRun implements MiddlewareExits {
 
   private end(error: unknown): void {
     this.isOver = true;
-    void this.router.actions.handleError(error, this.request, this.response);
+    void this.router.actions.handleError(error, this.request, this.request.res);
   }
 }

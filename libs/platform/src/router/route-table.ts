@@ -108,11 +108,11 @@ export class RouteTable {
     private readonly use: TableUse = TableUse.Routes,
   ) {}
 
-  /** Adds a route by its expanded paths; one that shares a path runs once the first calls next(). */
   public get isEmpty(): boolean {
     return this.routes.length === 0;
   }
 
+  /** Adds a route by its expanded paths; one that shares a path runs once the first calls next(). */
   public add(
     methods: readonly string[],
     variants: readonly TokenData[],

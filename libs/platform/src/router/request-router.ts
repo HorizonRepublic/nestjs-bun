@@ -116,10 +116,11 @@ export class RequestRouter {
     }
 
     const path = BunHttpRequest.cutQuery(request.url);
+
     const chosen = this.findRoute(this.firstStage, request.method, path);
 
     request.params = chosen.params;
-    this.run(chosen, request);
+    new RequestRun(this, chosen, request, request.url, request.method).start();
   }
 
   /** What a stage answers a path with; without an entry it has no route for it. */

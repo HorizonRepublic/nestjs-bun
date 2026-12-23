@@ -1,4 +1,4 @@
-import type { INestApplication } from '@nestjs/common';
+import type { ArgumentsHost, INestApplication } from '@nestjs/common';
 import { Body, Controller, Get, Module, Param, Post } from '@nestjs/common';
 import type { RequestHandler } from '@nestjs/common/internal';
 import { NestFactory } from '@nestjs/core';
@@ -32,7 +32,7 @@ class PagesController {
 @Module({ controllers: [PagesController] })
 class PagesModule {}
 
-type TestedAdapter = Pick<AbstractHttpAdapter, 'get' | 'use'>;
+type TestedAdapter = Pick<AbstractHttpAdapter, 'get' | 'post' | 'use'>;
 type Handler = RequestHandler<BunHttpRequest, BunHttpResponse>;
 
 type Setup = (adapter: TestedAdapter, note: (name: string) => Handler) => void;
@@ -71,6 +71,11 @@ const runScenario = async (
 
 const rewrite: Handler = (request, _response, next) => {
   request.url = '/new';
+  next?.();
+};
+
+const changeMethod: Handler = (request, _response, next) => {
+  request.method = 'POST';
   next?.();
 };
 
@@ -136,6 +141,16 @@ describe('Middleware added after a route', () => {
         });
 
         adapter.use('/', note('late'));
+      },
+    ],
+    [
+      'goes on with the method that a route left',
+      '/page',
+      ['POST'],
+      (adapter, note): void => {
+        adapter.get('/page', changeMethod);
+        adapter.get('/:name', note('GET'));
+        adapter.post('/:name', note('POST'));
       },
     ],
     [
@@ -273,6 +288,43 @@ describe('Middleware added after a route', () => {
 
       // When / Then
       expect((await fetch(`${await app.getUrl()}/docs`)).status).toBe(500);
+    });
+
+    it('tells the filters once of a route that fails after its next()', async () => {
+      // Given
+      const seen: unknown[] = [];
+      const failure = new TypeError('broken');
+
+      adapter.post(
+        '/docs',
+        (_request: BunHttpRequest, _response: BunHttpResponse, next: NextFunction) => {
+          next();
+
+          throw failure;
+        },
+      );
+
+      app.useGlobalFilters({
+        catch: (error: unknown, host: ArgumentsHost): void => {
+          seen.push(error);
+          host.switchToHttp().getResponse<BunHttpResponse>().status(500).end();
+        },
+      });
+
+      await app.listen(0, Loopback.host);
+
+      // When
+      const { status } = await fetch(`${await app.getUrl()}/docs`, {
+        method: 'POST',
+        body: '{}',
+        headers: { 'content-type': 'application/json' },
+      });
+
+      await Bun.sleep(10);
+
+      // Then
+      expect(status).toBe(500);
+      expect(seen).toEqual([failure]);
     });
 
     it('is not reached by a path that Bun changed', async () => {
