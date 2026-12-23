@@ -2,7 +2,16 @@
 
 `@Render()` works with a template engine of your choice: `app.setViewEngine('ejs')` for an installed one, or `app.setViewEngine({ engine: { ejs }, root: 'views' })`. Folders can also be set with `app.setBaseViewsDir()`, and values for every view with `app.setLocal()`.
 
-An engine needs `__express()`, `renderFile()` or `compile()`, as ejs, hbs, handlebars, pug and eta have. nunjucks is not supported yet and is refused at startup.
+An engine needs `__express()`, `renderFile()` or `compile()`, as ejs, hbs, handlebars, pug and eta have. A function works too, which is the way to use nunjucks, as the package itself is refused at startup:
+
+```ts
+const environment = nunjucks.configure('views', { autoescape: true });
+
+app.setViewEngine({
+  engine: { nunjucks: (file, data, callback) => environment.render(file, data, callback) },
+  viewExt: 'njk',
+});
+```
 
 What a view gets, the later winning: `defaultContext`, `app.setLocal()`, `response.locals`, what the handler returns.
 
