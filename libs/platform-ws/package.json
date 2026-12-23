@@ -1,0 +1,48 @@
+{
+  "name": "@nestjs-bun/platform-ws",
+  "version": "0.0.0",
+  "description": "NestJS WebSocket gateways on Bun.serve",
+  "keywords": [
+    "nestjs",
+    "bun",
+    "websocket",
+    "ws",
+    "gateway",
+    "adapter"
+  ],
+  "homepage": "https://github.com/HorizonRepublic/nestjs-bun/tree/main/libs/platform-ws#readme",
+  "bugs": "https://github.com/HorizonRepublic/nestjs-bun/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HorizonRepublic/nestjs-bun.git",
+    "directory": "libs/platform-ws"
+  },
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "engines": {
+    "bun": ">=1.5.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "peerDependencies": {
+    "@nestjs/common": "^12.5.0",
+    "@nestjs/websockets": "^12.5.0",
+    "@nestjs-bun/platform": "^0.0.0",
+    "rxjs": "^7.1.0"
+  },
+  "devDependencies": {
+    "@nestjs/common": "^12.7.3",
+    "@nestjs/core": "^12.7.3",
+    "@nestjs/platform-ws": "^12.7.3",
+    "@nestjs/websockets": "^12.7.3",
+    "@nestjs-bun/platform": "workspace:*",
+    "@repo/micro-bench": "workspace:*",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  }
+}

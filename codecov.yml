@@ -16,6 +16,9 @@ component_management:
     - component_id: platform
       name: '@nestjs-bun/platform'
       paths: ['libs/platform/**']
+    - component_id: platform-ws
+      name: '@nestjs-bun/platform-ws'
+      paths: ['libs/platform-ws/**']
     - component_id: oxlint-plugin
       name: '@repo/oxlint-plugin'
       paths: ['tools/oxlint-plugin/**']

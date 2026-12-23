@@ -1,0 +1,66 @@
+# WebSocket gateways
+
+`@nestjs-bun/platform-ws` serves Nest's gateways on Bun's own WebSocket server, on the port of your application or on one of their own:
+
+```ts
+app.useWebSocketAdapter(new BunWsAdapter(app));
+```
+
+Clients send `{ "event": "chat", "data": ... }` and get what the handler returns, as with `WsAdapter` of `@nestjs/platform-ws`. It speaks plain WebSocket: Socket.IO clients cannot connect.
+
+## Who may connect
+
+A handshake is an HTTP request, so cookies, headers and `req.ip` are there to check. Refuse it before the connection opens:
+
+```ts
+new BunWsAdapter(app, { allowedOrigins: ['https://app.example.com'] });
+
+@WebSocketGateway({
+  path: '/chat',
+  verifyClient: async ({ req }) => sessions.isValid(req.headers.cookie),
+})
+```
+
+- **Only pages of the own host may connect**, on any port. Browsers send cookies along from every page, and CORS does not apply to WebSocket. `allowedOrigins` adds others: a text, a RegExp, a list of both, or a function `(origin, req) => boolean`; `'*'` lets every page in. End a RegExp with `$`, or `https://app.example.com.evil.com` matches too.
+- **Clients without an `Origin` header pass**: mobile applications and other servers send none, so check them with `verifyClient`.
+- **Behind a proxy that changes `Host`**, set [`trustProxy`](proxies.md) or list the origin. Gateways on a port of their own take it from `new BunWsAdapter(app, { trustProxy })`.
+- **The origin says nothing about the user.** A service without authentication on a private network stays open to pages whose own name points to it.
+- **`verifyClient` returns a boolean** or a promise of one, or takes a callback `(isAllowed, status, message, headers)`. If it fails, the client gets a 500.
+- **Gateways on one path share one server**, with the options of the one Nest finds first. Nest refuses to start when a later one brings another `verifyClient`, but only warns about its other options.
+- **Browsers cannot set `Authorization`** on a WebSocket. Use a cookie, or a short-lived token in the query or the first message.
+- **Guards run for each message**, not for `handleConnection()`. Middleware does not run for a handshake at all.
+
+## To many clients at once
+
+`broadcast()` and `publish()` write a message once and let Bun send it, which is faster than a loop over `server.clients`:
+
+```ts
+@SubscribeMessage('join')
+join(@ConnectedSocket() client: BunWsClient, @MessageBody() room: string) {
+  client.subscribe(room);
+  this.server.publish(room, { event: 'joined', data: room });
+}
+```
+
+Topics belong to one path of one process. For several processes, pass messages on through a broker.
+
+## Limits
+
+| Option                  | Default | What happens above it                    |
+| ----------------------- | ------- | ---------------------------------------- |
+| `maxPayload`            | 1 MiB   | the client is dropped with the code 1009 |
+| `maxConcurrentMessages` | 1000    | later messages of the client wait        |
+| `maxSendBufferSize`     | 16 MiB  | a client that does not read is dropped   |
+| `idleTimeout`           | 120,000 | a client that answers no ping is dropped |
+
+`app.close()` closes clients with the code 1001. With `gracefulShutdown`, running handlers may finish first, for up to `gracePeriod` milliseconds.
+
+## Coming from `WsAdapter`
+
+- Pages of other hosts are refused with a 403 unless `allowedOrigins` lists them.
+- An option that would do nothing throws at startup, `cors` among them; Nest itself only warns about those of a second gateway on the same path.
+- A gateway on a port of its own without a `path` serves `/`, not every path.
+- A gateway whose own port is taken logs the error, and the application starts without it.
+- `client.readyState` goes from 1 to 3 at once.
+- `perMessageDeflate` is set for the whole adapter, and only messages sent with `{ compress: true }` are compressed.
+- A gateway with a port of its own shares it only with gateways of the same `host`.

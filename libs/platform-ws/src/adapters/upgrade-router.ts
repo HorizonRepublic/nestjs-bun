@@ -1,0 +1,161 @@
+import { HttpStatus, Logger } from '@nestjs/common';
+
+import type { BunHttpRequest, GatewayHandler } from '@nestjs-bun/platform';
+
+import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
+import type { WsMessage } from '../types/message.ts';
+import type { BunSocket, SocketData } from '../types/socket.ts';
+import { BunWsClient } from './bun-ws-client.ts';
+import type { BunWsServer } from './bun-ws-server.ts';
+import { Handshake } from './handshake.ts';
+import { MessageQueue } from './message-queue.ts';
+import type { WsLimits } from './utils/ws-limits.ts';
+
+/** The gateways on one port: brings each client to the server of its path. */
+export class UpgradeRouter implements GatewayHandler {
+  private static readonly messageTooBig = 1009;
+  private static readonly protocolHeader = 'sec-websocket-protocol';
+  private static readonly upgradeHeader = 'upgrade';
+  private static readonly webSocket = 'websocket';
+
+  private readonly logger = new Logger(UpgradeRouter.name);
+  private readonly servers = new Map<string, BunWsServer>();
+
+  public constructor(private readonly limits: WsLimits) {}
+
+  // One for all paths, as Bun has it; a smaller one is checked for each message
+  public get maxPayload(): number {
+    return Math.max(...this.servers.values().map(({ maxPayload }) => maxPayload));
+  }
+
+  public get websocket(): Bun.WebSocketHandler<SocketData> {
+    return {
+      maxPayloadLength: this.maxPayload,
+      idleTimeout: this.limits.idleSeconds,
+      perMessageDeflate: this.limits.isCompressed,
+
+      // Without the second, Bun would silently leave messages out
+      backpressureLimit: this.limits.maxSendBufferSize,
+      closeOnBackpressureLimit: true,
+
+      open: (socket): void => {
+        this.open(socket);
+      },
+      message: (socket, message): void => {
+        UpgradeRouter.receive(socket, message);
+      },
+      drain: ({ data }): void => {
+        data.client?.queue.checkBuffer();
+      },
+      close: ({ data: { server, client } }, code, reason): void => {
+        if (client === null) return;
+
+        server.disconnect(client);
+        client.queue.abandon();
+        client.emit(BunWsClient.events.close, code, Buffer.from(reason));
+      },
+      ping: ({ data }, payload): void => {
+        data.client?.emit(BunWsClient.events.ping, payload);
+      },
+      pong: ({ data }, payload): void => {
+        data.client?.emit(BunWsClient.events.pong, payload);
+      },
+
+      // A listener of the application failed; without this the process would end
+      error: (error): void => {
+        this.logger.error(error);
+      },
+    };
+  }
+
+  public add(server: BunWsServer): void {
+    // It would silently take the clients of the other, past its checks
+    if (this.servers.get(server.path)?.isAccepting()) {
+      throw new GatewayConflictError(`Two servers of gateways on the path "${server.path}".`);
+    }
+
+    this.servers.set(server.path, server);
+  }
+
+  // A plain request to the same path is for a route
+  public serves(path: string, { headers }: Request): boolean {
+    return (
+      this.servers.has(path) &&
+      headers.get(UpgradeRouter.upgradeHeader)?.toLowerCase() === UpgradeRouter.webSocket
+    );
+  }
+
+  public async handle(
+    request: BunHttpRequest,
+    webRequest: Request,
+    bunServer: Bun.Server<unknown>,
+    path: string,
+  ): Promise<Response | undefined> {
+    const server = this.servers.get(path);
+
+    if (server === undefined) return Handshake.answer({ status: HttpStatus.SERVICE_UNAVAILABLE });
+
+    const refusal = await server.handshake.refuse(request);
+
+    if (refusal !== null) return Handshake.answer(refusal);
+
+    // It may have closed while the client was checked
+    if (!server.isAccepting()) return Handshake.answer({ status: HttpStatus.SERVICE_UNAVAILABLE });
+
+    const protocol = server.handshake.pickProtocol(request);
+
+    if (protocol === null) return Handshake.answer({ status: HttpStatus.BAD_REQUEST });
+
+    const data: SocketData = { server, request, protocol, client: null };
+
+    server.attach(bunServer);
+
+    const isUpgraded = bunServer.upgrade(webRequest, {
+      data,
+      headers: { [UpgradeRouter.protocolHeader]: protocol },
+    });
+
+    return isUpgraded ? undefined : Handshake.answer({ status: HttpStatus.BAD_REQUEST });
+  }
+
+  private open(socket: BunSocket): void {
+    const { data } = socket;
+    const { server, request, protocol } = data;
+
+    data.request = null;
+
+    const queue = new MessageQueue(socket, this.limits.parse, this.limits.maxConcurrentMessages);
+    const client = new BunWsClient(socket, server.topicPrefix, queue, protocol);
+
+    data.client = client;
+    socket.subscribe(server.everyoneTopic);
+
+    try {
+      if (request !== null) server.connect(client, request);
+    } catch (error) {
+      this.logger.error(error);
+      client.terminate();
+    }
+  }
+
+  private static receive(socket: BunSocket, message: WsMessage): void {
+    const { client, server } = socket.data;
+
+    if (client === null) return;
+
+    if (server.isOverLimit(message)) {
+      client.close(UpgradeRouter.messageTooBig);
+
+      return;
+    }
+
+    client.queue.push(message);
+
+    if (client.listenerCount(BunWsClient.events.message) === 0) return;
+
+    // Text comes as bytes there too, as from the "ws" package
+    const isBinary = typeof message !== 'string';
+
+    client.emit(BunWsClient.events.message, isBinary ? message : Buffer.from(message), isBinary);
+  }
+}

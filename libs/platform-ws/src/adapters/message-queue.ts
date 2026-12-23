@@ -1,0 +1,242 @@
+import { AsyncResource } from 'node:async_hooks';
+
+import type { WsMessageHandler } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
+
+import { isObservable } from 'rxjs';
+import type { Observable, Subscription } from 'rxjs';
+
+import type { WsMessage, WsMessageParser } from '../types/message.ts';
+import type { QueueSocket } from '../types/socket.ts';
+
+type Handlers = ReadonlyMap<string, WsMessageHandler['callback']>;
+
+/**
+ * Hands the messages of one client to the handlers of its gateways and sends their answers.
+ *
+ * Why it holds a client back: it could otherwise fill the memory with what it does not wait for.
+ */
+export class MessageQueue {
+  // Reading from a client stops while more than this waits for it
+  private static readonly fullBuffer = 2 ** 20;
+  private static readonly open = 1;
+
+  // Without reading, only a failed write tells that the client has left
+  private static readonly pingMs = 5000;
+
+  private readonly logger = new Logger(MessageQueue.name);
+  private readonly gateways: Handlers[] = [];
+  private readonly streams = new Set<Subscription>();
+  private waiting: (() => void)[] = [];
+
+  // Moves along instead of shift(), which costs more the longer the list is
+  private nextWaiting = 0;
+  private active = 0;
+  private isHeld = false;
+  private isFull = false;
+  private isStopped = false;
+  private isSocketPaused = false;
+  private pingTimer: Timer | undefined;
+
+  public constructor(
+    private readonly socket: QueueSocket,
+    private readonly parse: WsMessageParser,
+    private readonly limit: number,
+  ) {}
+
+  /** Nothing runs or waits, and the client has got every answer. */
+  public get isIdle(): boolean {
+    return this.active === 0 && !this.hasWaiting() && this.socket.getBufferedAmount() === 0;
+  }
+
+  public get isPaused(): boolean {
+    return this.isSocketPaused;
+  }
+
+  private hasWaiting(): boolean {
+    return this.nextWaiting < this.waiting.length;
+  }
+
+  /** Gateways that share a server each bring their handlers. */
+  public bind(handlers: Handlers): void {
+    this.gateways.push(handlers);
+  }
+
+  public push(message: WsMessage): void {
+    if (this.isStopped || this.socket.readyState !== MessageQueue.open) return;
+
+    if (this.active < this.limit && !this.hasWaiting()) {
+      this.handle(message);
+
+      return;
+    }
+
+    // In the context it came in, not in that of the handler it waits for
+    const scope = new AsyncResource(MessageQueue.name);
+
+    this.waiting.push(() => {
+      scope.runInAsyncScope(() => {
+        this.handle(message);
+      });
+    });
+
+    this.updatePause();
+  }
+
+  /** Takes no more messages; those it has are still handled. */
+  public stop(): void {
+    this.isStopped = true;
+  }
+
+  /** The client has left: nobody waits for the answers. */
+  public abandon(): void {
+    this.stop();
+    this.waiting = [];
+    this.nextWaiting = 0;
+
+    this.stopPinging();
+
+    for (const stream of this.streams) this.endStream(stream);
+  }
+
+  // One that fails to clean up must not keep the others, or handleDisconnect(), from it
+  private endStream(stream: Subscription): void {
+    try {
+      stream.unsubscribe();
+    } catch (error) {
+      this.logger.error(error);
+    }
+  }
+
+  /** Something waits for the client, or it has read a part of it. */
+  public checkBuffer(): void {
+    this.isFull = this.socket.getBufferedAmount() > MessageQueue.fullBuffer;
+    this.updatePause();
+  }
+
+  public hold(): void {
+    this.isHeld = true;
+    this.updatePause();
+  }
+
+  public release(): void {
+    this.isHeld = false;
+    this.updatePause();
+  }
+
+  private updatePause(): void {
+    const shouldPause = this.isHeld || this.isFull || this.hasWaiting();
+
+    if (shouldPause === this.isSocketPaused || this.socket.readyState !== MessageQueue.open) return;
+
+    this.isSocketPaused = shouldPause;
+
+    if (shouldPause) {
+      this.socket.pause();
+      this.pingTimer = setInterval(() => this.socket.ping(), MessageQueue.pingMs).unref();
+    } else {
+      this.stopPinging();
+      this.socket.resume();
+    }
+  }
+
+  private stopPinging(): void {
+    clearInterval(this.pingTimer);
+  }
+
+  private handle(message: WsMessage): void {
+    const event = this.read(message);
+
+    if (!event) return;
+
+    for (const handlers of this.gateways) {
+      const callback = handlers.get(event.event);
+
+      if (callback !== undefined) void this.run(callback, event.data, event.event);
+    }
+  }
+
+  private read(message: WsMessage): ReturnType<WsMessageParser> {
+    try {
+      return this.parse(message);
+    } catch (error) {
+      this.logger.error(error);
+
+      return null;
+    }
+  }
+
+  private async run(
+    callback: WsMessageHandler['callback'],
+    data: unknown,
+    event: string,
+  ): Promise<void> {
+    this.active++;
+
+    try {
+      const answer: unknown = await callback(data, event);
+
+      if (isObservable(answer)) await this.follow(answer);
+      else this.reply(answer);
+    } catch (error) {
+      // A filter that throws again, or an answer that is no JSON
+      this.logger.error(error);
+    }
+
+    this.active--;
+    this.startWaiting();
+  }
+
+  private follow(answers: Observable<unknown>): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const stream = answers.subscribe({
+        next: (answer) => {
+          this.replyInStream(answer);
+        },
+        error: reject,
+      });
+
+      this.streams.add(stream);
+
+      stream.add(() => {
+        this.streams.delete(stream);
+        resolve();
+      });
+
+      // It may have left while the handler was busy
+      if (this.socket.readyState !== MessageQueue.open) stream.unsubscribe();
+    });
+  }
+
+  // An error thrown to RxJS would end the process
+  private replyInStream(answer: unknown): void {
+    try {
+      this.reply(answer);
+    } catch (error) {
+      this.logger.error(error);
+    }
+  }
+
+  private reply(answer: unknown): void {
+    if (answer === undefined || answer === null) return;
+    if (this.socket.readyState !== MessageQueue.open) return;
+
+    const text: unknown = JSON.stringify(answer);
+
+    // A function gives no JSON
+    if (typeof text === 'string' && this.socket.send(text) < 0) this.checkBuffer();
+  }
+
+  private startWaiting(): void {
+    if (!this.hasWaiting()) return;
+
+    while (this.active < this.limit && this.hasWaiting()) this.waiting[this.nextWaiting++]?.();
+
+    if (!this.hasWaiting()) {
+      this.waiting = [];
+      this.nextWaiting = 0;
+    }
+
+    this.updatePause();
+  }
+}

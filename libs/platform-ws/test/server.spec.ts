@@ -1,0 +1,521 @@
+import {
+  ConnectedSocket,
+  MessageBody,
+  SubscribeMessage,
+  WebSocketGateway,
+  WebSocketServer,
+} from '@nestjs/websockets';
+import type { OnGatewayConnection, OnGatewayDisconnect } from '@nestjs/websockets';
+
+import type { BunWsAdapterOptions, BunWsClient, BunWsServer } from '../src/index.ts';
+import { TestingClient } from '../src/testing/testing-client.ts';
+import { TestingGateways } from '../src/testing/testing-gateways.ts';
+
+const mebibyte = 2 ** 20;
+
+const buildText = (length: number): string =>
+  JSON.stringify({ event: 'join', data: 'x'.repeat(length - 26) });
+
+@WebSocketGateway()
+class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
+  public static last: BunWsClient | undefined;
+  public static left: unknown[] = [];
+  public static running = 0;
+  public static mostRunning = 0;
+  public static release = Promise.withResolvers<void>();
+
+  @WebSocketServer()
+  public server!: BunWsServer;
+
+  public handleConnection(client: BunWsClient): void {
+    RoomGateway.last = client;
+  }
+
+  public handleDisconnect(client: BunWsClient, code?: unknown): void {
+    RoomGateway.left.push(code, client.readyState);
+  }
+
+  @SubscribeMessage('join')
+  public join(@ConnectedSocket() client: BunWsClient, @MessageBody() room: string): object {
+    client.subscribe(room);
+
+    return { event: 'joined', data: room };
+  }
+
+  @SubscribeMessage('tell')
+  public tell(@MessageBody() room: string): void {
+    this.server.publish(room, { event: 'told', data: room });
+  }
+
+  @SubscribeMessage('tellOthers')
+  public tellOthers(@ConnectedSocket() client: BunWsClient, @MessageBody() room: string): void {
+    client.publish(room, { event: 'told', data: room });
+  }
+
+  @SubscribeMessage('all')
+  public tellAll(): void {
+    this.server.broadcast({ event: 'all', data: this.server.clients.size });
+  }
+
+  @SubscribeMessage('leave')
+  public async leave(@ConnectedSocket() client: BunWsClient): Promise<void> {
+    RoomGateway.running++;
+    await Bun.sleep(5);
+    client.close();
+  }
+
+  @SubscribeMessage('wait')
+  public async wait(): Promise<object> {
+    RoomGateway.running++;
+    RoomGateway.mostRunning = Math.max(RoomGateway.mostRunning, RoomGateway.running);
+    await RoomGateway.release.promise;
+    RoomGateway.running--;
+
+    return { event: 'waited', data: null };
+  }
+}
+
+@WebSocketGateway({ path: '/small', maxPayload: 100 })
+class SmallGateway {
+  @WebSocketServer()
+  public server!: BunWsServer;
+
+  @SubscribeMessage('size')
+  public measure(@MessageBody() text: string): object {
+    return { event: 'size', data: text.length };
+  }
+
+  @SubscribeMessage('join')
+  public join(@ConnectedSocket() client: BunWsClient, @MessageBody() room: string): object {
+    client.subscribe(room);
+
+    return { event: 'joined', data: room };
+  }
+}
+
+describe('BunWsServer and its clients', () => {
+  let sut: TestingGateways;
+
+  const start = async (options: BunWsAdapterOptions = {}): Promise<void> => {
+    sut = await TestingGateways.start({ providers: [RoomGateway, SmallGateway] }, options);
+  };
+
+  const open = (path?: string): Promise<TestingClient> => TestingClient.open(sut.buildUrl(path));
+
+  beforeEach(() => {
+    RoomGateway.left = [];
+    RoomGateway.running = 0;
+    RoomGateway.mostRunning = 0;
+    RoomGateway.release = Promise.withResolvers();
+  });
+
+  afterEach(async () => {
+    RoomGateway.release.resolve();
+    await sut.app.close();
+  });
+
+  it('sends a broadcast to the clients of its own path only', async () => {
+    // Given
+    await start();
+
+    const clients = await Promise.all([open(), open()]);
+    const stranger = await open('/small');
+
+    // When
+    clients[0].send('all');
+
+    // Then
+    for (const client of clients) {
+      // oxlint-disable-next-line no-await-in-loop -- one client after the other
+      expect(await client.take(1)).toEqual([{ event: 'all', data: 2 }]);
+    }
+
+    stranger.send('size', 'abc');
+    expect(await stranger.take(1)).toEqual([{ event: 'size', data: 3 }]);
+  });
+
+  it('publishes to the clients of a topic, and keeps the topics of paths apart', async () => {
+    // Given
+    await start();
+
+    const [member, sender, guest] = await Promise.all([open(), open(), open('/small')]);
+
+    for (const client of [member, sender, guest]) {
+      client.send('join', 'news');
+      // oxlint-disable-next-line no-await-in-loop -- one client after the other
+      await client.take(1);
+    }
+
+    // When
+    sender.send('tell', 'news');
+    sender.send('tellOthers', 'news');
+    sender.send('tell', 'empty');
+    sender.send('join', 'end');
+
+    // Then
+    expect(await member.take(2)).toEqual([
+      { event: 'told', data: 'news' },
+      { event: 'told', data: 'news' },
+    ]);
+
+    expect(await sender.take(2)).toEqual([
+      { event: 'told', data: 'news' },
+      { event: 'joined', data: 'end' },
+    ]);
+
+    guest.send('size', '');
+    expect(await guest.take(1)).toEqual([{ event: 'size', data: 0 }]);
+  });
+
+  it('tells the gateway who has left, and forgets them', async () => {
+    // Given
+    await start();
+
+    const client = await open();
+    const { server } = sut.app.get(RoomGateway);
+
+    expect(server.clients.size).toBe(1);
+
+    // When
+    client.socket.close(4001, 'bye');
+    await client.closed;
+    await Bun.sleep(5);
+
+    // Then
+    expect(server.clients.size).toBe(0);
+    expect(RoomGateway.left).toEqual([4001, 3]);
+  });
+
+  it.each([
+    ['text as text', 'hi', {}, 'hi'],
+    ['bytes as bytes', Buffer.from('hi'), {}, Buffer.from('hi')],
+    ['bytes as text', Buffer.from('hi'), { binary: false }, 'hi'],
+    ['a buffer as text', new TextEncoder().encode('hi').buffer, { binary: false }, 'hi'],
+    ['an event as JSON', { event: 'a', data: 1 }, {}, '{"event":"a","data":1}'],
+    ['text as bytes', 'hi', { binary: true }, Buffer.from('hi')],
+  ])('sends %s', async (_name, message, options, expected) => {
+    // Given
+    await start();
+
+    const client = await open();
+
+    client.socket.binaryType = 'nodebuffer';
+
+    const received = new Promise((resolve) => {
+      client.socket.addEventListener('message', ({ data }) => {
+        resolve(data);
+      });
+    });
+
+    const callback = jest.fn();
+
+    // When
+    RoomGateway.last?.send(message, options, callback);
+
+    // Then
+    expect(await received).toEqual(expected);
+    expect(callback.mock.calls).toEqual([[]]);
+  });
+
+  it('tells the callback of a send that the client has left', async () => {
+    // Given
+    await start();
+
+    const client = await open();
+    const callback = jest.fn();
+
+    client.socket.close();
+    await client.closed;
+    await Bun.sleep(5);
+
+    // When
+    RoomGateway.last?.send('late', callback);
+
+    // Then
+    expect(callback.mock.calls).toEqual([[expect.objectContaining({ name: 'SocketClosedError' })]]);
+  });
+
+  it('gives the messages, pings and pongs of a client as events', async () => {
+    // Given
+    await start();
+
+    const client = await open();
+    const seen: unknown[] = [];
+
+    for (const event of ['message', 'ping', 'pong']) {
+      RoomGateway.last?.on(event, (...args) => seen.push([event, ...args]));
+    }
+
+    // When
+    client.socket.send('text');
+    client.socket.send(Buffer.from('bytes'));
+    client.socket.ping('a');
+    RoomGateway.last?.ping('b');
+    await Bun.sleep(20);
+
+    // Then
+    expect(seen).toEqual([
+      ['message', Buffer.from('text'), false],
+      ['message', Buffer.from('bytes'), true],
+      ['ping', Buffer.from('a')],
+      ['pong', Buffer.from('b')],
+    ]);
+  });
+
+  it('leaves a topic, and answers a ping by hand', async () => {
+    // Given
+    await start();
+
+    const client = await open();
+    const { server } = sut.app.get(RoomGateway);
+    const pong = Promise.withResolvers<unknown>();
+
+    client.socket.addEventListener('pong', ({ data }) => {
+      pong.resolve(data);
+    });
+
+    client.send('join', 'news');
+    await client.take(1);
+    expect(RoomGateway.last?.isSubscribed('news')).toBe(true);
+
+    // When
+    RoomGateway.last?.unsubscribe('news');
+    server.publish('news', 'nobody hears this');
+    RoomGateway.last?.pong('p');
+    RoomGateway.last?.send('{"event":"end"}');
+
+    // Then
+    expect(RoomGateway.last?.isSubscribed('news')).toBe(false);
+    expect(await client.take(1)).toEqual([{ event: 'end' }]);
+    expect(String(await pong.promise)).toBe('p');
+  });
+
+  it('ignores what a messageParser of the application throws at or skips', async () => {
+    // Given
+    await start({
+      messageParser: (message) => {
+        if (message === 'skip') return undefined;
+        if (message === 'fail') throw new TypeError('no such format');
+
+        return { event: 'join', data: String(message) };
+      },
+    });
+
+    const client = await open();
+
+    // When
+    for (const message of ['skip', 'fail', 'room']) client.socket.send(message);
+
+    // Then
+    expect(await client.take(1)).toEqual([{ event: 'joined', data: 'room' }]);
+  });
+
+  it('drops a client when a connection listener of the application fails', async () => {
+    // Given
+    await start();
+
+    sut.app.get(RoomGateway).server.on('connection', () => {
+      throw new TypeError('boom');
+    });
+
+    // When
+    const client = await open();
+
+    // Then
+    expect((await client.closed).code).toBe(1006);
+  });
+
+  it('keeps the server alive when a listener of the application fails', async () => {
+    // Given
+    await start();
+
+    const client = await open();
+
+    RoomGateway.last?.on('message', () => {
+      throw new TypeError('boom');
+    });
+
+    // When
+    client.send('join', 'a');
+    client.send('join', 'b');
+
+    // Then
+    expect(await client.take(2)).toHaveLength(2);
+  });
+
+  it.each([
+    ['/', mebibyte],
+    ['/small', 100],
+  ])('drops a client that sends more than maxPayload on %s', async (path, size) => {
+    // Given
+    await start();
+
+    const client = await open(path);
+
+    // When
+    client.socket.send(buildText(size));
+    expect(await client.take(1)).toHaveLength(1);
+    client.socket.send(buildText(size + 2));
+
+    // Then
+    expect((await client.closed).code).toBe(1009);
+  });
+
+  it('counts the bytes of a message, not its characters', async () => {
+    // Given
+    await start();
+
+    const client = await open('/small');
+
+    // When
+    client.send('size', '\u20ac'.repeat(30));
+
+    // Then
+    expect((await client.closed).code).toBe(1009);
+  });
+
+  it('handles no more than maxConcurrentMessages at once, and loses none', async () => {
+    // Given
+    await start({ maxConcurrentMessages: 3 });
+
+    const client = await open();
+
+    // When
+    for (let count = 0; count < 50; count++) client.send('wait');
+
+    await Bun.sleep(20);
+
+    // Then
+    expect(RoomGateway.running).toBe(3);
+    expect(RoomGateway.last?.isPaused).toBe(true);
+    RoomGateway.release.resolve();
+    expect(await client.take(50)).toHaveLength(50);
+    expect(RoomGateway.mostRunning).toBe(3);
+    expect(RoomGateway.last?.isPaused).toBe(false);
+  });
+
+  it('handles no waiting message of a client that a handler has closed', async () => {
+    // Given
+    await start({ maxConcurrentMessages: 1 });
+
+    const client = await open();
+
+    // When
+    for (let count = 0; count < 3; count++) client.send('leave');
+
+    await client.closed;
+    await Bun.sleep(20);
+
+    // Then
+    expect(RoomGateway.running).toBe(1);
+  });
+
+  it('drops a client that does not read, once maxSendBufferSize waits for it', async () => {
+    // Given
+    await start({ maxSendBufferSize: 4 * mebibyte });
+
+    const stalled = await TestingClient.openStalled(sut.port);
+    const { server } = sut.app.get(RoomGateway);
+    const part = 'x'.repeat(mebibyte / 2);
+
+    // When
+    for (let count = 0; count < 4; count++) server.broadcast(part);
+
+    await Bun.sleep(5);
+    expect(server.clients.size).toBe(1);
+
+    for (let count = 0; count < 16; count++) server.broadcast(part);
+
+    await Bun.sleep(5);
+
+    // Then
+    expect(server.clients.size).toBe(0);
+    stalled.destroy();
+  });
+
+  it('tells the callback of a send that Bun has dropped the message', async () => {
+    // Given
+    await start({ maxSendBufferSize: mebibyte });
+
+    const stalled = await TestingClient.openStalled(sut.port);
+    const results: unknown[] = [];
+
+    // When
+    for (let count = 0; count < 20; count++) {
+      RoomGateway.last?.send('x'.repeat(mebibyte), (error) => results.push(error?.name));
+    }
+
+    RoomGateway.last?.send('', (error) => results.push(error?.name));
+
+    // Then
+    expect(results[0]).toBeUndefined();
+    expect(results.at(-2)).toBe('SocketClosedError');
+    stalled.destroy();
+  });
+
+  it('tells no error for an empty message', async () => {
+    // Given
+    await start();
+    await open();
+
+    const callback = jest.fn();
+
+    // When
+    RoomGateway.last?.send('', callback);
+
+    // Then
+    expect(callback.mock.calls).toEqual([[]]);
+  });
+
+  it('compresses when asked, and measures what a compressed message unpacks to', async () => {
+    // Given
+    await start({ perMessageDeflate: true });
+
+    const client = await open();
+
+    // When
+    RoomGateway.last?.send('x'.repeat(5000), { compress: true });
+    client.send('join', 'room');
+
+    // Then
+    expect(client.socket.extensions).toContain('permessage-deflate');
+    await client.closedOr(50);
+    expect(client.count).toBe(2);
+    client.send('join', 'x'.repeat(2 * mebibyte));
+    expect((await client.closed).code).toBe(1009);
+  });
+
+  it('reads no more from a client that does not read its answers', async () => {
+    // Given
+    await start();
+
+    const stalled = await TestingClient.openStalled(sut.port);
+
+    // When
+    for (let count = 0; count < 4; count++) RoomGateway.last?.send('x'.repeat(mebibyte));
+
+    // Then
+    expect(RoomGateway.last?.isPaused).toBe(true);
+    stalled.resume();
+    await Bun.sleep(50);
+    expect(RoomGateway.last?.isPaused).toBe(false);
+    stalled.destroy();
+  });
+
+  it('stops reading while the application asks it to', async () => {
+    // Given
+    await start();
+
+    const client = await open();
+
+    // When
+    RoomGateway.last?.pause();
+    client.send('join', 'a');
+    await Bun.sleep(20);
+
+    // Then
+    expect(client.count).toBe(0);
+    RoomGateway.last?.resume();
+    expect(await client.take(1)).toHaveLength(1);
+  });
+});

@@ -8,9 +8,10 @@ NestJS adapters for Bun-native APIs, built for performance: HTTP on `Bun.serve`,
 
 Packages are published under the `@nestjs-bun` scope.
 
-| Package                                 | Description                 | Coverage                                                                                                                                                        |
-| --------------------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`@nestjs-bun/platform`](libs/platform) | HTTP adapter on `Bun.serve` | [![coverage](https://img.shields.io/codecov/c/github/HorizonRepublic/nestjs-bun/main?component=platform)](https://app.codecov.io/gh/HorizonRepublic/nestjs-bun) |
+| Package                                       | Description                       | Coverage                                                                                                                                                           |
+| --------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [`@nestjs-bun/platform`](libs/platform)       | HTTP adapter on `Bun.serve`       | [![coverage](https://img.shields.io/codecov/c/github/HorizonRepublic/nestjs-bun/main?component=platform)](https://app.codecov.io/gh/HorizonRepublic/nestjs-bun)    |
+| [`@nestjs-bun/platform-ws`](libs/platform-ws) | WebSocket gateways on `Bun.serve` | [![coverage](https://img.shields.io/codecov/c/github/HorizonRepublic/nestjs-bun/main?component=platform-ws)](https://app.codecov.io/gh/HorizonRepublic/nestjs-bun) |
 
 ## Requirements
 
