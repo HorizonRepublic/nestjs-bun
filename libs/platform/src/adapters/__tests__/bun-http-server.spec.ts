@@ -1,6 +1,6 @@
 import { ServerAlreadyListeningError } from '../../errors/server-already-listening.error.ts';
 import { Loopback } from '../../testing/loopback.ts';
-import type { BunServeHandlers } from '../../types/http-server.ts';
+import type { BunServeHandlers, GatewayHandler } from '../../types/http-server.ts';
 import { BunHttpServer } from '../bun-http-server.ts';
 import { TimeLimits } from '../utils/time-limits.ts';
 
@@ -54,6 +54,34 @@ describe('BunHttpServer', () => {
     expect(await (await fetch(Loopback.buildOrigin(sut))).text()).toBe('fallback');
 
     await Loopback.close(sut);
+  });
+
+  it('takes one gateway handler, and only before it listens', async () => {
+    // Given
+    const gateways: GatewayHandler = {
+      websocket: {},
+      serves: () => true,
+      handle: () => Promise.resolve(undefined),
+    };
+
+    const taken = new BunHttpServer(handlers);
+    const listening = new BunHttpServer(handlers);
+
+    taken.handleGateways(gateways);
+    await Loopback.listen(listening);
+
+    // Then
+    expect(taken.gateways).toBe(gateways);
+
+    expect(() => {
+      taken.handleGateways(gateways);
+    }).toThrow('second gateway handler');
+
+    expect(() => {
+      listening.handleGateways(gateways);
+    }).toThrow(ServerAlreadyListeningError);
+
+    await Loopback.close(listening);
   });
 
   it('accepts a callback without a hostname', async () => {

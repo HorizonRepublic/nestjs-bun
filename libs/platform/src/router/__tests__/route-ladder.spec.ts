@@ -83,7 +83,7 @@ const describeRequest = (rungPath: string, request: Request, params: RungParams)
 
 // Bun behaviour the ladder relies on, pinned on a socket
 describe('RouteLadder on Bun.serve', () => {
-  let server: Bun.Server<undefined>;
+  let server: Bun.Server<unknown>;
 
   beforeAll(() => {
     const routes: NativeRoutes = {};
@@ -92,7 +92,7 @@ describe('RouteLadder on Bun.serve', () => {
       routes[path] = (request): Response => describeRequest(path, request, request.params);
     }
 
-    server = Bun.serve({
+    server = Bun.serve<unknown>({
       hostname: Loopback.host,
       port: 0,
       development: false,
@@ -172,7 +172,13 @@ describe('RouteLadder on Bun.serve', () => {
       routes[path] = (): Response => new Response(String(names.length));
     }
 
-    const deep = Bun.serve({ hostname: Loopback.host, port: 0, development: false, routes });
+    const deep = Bun.serve<unknown>({
+      hostname: Loopback.host,
+      port: 0,
+      development: false,
+      routes,
+      websocket: {},
+    });
 
     try {
       // When

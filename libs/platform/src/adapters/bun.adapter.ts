@@ -43,7 +43,7 @@ import type {
   FormParser,
 } from '../types/body-parser.ts';
 import type { Callback } from '../types/callback.ts';
-import type { ListenCallback } from '../types/http-server.ts';
+import type { GatewayHandler, ListenCallback } from '../types/http-server.ts';
 import type { BunAdapterOptions, QueryParser } from '../types/options.ts';
 import type { RequestSettings } from '../types/request.ts';
 import type { HeaderValue } from '../types/response.ts';
@@ -177,7 +177,7 @@ export class BunAdapter extends AbstractHttpAdapter<
       shutdownTimeout: options.forceCloseConnections === true ? 0 : this.shutdownTimeout,
       readMaxBodySize: (): number => this.bodyParsers.highestLimit,
       buildRoutes: (): NativeRoutes => this.buildRoutes(),
-      fetch: (request, server): Promise<Response> =>
+      fetch: (request, server): Promise<Response | undefined> =>
         this.handleTable(request, server, null, BunAdapter.noParams),
     });
   }
@@ -620,7 +620,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     const routes: NativeRoutes = {};
 
     for (const rung of RouteLadder.listRungs(this.maxPathSegments)) {
-      routes[rung.path] = (request, server): Promise<Response> =>
+      routes[rung.path] = (request, server): Promise<Response | undefined> =>
         this.handleTable(request, server, rung, request.params);
     }
 
@@ -633,11 +633,38 @@ export class BunAdapter extends AbstractHttpAdapter<
     server: BunServer,
     rung: LadderRung | null,
     params: RungParams,
-  ): Promise<Response> {
+  ): Promise<Response | undefined> {
     const target = RequestTarget.parse(webRequest.url);
+    const { gateways } = this.httpServer;
+
+    if (gateways?.serves(target.path, webRequest)) {
+      return this.handOver(gateways, webRequest, server, target);
+    }
+
     const first = this.lookUp(webRequest, target, rung, params);
 
     return this.handleRequest(first, webRequest, server, target.text);
+  }
+
+  // As on Node, neither middleware nor routes see such a request
+  private async handOver(
+    handler: GatewayHandler,
+    webRequest: Request,
+    server: BunServer,
+    { text, path }: RequestTarget,
+  ): Promise<Response | undefined> {
+    const request = new BunHttpRequest(webRequest, {}, server, this.settings, text);
+
+    // A gateway may ask for it at any time, but Bun forgets it with the upgrade
+    request.rememberClient();
+    this.limitTime(webRequest, server);
+
+    try {
+      return await handler.handle(request, webRequest, server, path);
+    } finally {
+      // Or a client it refused could keep the connection for good
+      server.timeout(webRequest, this.settings.limits.idle);
+    }
   }
 
   // A path the table cannot decode or route still goes through Nest's exception layer

@@ -7,6 +7,7 @@ import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts'
 import type {
   BunHttpServerAddress,
   BunServeHandlers,
+  GatewayHandler,
   ListenCallback,
 } from '../types/http-server.ts';
 import type { BunServer } from '../types/route.ts';
@@ -38,6 +39,7 @@ export class BunHttpServer extends EventEmitter {
 
   private readonly logger = new Logger(BunHttpServer.name);
   private server: BunServer | null = null;
+  private gatewayHandler: GatewayHandler | null = null;
   private stopped: Promise<void> = Promise.resolve();
 
   public constructor(private readonly handlers: BunServeHandlers) {
@@ -45,7 +47,7 @@ export class BunHttpServer extends EventEmitter {
     this.on(BunHttpServer.newListener, BunHttpServer.assertEmitted);
   }
 
-  // Others would wait forever: WebSocket gateways listen for "upgrade"
+  // Others would wait forever, such as "upgrade": handleGateways() is for that
   private static assertEmitted(this: void, event: string | symbol): void {
     const emitted: readonly unknown[] = Object.values(BunHttpServer.events);
 
@@ -70,6 +72,18 @@ export class BunHttpServer extends EventEmitter {
 
   public set requestTimeout(milliseconds: number) {
     this.handlers.limits.setBody(milliseconds);
+  }
+
+  public get gateways(): GatewayHandler | null {
+    return this.gatewayHandler;
+  }
+
+  /** Lets one handler take requests and WebSockets; Bun wants to know before it listens. */
+  public handleGateways(handler: GatewayHandler): void {
+    if (this.server !== null) throw new ServerAlreadyListeningError();
+    if (this.gatewayHandler !== null) throw new UnsupportedFeatureError('A second gateway handler');
+
+    this.gatewayHandler = handler;
   }
 
   public get listening(): boolean {
@@ -138,6 +152,7 @@ export class BunHttpServer extends EventEmitter {
     return Bun.serve({
       port,
       ...(hostname === undefined ? {} : { hostname }),
+      websocket: this.gatewayHandler?.websocket ?? {},
       development: false,
       idleTimeout: handlers.limits.idle,
       maxRequestBodySize: Math.max(BunHttpServer.defaultMaxBodySize, handlers.readMaxBodySize()),

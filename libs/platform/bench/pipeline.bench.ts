@@ -20,6 +20,7 @@ import { MicroBench } from '@repo/micro-bench';
 import { BunAdapter } from '../src/adapters/bun.adapter.ts';
 import { RequestTarget } from '../src/router/request-target.ts';
 import { RouteLadder } from '../src/router/route-ladder.ts';
+import type { BunServer } from '../src/types/route.ts';
 import type { RungParams } from '../src/types/router.ts';
 
 /*
@@ -126,6 +127,8 @@ await appWithCors.init();
 
 const bare = new BunAdapter();
 
+bare.initHttpServer({});
+
 bare.get('/bare/:id', (_request, response) => {
   bare.reply(response, user, 200);
 });
@@ -133,7 +136,7 @@ bare.get('/bare/:id', (_request, response) => {
 const rung = RouteLadder.listRungs(2).find(({ path }) => path === '/:p1/:p2') ?? null;
 
 // Requests go straight to the adapter; the server is only what its handlers take as an argument
-const server = Bun.serve({ port: 0, fetch: () => new Response() });
+const server: BunServer = Bun.serve<unknown>({ port: 0, fetch: () => new Response() });
 
 await server.stop();
 
@@ -171,7 +174,7 @@ const buildInputs = (route: string): (() => { request: Request; params: RungPara
 const addRequest = async (name: string, adapter: BunAdapter, route: string): Promise<void> => {
   const nextInput = buildInputs(route);
 
-  const send = (): Promise<Response> => {
+  const send = (): Promise<Response | undefined> => {
     const { request, params } = nextInput();
 
     return adapter['handleTable'](request, server, rung, params);
@@ -180,7 +183,7 @@ const addRequest = async (name: string, adapter: BunAdapter, route: string): Pro
   const response = await send();
 
   // A 404 or a 500 would be measured just as quietly
-  assert.ok(response.ok, `${route} answered ${response.status}`);
+  assert.ok(response?.ok, `${route} answered ${response?.status}`);
 
   MicroBench.add(name, send);
 };

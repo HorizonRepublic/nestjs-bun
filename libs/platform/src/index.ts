@@ -10,6 +10,12 @@ export type { BunAdapterOptions, QueryParser, TrustProxy } from './types/options
 
 export type { CookieOptions } from './types/cookie.ts';
 
+export { OriginPolicy } from './adapters/utils/origin-policy.ts';
+
+export type { AllowedOrigins, OriginCheck } from './types/origin.ts';
+
+export type { GatewayHandler } from './types/http-server.ts';
+
 export type { NestBunApplication } from './types/application.ts';
 
 export type {

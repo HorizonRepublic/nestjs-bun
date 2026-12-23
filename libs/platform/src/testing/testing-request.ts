@@ -2,6 +2,7 @@ import { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import { ProxyTrust } from '../adapters/proxy-trust.ts';
 import { QueryString } from '../adapters/utils/query.ts';
 import { TimeLimits } from '../adapters/utils/time-limits.ts';
+import type { TrustProxy } from '../types/options.ts';
 import type { RequestServer, RequestSettings } from '../types/request.ts';
 
 /** Requests as handlers get them, without a server behind them. */
@@ -14,10 +15,9 @@ export abstract class TestingRequest {
     protocol: 'http',
   };
 
-  private static readonly settings: RequestSettings = {
+  private static readonly settings: Omit<RequestSettings, 'proxies'> = {
     parseQuery: (query) => QueryString.parseRequestQuery(query),
     limits: new TimeLimits(),
-    proxies: ProxyTrust.fromOption(),
   };
 
   public static create(
@@ -28,12 +28,16 @@ export abstract class TestingRequest {
     return TestingRequest.wrap(new Request(url, { headers }), server);
   }
 
-  public static wrap(request: Request, server: Partial<RequestServer> = {}): BunHttpRequest {
+  public static wrap(
+    request: Request,
+    server: Partial<RequestServer> = {},
+    trustProxy?: TrustProxy,
+  ): BunHttpRequest {
     return new BunHttpRequest(
       request,
       { id: '1' },
       { ...TestingRequest.server, ...server },
-      TestingRequest.settings,
+      { ...TestingRequest.settings, proxies: ProxyTrust.fromOption(trustProxy) },
     );
   }
 }
