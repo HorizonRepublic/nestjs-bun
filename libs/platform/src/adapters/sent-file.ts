@@ -1,6 +1,6 @@
 import { createReadStream } from 'node:fs';
 import type { Stats } from 'node:fs';
-import { extname, join, sep } from 'node:path';
+import { extname, sep } from 'node:path';
 
 import { HttpStatus } from '@nestjs/common';
 
@@ -113,9 +113,11 @@ export class SentFile {
   private async find(): Promise<FoundFile> {
     const path = FilePath.resolve(this.path, this.settings);
 
-    if (!path.endsWith(sep) || this.settings.index.length === 0) return SentFile.inspect(path);
+    if (!this.path.endsWith(sep) || this.settings.index.length === 0) return SentFile.inspect(path);
 
-    return SentFile.findFirst(this.settings.index.map((name) => join(path, name)));
+    return SentFile.findFirst(
+      this.settings.index.map((name) => FilePath.resolve(`${this.path}${name}`, this.settings)),
+    );
   }
 
   private static async findFirst([path = '', ...others]: readonly string[]): Promise<FoundFile> {
@@ -238,13 +240,17 @@ export class SentFile {
   }
 
   private setFields(fields: ReadonlyMap<string, HeaderValue>): void {
-    const { statusCode } = this.response;
+    const { response } = this;
+    const { statusCode } = response;
+    const names = [...fields.keys(), HttpHeader.contentLength, HttpHeader.contentRange];
+    const before = names.map((name) => [name, response.getHeader(name)] as const);
 
     this.undo = (): void => {
-      this.response.statusCode = statusCode;
+      response.statusCode = statusCode;
 
-      for (const name of [...fields.keys(), HttpHeader.contentLength, HttpHeader.contentRange]) {
-        this.response.removeHeader(name);
+      for (const [name, value] of before) {
+        if (value === undefined) response.removeHeader(name);
+        else response.setHeader(name, value);
       }
     };
 

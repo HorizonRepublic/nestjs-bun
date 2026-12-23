@@ -46,7 +46,7 @@ export abstract class FileOptions {
     return {
       root: root === undefined || root === '' ? null : resolve(root),
       dotfiles,
-      headers,
+      headers: FileOptions.copyHeaders(headers),
       cacheControl: options.cacheControl === false ? null : FileOptions.describeCache(options),
       hasLastModified: options.lastModified !== false,
       hasEtag: options.etag !== false,
@@ -62,6 +62,16 @@ export abstract class FileOptions {
 
       throw new InvalidSendFileError(`option "${name}"`, Object.keys(FileOptions.known).join(', '));
     }
+  }
+
+  // Checked while the handler can still catch it, and copied, so that this is what is sent
+  private static copyHeaders(given: NonNullable<SendFileOptions['headers']>): typeof given {
+    const headers = { ...given };
+    const probe = new Headers();
+
+    for (const [name, value] of Object.entries(headers)) probe.set(name, String(value));
+
+    return headers;
   }
 
   private static describeCache({ maxAge = 0, immutable = false }: SendFileOptions): string {

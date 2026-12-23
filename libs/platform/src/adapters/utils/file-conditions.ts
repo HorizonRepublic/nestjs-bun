@@ -16,10 +16,8 @@ export abstract class FileConditions {
 
     if (match) return !FileConditions.isListed(match, version.etag);
 
-    const since = Date.parse(headers['if-unmodified-since'] ?? '');
-
-    // One we do not tell, or cannot read, is not known to be old enough
-    return !Number.isNaN(since) && !(Date.parse(version.lastModified) <= since);
+    // False without either date, too
+    return Date.parse(version.lastModified) > Date.parse(headers['if-unmodified-since'] ?? '');
   }
 
   /** The client has this version already. */
@@ -33,6 +31,7 @@ export abstract class FileConditions {
     return Date.parse(version.lastModified) <= Date.parse(headers['if-modified-since'] ?? '');
   }
 
+  // Weak tags count everywhere, as with the "send" package: those of files are never strong
   private static isListed(list: string, etag: string): boolean {
     if (list.trim() === FileConditions.anyVersion) return true;
     if (etag === '') return false;

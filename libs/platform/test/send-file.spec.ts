@@ -175,7 +175,7 @@ describe('response.sendFile() on BunAdapter', () => {
     await start(sendDigits({ etag: false, lastModified: false, acceptRanges: false }));
 
     // When
-    const response = await askWith({ range: 'bytes=0-1' });
+    const response = await askWith({ range: 'bytes=0-1', 'if-unmodified-since': lastModified });
 
     // Then
     expect([response.status, await response.text()]).toEqual([200, '0123456789']);
@@ -194,6 +194,7 @@ describe('response.sendFile() on BunAdapter', () => {
     [{ 'if-modified-since': 'Fri, 02 Jan 2026 03:04:04 GMT' }, 200, '0123456789'],
     [{ 'if-match': etag }, 200, '0123456789'],
     [{ 'if-unmodified-since': lastModified }, 200, '0123456789'],
+    [{ 'if-unmodified-since': 'garbage' }, 200, '0123456789'],
   ])('answers the conditions %p with %d', async (headers, status, body) => {
     // Given
     await start(sendDigits());
@@ -335,6 +336,8 @@ describe('response.sendFile() on BunAdapter', () => {
     ['digits.txt/more', {}, 404],
     ['x'.repeat(300), {}, 404],
     ['docs/', { index: 'none.html' }, 404],
+    ['docs/', { index: '../../secret.txt' }, 403],
+    ['docs/', { index: '.private/key.txt' }, 404],
   ])('answers "%s" with %p by an exception filter', async (path, options, status) => {
     // Given
     await start((response) => {
@@ -400,20 +403,50 @@ describe('response.sendFile() on BunAdapter', () => {
     expect((await ask({ method })).headers.get('content-length')).toBe('10');
   });
 
-  it('takes its headers and status back when it cannot send the file after all', async () => {
+  it('takes its headers back when it cannot send the file after all', async () => {
     // Given
-    await start(sendDigits({ maxAge: '1d', headers: { 'x-kind': 'secret', 'x-bad': 'a\nb' } }));
+    await start((response) => {
+      response.status(999).setHeader('X-Kind', 'given');
+
+      response.sendFile('digits.txt', {
+        root,
+        maxAge: '1d',
+        headers: { 'x-kind': 'option', 'x-more': '1' },
+      });
+    });
 
     // When
-    const { status, headers } = await askWith({ range: 'bytes=0-1' });
+    const { status, headers } = await ask();
 
     // Then
     expect(status).toBe(500);
+    expect(headers.get('x-kind')).toBe('given');
 
-    const names = ['x-kind', 'cache-control', 'etag', 'last-modified', 'content-range'];
+    const names = ['x-more', 'cache-control', 'etag', 'last-modified'];
 
     expect(names.filter((name) => headers.has(name))).toEqual([]);
   });
+
+  it.each([{ 'bad\nname': 'x' }, { 'x-bad': 'a\nb' }, { 'x-bad': ['a', 'b\nc'] }])(
+    'throws to the handler for the headers %p, and sets none',
+    async (headers) => {
+      // Given
+      await start((response) => {
+        try {
+          response.sendFile('digits.txt', { root, headers: { 'x-good': '1', ...headers } });
+        } catch (error) {
+          response.send(error instanceof TypeError ? 'caught' : 'other');
+        }
+      });
+
+      // When
+      const response = await ask();
+
+      // Then
+      expect(await response.text()).toBe('caught');
+      expect(response.headers.get('x-good')).toBeNull();
+    },
+  );
 
   it('answers a directory like a path no route takes', async () => {
     // Given
