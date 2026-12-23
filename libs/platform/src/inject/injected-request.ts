@@ -56,13 +56,16 @@ export abstract class InjectedRequest {
     const url = InjectedRequest.buildUrl(options);
     const method = (options.method ?? InjectedRequest.defaultMethod).toUpperCase();
     const headers = InjectedRequest.buildHeaders(options, url);
-    const body = InjectedRequest.buildBody(options.payload ?? options.body, headers);
 
-    // As with Bun.serve, a GET has no body whatever was sent
+    // As with Bun.serve, a GET has no body; asked first, or a stream would stay open
+    const body = BodyReader.isForbidden(method)
+      ? null
+      : InjectedRequest.buildBody(options.payload ?? options.body, headers);
+
     return new Request(url.href, {
       method,
       headers,
-      ...(body === null || BodyReader.isForbidden(method) ? {} : { body }),
+      ...(body === null ? {} : { body }),
     });
   }
 
@@ -188,8 +191,16 @@ export abstract class InjectedRequest {
   private static buildBody(payload: unknown, headers: Headers): Bun.BodyInit | null {
     if (payload === undefined || payload === null) return null;
 
-    if (typeof payload === 'string' || payload instanceof Uint8Array) {
-      return InjectedRequest.measure(payload, headers);
+    if (typeof payload === 'string') return InjectedRequest.measure(payload, headers);
+
+    if (payload instanceof ArrayBuffer) {
+      return InjectedRequest.measure(new Uint8Array(payload), headers);
+    }
+
+    if (ArrayBuffer.isView(payload)) {
+      const { buffer, byteOffset, byteLength } = payload;
+
+      return InjectedRequest.measure(new Uint8Array(buffer, byteOffset, byteLength), headers);
     }
 
     const unmeasured = InjectedRequest.readUnmeasured(payload);
@@ -227,7 +238,12 @@ export abstract class InjectedRequest {
   }
 
   private static isPipe(payload: unknown): payload is NodeJS.ReadableStream {
-    return typeof payload === 'object' && payload !== null && 'pipe' in payload;
+    return (
+      typeof payload === 'object' &&
+      payload !== null &&
+      'pipe' in payload &&
+      typeof payload.pipe === 'function'
+    );
   }
 
   // Text becomes bytes on the way, and the "form-data" package gives no Readable

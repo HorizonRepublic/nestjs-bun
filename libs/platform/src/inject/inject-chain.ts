@@ -32,7 +32,12 @@ export class InjectChain implements Promise<InjectResponse> {
     InjectedRequest.assertKnownOptions(this.settings);
 
     // Sent also when nobody waits for the answer
-    if (this.settings.autoStart !== false) process.nextTick(() => void this.end());
+    if (this.settings.autoStart !== false) {
+      process.nextTick(() => {
+        // Who awaits the chain later still gets the error
+        this.end().catch(() => undefined);
+      });
+    }
   }
 
   public get(url: string): this {

@@ -76,7 +76,7 @@ class InjectController {
 
   @Get('odd-cookie')
   public oddCookie(@Res() response: BunHttpResponse): void {
-    response.append('Set-Cookie', 'odd=%E0%A4').send('ok');
+    response.append('Set-Cookie', 'odd=%E0%A4; __proto__; constructor=1').send('ok');
   }
 
   @Get('broken')
@@ -334,6 +334,60 @@ describe('app.inject()', () => {
 
     // Then
     expect(response.body).toBe('plain text');
+  });
+
+  it.each<[string, ArrayBuffer | ArrayBufferView]>([
+    ['an ArrayBuffer', new TextEncoder().encode('bytes').buffer],
+    ['a part of a buffer', new DataView(new TextEncoder().encode('[bytes]').buffer, 1, 5)],
+  ])('sends %s as bytes', async (_kind, payload) => {
+    // When
+    const response = await sut.inject({ method: 'POST', url: '/upload', payload });
+
+    // Then
+    expect(response.json()).toMatchObject({ text: 'bytes' });
+  });
+
+  it('sends an object with a "pipe" that is no stream as JSON', async () => {
+    // When
+    const response = await sut.inject({
+      method: 'POST',
+      url: '/seen/1',
+      payload: { pipe: 'tube' },
+    });
+
+    // Then
+    expect(response.json()).toMatchObject({ body: { pipe: 'tube' } });
+  });
+
+  it('leaves the stream alone that a GET cannot send', async () => {
+    // Given
+    const payload = Readable.from(['x']);
+
+    // When
+    await sut.inject({ url: '/text', payload });
+
+    // Then
+    expect(payload.readableFlowing).toBeNull();
+  });
+
+  it('ends no process when a request fails before anybody awaits it', async () => {
+    // Given
+    const unhandled = jest.fn();
+
+    process.on('unhandledRejection', unhandled);
+
+    // When
+    const chain = sut.inject('/broken');
+
+    await Bun.sleep(20);
+
+    const failure: unknown = await chain.catch((error: unknown) => error);
+
+    process.off('unhandledRejection', unhandled);
+
+    // Then
+    expect(failure).toBeInstanceOf(InjectFailedError);
+    expect(unhandled).not.toHaveBeenCalled();
   });
 
   it('sends what an object held when it was given', async () => {

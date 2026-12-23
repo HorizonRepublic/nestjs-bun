@@ -22,5 +22,6 @@ Differences from `light-my-request`:
 - A GET or HEAD carries no body, as with `Bun.serve`.
 - A header given as a list arrives joined with commas, as from a real client.
 - An answer sent in parts has a `content-length`; a server sends it chunked, without one.
+- `bodyTimeout` does not apply: a payload stream that never ends keeps the request waiting.
 - There is no default `user-agent`.
 - Requests of WebSocket and Socket.IO gateways are not answered: those need a server.

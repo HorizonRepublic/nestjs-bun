@@ -28,7 +28,9 @@ export class InjectedResponse implements InjectResponse {
     const bytes = await InjectedResponse.readBody(response);
 
     // Bun.serve adds it for HEAD too; one sent in parts would go without it
-    if (response.body !== null) headers[HttpHeader.contentLength] ??= String(bytes.length);
+    const isMeasured = response.body !== null && !response.headers.has(HttpHeader.transferEncoding);
+
+    if (isMeasured) headers[HttpHeader.contentLength] ??= String(bytes.length);
 
     return new InjectedResponse(
       response,
@@ -77,7 +79,7 @@ export class InjectedResponse implements InjectResponse {
     for (const attribute of attributes) {
       const [key, text] = InjectedResponse.splitPair(attribute);
 
-      InjectedResponse.cookieAttributes[key.toLowerCase()]?.(cookie, text);
+      InjectedResponse.cookieAttributes.get(key.toLowerCase())?.(cookie, text);
     }
 
     return cookie;
@@ -89,18 +91,20 @@ export class InjectedResponse implements InjectResponse {
     return [name.trim(), value.join('=').trim()];
   }
 
-  private static readonly cookieAttributes: Readonly<
-    Record<string, ((cookie: InjectedCookie, text: string) => void) | undefined>
-  > = {
-    path: (cookie, text) => (cookie.path = text),
-    domain: (cookie, text) => (cookie.domain = text),
-    expires: (cookie, text) => (cookie.expires = new Date(text)),
-    'max-age': (cookie, text) => (cookie.maxAge = Number(text)),
-    samesite: (cookie, text) => (cookie.sameSite = text),
-    secure: (cookie) => (cookie.secure = true),
-    httponly: (cookie) => (cookie.httpOnly = true),
-    partitioned: (cookie) => (cookie.partitioned = true),
-  };
+  // A Map, as the server may send any name, "__proto__" too
+  private static readonly cookieAttributes: ReadonlyMap<
+    string,
+    (cookie: InjectedCookie, text: string) => void
+  > = new Map<string, (cookie: InjectedCookie, text: string) => void>([
+    ['path', (cookie, text): void => void (cookie.path = text)],
+    ['domain', (cookie, text): void => void (cookie.domain = text)],
+    ['expires', (cookie, text): void => void (cookie.expires = new Date(text))],
+    ['max-age', (cookie, text): void => void (cookie.maxAge = Number(text))],
+    ['samesite', (cookie, text): void => void (cookie.sameSite = text)],
+    ['secure', (cookie): void => void (cookie.secure = true)],
+    ['httponly', (cookie): void => void (cookie.httpOnly = true)],
+    ['partitioned', (cookie): void => void (cookie.partitioned = true)],
+  ]);
 
   private static decode(value: string): string {
     try {
