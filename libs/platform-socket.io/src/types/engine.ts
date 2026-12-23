@@ -19,4 +19,7 @@ export type TransportName = 'polling' | 'websocket';
 export interface CorsSettings {
   readonly allowed: AllowedOrigins | undefined;
   readonly headers: ServerOptions['cors'];
+
+  /** What a preflight is answered with; 204 when not set. */
+  readonly preflightStatus: number | undefined;
 }

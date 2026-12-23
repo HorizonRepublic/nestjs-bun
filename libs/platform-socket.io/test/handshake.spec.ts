@@ -134,6 +134,20 @@ describe('Handshake of BunIoAdapter', () => {
       expect(seen).toEqual([]);
     });
 
+    it('answers a preflight with optionsSuccessStatus', async () => {
+      // Given
+      await start({ cors: { origin: app, optionsSuccessStatus: 200 } });
+
+      // When
+      const { status, headers } = await sut.ask('transport=polling', {
+        method: 'OPTIONS',
+        headers: { origin: app, 'access-control-request-method': 'POST' },
+      });
+
+      // Then
+      expect([status, headers.get('access-control-allow-origin')]).toEqual([200, app]);
+    });
+
     it('tells the browser what the page may do', async () => {
       // Given
       await start({ cors: { origin: app, credentials: true, allowedHeaders: ['x-token'] } });

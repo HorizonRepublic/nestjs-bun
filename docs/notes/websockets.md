@@ -60,7 +60,7 @@ Topics belong to one path of one process. For several processes, pass messages o
 - Pages of other hosts are refused with a 403 unless `allowedOrigins` lists them.
 - An option that would do nothing throws at startup, `cors` among them; Nest itself only warns about those of a second gateway on the same path.
 - A gateway on a port of its own without a `path` serves `/`, not every path.
-- A gateway whose own port is taken logs the error, and the application starts without it.
+- A gateway whose own port is taken stops the start with a `GatewayPortError`, which you can catch.
 - `client.readyState` goes from 1 to 3 at once.
 - `perMessageDeflate` is set for the whole adapter, and only messages sent with `{ compress: true }` are compressed.
 - A gateway with a port of its own shares it only with gateways of the same `host`.

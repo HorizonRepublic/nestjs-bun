@@ -8,7 +8,7 @@ import type { Server, Socket } from 'socket.io';
 import { BunAdapter } from '@nestjs-bun/platform';
 import type { NestBunApplication } from '@nestjs-bun/platform';
 
-import { BunIoAdapter, GatewayConflictError } from '../src/index.ts';
+import { BunIoAdapter, GatewayConflictError, GatewayPortError } from '../src/index.ts';
 import type { IoServer, IoServerOptions } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 import { TestingSockets } from '../src/testing/testing-sockets.ts';
@@ -98,6 +98,45 @@ describe('Servers of BunIoAdapter', () => {
     await sut.close();
   });
 
+  it('opens a gateway again on a port of its own, up to the size it began with', async () => {
+    // Given
+    const port = await Loopback.findFreePort();
+    const sut = new BunIoAdapter();
+    const options = { path: '/a', maxHttpBufferSize: 100 };
+
+    const create = (extra: object = {}): IoServer =>
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Nest passes on what a gateway sets
+      sut.createIOServer(port, { ...options, ...extra } as IoServerOptions);
+
+    await sut.close(create());
+
+    // Then
+    expect(() => create({ maxHttpBufferSize: 101 })).toThrow(GatewayConflictError);
+    expect(() => create()).not.toThrow();
+
+    await sut.dispose();
+  });
+
+  it('takes the application only once it can serve it', async () => {
+    // Given
+    const http = new BunAdapter();
+
+    http.initHttpServer({});
+
+    const httpServer = http.getHttpServer();
+    const sut = new BunIoAdapter(httpServer);
+
+    await new Promise<void>((resolve) => {
+      httpServer.listen(0, '127.0.0.1', resolve);
+    });
+
+    // Then
+    expect(() => sut.createIOServer(0)).toThrow('already listening');
+    expect(() => sut.createIOServer(0)).toThrow('already listening');
+
+    await http.close();
+  });
+
   it('refuses a second server on a path', () => {
     // Given
     const http = new BunAdapter();
@@ -145,12 +184,15 @@ describe('Servers of BunIoAdapter', () => {
     statuses.push(await poll());
     isLeft.resolve();
     await closing;
-    sut.createIOServer(0);
+
+    const next = sut.createIOServer(0);
+
     statuses.push(await poll());
 
     // Then
     expect(statuses).toEqual([200, 503, 200]);
 
+    await sut.close(next);
     await http.close();
   });
 
@@ -273,20 +315,18 @@ describe('Servers of BunIoAdapter', () => {
     await sut.close();
   });
 
-  it('starts without a gateway whose port is taken', async () => {
+  it('does not start with a gateway whose port is taken', async () => {
     // Given
     const other = Bun.serve({ port: 0, fetch: () => new Response('other') });
 
     @WebSocketGateway(other.port)
     class LateGateway {}
 
-    // When
-    const sut = await TestingSockets.start({ providers: [LateGateway] });
-
     // Then
-    expect(await (await fetch(`http://127.0.0.1:${other.port}/`)).text()).toBe('other');
+    await expect(TestingSockets.start({ providers: [LateGateway] })).rejects.toThrow(
+      GatewayPortError,
+    );
 
-    await sut.close();
     await other.stop(true);
   });
 
@@ -413,19 +453,23 @@ describe('Servers of BunIoAdapter', () => {
     // A bare socket that stops reading once it is in
     const { promise: isJoined, resolve } = Promise.withResolvers<void>();
 
+    let received = '';
+
     const slow = await Bun.connect({
       hostname: '127.0.0.1',
       port: sut.port,
       socket: {
         data: (socket, data): void => {
-          const text = data.toString();
+          const wasOpen = received.includes('101 Switching');
 
-          if (text.includes('101 Switching')) {
+          received += data.toString();
+
+          if (!wasOpen && received.includes('101 Switching')) {
             socket.write(Loopback.maskText('40'));
             socket.write(Loopback.maskText('420["slow"]'));
           }
 
-          if (text.includes('430[1]')) {
+          if (received.includes('430[1]')) {
             socket.pause();
             resolve();
           }

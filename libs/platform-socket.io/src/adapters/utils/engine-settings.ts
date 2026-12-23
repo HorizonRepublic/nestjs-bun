@@ -49,18 +49,20 @@ export class EngineSettings {
   public readonly allowRequest: IoServerOptions['allowRequest'];
   public readonly origins: OriginPolicy;
   public readonly maxPayload: number;
+  public readonly preflightStatus: number | undefined;
   public readonly engine: Partial<ServerOptions>;
 
   public constructor(options: Partial<IoServerOptions> = {}) {
     EngineSettings.assertKnown(options);
 
-    const { allowed, headers } = CorsReader.read(options.cors);
+    const { allowed, headers, preflightStatus } = CorsReader.read(options.cors);
 
     this.path = EngineSettings.readPath(options);
     this.transports = EngineSettings.readTransports(options.transports);
     this.allowsUpgrades = options.allowUpgrades !== false;
     this.allowRequest = options.allowRequest;
     this.origins = new OriginPolicy(allowed);
+    this.preflightStatus = preflightStatus;
     this.maxPayload = EngineSettings.check('maxHttpBufferSize', options.maxHttpBufferSize ?? 1e6);
 
     this.engine = {
@@ -86,7 +88,7 @@ export class EngineSettings {
   private static readPath({ path, addTrailingSlash }: Partial<IoServerOptions>): string {
     const bare = (path ?? EngineSettings.defaultPath).replace(/^\/?/, '/').replace(/\/$/, '');
 
-    return addTrailingSlash === false ? bare : `${bare}/`;
+    return addTrailingSlash === false && bare !== '' ? bare : `${bare}/`;
   }
 
   private static readTransports(given: readonly unknown[] | undefined): readonly TransportName[] {

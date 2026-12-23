@@ -12,7 +12,11 @@ type Origin = NonNullable<CorsOptions['origin']>;
 /** Reads the `cors` option of a gateway. */
 export abstract class CorsReader {
   private static readonly anyOrigin = '*';
-  private static readonly ownHostOnly: CorsSettings = { allowed: undefined, headers: undefined };
+  private static readonly ownHostOnly: CorsSettings = {
+    allowed: undefined,
+    headers: undefined,
+    preflightStatus: undefined,
+  };
 
   public static read(cors: unknown): CorsSettings {
     if (!cors) return CorsReader.ownHostOnly;
@@ -27,7 +31,7 @@ export abstract class CorsReader {
 
   private static readOptions(options: CorsOptions): CorsSettings {
     const { origin = CorsReader.anyOrigin, methods, allowedHeaders, exposedHeaders } = options;
-    const { credentials, maxAge, optionsSuccessStatus: _status, preflightContinue } = options;
+    const { credentials, maxAge, optionsSuccessStatus, preflightContinue } = options;
 
     if (preflightContinue) {
       throw new UnsupportedGatewayOptionError('cors.preflightContinue', 'nothing comes after it');
@@ -37,6 +41,7 @@ export abstract class CorsReader {
 
     return {
       allowed: CorsReader.readOrigin(origin),
+      preflightStatus: optionsSuccessStatus,
       headers: {
         // OriginPolicy has decided by then, so the page is named to its browser
         origin: origin === CorsReader.anyOrigin ? origin : true,

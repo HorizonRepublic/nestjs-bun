@@ -6,6 +6,7 @@ import { BunAdapter } from '@nestjs-bun/platform';
 import type { BunHttpServer } from '@nestjs-bun/platform';
 
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
+import { GatewayPortError } from '../errors/gateway-port.error.ts';
 import { MissingBunServerError } from '../errors/missing-bun-server.error.ts';
 import type { BunIoAdapterOptions, IoServer, IoServerOptions } from '../types/options.ts';
 import { EngineRouter } from './engine-router.ts';
@@ -16,6 +17,9 @@ import { EngineSettings } from './utils/engine-settings.ts';
 interface OwnPort {
   readonly router: EngineRouter;
   readonly http: BunAdapter;
+
+  /** What the port took when it opened, which Bun cannot raise. */
+  readonly maxPayload: number;
 }
 
 /** Where a server gets its clients from. */
@@ -76,8 +80,10 @@ export class BunIoAdapter extends IoAdapter {
 
       if (typeof server.handleGateways !== 'function') throw new MissingBunServerError();
 
-      this.sharedRouter = new EngineRouter(this.maxSendBufferSize);
-      server.handleGateways(this.sharedRouter);
+      const router = new EngineRouter(this.maxSendBufferSize);
+
+      server.handleGateways(router);
+      this.sharedRouter = router;
     }
 
     this.sharedRouter.add(engine);
@@ -91,7 +97,7 @@ export class BunIoAdapter extends IoAdapter {
     if (known === undefined) return this.openPort(port, engine);
 
     // The port listens already, on what its first gateway has asked for
-    if (engine.maxPayload > known.router.maxPayload) {
+    if (engine.maxPayload > known.maxPayload) {
       throw new GatewayConflictError(
         `Declare the gateway with the largest "maxHttpBufferSize" on port ${port} first.`,
       );
@@ -114,14 +120,15 @@ export class BunIoAdapter extends IoAdapter {
 
     httpServer.on('error', (error: unknown) => {
       this.ports.error(error);
-
-      // Nobody listens there, so the next gateway of the port has to try again
-      this.ownPorts.delete(port);
     });
 
     httpServer.handleGateways(router);
     httpServer.listen(port);
-    this.ownPorts.set(port, { router, http });
+
+    // Bun binds at once; only the "error" event with the reason comes later
+    if (!httpServer.listening) throw new GatewayPortError(port);
+
+    this.ownPorts.set(port, { router, http, maxPayload: router.maxPayload });
 
     return router;
   }

@@ -170,7 +170,14 @@ export class SocketEngine {
       server as unknown as Bun.Server<WebSocketData>,
     );
 
-    return outcome.isUpgraded ? undefined : response;
+    if (outcome.isUpgraded) return undefined;
+
+    const { preflightStatus } = this.settings;
+
+    // Some old browsers take no 204, which the engine always gives
+    return webRequest.method === 'OPTIONS' && preflightStatus !== undefined
+      ? new Response(null, { status: preflightStatus, headers: response.headers })
+      : response;
   }
 
   // The engine asks for every request, engine.io only for the one that opens a connection

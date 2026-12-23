@@ -46,6 +46,7 @@ describe('BunIoAdapter', () => {
     [{ path: '/ws' }, '/ws/'],
     [{ path: 'ws/' }, '/ws/'],
     [{ path: '/ws', addTrailingSlash: false }, '/ws'],
+    [{ path: '/', addTrailingSlash: false }, '/'],
   ])('with %p listens on %s', (options, path) => {
     expect(new EngineSettings(options).path).toBe(path);
   });

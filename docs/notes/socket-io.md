@@ -51,5 +51,6 @@ export class RedisIoAdapter extends BunIoAdapter {
 - `/socket.io/socket.io.js` is not served: bundle `socket.io-client` or load it from a CDN.
 - `server.engine.use()` does not exist. Middleware such as `express-session` cannot run for a handshake; read the cookie in `allowRequest`.
 - `handshake.address` is the client behind a trusted proxy, not the proxy.
-- A client that does not read is dropped once `maxSendBufferSize` bytes wait for it, 16 MiB by default.
+- A WebSocket client that does not read is dropped once `maxSendBufferSize` bytes wait for it, 16 MiB by default. For one that polls there is no such limit, only that of missed pings.
+- A gateway whose own port is taken stops the start with a `GatewayPortError`, which you can catch.
 - With several processes, a client that polls has to reach the same one each time, as on Node.

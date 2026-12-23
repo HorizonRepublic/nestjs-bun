@@ -20,3 +20,5 @@ export type {
   VerifyCallback,
   VerifyClient,
 } from './types/options.ts';
+
+export { GatewayPortError } from './errors/gateway-port.error.ts';

@@ -7,6 +7,7 @@ import { BunAdapter, OriginPolicy } from '@nestjs-bun/platform';
 import type { BunHttpServer } from '@nestjs-bun/platform';
 
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
+import { GatewayPortError } from '../errors/gateway-port.error.ts';
 import { MissingBunServerError } from '../errors/missing-bun-server.error.ts';
 import { UnsupportedGatewayOptionError } from '../errors/unsupported-gateway-option.error.ts';
 import type { BunGatewayOptions, BunWsAdapterOptions } from '../types/options.ts';
@@ -106,10 +107,12 @@ export class BunWsAdapter extends AbstractWsAdapter {
 
     if (typeof server?.handleGateways !== 'function') throw new MissingBunServerError();
 
-    this.sharedRouter = new UpgradeRouter(this.limits);
-    server.handleGateways(this.sharedRouter);
+    const router = new UpgradeRouter(this.limits);
 
-    return this.sharedRouter;
+    server.handleGateways(router);
+    this.sharedRouter = router;
+
+    return router;
   }
 
   private serveOwnPort(port: number, server: BunWsServer, host: string | undefined): void {
@@ -151,13 +154,14 @@ export class BunWsAdapter extends AbstractWsAdapter {
 
     httpServer.on('error', (error: unknown) => {
       this.logger.error(error);
-
-      // Nobody listens there, so the next gateway of the port has to try again
-      this.ownPorts.delete(port);
     });
 
     httpServer.handleGateways(router);
     httpServer.listen(port, host);
+
+    // Bun binds at once; only the "error" event with the reason comes later
+    if (!httpServer.listening) throw new GatewayPortError(port);
+
     this.ownPorts.set(port, { host, router, http });
   }
 
