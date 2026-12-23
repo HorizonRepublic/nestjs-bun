@@ -53,6 +53,8 @@ Topics belong to one path of one process. For several processes, pass messages o
 | `maxSendBufferSize`     | 16 MiB  | a client that does not read is dropped   |
 | `idleTimeout`           | 120,000 | a client that answers no ping is dropped |
 
+A client over `maxSendBufferSize` misses messages, so its connection ends: at once, when it reads again, or after about ten seconds in which it read nothing.
+
 `app.close()` closes clients with the code 1001. With `gracefulShutdown`, running handlers may finish first, for up to `gracePeriod` milliseconds.
 
 ## Coming from `WsAdapter`

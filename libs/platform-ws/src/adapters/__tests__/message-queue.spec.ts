@@ -22,7 +22,7 @@ describe('MessageQueue', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     jest.clearAllMocks();
-    sut = new MessageQueue(socket, new WsLimits({}).parse, 1);
+    sut = new MessageQueue(socket, new WsLimits({}).parse, 1, 2 ** 24);
   });
 
   afterEach(() => {
@@ -69,6 +69,34 @@ describe('MessageQueue', () => {
     expect(socket.resume).not.toHaveBeenCalled();
     sut.checkBuffer();
     expect(socket.resume).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a client that reads nothing while too much waits for it', () => {
+    // Given
+    sut.hold();
+    socket.getBufferedAmount.mockReturnValueOnce(2 ** 25).mockReturnValueOnce(2 ** 25);
+
+    // When / Then
+    jest.advanceTimersByTime(5000);
+    expect(socket.terminate).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(5000);
+    expect(socket.terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['reads, if slowly', [2 ** 25, 2 ** 25 - 1, 2 ** 25 - 2]],
+    ['has not much to read', [2 ** 24, 2 ** 24, 2 ** 24]],
+  ])('keeps a client that %s', (_what, amounts) => {
+    // Given
+    sut.hold();
+    for (const amount of amounts) socket.getBufferedAmount.mockReturnValueOnce(amount);
+
+    // When
+    jest.advanceTimersByTime(15_000);
+
+    // Then
+    expect(socket.terminate).not.toHaveBeenCalled();
+    expect(socket.ping).toHaveBeenCalledTimes(3);
   });
 
   it('drops a client that has missed an answer', async () => {
@@ -126,7 +154,7 @@ describe('MessageQueue', () => {
 
     Object.defineProperty(leaving, 'readyState', { get: () => (leaving.isGone ? 3 : 1) });
 
-    sut = new MessageQueue(leaving, new WsLimits({}).parse, 1);
+    sut = new MessageQueue(leaving, new WsLimits({}).parse, 1, 2 ** 24);
     sut.bind(new Map([['a', (): Promise<Subject<unknown>> => handler.promise]]));
     sut.push('{"event":"a"}');
 

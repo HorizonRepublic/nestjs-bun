@@ -38,10 +38,14 @@ export class MessageQueue {
   private isSocketPaused = false;
   private pingTimer: Timer | undefined;
 
+  // What waited for the client when it was last looked at
+  private lastBuffered = Infinity;
+
   public constructor(
     private readonly socket: QueueSocket,
     private readonly parse: WsMessageParser,
     private readonly limit: number,
+    private readonly maxBuffered: number,
   ) {}
 
   /** Nothing runs or waits, and the client has got every answer. */
@@ -136,11 +140,26 @@ export class MessageQueue {
 
     if (shouldPause) {
       this.socket.pause();
-      this.pingTimer = setInterval(() => this.socket.ping(), MessageQueue.pingMs).unref();
+      this.lastBuffered = Infinity;
+
+      this.pingTimer = setInterval(() => {
+        this.watchPaused();
+      }, MessageQueue.pingMs).unref();
     } else {
       this.stopPinging();
       this.socket.resume();
     }
+  }
+
+  // Bun drops a client whose buffer is full, but only once it reads from the socket again
+  private watchPaused(): void {
+    const buffered = this.socket.getBufferedAmount();
+    const isStalled = buffered > this.maxBuffered && buffered >= this.lastBuffered;
+
+    this.lastBuffered = buffered;
+
+    if (isStalled) this.socket.terminate();
+    else this.socket.ping();
   }
 
   private stopPinging(): void {
