@@ -9,7 +9,7 @@ import { SocketClosedError } from '../errors/socket-closed.error.ts';
 import type { WsMessage } from '../types/message.ts';
 import type { BunSocket, SocketData } from '../types/socket.ts';
 import { BunWsClient } from './bun-ws-client.ts';
-import type { BunWsServer } from './bun-ws-server.ts';
+import { BunWsServer } from './bun-ws-server.ts';
 import { Handshake } from './handshake.ts';
 import { MessageQueue } from './message-queue.ts';
 import { UpgradeSocket } from './upgrade-socket.ts';
@@ -101,6 +101,15 @@ export class UpgradeRouter implements GatewayHandler {
     return (
       (this.upgrades !== null || this.servers.has(path)) &&
       headers.get(UpgradeRouter.upgradeHeader)?.toLowerCase() === UpgradeRouter.webSocket
+    );
+  }
+
+  public owns(data: unknown): boolean {
+    return (
+      typeof data === 'object' &&
+      data !== null &&
+      'server' in data &&
+      data.server instanceof BunWsServer
     );
   }
 

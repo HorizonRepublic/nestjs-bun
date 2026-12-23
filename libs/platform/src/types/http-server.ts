@@ -15,6 +15,9 @@ export interface GatewayHandler {
   /** Whether the request is its own, WebSocket or not; any other goes on to the routes. */
   serves(path: string, webRequest: Request): boolean;
 
+  /** Whether a socket with this `data` is one of its own. */
+  owns(data: unknown): boolean;
+
   /** Takes the listeners of "upgrade" on the server; without it such a listener is refused. */
   listenForUpgrades?(server: EventEmitter): void;
 

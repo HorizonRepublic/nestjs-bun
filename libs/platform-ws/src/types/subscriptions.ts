@@ -1,7 +1,7 @@
 import type { BunHttpRequest } from '@nestjs-bun/platform';
 
 import type { BunWsClient } from '../adapters/bun-ws-client.ts';
-import type { HandleProtocols, VerifyClient } from './options.ts';
+import type { BunWsAdapterOptions, HandleProtocols, VerifyClient } from './options.ts';
 
 /** Options of `new BunSubscriptionServer(options)`, by the names of the "ws" package. */
 export interface SubscriptionServerOptions {
@@ -13,6 +13,12 @@ export interface SubscriptionServerOptions {
   verifyClient?: VerifyClient;
   handleProtocols?: HandleProtocols;
 }
+
+/** Options of `BunSubscriptionServer.attach(app, options)`; they mean what they do for BunWsAdapter. */
+export type SubscriptionAttachOptions = Pick<
+  BunWsAdapterOptions,
+  'allowedOrigins' | 'maxPayload' | 'maxSendBufferSize' | 'perMessageDeflate'
+>;
 
 /** Called once the client is connected. */
 export type UpgradeCallback = (client: BunWsClient, request: BunHttpRequest) => void;

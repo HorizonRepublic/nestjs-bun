@@ -2,7 +2,7 @@
 export class MissingBunServerError extends Error {
   public override readonly name = 'MissingBunServerError';
 
-  public constructor() {
-    super('BunWsAdapter needs an application on BunAdapter of @nestjs-bun/platform.');
+  public constructor(user: string) {
+    super(`${user} needs an application on BunAdapter of @nestjs-bun/platform.`);
   }
 }

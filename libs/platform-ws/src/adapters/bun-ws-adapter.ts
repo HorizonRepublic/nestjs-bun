@@ -15,6 +15,7 @@ import { BunWsClient } from './bun-ws-client.ts';
 import { BunWsServer } from './bun-ws-server.ts';
 import { Handshake } from './handshake.ts';
 import { UpgradeRouter } from './upgrade-router.ts';
+import { BunServerGuard } from './utils/bun-server.ts';
 import { WsLimits } from './utils/ws-limits.ts';
 
 /** A port that only gateways use. */
@@ -71,8 +72,7 @@ export class BunWsAdapter extends AbstractWsAdapter {
 
   // Now, as GraphQL adds its listener of "upgrade" before the first gateway is created
   private openForUpgrades(server: unknown): void {
-    const isFree =
-      BunWsAdapter.isBunServer(server) && !server.listening && server.gateways === null;
+    const isFree = BunServerGuard.accepts(server) && !server.listening && server.gateways === null;
 
     if (isFree) this.shareRouter();
   }
@@ -115,7 +115,7 @@ export class BunWsAdapter extends AbstractWsAdapter {
 
     const server: unknown = this.httpServer;
 
-    if (!BunWsAdapter.isBunServer(server)) throw new MissingBunServerError();
+    if (!BunServerGuard.accepts(server)) throw new MissingBunServerError(BunWsAdapter.name);
 
     const router = new UpgradeRouter(this.limits, this.origins);
 
@@ -123,10 +123,6 @@ export class BunWsAdapter extends AbstractWsAdapter {
     this.sharedRouter = router;
 
     return router;
-  }
-
-  private static isBunServer(server: unknown): server is BunHttpServer {
-    return typeof server === 'object' && server !== null && 'handleGateways' in server;
   }
 
   private serveOwnPort(port: number, server: BunWsServer, host: string | undefined): void {

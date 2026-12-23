@@ -4,7 +4,7 @@ import type { BunHttpRequest, GatewayHandler } from '@nestjs-bun/platform';
 
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
 import type { SocketData } from '../types/engine.ts';
-import type { SocketEngine } from './socket-engine.ts';
+import { SocketEngine } from './socket-engine.ts';
 
 /** The Socket.IO servers on one port: brings each request to the server of its path. */
 export class EngineRouter implements GatewayHandler {
@@ -84,6 +84,15 @@ export class EngineRouter implements GatewayHandler {
 
   public remove(engine: SocketEngine): void {
     if (this.engines.get(engine.path) === engine) this.engines.delete(engine.path);
+  }
+
+  public owns(data: unknown): boolean {
+    return (
+      typeof data === 'object' &&
+      data !== null &&
+      'engine' in data &&
+      data.engine instanceof SocketEngine
+    );
   }
 
   public serves(path: string): boolean {
