@@ -18,9 +18,9 @@ class ClientController {
   public async tell(@Ip() ip: string, @Req() request: BunHttpRequest): Promise<object> {
     await Promise.resolve();
 
-    const { ips, protocol, secure, hostname } = request;
+    const { ips, protocol, secure, host, hostname } = request;
 
-    return { ip, ips, protocol, secure, hostname };
+    return { ip, ips, protocol, secure, host, hostname };
   }
 
   @Get('parts')
@@ -45,6 +45,7 @@ const direct = {
   ips: [],
   protocol: 'http',
   secure: false,
+  host: expect.stringMatching(/^127\.0\.0\.1:\d+$/),
   hostname: Loopback.host,
 };
 
@@ -103,6 +104,7 @@ describe('trustProxy on BunAdapter', () => {
       ips: [...ips],
       protocol: 'https',
       secure: true,
+      host: 'shop.test:8443',
       hostname: 'shop.test',
     });
   });
