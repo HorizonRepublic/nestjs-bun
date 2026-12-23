@@ -2,7 +2,7 @@ import { HttpException, HttpStatus } from '@nestjs/common';
 
 import type { TokenData } from 'path-to-regexp';
 
-import { BunHttpRequest } from '../adapters/bun-http-request.ts';
+import type { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import type { RequestRoute } from '../types/request.ts';
 import type { NextFunction, RouteHandler } from '../types/route.ts';
 import type { FirstHandler, LadderRung, RungParams } from '../types/router.ts';
@@ -100,27 +100,9 @@ export class RequestRouter {
     }
   }
 
-  public run(first: FirstHandler, request: BunHttpRequest): void {
-    new RequestRun(this, first, request).start();
-  }
-
-  /** After a hook, which may have changed the URL: the middleware has to be that of the new route. */
-  public runChanged(first: FirstHandler, request: BunHttpRequest): void {
-    const isSame = request.url === request.target && request.method === request.originalMethod;
-
-    // What Bun normalized stays a 404, whatever its URL is now
-    if (isSame || first.skipsMiddleware === true) {
-      this.run(first, request);
-
-      return;
-    }
-
-    const path = BunHttpRequest.cutQuery(request.url);
-
-    const chosen = this.findRoute(this.firstStage, request.method, path);
-
-    request.params = chosen.params;
-    new RequestRun(this, chosen, request, request.url, request.method).start();
+  /** After a hook the URL may be another, which then picks the first handler. */
+  public run(first: FirstHandler, request: BunHttpRequest, isHooked = false): void {
+    new RequestRun(this, first, request).start(isHooked);
   }
 
   /** What a stage answers a path with; without an entry it has no route for it. */

@@ -1,7 +1,7 @@
 // oxlint-disable complexity, max-depth, max-lines-per-function -- the lookup stays one loop: helpers per step cost calls on every request
 import type { TokenData } from 'path-to-regexp';
 
-import { MalformedPathError } from '../errors/malformed-path.error.ts';
+import { HttpMethod } from '../adapters/utils/http-method.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import type { RequestRoute } from '../types/request.ts';
 import type { RouteHandler, RouteParams } from '../types/route.ts';
@@ -46,10 +46,6 @@ export class RouteTable {
   private static readonly separator = '/';
   private static readonly emptySegment = '//';
   private static readonly percent = '%';
-
-  private static readonly fragmentStart = '#';
-  private static readonly get = 'GET';
-  private static readonly head = 'HEAD';
 
   // matchSegment() results: no match, or a match held back by a too long param
   private static readonly noMatch = -1;
@@ -492,19 +488,6 @@ export class RouteTable {
     }
   }
 
-  /** Throws MalformedPathError for a request NodeAdapter answers with 400. */
-  public static assertDecodable(target: string, path: string): void {
-    // A fragment is never part of a request target, its query included
-    if (target.includes(RouteTable.fragmentStart)) throw new MalformedPathError(undefined);
-    if (!path.includes(RouteTable.percent)) return;
-
-    try {
-      decodeURI(path);
-    } catch (error) {
-      throw new MalformedPathError(error);
-    }
-  }
-
   // NodeAdapter gives "/admin/" to an earlier "/admin/{*path}" before "/admin" itself
   private preferBare(
     method: string,
@@ -607,7 +590,7 @@ export class RouteTable {
     // HEAD is answered by the GET handler unless the path has its own HEAD handler
     const methods = new Set(route.methods);
 
-    if (methods.has(RouteTable.get)) methods.add(RouteTable.head);
+    if (methods.has(HttpMethod.get)) methods.add(HttpMethod.head);
 
     this.grow(pattern.steps.length + pattern.paramNames.length);
 
@@ -628,7 +611,7 @@ export class RouteTable {
 
     for (const method of methods) {
       // The first route keeps a slot, except that a HEAD route takes HEAD from GET
-      if (slots.has(method) && method !== RouteTable.head) continue;
+      if (slots.has(method) && method !== HttpMethod.head) continue;
 
       const [first] = RouteTable.selectActive(entries, method);
 
@@ -643,18 +626,18 @@ export class RouteTable {
     const accepting = entries.filter(({ route }) => RouteTable.accepts(route, method));
 
     const hasHeadRoute =
-      method === RouteTable.head &&
-      accepting.some(({ route }) => !route.methods.includes(RouteTable.get));
+      method === HttpMethod.head &&
+      accepting.some(({ route }) => !route.methods.includes(HttpMethod.get));
 
     return hasHeadRoute
-      ? accepting.filter(({ route }) => route.methods.includes(RouteTable.head))
+      ? accepting.filter(({ route }) => route.methods.includes(HttpMethod.head))
       : accepting;
   }
 
   private static accepts(route: Route, method: string): boolean {
     return (
       route.methods.includes(method) ||
-      (method === RouteTable.head && route.methods.includes(RouteTable.get))
+      (method === HttpMethod.head && route.methods.includes(HttpMethod.get))
     );
   }
 

@@ -380,20 +380,6 @@ describe('RouteTable.lookup on static runs and wide nodes', () => {
   });
 });
 
-describe('RouteTable.assertDecodable', () => {
-  it.each(['/a%zz', '/a/%E0%A4%A', '/a#b', '/a%'])('rejects %s', (path) => {
-    expect(() => {
-      RouteTable.assertDecodable(path, path);
-    }).toThrow(MalformedPathError);
-  });
-
-  it.each(['/a', '/a%25zz', '/caf%C3%A9', '/a%2Fb'])('accepts %s', (path) => {
-    expect(() => {
-      RouteTable.assertDecodable(path, path);
-    }).not.toThrow();
-  });
-});
-
 describe('RouteTable.add', () => {
   it('registers many in-segment siblings in time linear in the routes', () => {
     // Given

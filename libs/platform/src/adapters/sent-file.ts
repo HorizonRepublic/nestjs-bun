@@ -18,6 +18,7 @@ import type { BunHttpResponse } from './bun-http-response.ts';
 import { FileConditions } from './utils/file-conditions.ts';
 import { FileFinder } from './utils/file-finder.ts';
 import { HttpHeader } from './utils/http-header.ts';
+import { HttpMethod } from './utils/http-method.ts';
 import { MediaType } from './utils/media-type.ts';
 
 /**
@@ -26,9 +27,6 @@ import { MediaType } from './utils/media-type.ts';
  * Why not Bun alone: it reads the file and tells its length, but knows neither ETag nor 304.
  */
 export class SentFile {
-  private static readonly headMethod = 'HEAD';
-  private static readonly readMethods: ReadonlySet<string> = new Set(['GET', 'HEAD']);
-
   // An exception filter may send a file itself, whose failure must not call it for ever
   private static readonly failed = new WeakSet<BunHttpResponse>();
 
@@ -117,7 +115,7 @@ export class SentFile {
     };
 
     // Conditions and ranges are for reading, whatever else answers with a file
-    const isRead = SentFile.readMethods.has(response.req.originalMethod);
+    const isRead = HttpMethod.reading.has(response.req.originalMethod);
 
     if (isRead && FileConditions.areFailed(headers, version)) {
       throw new SendFileError(HttpStatus.PRECONDITION_FAILED, 'The file has changed');
@@ -182,16 +180,11 @@ export class SentFile {
   private setFields(fields: ReadonlyMap<string, HeaderValue>): void {
     const { response } = this;
     const { statusCode } = response;
-    const names = [...fields.keys(), HttpHeader.contentLength, HttpHeader.contentRange];
-    const before = names.map((name) => [name, response.getHeader(name)] as const);
+    const restoreHeaders = response.saveHeaders();
 
     this.undo = (): void => {
       response.statusCode = statusCode;
-
-      for (const [name, value] of before) {
-        if (value === undefined) response.removeHeader(name);
-        else response.setHeader(name, value);
-      }
+      restoreHeaders();
     };
 
     for (const [name, value] of fields) this.response.setHeader(name, value);
@@ -249,7 +242,7 @@ export class SentFile {
 
     response.setHeader(HttpHeader.contentLength, end - start + 1);
 
-    if (response.req.originalMethod === SentFile.headMethod || end < start) {
+    if (response.isHead() || end < start) {
       response.end();
 
       return;

@@ -1,4 +1,4 @@
-import { RouteTable } from './route-table.ts';
+import { MalformedPathError } from '../errors/malformed-path.error.ts';
 
 /**
  * The target of a request, taken apart from its URL.
@@ -12,6 +12,8 @@ export class RequestTarget {
   private static readonly hash = 35;
   private static readonly pathStart = '/';
   private static readonly fragmentStart = '#';
+  private static readonly queryStart = '?';
+  private static readonly escapeStart = '%';
 
   // No origin is shorter, and its own slashes come before
   private static readonly shortestOrigin = 'http://h'.length;
@@ -50,8 +52,27 @@ export class RequestTarget {
     return new RequestTarget(text, url.slice(start, end), isPlain && !hasFragment);
   }
 
-  /** Throws MalformedPathError for a request NodeAdapter answers with 400. */
+  /** The path of a target or URL without its origin. */
+  public static cutQuery(target: string): string {
+    const queryStart = target.indexOf(RequestTarget.queryStart);
+
+    return queryStart === -1 ? target : target.slice(0, queryStart);
+  }
+
+  /** Throws MalformedPathError for what NodeAdapter answers with 400. */
+  public static refuseMalformed(target: string, path: string): void {
+    // A fragment is never part of a request target, its query included
+    if (target.includes(RequestTarget.fragmentStart)) throw new MalformedPathError(undefined);
+    if (!path.includes(RequestTarget.escapeStart)) return;
+
+    try {
+      decodeURI(path);
+    } catch (error) {
+      throw new MalformedPathError(error);
+    }
+  }
+
   public assertDecodable(): void {
-    if (!this.isPlain) RouteTable.assertDecodable(this.text, this.path);
+    if (!this.isPlain) RequestTarget.refuseMalformed(this.text, this.path);
   }
 }

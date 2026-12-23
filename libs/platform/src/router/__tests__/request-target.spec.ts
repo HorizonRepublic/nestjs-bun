@@ -31,3 +31,17 @@ describe('RequestTarget', () => {
     }).toThrow(MalformedPathError);
   });
 });
+
+describe('RequestTarget.refuseMalformed', () => {
+  it.each(['/a%zz', '/a/%E0%A4%A', '/a#b', '/a%'])('rejects %s', (path) => {
+    expect(() => {
+      RequestTarget.refuseMalformed(path, path);
+    }).toThrow(MalformedPathError);
+  });
+
+  it.each(['/a', '/a%25zz', '/caf%C3%A9', '/a%2Fb'])('accepts %s', (path) => {
+    expect(() => {
+      RequestTarget.refuseMalformed(path, path);
+    }).not.toThrow();
+  });
+});

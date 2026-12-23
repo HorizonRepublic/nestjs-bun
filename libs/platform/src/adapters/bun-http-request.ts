@@ -144,15 +144,9 @@ export class BunHttpRequest extends RequestStream {
     this.mountedUrl = this.hasAddedSlash ? `${BunHttpRequest.pathStart}${rest}` : rest;
   }
 
-  public static cutQuery(target: string): string {
-    const queryStart = target.indexOf(BunHttpRequest.queryStart);
-
-    return queryStart === -1 ? target : target.slice(0, queryStart);
-  }
-
   /** The path as routes see it: decoded, but "%2F" and other reserved characters stay. */
   public get path(): string {
-    const path = BunHttpRequest.cutQuery(this.url);
+    const path = RequestTarget.cutQuery(this.url);
 
     try {
       return PathDecoder.decodeKeepingReserved(path);

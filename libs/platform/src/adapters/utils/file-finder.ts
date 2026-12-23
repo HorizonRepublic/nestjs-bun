@@ -44,7 +44,11 @@ export abstract class FileFinder {
     const stats = await FileFinder.readStats(path);
 
     if (stats.isDirectory()) {
-      throw new SendFileError(HttpStatus.NOT_FOUND, 'The file to send is a directory', 'EISDIR');
+      throw new SendFileError(
+        HttpStatus.NOT_FOUND,
+        'The file to send is a directory',
+        SendFileError.directoryCode,
+      );
     }
 
     // A pipe or a device may never end

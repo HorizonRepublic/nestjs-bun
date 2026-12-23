@@ -6,6 +6,7 @@ import { InvalidCookieError } from '../errors/invalid-cookie.error.ts';
 import { InvalidHeaderValueError } from '../errors/invalid-header-value.error.ts';
 import { InvalidStatusCodeError } from '../errors/invalid-status-code.error.ts';
 import { ResponseAlreadySentError } from '../errors/response-already-sent.error.ts';
+import { SendFileError } from '../errors/send-file.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import type { CookieOptions } from '../types/cookie.ts';
 import type {
@@ -205,6 +206,15 @@ export class BunHttpResponse extends ResponseStream {
     return headers.get(name) ?? undefined;
   }
 
+  /** Gives a function that brings back the headers of now, for an answer that fails later. */
+  public saveHeaders(): () => void {
+    const before = this.headers === null ? null : new Headers(this.headers);
+
+    return () => {
+      if (!this.headersSent) this.headers = before;
+    };
+  }
+
   public getHeaderNames(): string[] {
     return [...(this.readHeaders()?.keys() ?? [])];
   }
@@ -289,7 +299,7 @@ export class BunHttpResponse extends ResponseStream {
       return;
     }
 
-    const isDirectory = 'code' in error && error.code === 'EISDIR';
+    const isDirectory = SendFileError.isDirectory(error);
     const status = isDirectory ? HttpStatus.NOT_FOUND : Reply.readStatus(error);
 
     response.statusCode =
@@ -491,17 +501,14 @@ export class BunHttpResponse extends ResponseStream {
     }
   }
 
-  /** A bare 500 for failures outside Nest's exception layer; no error detail leaves the server. */
-  public sendServerError(): void {
-    this.statusCode = HttpStatus.INTERNAL_SERVER_ERROR;
-    this.end();
-  }
-
   /** Answers with a bare 500, or cuts an answer that has begun; also when a library broke the object. */
   public static abandon(response: BunHttpResponse): void {
     try {
       if (response.isStreaming) response.destroy();
-      else response.sendServerError();
+      else {
+        response.statusCode = HttpStatus.INTERNAL_SERVER_ERROR;
+        response.end();
+      }
     } catch {
       response.resolveResult?.(new Response(null, { status: HttpStatus.INTERNAL_SERVER_ERROR }));
     }
