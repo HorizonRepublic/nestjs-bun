@@ -1,3 +1,4 @@
+import { constants } from 'node:crypto';
 import type { ConnectionOptions } from 'node:tls';
 import { connect } from 'node:tls';
 
@@ -156,6 +157,40 @@ describe('HTTPS on BunAdapter', () => {
     expect(answers.map((answer) => answer === refused)).toEqual([true, true, false]);
   });
 
+  it('refuses a client whose certificate is revoked', async () => {
+    // Given
+    const { ca, client, crl, server } = certificates;
+    const origin = await listen({ ...server, ca, crl, requestCert: true });
+
+    // When / Then
+    expect(await shake(origin, client)).toBe(refused);
+  });
+
+  it('lets clients without a certificate in with rejectUnauthorized: false', async () => {
+    // Given
+    const { ca, server } = certificates;
+    const origin = await listen({ ...server, ca, requestCert: true, rejectUnauthorized: false });
+
+    // When / Then
+    expect(await shake(origin)).not.toBe(refused);
+  });
+
+  it.each([
+    ['maxVersion', { maxVersion: 'TLSv1.2' }],
+    ['secureOptions', { secureOptions: constants.SSL_OP_NO_TLSv1_3 }],
+    [
+      'secureOptions with the highest flag',
+      { secureOptions: (constants.SSL_OP_NO_TLSv1_3 | (2 ** 31)) >>> 0 },
+    ],
+  ])('keeps to %s', async (_name, options) => {
+    // Given
+    const origin = await listen({ ...certificates.server, ...options });
+
+    // When / Then
+    expect(await shake(origin, { minVersion: 'TLSv1.3' })).toBe(refused);
+    expect(await shake(origin)).not.toBe(refused);
+  });
+
   it('keeps to minVersion', async () => {
     // Given
     const options = { ...certificates.server, minVersion: 'TLSv1.3' };
@@ -167,12 +202,13 @@ describe('HTTPS on BunAdapter', () => {
   });
 
   it.each([
-    [true, weakCipher],
-    [false, strongCipher],
-  ])('with honorCipherOrder: %p picks %s', async (honorCipherOrder, expected) => {
+    [{ honorCipherOrder: true }, weakCipher],
+    [{}, weakCipher],
+    [{ honorCipherOrder: false }, strongCipher],
+  ])('with %j picks %s, as Node does', async (order, expected) => {
     // Given
     const ciphers = `${weakCipher}:${strongCipher}`;
-    const origin = await listen({ ...certificates.server, ciphers, honorCipherOrder });
+    const origin = await listen({ ...certificates.server, ciphers, ...order });
 
     // When
     const cipher = await shake(origin, {
@@ -192,6 +228,8 @@ describe('HTTPS on BunAdapter', () => {
     ['an empty list', { key: [], cert: [] }],
     ['a key with a passphrase of its own', { key: [{ pem: 'x', passphrase: 'y' }], cert: 'x' }],
     ['a switch that is a text', { key: 'x', cert: 'x', requestCert: 'true' }],
+    ['flags that are a text', { key: 'x', cert: 'x', secureOptions: 'SSL_OP_NO_TLSv1_2' }],
+    ['flags that are no number', { key: 'x', cert: 'x', secureOptions: Number.NaN }],
     ['a switch that is null', { key: 'x', cert: 'x', rejectUnauthorized: null }],
   ])('does not start with %s', async (_kind, options: object) => {
     await expect(listen(options)).rejects.toBeInstanceOf(InvalidTlsOptionError);
@@ -205,6 +243,15 @@ describe('HTTPS on BunAdapter', () => {
       await expect(listen(options)).rejects.toBeInstanceOf(UnsupportedFeatureError);
     },
   );
+
+  it('does not start with a cipher of TLS 1.3, which Bun would ignore', async () => {
+    const options = {
+      ...certificates.server,
+      ciphers: `TLS_AES_256_GCM_SHA384:${strongCipher}`,
+    };
+
+    await expect(listen(options)).rejects.toBeInstanceOf(UnsupportedFeatureError);
+  });
 
   it('does not start with a key of another certificate, and tells nothing of it', async () => {
     // Given

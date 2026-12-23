@@ -9,7 +9,7 @@ import { UnsupportedFeatureError } from '../../errors/unsupported-feature.error.
  * Why: Bun ignores what it does not know, and without a key it serves plain HTTP.
  */
 export abstract class TlsSettings {
-  // Bun does what each of these says; checked with real handshakes in the tests
+  // Bun does what each of these says; the tests check it with real handshakes
   private static readonly passedOn = [
     'key',
     'cert',
@@ -29,6 +29,10 @@ export abstract class TlsSettings {
   private static readonly switches = ['requestCert', 'rejectUnauthorized', 'honorCipherOrder'];
   private static readonly certificates = ['key', 'cert', 'ca', 'crl'] as const;
 
+  // The names of TLS 1.3, which Bun leaves out of "ciphers" without a word
+  private static readonly fixedCiphers = /(?:^|[:, ])TLS_/;
+  private static readonly highestFlags = 0xffff_ffff;
+
   public static read(given: object): Bun.TLSOptions {
     const options = Object.fromEntries(
       Object.entries(given).filter(([, value]) => value !== undefined),
@@ -38,13 +42,17 @@ export abstract class TlsSettings {
 
     const { [TlsSettings.cipherOrder]: ordersCiphers, ...settings } = options;
 
-    if (ordersCiphers !== true) return settings;
+    // The order of the server is Node's default; Bun would leave the choice to the client
+    if (ordersCiphers === false) return settings;
 
-    // Bun has no option of that name
-    const secureOptions =
-      Number(settings['secureOptions'] ?? 0) | constants.SSL_OP_CIPHER_SERVER_PREFERENCE;
+    const flags = Number(settings['secureOptions'] ?? 0);
 
-    return { ...settings, secureOptions };
+    return {
+      ...settings,
+
+      // Unsigned, as a flag may be the highest bit
+      secureOptions: (flags | constants.SSL_OP_CIPHER_SERVER_PREFERENCE) >>> 0,
+    };
   }
 
   private static assertUsable(options: Record<string, unknown>): void {
@@ -67,11 +75,34 @@ export abstract class TlsSettings {
       }
     }
 
+    TlsSettings.assertValues(options);
+  }
+
+  private static assertValues(options: Record<string, unknown>): void {
     for (const name of TlsSettings.switches) {
       if (options[name] !== undefined && typeof options[name] !== 'boolean') {
         throw new InvalidTlsOptionError(name, 'true or false');
       }
     }
+
+    const { ciphers, secureOptions } = options;
+
+    if (secureOptions !== undefined && !TlsSettings.isFlags(secureOptions)) {
+      throw new InvalidTlsOptionError('secureOptions', 'SSL_OP_* constants joined with "|"');
+    }
+
+    if (typeof ciphers === 'string' && TlsSettings.fixedCiphers.test(ciphers)) {
+      throw new UnsupportedFeatureError('Choosing the ciphers of TLS 1.3 in httpsOptions');
+    }
+  }
+
+  private static isFlags(value: unknown): boolean {
+    return (
+      typeof value === 'number' &&
+      Number.isInteger(value) &&
+      value >= 0 &&
+      value <= TlsSettings.highestFlags
+    );
   }
 
   private static isEmpty(value: unknown): boolean {

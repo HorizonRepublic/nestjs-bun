@@ -22,6 +22,9 @@ export class TestCertificates {
 
     /** The key of the server, encrypted with the passphrase. */
     public readonly encryptedKey: string,
+
+    /** Revokes the certificate of the client. */
+    public readonly crl: string,
   ) {}
 
   public static async create(): Promise<TestCertificates> {
@@ -51,12 +54,15 @@ export class TestCertificates {
         .cwd(folder)
         .quiet();
 
+      await TestCertificates.revoke(folder, 'client');
+
       return new TestCertificates(
         await read('ca.pem'),
         await readPair('server'),
         await readPair('client'),
         await readPair('stranger'),
         await read('encrypted.key'),
+        await read('crl.pem'),
       );
     } finally {
       await rm(folder, { recursive: true });
@@ -71,5 +77,26 @@ export class TestCertificates {
     await Bun.$`openssl x509 -req -in ${name}.csr -CA ca.pem -CAkey ca.key -set_serial ${serial} -days 2 -extfile names -out ${name}.pem`
       .cwd(folder)
       .quiet();
+  }
+
+  private static async revoke(folder: string, name: string): Promise<void> {
+    const settings = [
+      '[ca]',
+      'default_ca = test',
+      '[test]',
+      'database = index',
+      'crlnumber = number',
+      'default_md = sha256',
+      'default_crl_days = 2',
+    ];
+
+    await Bun.write(join(folder, 'settings'), `${settings.join('\n')}\n`);
+    await Bun.write(join(folder, 'index'), '');
+    await Bun.write(join(folder, 'number'), '01\n');
+
+    const ca = ['ca', '-config', 'settings', '-cert', 'ca.pem', '-keyfile', 'ca.key'];
+
+    await Bun.$`openssl ${ca} -revoke ${name}.pem`.cwd(folder).quiet();
+    await Bun.$`openssl ${ca} -gencrl -out crl.pem`.cwd(folder).quiet();
   }
 }
