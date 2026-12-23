@@ -1,0 +1,3 @@
+# Checks other packages against the adapter, whose own tests measure its coverage
+[test]
+coverage = false
