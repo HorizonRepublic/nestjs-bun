@@ -14,16 +14,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { setTimeout as wait } from 'node:timers/promises';
 
-import {
-  Controller,
-  Get,
-  HttpCode,
-  HttpStatus,
-  Logger,
-  Param,
-  Res,
-  StreamableFile,
-} from '@nestjs/common';
+import { Controller, Get, HttpCode, HttpStatus, Logger, Res, StreamableFile } from '@nestjs/common';
 import type { INestApplication } from '@nestjs/common';
 
 import type { BunHttpResponse } from '../src/index.ts';
@@ -57,6 +48,9 @@ const failInHandler = async (): Promise<void> => {
 
   throw new RangeError('the handler broke');
 };
+
+// Numbers the files of /racing
+let racers = 0;
 
 @Controller()
 class FilesController {
@@ -104,8 +98,10 @@ class FilesController {
     return new StreamableFile(source);
   }
 
-  @Get('racing/:id')
-  public sendRacing(@Param('id') id: string): StreamableFile {
+  @Get('racing')
+  public sendRacing(): StreamableFile {
+    const id = racers++;
+
     // One file for each request, or the next one could replace it before it is open
     const path = findPath(`racing-${id}.txt`);
     const other = findPath(`other-${id}.txt`);
@@ -394,16 +390,13 @@ describe('StreamableFile on BunAdapter', () => {
   });
 
   it('sends the file that was opened, whatever has its name by now', async () => {
-    // Given
-    const ids = Array.from({ length: 50 }, (_item, index) => index);
-
     // When
     const answers = await Promise.all(
-      ids.map(async (id) => (await fetch(`${origin}/racing/${id}`)).text()),
+      Array.from({ length: 50 }, async () => (await fetch(`${origin}/racing`)).text()),
     );
 
     // Then
-    expect(answers).toEqual(ids.map((id) => `chosen ${id}`));
+    expect(new Set(answers)).toEqual(new Set(answers.map((_answer, id) => `chosen ${id}`)));
   });
 
   it('gives a client longer to take a file than a short answer', async () => {
