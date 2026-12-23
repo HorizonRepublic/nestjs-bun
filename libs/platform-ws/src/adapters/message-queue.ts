@@ -230,7 +230,13 @@ export class MessageQueue {
     const text: unknown = JSON.stringify(answer);
 
     // A function gives no JSON
-    if (typeof text === 'string' && this.socket.send(text) < 0) this.checkBuffer();
+    if (typeof text !== 'string') return;
+
+    const status = this.socket.send(text);
+
+    // One that misses an answer must not go on; Bun drops it only while its socket is not paused
+    if (status === 0) this.socket.terminate();
+    if (status < 0) this.checkBuffer();
   }
 
   private startWaiting(): void {

@@ -440,6 +440,9 @@ describe('BunWsServer and its clients', () => {
 
     const stalled = await TestingClient.openStalled(sut.port);
     const results: unknown[] = [];
+    const { promise: closed, resolve } = Promise.withResolvers<unknown>();
+
+    RoomGateway.last?.once('close', resolve);
 
     // When
     for (let count = 0; count < 20; count++) {
@@ -448,7 +451,7 @@ describe('BunWsServer and its clients', () => {
 
     RoomGateway.last?.send('', (error) => results.push(error?.name));
 
-    await Bun.sleep(5);
+    await closed;
 
     // Then: also those that still waited for the client to read
     expect(results).toHaveLength(21);

@@ -85,10 +85,22 @@ export class BunWsClient extends EventEmitter {
       return;
     }
 
-    const payload = Payload.encode(message, settings.binary);
-    const status = this.socket.send(payload, settings.compress);
+    this.transmit(Payload.encode(message, settings.binary), settings.compress, done);
+  }
+
+  private transmit(
+    payload: ReturnType<typeof Payload.encode>,
+    compress: boolean | undefined,
+    done: SendCallback | undefined,
+  ): void {
+    const status = this.socket.send(payload, compress);
+
+    const isDropped = status === 0 && Payload.measure(payload) > 0;
 
     if (status < 0) this.queue.checkBuffer();
+
+    // Bun drops the client too, but not while its socket is paused
+    if (isDropped) this.terminate();
     if (done === undefined) return;
 
     // Whoever waits for it then sends no faster than the client reads, as with "ws"
@@ -97,9 +109,6 @@ export class BunWsClient extends EventEmitter {
 
       return;
     }
-
-    // Bun has dropped it, and will drop the client that does not read; nothing sent is 0 too
-    const isDropped = status === 0 && Payload.measure(payload) > 0;
 
     done(...(isDropped ? [new SocketClosedError()] : []));
   }

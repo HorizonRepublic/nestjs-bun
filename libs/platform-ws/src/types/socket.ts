@@ -23,5 +23,5 @@ export type BunSocket = Bun.ServerWebSocket<SocketData> & {
 /** The part of it that a queue of messages needs. */
 export type QueueSocket = Pick<
   BunSocket,
-  'getBufferedAmount' | 'pause' | 'ping' | 'readyState' | 'resume' | 'send'
+  'getBufferedAmount' | 'pause' | 'ping' | 'readyState' | 'resume' | 'send' | 'terminate'
 >;
