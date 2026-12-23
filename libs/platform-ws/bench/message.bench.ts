@@ -53,7 +53,15 @@ MicroBench.add('message to answer', () => {
 });
 
 // The reference: what Nest's adapter does with the same message
-const client = Object.assign(new EventEmitter(), socket, { bufferedAmount: 0 });
+const client = Object.assign(new EventEmitter(), {
+  readyState: 1,
+  bufferedAmount: 0,
+  send: (text: string, done: () => void): void => {
+    MicroBench.keep(text);
+    done();
+    answered.resolve();
+  },
+});
 
 const unwrap = async (result: unknown): Promise<Observable<unknown>> => {
   const value = await result;

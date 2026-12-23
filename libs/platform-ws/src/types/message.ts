@@ -11,7 +11,7 @@ export type WsMessageParser = (message: WsMessage) => WsResponse | null | undefi
 
 /** The second argument of `send()`, as of the "ws" package. */
 export interface SendOptions {
-  /** Whether bytes go out as a binary message, which they do by default, or as text. */
+  /** Whether it goes out as a binary message; by default bytes do and text does not. */
   binary?: boolean;
 
   /** Only with the adapter's "perMessageDeflate". */

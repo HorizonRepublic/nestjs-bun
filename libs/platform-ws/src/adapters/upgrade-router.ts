@@ -2,6 +2,7 @@ import { HttpStatus, Logger } from '@nestjs/common';
 
 import type { BunHttpRequest, UpgradeHandler } from '@nestjs-bun/platform';
 
+import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
 import type { WsMessage } from '../types/message.ts';
 import type { BunSocket, SocketData } from '../types/socket.ts';
 import { BunWsClient } from './bun-ws-client.ts';
@@ -66,6 +67,11 @@ export class UpgradeRouter implements UpgradeHandler {
   }
 
   public add(server: BunWsServer): void {
+    // It would silently take the clients of the other, past its checks
+    if (this.servers.get(server.path)?.isAccepting()) {
+      throw new GatewayConflictError(`Two servers of gateways on the path "${server.path}".`);
+    }
+
     this.servers.set(server.path, server);
   }
 

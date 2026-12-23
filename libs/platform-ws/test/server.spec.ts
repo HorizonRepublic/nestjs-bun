@@ -57,6 +57,13 @@ class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
     this.server.broadcast({ event: 'all', data: this.server.clients.size });
   }
 
+  @SubscribeMessage('leave')
+  public async leave(@ConnectedSocket() client: BunWsClient): Promise<void> {
+    RoomGateway.running++;
+    await Bun.sleep(5);
+    client.close();
+  }
+
   @SubscribeMessage('wait')
   public async wait(): Promise<object> {
     RoomGateway.running++;
@@ -185,6 +192,7 @@ describe('BunWsServer and its clients', () => {
     ['bytes as text', Buffer.from('hi'), { binary: false }, 'hi'],
     ['a buffer as text', new TextEncoder().encode('hi').buffer, { binary: false }, 'hi'],
     ['an event as JSON', { event: 'a', data: 1 }, {}, '{"event":"a","data":1}'],
+    ['text as bytes', 'hi', { binary: true }, Buffer.from('hi')],
   ])('sends %s', async (_name, message, options, expected) => {
     // Given
     await start();
@@ -384,6 +392,22 @@ describe('BunWsServer and its clients', () => {
     expect(await client.take(50)).toHaveLength(50);
     expect(RoomGateway.mostRunning).toBe(3);
     expect(RoomGateway.last?.isPaused).toBe(false);
+  });
+
+  it('handles no waiting message of a client that a handler has closed', async () => {
+    // Given
+    await start({ maxConcurrentMessages: 1 });
+
+    const client = await open();
+
+    // When
+    for (let count = 0; count < 3; count++) client.send('leave');
+
+    await client.closed;
+    await Bun.sleep(20);
+
+    // Then
+    expect(RoomGateway.running).toBe(1);
   });
 
   it('drops a client that does not read, once maxSendBufferSize waits for it', async () => {

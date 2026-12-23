@@ -2,15 +2,16 @@ import type { WsPayload } from '../../types/message.ts';
 
 /** Writes what an application sends the way Bun takes it. */
 export abstract class Payload {
-  public static encode(message: WsPayload, isBinary = true): string | Bun.BufferSource {
-    if (typeof message === 'string') return message;
-    if (ArrayBuffer.isView(message)) return isBinary ? message : Payload.decode(message);
+  /** Text goes out as text and bytes as bytes, unless told otherwise. */
+  public static encode(message: WsPayload, isBinary?: boolean): string | Bun.BufferSource {
+    if (typeof message === 'string') return isBinary ? Buffer.from(message) : message;
+    if (ArrayBuffer.isView(message)) return isBinary === false ? Payload.decode(message) : message;
 
     if (message instanceof ArrayBuffer || message instanceof SharedArrayBuffer) {
-      return isBinary ? message : Payload.decode(new Uint8Array(message));
+      return isBinary === false ? Payload.decode(new Uint8Array(message)) : message;
     }
 
-    return JSON.stringify(message);
+    return Payload.encode(JSON.stringify(message), isBinary);
   }
 
   public static measure(payload: string | Bun.BufferSource): number {

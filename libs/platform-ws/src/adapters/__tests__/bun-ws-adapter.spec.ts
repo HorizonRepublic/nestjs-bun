@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 
+import { GatewayConflictError } from '../../errors/gateway-conflict.error.ts';
 import { InvalidWsOptionError } from '../../errors/invalid-ws-option.error.ts';
 import { MissingBunServerError } from '../../errors/missing-bun-server.error.ts';
 import { UnsupportedGatewayOptionError } from '../../errors/unsupported-gateway-option.error.ts';
@@ -37,6 +38,7 @@ describe('BunWsAdapter', () => {
     [{ maxPayload: 0 }],
     [{ maxPayload: Number.NaN }],
     [{ maxConcurrentMessages: -1 }],
+    [{ maxConcurrentMessages: 1.5 }],
     [{ maxSendBufferSize: '1' }],
     [{ idleTimeout: 960_001 }],
     [{ idleTimeout: -1 }],
@@ -57,6 +59,18 @@ describe('BunWsAdapter', () => {
 
     // Then
     expect(() => new BunWsAdapter(Object.assign(server)).create(0)).toThrow(MissingBunServerError);
+  });
+
+  it('refuses a second server on a path, which would take the clients of the first', () => {
+    // Given
+    const server: object = Object.assign(new EventEmitter(), { handleUpgrades: jest.fn() });
+    const sut = new BunWsAdapter(Object.assign(server));
+    const first = sut.create(0, { path: 'chat' });
+
+    // Then
+    expect(() => sut.create(0, { path: '/chat/' })).toThrow(GatewayConflictError);
+    first.close();
+    expect(() => sut.create(0, { path: '/chat' })).not.toThrow();
   });
 
   it('gives a gateway without HTTP a server that nobody hears', () => {

@@ -149,6 +149,9 @@ export class BunWsAdapter extends AbstractWsAdapter {
 
     httpServer.on('error', (error: unknown) => {
       this.logger.error(error);
+
+      // Nobody listens there, so the next gateway of the port has to try again
+      this.ownPorts.delete(port);
     });
 
     httpServer.handleUpgrades(router);

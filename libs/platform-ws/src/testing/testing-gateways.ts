@@ -28,7 +28,15 @@ export class TestingGateways {
     });
 
     app.useWebSocketAdapter(new BunWsAdapter(app, options));
-    await app.listen(0, '127.0.0.1');
+
+    try {
+      await app.listen(0, '127.0.0.1');
+    } catch (error) {
+      // Its gateways may listen on ports of their own already
+      await app.close();
+
+      throw error;
+    }
 
     return new TestingGateways(app, app.getHttpServer().address()?.port ?? 0);
   }

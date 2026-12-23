@@ -30,7 +30,7 @@ export class WsLimits {
     gracePeriod = 10_000,
   }: BunWsAdapterOptions) {
     this.parse = messageParser ?? WsLimits.parseJson;
-    this.maxConcurrentMessages = WsLimits.check('maxConcurrentMessages', maxConcurrentMessages);
+    this.maxConcurrentMessages = WsLimits.checkCount(maxConcurrentMessages);
     this.maxPayload = WsLimits.checkPayload(maxPayload);
     this.maxSendBufferSize = WsLimits.checkBytes('maxSendBufferSize', maxSendBufferSize);
     this.idleSeconds = WsLimits.readIdle(idleTimeout);
@@ -40,6 +40,14 @@ export class WsLimits {
 
   public static checkPayload(bytes: number): number {
     return WsLimits.checkBytes('maxPayload', bytes);
+  }
+
+  private static checkCount(count: number): number {
+    if (Number.isInteger(count) || count === Infinity) {
+      return WsLimits.check('maxConcurrentMessages', count);
+    }
+
+    throw new InvalidWsOptionError('maxConcurrentMessages', count, 'a whole number above 0');
   }
 
   private static checkBytes(option: string, bytes: number): number {
