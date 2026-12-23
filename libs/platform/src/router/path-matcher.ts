@@ -18,8 +18,6 @@ export class PathMatcher {
   // Nest checks the method itself, so the table needs only one
   private static readonly method = 'ANY';
 
-  private static readonly finalSlashes = /\/+$/;
-
   // Requests are compared decoded, so such a path would silently protect nothing
   private static readonly escape = /%[\da-f]{2}/i;
 
@@ -71,7 +69,7 @@ export class PathMatcher {
 
   private static expand(givenPath: string, coversSubPaths: boolean): TokenData[][] {
     // The route of "/admin/" also answers "/admin", so its middleware must run there
-    const path = givenPath.replace(PathMatcher.finalSlashes, '');
+    const path = RoutePath.cutFinalSlashes(givenPath);
 
     const variants = RoutePath.canExpand(path) ? RoutePath.expand(path) : [];
 

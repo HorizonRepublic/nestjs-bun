@@ -2,6 +2,7 @@ import { HttpStatus } from '@nestjs/common';
 
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import { PathMatcher } from '../router/path-matcher.ts';
+import { RoutePath } from '../router/route-path.ts';
 import type { BunHttpRequest } from './bun-http-request.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { MediaType } from './utils/media-type.ts';
@@ -27,9 +28,7 @@ export class NotFoundScope {
     prefix: string | undefined,
     excludedPaths: readonly string[],
   ): NotFoundScope | null {
-    let path = prefix ?? '';
-
-    while (path.endsWith('/')) path = path.slice(0, -1);
+    const path = RoutePath.cutFinalSlashes(prefix ?? '');
 
     return path === '' ? null : new NotFoundScope(path, excludedPaths);
   }

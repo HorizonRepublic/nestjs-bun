@@ -62,6 +62,15 @@ export abstract class RoutePath {
     );
   }
 
+  /** A path as it is registered, without the slashes at its end; "/" gives "". */
+  public static cutFinalSlashes(path: string): string {
+    let end = path.length;
+
+    while (path.endsWith(RoutePath.separator, end)) end--;
+
+    return path.slice(0, end);
+  }
+
   /** An expanded path without its final "/": "/admin/" gives "/admin". */
   public static trimSlash(path: TokenData): TokenData {
     const last = path.tokens.at(-1);
