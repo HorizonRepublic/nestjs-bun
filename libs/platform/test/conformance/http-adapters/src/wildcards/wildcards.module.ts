@@ -2,9 +2,9 @@
 import {
   Controller,
   Get,
-  MiddlewareConsumer,
+  type MiddlewareConsumer,
   Module,
-  NestModule,
+  type NestModule,
   Param,
 } from '@nestjs/common';
 import { RouterModule } from '@nestjs/core';

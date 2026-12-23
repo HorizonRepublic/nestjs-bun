@@ -3,6 +3,9 @@ export interface ConformanceBaselineFile {
   /** Upstream tag of the suite the list was taken from. */
   tag: string;
   passing: string[];
+
+  /** Cases about Express or Fastify, which fail on NodeAdapter too. */
+  failingOnControl: string[];
 }
 
 /** How a run differs from the baseline. */

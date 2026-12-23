@@ -1,16 +1,16 @@
 // Copied from nestjs/nest v12.7.3, integration/http-adapters/src/errors/errors.module.ts. MIT License, see LICENSE.
 import {
-  ArgumentsHost,
+  type ArgumentsHost,
   Catch,
   Controller,
-  ExceptionFilter,
+  type ExceptionFilter,
   Get,
   HttpException,
   Injectable,
-  MiddlewareConsumer,
+  type MiddlewareConsumer,
   Module,
-  NestMiddleware,
-  NestModule,
+  type NestMiddleware,
+  type NestModule,
 } from '@nestjs/common';
 import { join } from 'path';
 

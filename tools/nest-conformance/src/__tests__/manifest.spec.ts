@@ -23,3 +23,13 @@ describe('SuiteManifest.build', () => {
     expect(Object.keys(manifest.files)).toEqual(['integration/a.ts', 'integration/b.ts']);
   });
 });
+
+describe('SuiteManifest.listSpecs', () => {
+  it('lists the spec files by their path in the copy', () => {
+    // Given
+    const files = { 'integration/cors/e2e/a.spec.ts': '', 'integration/cors/src/a.ts': '' };
+
+    // When / Then
+    expect(SuiteManifest.listSpecs({ tag: 'v1.2.3', files })).toEqual(['cors/e2e/a.spec.ts']);
+  });
+});

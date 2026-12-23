@@ -1,0 +1,12 @@
+// Copied from nestjs/nest v12.7.3, integration/hello-world/src/hello/users/user-by-id.pipe.ts. MIT License, see LICENSE.
+import { type PipeTransform, Injectable, type ArgumentMetadata } from '@nestjs/common';
+import { UsersService } from './users.service.js';
+
+@Injectable()
+export class UserByIdPipe implements PipeTransform<string> {
+  constructor(private readonly usersService: UsersService) {}
+
+  transform(value: string, metadata: ArgumentMetadata) {
+    return this.usersService.findById(value);
+  }
+}

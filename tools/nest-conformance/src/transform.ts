@@ -1,5 +1,7 @@
 import { posix } from 'node:path';
 
+import * as nestCommon from '@nestjs/common';
+
 import baseTsconfig from '../../../tsconfig.base.json' with { type: 'json' };
 import { ConformanceConfig } from './config.ts';
 import { PatchAnchorMissingError } from './errors/patch-anchor-missing.error.ts';
@@ -8,6 +10,11 @@ import type { UpstreamFile } from './types/sync.ts';
 /** Patches upstream files so the suite runs on the target adapter. */
 export abstract class SuiteTransform {
   private static readonly adaptersModule = `${ConformanceConfig.upstream.suiteRoot}/http-adapters/src/adapters.ts`;
+  private static readonly uploadSpec = `${ConformanceConfig.upstream.suiteRoot}/file-upload/e2e/parity.spec.ts`;
+  private static readonly customVersionSpec = `${ConformanceConfig.upstream.suiteRoot}/versioning/e2e/custom-versioning.spec.ts`;
+  private static readonly fastifyExpectation =
+    /^ *expect\((?:results\.fastify|readdirSync\(dirs\.fastify\))\)[^\n]*\n/gm;
+
   private static readonly suiteTsconfig = `${ConformanceConfig.upstream.suiteRoot}/http-adapters/tsconfig.json`;
   private static readonly nodeAdapterImport =
     "import { NodeAdapter } from '@nestjs/platform-node';";
@@ -15,6 +22,11 @@ export abstract class SuiteTransform {
   // Any construction the plain anchor below would miss, such as generics or extra spaces
   private static readonly anyNodeAdapterConstruction = /new\s+NodeAdapter\b/;
   private static readonly nodeAdapterConstruction = 'new NodeAdapter(';
+  private static readonly typedImport =
+    /import (?:\w+, )?\{([^}]*)\} from '(@nestjs\/common|express)';/g;
+
+  // The only class among the names the suite takes from express
+  private static readonly expressValues: ReadonlySet<string> = new Set(['Router']);
   private static readonly targetAdapterConstruction = 'new TargetAdapter(';
 
   /** The synced copy of one upstream file: a source header, and the patches the harness needs. */
@@ -33,7 +45,7 @@ export abstract class SuiteTransform {
         ? SuiteTransform.patchAdaptersModule(file.content)
         : SuiteTransform.useTargetAdapter(file.content, file.path);
 
-    return header + patched;
+    return header + SuiteTransform.markTypes(SuiteTransform.patchSpec(patched, file.path));
   }
 
   /** Runs the "node" cases on the target adapter and skips the other adapters. */
@@ -93,6 +105,54 @@ export abstract class SuiteTransform {
     }
 
     return targetImport + withTargetAdapter;
+  }
+
+  private static patchSpec(source: string, path: string): string {
+    if (path === SuiteTransform.uploadSpec) return SuiteTransform.dropFastifyUploads(source);
+    if (path !== SuiteTransform.customVersionSpec) return source;
+
+    // The same versions, without the backtracking that code scanning reports
+    return SuiteTransform.replaceOnce(
+      source,
+      String.raw`/v(\d+\.?\d*)\+json$/`,
+      String.raw`/v(\d+(?:\.\d*)?)\+json$/`,
+      path,
+    );
+  }
+
+  /** The upload suite compares three adapters in each case; FastifyAdapter is not run here. */
+  public static dropFastifyUploads(source: string): string {
+    const withoutFastify = SuiteTransform.replaceOnce(
+      source,
+      "const adapterNames = ['express', 'fastify', 'node'] as const;",
+      "const adapterNames = ['express', 'node'] as const;",
+      SuiteTransform.uploadSpec,
+    );
+
+    return withoutFastify.replaceAll(SuiteTransform.fastifyExpectation, '');
+  }
+
+  /** Imports the interfaces of Nest and Express as types: Bun keeps an import that a decorated method names. */
+  public static markTypes(source: string): string {
+    return source.replaceAll(
+      SuiteTransform.typedImport,
+      (statement, names: string, from: string) => {
+        const marked = names.replaceAll(/(?:type )?\w+(?: as \w+)?/g, (name) => {
+          if (name.startsWith('type ')) return name;
+
+          const [exported = ''] = name.split(' ');
+
+          const isValue =
+            from === 'express'
+              ? SuiteTransform.expressValues.has(exported)
+              : exported in nestCommon;
+
+          return isValue ? name : `type ${name}`;
+        });
+
+        return statement.replace(names, () => marked);
+      },
+    );
   }
 
   /** Points the suite's tsconfig at Bun's test globals; upstream paths lead into the Nest monorepo. */

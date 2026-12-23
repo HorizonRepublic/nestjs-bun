@@ -1,7 +1,13 @@
+import { ConformanceConfig } from './config.ts';
+
 /** Reads the JUnit XML that `bun test --reporter=junit` writes. */
 export abstract class JunitReport {
   private static readonly testCase = /<testcase\b([^>]*?)(\/>|>([\s\S]*?)<\/testcase>)/g;
   private static readonly outcome = /<(failure|error|skipped)\b/;
+  private static readonly failure = /<(failure|error)\b/;
+
+  // What Bun reports for a hook that fails, and for a file that does not load
+  private static readonly placeholder = /\bname="\((?:unnamed|unhandled error)\)"/;
   private static readonly caseSeparator = ' > ';
 
   private static readonly entities: Record<string, string> = {
@@ -14,15 +20,28 @@ export abstract class JunitReport {
 
   /** Ids of the cases that passed: file, describe path and name. */
   public static readPassingCases(xml: string): string[] {
-    const passing: string[] = [];
+    return JunitReport.listCases(xml, (body) => !JunitReport.outcome.test(body));
+  }
 
-    for (const [, attributes = '', , body = ''] of xml.matchAll(JunitReport.testCase)) {
-      if (JunitReport.outcome.test(body)) continue;
+  /** Ids of the cases that failed, those of hooks and of files that do not load too. */
+  public static readFailingCases(xml: string): string[] {
+    return JunitReport.listCases(xml, (body) => JunitReport.failure.test(body));
+  }
 
-      passing.push(JunitReport.buildCaseId(attributes));
-    }
+  private static listCases(xml: string, isListed: (body: string) => boolean): string[] {
+    return [...xml.matchAll(JunitReport.testCase)]
+      .filter(([, , , body = '']) => isListed(body))
+      .map(([, attributes = '']) => JunitReport.buildCaseId(attributes))
+      .filter((id) => !ConformanceConfig.unstable.test(id));
+  }
 
-    return passing;
+  /** The files that reported any case of their own; one that fails to load reports none. */
+  public static listFiles(xml: string): Set<string> {
+    return new Set(
+      [...xml.matchAll(JunitReport.testCase)]
+        .filter(([, attributes = '']) => !JunitReport.placeholder.test(attributes))
+        .map(([, attributes = '']) => JunitReport.readAttribute(attributes, 'file')),
+    );
   }
 
   private static buildCaseId(attributes: string): string {

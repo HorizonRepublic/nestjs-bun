@@ -179,3 +179,69 @@ describe('SuiteTransform.patchTsconfig', () => {
     expect(() => SuiteTransform.patchTsconfig('{}')).toThrow(PatchAnchorMissingError);
   });
 });
+
+describe('SuiteTransform.markTypes', () => {
+  it('imports the interfaces of Nest as types, and leaves what exists at runtime', () => {
+    // Given
+    const source = [
+      "import { Body, RawBodyRequest as Raw, type NestModule } from '@nestjs/common';",
+      "import express, { Request, Router } from 'express';",
+      "import { NodeRequest } from '@nestjs/platform-node';",
+    ].join('\n');
+
+    // When
+    const marked = SuiteTransform.markTypes(source);
+
+    // Then
+    expect(marked).toBe(
+      [
+        "import { Body, type RawBodyRequest as Raw, type NestModule } from '@nestjs/common';",
+        "import express, { type Request, Router } from 'express';",
+        "import { NodeRequest } from '@nestjs/platform-node';",
+      ].join('\n'),
+    );
+  });
+});
+
+describe('SuiteTransform.dropFastifyUploads', () => {
+  it('compares the other two adapters', () => {
+    // Given
+    const source = [
+      "const adapterNames = ['express', 'fastify', 'node'] as const;",
+      '    expect(results.fastify).toEqual(results.express);',
+      '    expect(results.node).toEqual(results.express);',
+      '      expect(readdirSync(dirs.fastify)).toEqual([]);',
+      '',
+    ].join('\n');
+
+    // When / Then
+    expect(SuiteTransform.dropFastifyUploads(source)).toBe(
+      [
+        "const adapterNames = ['express', 'node'] as const;",
+        '    expect(results.node).toEqual(results.express);',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('fails when upstream names the adapters in another way', () => {
+    expect(() => SuiteTransform.dropFastifyUploads('const names = [];')).toThrow(
+      PatchAnchorMissingError,
+    );
+  });
+});
+
+describe('SuiteTransform.transformFile on the custom versioning spec', () => {
+  it('reads the same versions with an expression that does not backtrack', () => {
+    // Given
+    const file = {
+      path: 'integration/versioning/e2e/custom-versioning.spec.ts',
+      content: String.raw`header.match(/v(\d+\.?\d*)\+json$/)`,
+    };
+
+    // When / Then
+    expect(SuiteTransform.transformFile(file, tag)).toContain(
+      String.raw`header.match(/v(\d+(?:\.\d*)?)\+json$/)`,
+    );
+  });
+});
