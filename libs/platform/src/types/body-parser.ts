@@ -23,6 +23,12 @@ export type Decompress = (
   callback: (error: NodeJS.ErrnoException | null, result: Buffer) => void,
 ) => void;
 
+/** The bytes of `zstdDecompress()`, and how many it has read. */
+export interface ZstdResult {
+  readonly buffer: Buffer;
+  readonly engine: { readonly bytesWritten: number };
+}
+
 export interface BunJsonParserOptions extends BunBodyParserOptions {
   /** Takes only objects and arrays, true by default. */
   strict?: boolean;

@@ -139,6 +139,11 @@ describe('Compressed bodies', () => {
         Buffer.concat([zstdCompressSync(text.slice(0, 9)), zstdCompressSync(text.slice(9))]),
         HttpStatus.CREATED,
       ],
+      [
+        'a frame with a damaged one after it',
+        Buffer.concat([zstdCompressSync(text), Buffer.from('no zstd frame')]),
+        HttpStatus.BAD_REQUEST,
+      ],
       ['the largest window of HTTP', askFor(23), HttpStatus.CREATED],
       ['a larger window', askFor(24), HttpStatus.BAD_REQUEST],
       ['bytes of another format', gzipSync(text), HttpStatus.BAD_REQUEST],

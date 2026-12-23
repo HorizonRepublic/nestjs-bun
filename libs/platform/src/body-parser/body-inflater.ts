@@ -10,7 +10,7 @@ import {
 import { HttpStatus } from '@nestjs/common';
 
 import { RequestBodyError } from '../errors/request-body.error.ts';
-import type { Decompress } from '../types/body-parser.ts';
+import type { Decompress, ZstdResult } from '../types/body-parser.ts';
 import { BodyReader } from './body-reader.ts';
 
 /**
@@ -31,11 +31,33 @@ export abstract class BodyInflater {
     ['br', brotliDecompress],
     [
       'zstd',
-      (bytes, options, callback): void => {
-        zstdDecompress(bytes, { ...options, params: BodyInflater.zstdParams }, callback);
+      (...args): void => {
+        BodyInflater.readZstd(...args);
       },
     ],
   ]);
+
+  private static readZstd(
+    bytes: Uint8Array,
+    options: Parameters<Decompress>[1],
+    callback: Parameters<Decompress>[2],
+  ): void {
+    const settings = { ...options, params: BodyInflater.zstdParams, info: true };
+
+    zstdDecompress(bytes, settings, (error, result: unknown) => {
+      // It stops at a damaged frame after a good one, as if the body had ended there
+      if (BodyInflater.isZstdResult(result) && result.engine.bytesWritten === bytes.length) {
+        callback(null, result.buffer);
+      } else {
+        callback(error ?? new Error('Unknown bytes after a zstd frame'), Buffer.alloc(0));
+      }
+    });
+  }
+
+  // What the option "info" gives, which the types do not know
+  private static isZstdResult(result: unknown): result is ZstdResult {
+    return typeof result === 'object' && result !== null && 'engine' in result;
+  }
 
   // DEFLATE makes a body larger by an eighth at most; the rest is room for its frame
   private static readonly worstGrowth = 9 / 8;
