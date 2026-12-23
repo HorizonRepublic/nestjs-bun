@@ -278,7 +278,10 @@ describe('The engine of BunIoAdapter', () => {
     expect(users).toEqual([]);
   });
 
-  it('takes a head that middleware has written before it passes a client on', async () => {
+  it.each([
+    ['polling', poll, 200],
+    ['WebSocket', upgrade, 101],
+  ])('takes a head that middleware wrote before next() on %s', async (_name, ask, expected) => {
     // Given
     await useAll((_request, response, next) => {
       response.writeHead(200, { 'X-Early': '1' });
@@ -286,10 +289,10 @@ describe('The engine of BunIoAdapter', () => {
     });
 
     // When
-    const { status, headers } = await upgrade();
+    const { status, headers } = await ask();
 
     // Then
-    expect([status, headers.get('x-early')]).toEqual([101, '1']);
+    expect([status, headers.get('x-early')]).toEqual([expected, '1']);
   });
 
   describe('for a page of another origin', () => {
@@ -322,12 +325,15 @@ describe('The engine of BunIoAdapter', () => {
       });
     });
 
-    it('keeps the origin middleware has set, and adds the rest', async () => {
+    it.each([
+      [origin, 'true'],
+      ['*', null],
+    ])('keeps the origin "%s" that middleware has set', async (own, credentials) => {
       // Given
       await start(
         (engine) => {
           engine.use((_request: BunHttpRequest, response: BunHttpResponse) => {
-            response.setHeader('Access-Control-Allow-Origin', 'https://own.test');
+            response.set({ 'Access-Control-Allow-Origin': own, Vary: 'Origin' });
             response.status(401).end();
           });
         },
@@ -338,8 +344,9 @@ describe('The engine of BunIoAdapter', () => {
       const { headers } = await sut.ask('transport=polling', { headers: { origin } });
 
       // Then
-      expect(headers.get('access-control-allow-origin')).toBe('https://own.test');
-      expect(headers.get('access-control-allow-credentials')).toBe('true');
+      expect(headers.get('access-control-allow-origin')).toBe(own);
+      expect(headers.get('access-control-allow-credentials')).toBe(credentials);
+      expect(headers.get('vary')).toBe('Origin');
     });
 
     it('tells no listener of headers about a preflight or a refusal', async () => {

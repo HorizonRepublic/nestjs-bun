@@ -283,7 +283,7 @@ export class SocketEngine {
     const id = this.opened.get(request);
 
     // Only for polling, as with engine.io: that is what a load balancer has to keep together
-    if (id !== undefined) this.addCookie(request, answer.headers, id);
+    if (id !== undefined && !request.res.headersSent) this.addCookie(request, answer.headers, id);
 
     // As on Node, not for a preflight or a client that was refused
     if (answer.ok && request.method !== 'OPTIONS') {

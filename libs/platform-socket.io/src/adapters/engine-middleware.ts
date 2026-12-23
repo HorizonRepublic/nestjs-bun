@@ -64,8 +64,11 @@ export class EngineMiddleware {
   public async finish({ res }: BunHttpRequest, response: Response): Promise<Response> {
     const body = await response.text();
 
-    EngineMiddleware.addHeaders(res, response.headers);
-    res.statusCode = response.status;
+    if (!res.headersSent) {
+      EngineMiddleware.addHeaders(res, response.headers);
+      res.statusCode = response.status;
+    }
+
     res.end(body);
 
     return res.takeResult();

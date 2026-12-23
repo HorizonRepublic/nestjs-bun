@@ -10,28 +10,38 @@ import type { ReadCors } from '../../types/engine.ts';
 export abstract class CorsHeaders {
   private static readonly anyOrigin = '*';
   private static readonly allowOrigin = 'access-control-allow-origin';
+  private static readonly exposeHeaders = 'access-control-expose-headers';
 
   /** Only for a page whose origin was checked; what middleware has set stays. */
   public static addTo(headers: Headers, request: BunHttpRequest, cors: ReadCors['headers']): void {
     if (cors === undefined) return;
 
+    if (cors.origin === CorsHeaders.anyOrigin) {
+      CorsHeaders.allow(headers, CorsHeaders.anyOrigin, cors);
+
+      return;
+    }
+
     const { origin } = request.headers;
-    const isAny = cors.origin === CorsHeaders.anyOrigin;
 
-    if (!isAny) headers.append('vary', 'Origin');
+    if (!/\borigin\b/i.test(headers.get('vary') ?? '')) headers.append('vary', 'Origin');
+    if (origin !== undefined) CorsHeaders.allow(headers, origin, cors);
+  }
 
-    if (origin === undefined) return;
+  private static allow(
+    headers: Headers,
+    origin: string,
+    { credentials, exposedHeaders }: NonNullable<ReadCors['headers']>,
+  ): void {
+    if (!headers.has(CorsHeaders.allowOrigin)) headers.set(CorsHeaders.allowOrigin, origin);
 
-    const allowed = {
-      [CorsHeaders.allowOrigin]: isAny ? CorsHeaders.anyOrigin : origin,
-      ...(cors.credentials ? { 'access-control-allow-credentials': 'true' } : {}),
-      ...(cors.exposedHeaders === undefined
-        ? {}
-        : { 'access-control-expose-headers': [cors.exposedHeaders].flat().join(',') }),
-    };
+    // Browsers refuse credentials next to another origin
+    if (credentials && headers.get(CorsHeaders.allowOrigin) === origin) {
+      headers.set('access-control-allow-credentials', 'true');
+    }
 
-    for (const [name, value] of Object.entries(allowed)) {
-      if (!headers.has(name)) headers.set(name, value);
+    if (exposedHeaders !== undefined && !headers.has(CorsHeaders.exposeHeaders)) {
+      headers.set(CorsHeaders.exposeHeaders, [exposedHeaders].flat().join(','));
     }
   }
 }
