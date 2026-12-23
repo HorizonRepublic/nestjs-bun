@@ -58,9 +58,14 @@ export class ViewRenderer {
       throw new ViewError('@Render() needs a view engine: call app.setViewEngine() first');
     }
 
+    const { defaultContext } = this.options;
     const render = this.compiled.get(view) ?? (await this.compile(view, this.options));
 
-    return render({ ...this.options.defaultContext, ...this.locals, ...data });
+    try {
+      return await render({ ...defaultContext, ...this.locals, ...data });
+    } catch (error) {
+      throw ViewRenderer.hideSource(error);
+    }
   }
 
   private async compile(view: string, options: ViewOptions): Promise<RenderView> {
@@ -69,7 +74,7 @@ export class ViewRenderer {
     const isProduction = options.production ?? process.env['NODE_ENV'] === 'production';
     const engine = given ?? (await ViewEngine.load(name));
 
-    ViewEngine.assertSupported(engine);
+    ViewEngine.assertSupported(name, engine);
 
     const render = await ViewEngine.compile(
       engine,
@@ -77,9 +82,17 @@ export class ViewRenderer {
       { roots: this.roots, extension, options: options.options ?? {}, isProduction },
     );
 
-    if (isProduction) this.compiled.set(view, render);
+    // Or a name taken from requests could fill the memory with one file
+    if (isProduction && ViewFiles.isPlain(view)) this.compiled.set(view, render);
 
     return render;
+  }
+
+  // Nest sends the message of these, to which ejs adds the path and lines of the view
+  private static hideSource(error: unknown): unknown {
+    const isSent = typeof error === 'object' && error !== null && 'statusCode' in error;
+
+    return isSent ? new ViewError('The view failed with an HTTP error', { cause: error }) : error;
   }
 
   private static assertUsable(options: ViewOptions): void {
@@ -95,7 +108,7 @@ export class ViewRenderer {
       throw new ViewError('setViewEngine() needs an engine, such as { engine: { ejs } }');
     }
 
-    ViewEngine.assertSupported(engine);
+    ViewEngine.assertSupported(name, engine);
   }
 
   private static readEngine({ engine }: Partial<ViewOptions>): [name?: string, engine?: unknown] {

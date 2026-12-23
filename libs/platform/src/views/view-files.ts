@@ -1,14 +1,24 @@
 import { stat } from 'node:fs/promises';
-import { basename, extname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
+import {
+  basename,
+  extname,
+  isAbsolute,
+  join,
+  normalize,
+  parse,
+  relative,
+  resolve,
+  sep,
+} from 'node:path';
 
 import { ViewError } from '../errors/view.error.ts';
 
-/** Finds the file of a view by its name, as Express does. */
+/** Finds the file of a view by its name, as NodeAdapter does. */
 export abstract class ViewFiles {
   private static readonly indexName = 'index';
   private static readonly parentFolder = '..';
 
-  /** "users" is "users.ejs", then "users/index.ejs", in each folder in turn. */
+  /** "users" is "users.ejs" in any of the folders, and only then "users/index.ejs". */
   public static async find(
     view: string,
     roots: readonly string[],
@@ -33,6 +43,11 @@ export abstract class ViewFiles {
     }
 
     return first.file;
+  }
+
+  /** False for one of the many other names of a file, such as "a/../page". */
+  public static isPlain(view: string): boolean {
+    return view === normalize(view) && !view.startsWith(ViewFiles.parentFolder);
   }
 
   // The name may come from the request

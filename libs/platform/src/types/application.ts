@@ -28,7 +28,7 @@ export interface NestBunApplication extends INestApplication {
   setBaseViewsDir(folders: string | readonly string[]): this;
 
   /** A value every view gets, unless `response.locals` or the handler give another. */
-  setLocal(name: string, value: unknown): this;
+  setLocal(name: string, value: unknown): void;
 
   /** Parses forms with a function of yours, such as `(text) => qs.parse(text)`. */
   useBodyParser(

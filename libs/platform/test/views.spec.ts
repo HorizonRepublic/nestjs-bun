@@ -15,7 +15,9 @@ import type {
   ViewOptions,
 } from '../src/index.ts';
 import { BunAdapter } from '../src/index.ts';
+import { TestingRequest } from '../src/testing/testing-request.ts';
 import type { NextFunction } from '../src/types/route.ts';
+import { ViewEngine } from '../src/views/view-engine.ts';
 
 @Controller()
 class PagesController {
@@ -59,6 +61,26 @@ const views = join(folder, 'views');
 
 const showUser = (_file: string, { user, name }: Record<string, unknown>): string =>
   `${String(user)} ${String(name)}`;
+
+const failAsNotFound = (): never => {
+  throw Object.assign(new TypeError('no such cat'), {
+    status: 404,
+    statusCode: 404,
+    expose: true,
+  });
+};
+
+const showMark = function showMark(
+  this: { mark: string },
+  _data: object,
+  { filepath }: { filepath: string },
+): string {
+  return `${this.mark}${filepath}`;
+};
+
+const renderView = async (app: NestBunApplication, view: string): Promise<void> => {
+  await app.getHttpAdapter().render(TestingRequest.create().res, view, {});
+};
 
 describe('@Render() on BunAdapter', () => {
   let app: NestBunApplication;
@@ -117,7 +139,7 @@ describe('@Render() on BunAdapter', () => {
     expect(response.headers['content-type']).toBe('text/plain; charset=utf-8');
   });
 
-  it.each(['delimiter=?', 'client=1', 'cache=1', 'settings[view options][client]=1', 'settings=x'])(
+  it.each(['delimiter=?', 'client=1', 'cache=1', 'settings=x'])(
     'takes no option of the engine from the request: %s',
     async (query) => {
       // Given
@@ -209,6 +231,12 @@ describe('@Render() on BunAdapter', () => {
   it.each<[string, unknown]>([
     ['has no way to render', {}],
     [
+      'throws',
+      (): void => {
+        throw new TypeError('broken engine');
+      },
+    ],
+    [
       'calls back with an error',
       (_file: string, _data: object, done: (error: Error) => void): void => {
         done(new TypeError('broken view'));
@@ -244,6 +272,118 @@ describe('@Render() on BunAdapter', () => {
       expect(compile).toHaveBeenCalledTimes(times);
     },
   );
+
+  it('keeps its settings from the request for an engine called as by Express', async () => {
+    // Given
+    const show = jest.fn((_file: string, _options: Record<string, unknown>): string => 'x');
+
+    await useEngine({
+      engine: { tpl: show },
+      options: { strict: true, name: 'option' },
+      production: false,
+    });
+
+    // When
+    await app.inject('/page?settings=x&cache=1');
+
+    // Then
+    expect(show.mock.calls[0]?.[1]).toMatchObject({
+      strict: true,
+      name: 'Tom',
+      cache: false,
+      settings: { views, 'view engine': 'tpl', 'view options': { strict: true, name: 'option' } },
+    });
+  });
+
+  it('sends neither the path nor the source of a view that fails with an HTTP error', async () => {
+    // Given
+    await Bun.write(join(views, 'page.html'), 'secret line <% name() %>');
+
+    app.use((_request: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
+      response.locals['name'] = failAsNotFound;
+      next();
+    });
+
+    await useEngine({ engine: { ejs }, viewExt: 'html' });
+
+    // When
+    const response = await app.inject('/bare');
+
+    // Then
+    expect(response.json()).toEqual({ statusCode: 500, message: 'Internal server error' });
+  });
+
+  it('keeps no compiled view for other names of its file', async () => {
+    // Given
+    const compile = jest.fn((): (() => string) => () => 'x');
+
+    await useEngine({ engine: { tpl: { compile } }, production: true });
+
+    // When
+    await renderView(app, 'a/../page');
+    await renderView(app, 'a/../page');
+
+    // Then
+    expect(compile).toHaveBeenCalledTimes(2);
+  });
+
+  it('looks in the new folder after setBaseViewsDir()', async () => {
+    // Given
+    const other = join(folder, 'other');
+
+    await Bun.write(join(other, 'page', 'index.hbs'), 'moved');
+
+    const compile = jest.fn(
+      (source: string): (() => string) =>
+        () =>
+          source,
+    );
+
+    await Bun.write(join(views, 'page.hbs'), 'first');
+    app.setViewEngine({ engine: { handlebars: { compile } }, templates: views, production: true });
+    await app.init();
+
+    // When
+    const before = await app.inject('/page');
+
+    app.setBaseViewsDir(other);
+
+    const after = await app.inject('/page');
+
+    // Then
+    expect([before.body, after.body]).toEqual(['first', 'moved']);
+  });
+
+  it('runs a template with its engine and the path of the view, as Eta needs', async () => {
+    // Given
+    const engine = {
+      mark: '!',
+      compile: (): typeof showMark => showMark,
+    };
+
+    await useEngine({ engine: { tpl: engine } });
+
+    // When
+    const response = await app.inject('/page');
+
+    // Then
+    expect(response.body).toBe(`!${join(views, 'page.tpl')}`);
+  });
+
+  it('loads an installed engine by its name', async () => {
+    // Given
+    await useEngine('ejs');
+
+    // When
+    const load = ViewEngine.load('ejs');
+
+    // Then
+    expect(await load).toHaveProperty('renderFile');
+  });
+
+  it('refuses nunjucks by its name', () => {
+    expect(() => app.setViewEngine('nunjucks')).toThrow('nunjucks');
+  });
 
   it('gives each request its own locals', async () => {
     // Given

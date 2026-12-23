@@ -6,6 +6,8 @@ import type { RenderView, ViewData, ViewFunction, ViewSettings } from '../types/
 
 /** Calls the template engines, each in the way it knows. */
 export abstract class ViewEngine {
+  private static readonly nunjucks = 'nunjucks';
+
   /** Loads an engine from where the application is, as this package does not depend on it. */
   public static async load(name: string): Promise<unknown> {
     try {
@@ -53,7 +55,11 @@ export abstract class ViewEngine {
 
       // An Eta template runs with its instance as "this"
       if (ViewEngine.isFunction(template)) {
-        return async (data) => String(await template.call(engine, data, { filepath: file }));
+        return async (data) => {
+          const html = await template.call(engine, data, { filepath: file });
+
+          return typeof html === 'string' ? html : '';
+        };
       }
     }
 
@@ -65,10 +71,12 @@ export abstract class ViewEngine {
   }
 
   /** Throws at startup for an engine that would only fail with the first view. */
-  public static assertSupported(engine: unknown): void {
+  public static assertSupported(name: string, engine: unknown): void {
     const { Environment: environment } = ViewEngine.readMembers(engine);
 
-    if (typeof environment === 'function') throw new UnsupportedFeatureError('nunjucks');
+    if (name === ViewEngine.nunjucks || typeof environment === 'function') {
+      throw new UnsupportedFeatureError(ViewEngine.nunjucks);
+    }
   }
 
   private static renderAsExpress(
