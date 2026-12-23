@@ -411,6 +411,37 @@ describe('app.useStaticAssets()', () => {
     expect(response.headers['cache-control']).toBeUndefined();
   });
 
+  it('reports the error of a setHeaders() that answers and then throws', async () => {
+    // Given
+    const failure = new TypeError('broken');
+    const seen: unknown[] = [];
+
+    bun.useGlobalFilters({
+      catch: (error: unknown): void => {
+        seen.push(error);
+      },
+    });
+
+    bun.useStaticAssets(folder, {
+      setHeaders: (response) => {
+        response.status(202).end('mine');
+
+        throw failure;
+      },
+    });
+
+    await bun.init();
+
+    // When
+    const response = await bun.inject('/app.js');
+
+    await Bun.sleep(1);
+
+    // Then
+    expect(response.statusCode).toBe(202);
+    expect(seen).toEqual([failure]);
+  });
+
   it('logs what an async setHeaders() rejects with', async () => {
     // Given
     const failure = new TypeError('broken');
