@@ -10,6 +10,7 @@ import type {
   BunBodyParserType,
   FormParser,
 } from '../types/body-parser.ts';
+import { BodyInflater } from './body-inflater.ts';
 import type { BodyParser } from './body-parser.ts';
 import { BodyReader } from './body-reader.ts';
 import { ContentType } from './content-type.ts';
@@ -24,8 +25,6 @@ import { UrlencodedBodyParser } from './urlencoded-body-parser.ts';
  * Why: the choice is made once per Content-Type, as clients repeat the same one.
  */
 export class BodyParsers {
-  private static readonly identityEncoding = 'identity';
-
   private readonly parsers: BodyParser[] = [];
   private readonly types = new Set<string>();
   private hasMatchers = false;
@@ -34,9 +33,9 @@ export class BodyParsers {
   private lastContentType: string | null = null;
   private lastMatch: BodyMatch | null = null;
 
-  /** The largest body any parser takes. */
+  /** The largest body any parser takes, as it is sent. */
   public get highestLimit(): number {
-    return Math.max(0, ...this.parsers.map(({ limit }) => limit));
+    return BodyInflater.widenLimit(Math.max(0, ...this.parsers.map(({ limit }) => limit)));
   }
 
   public has(type: BunBodyParserType): boolean {
@@ -81,13 +80,25 @@ export class BodyParsers {
 
     if (match === null) return null;
 
-    BodyParsers.assertNotCompressed(headers.get(HttpHeader.contentEncoding));
+    return BodyParsers.readMatch(match, request, length, headers.get(HttpHeader.contentEncoding));
+  }
 
-    return BodyParsers.parse(
-      BodyParsers.readBytes(request, length, match.parser.limit),
-      match,
-      request,
-    );
+  private static readMatch(
+    match: BodyMatch,
+    request: BunHttpRequest,
+    length: string | null,
+    encoding: string | null,
+  ): Promise<unknown> {
+    const { limit, inflates } = match.parser;
+    const decompress = BodyInflater.find(encoding, inflates);
+
+    if (decompress === null) {
+      return BodyParsers.parse(BodyParsers.readBytes(request, length, limit), match, request);
+    }
+
+    const compressed = BodyParsers.readBytes(request, length, BodyInflater.widenLimit(limit));
+
+    return BodyParsers.parse(BodyInflater.inflate(compressed, decompress, limit), match, request);
   }
 
   // Middleware that listens for the body as well gets the same bytes
@@ -143,14 +154,6 @@ export class BodyParsers {
     }
 
     return match;
-  }
-
-  private static assertNotCompressed(header: string | null): void {
-    const encoding = (header ?? '').toLowerCase();
-
-    if (encoding !== '' && encoding !== BodyParsers.identityEncoding) {
-      throw new RequestBodyError(HttpStatus.UNSUPPORTED_MEDIA_TYPE, 'content encoding unsupported');
-    }
   }
 
   private static async parse(

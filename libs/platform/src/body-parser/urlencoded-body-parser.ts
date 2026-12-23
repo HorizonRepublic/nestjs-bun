@@ -16,6 +16,17 @@ export class UrlencodedBodyParser extends BodyParser {
   private static readonly protoKey = '__proto__';
   private static readonly latin1Escape = /%(?:([89a-f][\da-f])|(?![\da-f]{2}))/gi;
 
+  // What a browser makes of a check mark in each charset
+  private static readonly sentinelStart = 'utf8=';
+  private static readonly utf8Sentinel = 'utf8=%E2%9C%93';
+  private static readonly latin1Sentinel = 'utf8=%26%2310003%3B';
+
+  private static readonly numericEntity = /%26(?:%23|#)(\d+)(?:%3B|;)/gi;
+  private static readonly highestCodePoint = 0x10_ffff;
+  private static readonly surrogate = /^[\ud800-\udfff]$/;
+
+  private readonly readsSentinel: boolean;
+  private readonly readsEntities: boolean;
   private readonly parameterLimit: number;
   private readonly defaultCharset: string;
 
@@ -25,21 +36,17 @@ export class UrlencodedBodyParser extends BodyParser {
     private readonly parseForm: FormParser = UrlencodedBodyParser.parseFlat,
   ) {
     super(options, UrlencodedBodyParser.defaultType, keepsRawBody);
+    UrlencodedBodyParser.assertFlat(options.extended);
 
     const {
-      extended = false,
       parameterLimit = UrlencodedBodyParser.defaultParameterLimit,
       defaultCharset = Charset.utf8,
+      charsetSentinel = false,
+      interpretNumericEntities = false,
     } = options;
 
-    // Ignored in silence, it would leave "user[name]" keys flat
-    if (extended) {
-      throw new InvalidAdapterOptionError(
-        'extended',
-        extended,
-        'a parser as the third argument of useBodyParser(), such as (text) => qs.parse(text)',
-      );
-    }
+    BodyParser.assertSwitch('charsetSentinel', charsetSentinel);
+    BodyParser.assertSwitch('interpretNumericEntities', interpretNumericEntities);
 
     if (typeof parameterLimit !== 'number' || !(parameterLimit >= 1)) {
       throw new InvalidAdapterOptionError('parameterLimit', parameterLimit, 'a number from 1');
@@ -53,8 +60,21 @@ export class UrlencodedBodyParser extends BodyParser {
       );
     }
 
+    this.readsSentinel = charsetSentinel;
+    this.readsEntities = interpretNumericEntities;
     this.parameterLimit = parameterLimit;
     this.defaultCharset = defaultCharset;
+  }
+
+  // Ignored in silence, it would leave "user[name]" keys flat
+  private static assertFlat(extended: unknown): void {
+    if (!extended) return;
+
+    throw new InvalidAdapterOptionError(
+      'extended',
+      extended,
+      'a parser as the third argument of useBodyParser(), such as (text) => qs.parse(text)',
+    );
   }
 
   public override readCharset(contentType: string): string {
@@ -70,9 +90,35 @@ export class UrlencodedBodyParser extends BodyParser {
 
     this.assertParameterCount(text);
 
-    return this.parseForm(
-      charset === Charset.latin1 ? UrlencodedBodyParser.escapeAsUtf8(text) : text,
+    if (!this.readsSentinel) return this.parseAs(text, charset);
+
+    const parts = text.split(UrlencodedBodyParser.separator);
+    const at = parts.findIndex((part) => part.startsWith(UrlencodedBodyParser.sentinelStart));
+
+    if (at === -1) return this.parseAs(text, charset);
+
+    const [sentinel] = parts.splice(at, 1);
+
+    return this.parseAs(
+      parts.join(UrlencodedBodyParser.separator),
+      UrlencodedBodyParser.readSentinel(sentinel) ?? charset,
     );
+  }
+
+  private parseAs(text: string, charset: string): unknown {
+    if (charset !== Charset.latin1) return this.parseForm(text);
+
+    const escaped = UrlencodedBodyParser.escapeAsUtf8(text);
+
+    return this.parseForm(
+      this.readsEntities ? UrlencodedBodyParser.readEntities(escaped) : escaped,
+    );
+  }
+
+  private static readSentinel(sentinel: string | undefined): string | null {
+    if (sentinel === UrlencodedBodyParser.utf8Sentinel) return Charset.utf8;
+
+    return sentinel === UrlencodedBodyParser.latin1Sentinel ? Charset.latin1 : null;
   }
 
   private assertParameterCount(text: string): void {
@@ -108,6 +154,37 @@ export class UrlencodedBodyParser extends BodyParser {
         code === undefined ? escape : String.fromCharCode(Number.parseInt(code, 16)),
       ),
     );
+  }
+
+  // In values alone, as qs does; escaped again, as an entity may stand for "&"
+  private static readEntities(text: string): string {
+    const { separator } = UrlencodedBodyParser;
+
+    return text
+      .split(separator)
+      .map((part) => {
+        const valueStart = part.indexOf('=') + 1;
+
+        if (valueStart === 0) return part;
+
+        const value = part
+          .slice(valueStart)
+          .replace(UrlencodedBodyParser.numericEntity, UrlencodedBodyParser.readEntity);
+
+        return `${part.slice(0, valueStart)}${value}`;
+      })
+      .join(separator);
+  }
+
+  // Half of a pair of code units is no character, and could not be escaped
+  private static readEntity(this: void, entity: string, digits: string): string {
+    const code = Number(digits);
+
+    if (code > UrlencodedBodyParser.highestCodePoint) return entity;
+
+    const character = String.fromCodePoint(code);
+
+    return UrlencodedBodyParser.surrogate.test(character) ? entity : encodeURIComponent(character);
   }
 
   private static isFormCharset(charset: string): boolean {

@@ -71,6 +71,63 @@ describe('UrlencodedBodyParser', () => {
   });
 
   it.each([
+    ['utf8=%E2%9C%93&a=caf%C3%A9', latin1],
+    ['a=caf%E9&utf8=%26%2310003%3B', utf8],
+    ['utf8=other&a=%C3%A9', utf8],
+    ['a=1&utf8=%E2%9C%93&utf8=x', utf8],
+    ['utf8=%E2%9C%93', utf8],
+    ['a=1', latin1],
+  ])('reads %j, sent as %s, by its sentinel as qs does', (text, charset) => {
+    // Given
+    const options = { charsetSentinel: true };
+
+    // When
+    const form = parse(text, options, charset);
+
+    // Then
+    expect(form).toEqual(
+      qs.parse(text, { ...options, charset: charset === latin1 ? latin1 : utf8 }),
+    );
+  });
+
+  it.each([
+    'a=%26%239786%3B',
+    'a=%26%2338%3Bb%26%2361%3Bc&d=1',
+    '%26%239786%3B=1',
+    'a=%26%23x263A%3B&b=%26amp%3B',
+    'a=%26%2337%3B41',
+    'a',
+  ])('reads the entities of %j as qs does', (text) => {
+    // Given
+    const options = { interpretNumericEntities: true };
+
+    // When
+    const form = parse(text, options, latin1);
+
+    // Then
+    const expected = qs.parse(text, { ...options, charset: latin1 });
+
+    expect(form).toEqual(expected);
+  });
+
+  it('reads an emoji, and leaves what is no character', () => {
+    // Given
+    const text = 'a=%26%23128512%3B&b=%26%2355357%3B&c=%26%239999999999%3B';
+
+    // When
+    const form = parse(text, { interpretNumericEntities: true }, latin1);
+
+    // Then
+    expect(form).toEqual({ a: '\u{1f600}', b: '&#55357;', c: '&#9999999999;' });
+  });
+
+  it('leaves entities alone in utf-8', () => {
+    expect(parse('a=%26%239786%3B', { interpretNumericEntities: true })).toEqual({
+      a: '&#9786;',
+    });
+  });
+
+  it.each([
     { extended: true },
     { parameterLimit: 0 },
     { parameterLimit: Number.NaN },

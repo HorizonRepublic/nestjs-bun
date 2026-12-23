@@ -102,7 +102,8 @@ describe('JsonBodyParser', () => {
       HttpStatus.UNSUPPORTED_MEDIA_TYPE,
       { 'content-type': 'application/json; charset=utf-99' },
     ],
-    ['{}', HttpStatus.UNSUPPORTED_MEDIA_TYPE, { 'content-encoding': 'gzip' }],
+    ['{}', HttpStatus.UNSUPPORTED_MEDIA_TYPE, { 'content-encoding': 'zstd' }],
+    ['{}', HttpStatus.BAD_REQUEST, { 'content-encoding': 'gzip' }],
     ['{}', HttpStatus.BAD_REQUEST, { 'content-length': '2, 2' }],
   ])('refuses %j with %d', async (body, statusCode, headers) => {
     // When: some refusals come before the body is read, so they throw at once
