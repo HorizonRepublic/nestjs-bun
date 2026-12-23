@@ -45,6 +45,13 @@ const fail: Handler = (_request, _response, next) => {
   next(new TypeError('secret'));
 };
 
+const refuseAll = (
+  _request: BunHttpRequest,
+  callback: (message: null, isAllowed: boolean) => void,
+): void => {
+  callback(null, false);
+};
+
 describe('The engine of BunIoAdapter', () => {
   let sut: TestingSockets;
   let users: unknown[];
@@ -200,6 +207,7 @@ describe('The engine of BunIoAdapter', () => {
 
   it.each<[string, (request: BunHttpRequest) => unknown]>([
     ['request.query', (request): unknown => request.query['sid']],
+    ['a key of request.query', (request): unknown => 'sid' in request.query],
     [
       'request._query',
       (request): unknown => {
@@ -255,6 +263,35 @@ describe('The engine of BunIoAdapter', () => {
     expect(users).toEqual([]);
   });
 
+  it('ends an answer that middleware has begun before it failed', async () => {
+    // Given
+    await useAll((_request, response, next) => {
+      response.write('part');
+      next(new TypeError('secret'));
+    });
+
+    // When
+    const response = await poll();
+
+    // Then
+    expect([response.status, await response.text()]).toEqual([200, 'part']);
+    expect(users).toEqual([]);
+  });
+
+  it('takes a head that middleware has written before it passes a client on', async () => {
+    // Given
+    await useAll((_request, response, next) => {
+      response.writeHead(200, { 'X-Early': '1' });
+      next();
+    });
+
+    // When
+    const { status, headers } = await upgrade();
+
+    // Then
+    expect([status, headers.get('x-early')]).toEqual([101, '1']);
+  });
+
   describe('for a page of another origin', () => {
     const origin = 'https://app.test';
     const cors = { origin, credentials: true, exposedHeaders: ['x-a', 'x-b'] };
@@ -283,6 +320,47 @@ describe('The engine of BunIoAdapter', () => {
         'access-control-expose-headers': 'x-a,x-b',
         vary: 'Origin',
       });
+    });
+
+    it('keeps the origin middleware has set, and adds the rest', async () => {
+      // Given
+      await start(
+        (engine) => {
+          engine.use((_request: BunHttpRequest, response: BunHttpResponse) => {
+            response.setHeader('Access-Control-Allow-Origin', 'https://own.test');
+            response.status(401).end();
+          });
+        },
+        { cors },
+      );
+
+      // When
+      const { headers } = await sut.ask('transport=polling', { headers: { origin } });
+
+      // Then
+      expect(headers.get('access-control-allow-origin')).toBe('https://own.test');
+      expect(headers.get('access-control-allow-credentials')).toBe('true');
+    });
+
+    it('tells no listener of headers about a preflight or a refusal', async () => {
+      // Given
+      const listener = jest.fn();
+
+      await start(
+        (engine) => {
+          engine.on('headers', listener);
+          engine.on('initial_headers', listener);
+        },
+        { cors, allowRequest: refuseAll },
+      );
+
+      // When
+      await sut.ask('transport=polling', { method: 'OPTIONS', headers: { origin } });
+      const { status } = await poll();
+
+      // Then
+      expect(status).toBe(403);
+      expect(listener).not.toHaveBeenCalled();
     });
 
     it('answers its preflight before middleware, which gets no cookie with it', async () => {

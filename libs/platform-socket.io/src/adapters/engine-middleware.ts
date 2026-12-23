@@ -1,3 +1,5 @@
+import { Logger } from '@nestjs/common';
+
 import type { BunHttpRequest, BunHttpResponse } from '@nestjs-bun/platform';
 
 import type { EngineHandler } from '../types/engine.ts';
@@ -10,6 +12,7 @@ export class EngineMiddleware {
   // Several values of them are a list, not a mistake
   private static readonly lists: ReadonlySet<string> = new Set(['set-cookie', 'vary']);
   private static readonly ok = 200;
+  private static readonly logger = new Logger(EngineMiddleware.name);
 
   private readonly handlers: EngineHandler[] = [];
 
@@ -26,10 +29,20 @@ export class EngineMiddleware {
     return Promise.race([request.res.takeResult(), this.callAll(request)]);
   }
 
-  private async callAll(request: BunHttpRequest): Promise<null> {
-    for (const handler of this.handlers) {
-      // oxlint-disable-next-line no-await-in-loop -- one after the other, as in Express
-      await EngineMiddleware.call(handler, request);
+  private async callAll(request: BunHttpRequest): Promise<Response | null> {
+    try {
+      for (const handler of this.handlers) {
+        // oxlint-disable-next-line no-await-in-loop -- one after the other, as in Express
+        await EngineMiddleware.call(handler, request);
+      }
+    } catch (error) {
+      if (!request.res.headersSent) throw error;
+
+      // Its answer has begun, so nobody waits for this error, and nobody else would end it
+      EngineMiddleware.logger.error(error);
+      request.res.end();
+
+      return request.res.takeResult();
     }
 
     return null;
@@ -61,7 +74,7 @@ export class EngineMiddleware {
   /** Adds what middleware wants to send to the headers of a WebSocket handshake. */
   public addTo({ res }: BunHttpRequest, headers: Headers): void {
     // Some set a cookie only when the head is written; Bun writes that of a handshake itself
-    res.writeHead(EngineMiddleware.ok);
+    if (!res.headersSent) res.writeHead(EngineMiddleware.ok);
 
     for (const name of res.getHeaderNames()) {
       if (!EngineMiddleware.lists.has(name)) headers.delete(name);

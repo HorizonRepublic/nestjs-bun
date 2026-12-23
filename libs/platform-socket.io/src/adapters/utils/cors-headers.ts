@@ -11,22 +11,27 @@ export abstract class CorsHeaders {
   private static readonly anyOrigin = '*';
   private static readonly allowOrigin = 'access-control-allow-origin';
 
-  /** Only for a page whose origin was checked. */
+  /** Only for a page whose origin was checked; what middleware has set stays. */
   public static addTo(headers: Headers, request: BunHttpRequest, cors: ReadCors['headers']): void {
-    if (cors === undefined || headers.has(CorsHeaders.allowOrigin)) return;
+    if (cors === undefined) return;
 
     const { origin } = request.headers;
     const isAny = cors.origin === CorsHeaders.anyOrigin;
 
     if (!isAny) headers.append('vary', 'Origin');
+
     if (origin === undefined) return;
 
-    headers.set(CorsHeaders.allowOrigin, isAny ? CorsHeaders.anyOrigin : origin);
+    const allowed = {
+      [CorsHeaders.allowOrigin]: isAny ? CorsHeaders.anyOrigin : origin,
+      ...(cors.credentials ? { 'access-control-allow-credentials': 'true' } : {}),
+      ...(cors.exposedHeaders === undefined
+        ? {}
+        : { 'access-control-expose-headers': [cors.exposedHeaders].flat().join(',') }),
+    };
 
-    if (cors.credentials) headers.set('access-control-allow-credentials', 'true');
-
-    if (cors.exposedHeaders !== undefined) {
-      headers.set('access-control-expose-headers', [cors.exposedHeaders].flat().join(','));
+    for (const [name, value] of Object.entries(allowed)) {
+      if (!headers.has(name)) headers.set(name, value);
     }
   }
 }

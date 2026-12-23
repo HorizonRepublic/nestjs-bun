@@ -108,7 +108,7 @@ export class SocketEngine {
     server: Bun.Server<unknown>,
   ): Promise<Response | undefined> {
     try {
-      SocketEngine.assignQuery(request, webRequest);
+      Object.assign(request, { _query: SocketEngine.readKnownQuery(webRequest) });
 
       const cors = await this.settings.readCors(request);
 
@@ -140,12 +140,12 @@ export class SocketEngine {
   }
 
   // Middleware skips a client that has an id, so it has to see the one the engine goes by
-  private static assignQuery(request: BunHttpRequest, webRequest: Request): void {
+  private static readKnownQuery(webRequest: Request): Record<string, string> {
     const params = SocketEngine.readQuery(webRequest);
-    const sid = params.get('sid') ?? '';
+    const { sid: _last, ...query } = Object.fromEntries(params);
+    const sid = params.get('sid');
 
-    Object.assign(request, { _query: { ...Object.fromEntries(params), sid: sid || undefined } });
-    request.query = { ...request.query, sid: sid || undefined };
+    return sid ? { ...query, sid } : query;
   }
 
   private async runMiddleware(
@@ -157,6 +157,9 @@ export class SocketEngine {
     const isPreflight = webRequest.method === 'OPTIONS' && cors.headers !== undefined;
 
     if (this.engine.middleware.isEmpty || isPreflight) return null;
+
+    // Not the parser of the application, which may find another id
+    request.query = SocketEngine.readKnownQuery(webRequest);
 
     const answer = await this.askMiddleware(request);
 
@@ -282,7 +285,10 @@ export class SocketEngine {
     // Only for polling, as with engine.io: that is what a load balancer has to keep together
     if (id !== undefined) this.addCookie(request, answer.headers, id);
 
-    this.engine.announceHeaders(answer.headers, request, isInitial);
+    // As on Node, not for a preflight or a client that was refused
+    if (answer.ok && request.method !== 'OPTIONS') {
+      this.engine.announceHeaders(answer.headers, request, isInitial);
+    }
 
     return middleware.isEmpty ? answer : middleware.finish(request, answer);
   }
