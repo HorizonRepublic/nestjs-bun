@@ -1,6 +1,6 @@
 import { constants } from 'node:crypto';
 import type { ConnectionOptions } from 'node:tls';
-import { connect } from 'node:tls';
+import { connect, DEFAULT_CIPHERS } from 'node:tls';
 
 import type { NestApplicationOptions } from '@nestjs/common';
 import { Controller, Get, Module, Req } from '@nestjs/common';
@@ -244,14 +244,27 @@ describe('HTTPS on BunAdapter', () => {
     },
   );
 
-  it('does not start with a cipher of TLS 1.3, which Bun would ignore', async () => {
-    const options = {
-      ...certificates.server,
-      ciphers: `TLS_AES_256_GCM_SHA384:${strongCipher}`,
-    };
+  it.each([
+    `TLS_AES_256_GCM_SHA384:${strongCipher}`,
+    `${strongCipher};TLS_AES_256_GCM_SHA384`,
+    `!TLS_AES_128_GCM_SHA256:${strongCipher}`,
+  ])('does not start with the ciphers %s, as Bun chooses those of TLS 1.3', async (ciphers) => {
+    const options = { ...certificates.server, ciphers };
 
     await expect(listen(options)).rejects.toBeInstanceOf(UnsupportedFeatureError);
   });
+
+  it.each([DEFAULT_CIPHERS, 'HIGH:!aNULL', 'TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384'])(
+    'starts with the ciphers %s',
+    async (ciphers) => {
+      // Given
+      const origin = await listen({ ...certificates.server, ciphers });
+
+      // When / Then
+      expect(await shake(origin)).not.toBe(refused);
+      expect(await shake(origin, { maxVersion: 'TLSv1.2' })).not.toBe(refused);
+    },
+  );
 
   it('does not start with a key of another certificate, and tells nothing of it', async () => {
     // Given

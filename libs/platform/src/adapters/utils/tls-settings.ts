@@ -29,8 +29,15 @@ export abstract class TlsSettings {
   private static readonly switches = ['requestCert', 'rejectUnauthorized', 'honorCipherOrder'];
   private static readonly certificates = ['key', 'cert', 'ca', 'crl'] as const;
 
-  // The names of TLS 1.3, which Bun leaves out of "ciphers" without a word
-  private static readonly fixedCiphers = /(?:^|[:, ])TLS_/;
+  // Bun always offers these for TLS 1.3, whatever "ciphers" says of them
+  private static readonly fixedCiphers: ReadonlySet<string> = new Set([
+    'TLS_AES_128_GCM_SHA256',
+    'TLS_AES_256_GCM_SHA384',
+    'TLS_CHACHA20_POLY1305_SHA256',
+  ]);
+
+  private static readonly cipherSeparator = /[:;, ]/;
+  private static readonly tls13Cipher = /^[!+-]?TLS_(?:AES|CHACHA20)_/;
   private static readonly highestFlags = 0xffff_ffff;
 
   public static read(given: object): Bun.TLSOptions {
@@ -91,9 +98,20 @@ export abstract class TlsSettings {
       throw new InvalidTlsOptionError('secureOptions', 'SSL_OP_* constants joined with "|"');
     }
 
-    if (typeof ciphers === 'string' && TlsSettings.fixedCiphers.test(ciphers)) {
+    if (typeof ciphers === 'string' && TlsSettings.choosesFixed(ciphers)) {
       throw new UnsupportedFeatureError('Choosing the ciphers of TLS 1.3 in httpsOptions');
     }
+  }
+
+  // All of them is what Node's own default list says
+  private static choosesFixed(ciphers: string): boolean {
+    const named = new Set(
+      ciphers
+        .split(TlsSettings.cipherSeparator)
+        .filter((name) => TlsSettings.tls13Cipher.test(name)),
+    );
+
+    return named.size > 0 && named.symmetricDifference(TlsSettings.fixedCiphers).size > 0;
   }
 
   private static isFlags(value: unknown): boolean {
