@@ -50,7 +50,7 @@ import type { Callback } from '../types/callback.ts';
 import type { GatewayHandler, ListenCallback } from '../types/http-server.ts';
 import type { InjectOptions } from '../types/inject.ts';
 import type { BunListenOptions } from '../types/listen.ts';
-import type { BunAdapterOptions, QueryParser } from '../types/options.ts';
+import type { BunAdapterOptions, PlatformType, QueryParser } from '../types/options.ts';
 import type { RequestServer, RequestSettings } from '../types/request.ts';
 import type { HeaderValue } from '../types/response.ts';
 import type {
@@ -97,7 +97,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   BunHttpResponse
 > {
   // What integrations read through getType() to branch on the platform
-  private static readonly platformType = 'bun';
+  private static readonly platformTypes: readonly PlatformType[] = ['bun', 'node', 'express'];
 
   private static readonly lowestErrorStatus: number = HttpStatus.BAD_REQUEST;
 
@@ -109,6 +109,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     idleTimeout: true,
     bodyTimeout: true,
     trustProxy: true,
+    platformType: true,
   };
 
   // Where a handler registered without a path is mounted, as in Express
@@ -139,6 +140,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   private readonly middleware = new MiddlewareStack((request, _response, next) =>
     this.readBody(request, next),
   );
+  private readonly platformType: PlatformType;
   private readonly maxPathSegments: number;
   private readonly shutdownTimeout: number;
   private refusesOnClosing = false;
@@ -170,6 +172,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     };
 
     this.table = new RouteTable(BunAdapter.readMaxParamLength(options.maxParamLength));
+    this.platformType = BunAdapter.readPlatformType(options.platformType);
     this.maxPathSegments = BunAdapter.readMaxPathSegments(options.maxPathSegments);
     this.shutdownTimeout = BunAdapter.readShutdownTimeout(options.shutdownTimeout);
   }
@@ -301,7 +304,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   public override getType(): string {
-    return BunAdapter.platformType;
+    return this.platformType;
   }
 
   /** "/files/*" of earlier Nest versions becomes "/files/{*path}", with a warning. */
@@ -650,6 +653,14 @@ export class BunAdapter extends AbstractHttpAdapter<
     return (query) => parser(query);
   }
 
+  private static readPlatformType(type: PlatformType = 'bun'): PlatformType {
+    if (!BunAdapter.platformTypes.includes(type)) {
+      throw new InvalidAdapterOptionError('platformType', type, '"bun", "node" or "express"');
+    }
+
+    return type;
+  }
+
   private static readMaxParamLength(length: unknown): number {
     if (length === undefined) return RouteTable.defaultMaxParamLength;
 
@@ -848,6 +859,8 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     // Before the hooks, which take their time too and may answer by themselves
     this.limitTime(webRequest, server);
+
+    if (this.httpServer.isWatched) this.httpServer.announce(request);
 
     if (this.hooks === null) {
       this.run(first, request, request.res);

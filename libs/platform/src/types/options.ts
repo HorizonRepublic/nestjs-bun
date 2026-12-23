@@ -27,6 +27,9 @@ export type TrustProxy =
   | readonly string[]
   | ((address: string, hop: number) => boolean);
 
+/** A platform whose request and response integrations can rely on here. */
+export type PlatformType = 'bun' | 'node' | 'express';
+
 /** Options of `new BunAdapter(options)`, named after NodeAdapter's. */
 export interface BunAdapterOptions extends TimeLimitOptions {
   /** Replaces the built-in flat parser, for example with `qs.parse` for nested keys. */
@@ -50,4 +53,10 @@ export interface BunAdapterOptions extends TimeLimitOptions {
    * `Infinity` waits for all of them, as NodeAdapter does.
    */
   shutdownTimeout?: number;
+
+  /**
+   * What `getType()` tells integrations, "bun" by default. Some know only the platforms of Nest:
+   * "node" makes `@nestjs/apollo` work, "express" is for older ones that go by that name.
+   */
+  platformType?: PlatformType;
 }
