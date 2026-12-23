@@ -10,7 +10,12 @@ export abstract class TestApp {
   private static readonly host = '127.0.0.1';
 
   public static readonly adapters: readonly [string, () => AbstractHttpAdapter][] = [
-    // "node", as Apollo knows platforms by name
+    ['BunAdapter', (): AbstractHttpAdapter => new BunAdapter()],
+    ['NodeAdapter', (): AbstractHttpAdapter => new NodeAdapter()],
+  ];
+
+  /** The same for packages that know platforms by name. */
+  public static readonly namedAdapters: typeof TestApp.adapters = [
     ['BunAdapter', (): AbstractHttpAdapter => new BunAdapter({ platformType: 'node' })],
     ['NodeAdapter', (): AbstractHttpAdapter => new NodeAdapter()],
   ];

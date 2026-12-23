@@ -44,7 +44,10 @@ describe.each(TestApp.adapters)('Swagger on %s', (_name, createAdapter) => {
 
     // Then
     expect(page.status).toBe(HttpStatus.OK);
-    expect(parts.length).toBeGreaterThan(2);
+    const types = parts.map(({ headers }) => headers.get('content-type')?.split(';')[0]);
+
+    expect(types).toContain('text/css');
+    expect(types).toContain('text/javascript');
     expect(parts.filter(({ status }) => status !== 200).map(({ url }) => url)).toEqual([]);
   });
 

@@ -30,7 +30,7 @@ class GreetingResolver {
 })
 class GreetingModule {}
 
-describe.each(TestApp.adapters)('GraphQL with Apollo on %s', (_name, createAdapter) => {
+describe.each(TestApp.namedAdapters)('GraphQL with Apollo on %s', (_name, createAdapter) => {
   let app: INestApplication;
 
   beforeAll(async () => {
@@ -65,9 +65,12 @@ describe.each(TestApp.adapters)('GraphQL with Apollo on %s', (_name, createAdapt
   });
 
   it('refuses a field it does not have', async () => {
-    expect((await TestApp.post(app, '/graphql', { query: '{ none }' })).status).toBe(
-      HttpStatus.BAD_REQUEST,
-    );
+    // When
+    const response = await TestApp.post(app, '/graphql', { query: '{ none }' });
+
+    // Then
+    expect(response.status).toBe(HttpStatus.BAD_REQUEST);
+    expect(await response.text()).toContain('Cannot query field');
   });
 
   it('refuses a query that another site could send without a preflight', async () => {

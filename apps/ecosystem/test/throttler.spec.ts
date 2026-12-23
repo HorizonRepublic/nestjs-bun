@@ -1,4 +1,4 @@
-import { Controller, Get, HttpStatus, Module, UseGuards } from '@nestjs/common';
+import { Controller, Get, HttpStatus, Ip, Module, UseGuards } from '@nestjs/common';
 import type { INestApplication } from '@nestjs/common';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 
@@ -8,8 +8,8 @@ import { TestApp } from './testing/test-app.ts';
 class LimitedController {
   @Get('limited')
   @UseGuards(ThrottlerGuard)
-  public answer(): string {
-    return 'ok';
+  public answer(@Ip() address: string): string {
+    return address;
   }
 }
 
@@ -44,6 +44,8 @@ describe.each(TestApp.adapters)('The throttler on %s', (_name, createAdapter) =>
       HttpStatus.TOO_MANY_REQUESTS,
     ]);
 
+    // The address is what it tells clients apart by
+    expect(await answers[0]?.text()).toBe('127.0.0.1');
     expect(answers[1]?.headers.get('x-ratelimit-remaining')).toBe('0');
     expect(answers[2]?.headers.get('retry-after')).toBe('60');
   });
