@@ -802,7 +802,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     } else {
       this.hooks.start(request, request.res, (error) => {
         if (error) void this.handleError(error, request, request.res);
-        else this.router.runChanged(first, request);
+        else this.router.run(first, request, true);
       });
     }
 
@@ -833,7 +833,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     // Middleware answers it, and still called next()
     if (response.headersSent) return;
 
-    if (this.notFoundScope?.covers(BunHttpRequest.cutQuery(request.url)) === false) {
+    if (this.notFoundScope?.covers(RequestTarget.cutQuery(request.url)) === false) {
       NotFoundScope.answerOutside(request);
 
       return;
@@ -846,7 +846,7 @@ export class BunAdapter extends AbstractHttpAdapter<
 
   // As in Express, a directory answers like a path no route takes
   private mapDirectory(error: unknown, request: BunHttpRequest): unknown {
-    return error instanceof SendFileError && error.code === 'EISDIR'
+    return SendFileError.isDirectory(error)
       ? new NotFoundException(`Cannot ${request.method} ${this.getRequestUrl(request)}`)
       : error;
   }

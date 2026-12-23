@@ -5,6 +5,7 @@ import type { BinaryBody, EndCallback, WriteCallback } from '../types/response.t
 import type { BunHttpRequest } from './bun-http-request.ts';
 import { ClientConnection } from './client-connection.ts';
 import { ResponseBody } from './response-body.ts';
+import { HttpMethod } from './utils/http-method.ts';
 import { WatchedEmitter } from './utils/watched-emitter.ts';
 
 /**
@@ -14,7 +15,6 @@ import { WatchedEmitter } from './utils/watched-emitter.ts';
  */
 export abstract class ResponseStream extends WatchedEmitter {
   private static readonly logger = new Logger(ResponseStream.name);
-  private static readonly headMethod = 'HEAD';
 
   private static readonly events = {
     finish: 'finish',
@@ -261,8 +261,9 @@ export abstract class ResponseStream extends WatchedEmitter {
     return this.openWith(head, !this.isHead() && !this.forbidsBody());
   }
 
-  private isHead(): boolean {
-    return this.req.originalMethod === ResponseStream.headMethod;
+  /** Whether the client wants no body, whatever is written. */
+  public isHead(): boolean {
+    return this.req.originalMethod === HttpMethod.head;
   }
 
   private openWith(head: ResponseInit, hasBody: boolean): ResponseBody {

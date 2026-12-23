@@ -1,6 +1,7 @@
 import { Readable } from 'node:stream';
 
 import { HttpHeader } from '../adapters/utils/http-header.ts';
+import { HttpMethod } from '../adapters/utils/http-method.ts';
 import { Reply } from '../adapters/utils/reply.ts';
 import { InjectFailedError } from '../errors/inject-failed.error.ts';
 import type { InjectedCookie, InjectResponse } from '../types/inject.ts';
@@ -8,8 +9,6 @@ import type { RequestHeaders } from '../types/request.ts';
 
 /** The whole answer to `inject()`, with the names that Fastify's and NodeAdapter's have. */
 export class InjectedResponse implements InjectResponse {
-  private static readonly headMethod = 'HEAD';
-
   public readonly statusCode: number;
   public readonly statusMessage: string;
 
@@ -35,7 +34,7 @@ export class InjectedResponse implements InjectResponse {
     return new InjectedResponse(
       response,
       headers,
-      method === InjectedResponse.headMethod ? Buffer.alloc(0) : bytes,
+      method === HttpMethod.head ? Buffer.alloc(0) : bytes,
     );
   }
 

@@ -318,6 +318,23 @@ describe('What Node code expects of BunAdapter', () => {
       expect(body).toEqual({ items: [] });
     });
 
+    it('get a 400 for a URL that cannot be decoded, as on Node', async () => {
+      // Given
+      adapter.setOnRequestHook((incoming, _response, done) => {
+        incoming.url = '/none/%/x';
+        done();
+      });
+
+      app.useSecurityHeaders();
+
+      // When
+      const { status, headers } = await read('/seen');
+
+      // Then
+      expect(status).toBe(HttpStatus.BAD_REQUEST);
+      expect(headers).toHaveProperty('x-content-type-options', 'nosniff');
+    });
+
     it('keep the rest of the routes of the new URL for next()', async () => {
       // Given
       adapter.get('/new/:id', (_incoming, _response, next) => {

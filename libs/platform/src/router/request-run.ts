@@ -1,11 +1,11 @@
-import { BunHttpRequest } from '../adapters/bun-http-request.ts';
+import type { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import { MiddlewareRun } from '../middleware/middleware-run.ts';
 import type { MiddlewareExits } from '../types/middleware.ts';
 import type { NextFunction, RouteHandler } from '../types/route.ts';
 import type { FirstHandler, RouteMatch } from '../types/router.ts';
 import type { RequestRouter } from './request-router.ts';
+import { RequestTarget } from './request-target.ts';
 import type { RouteStage } from './route-stage.ts';
-import { RouteTable } from './route-table.ts';
 
 /**
  * One request on its way through the stages: their middleware, then their routes.
@@ -24,6 +24,10 @@ export class RequestRun implements MiddlewareExits {
   private stage: RouteStage;
   private rest: Iterator<RouteMatch, void> | null = null;
 
+  // What the current route was looked up with; null for the request as it came
+  private url: string | null = null;
+  private method: string | null = null;
+
   // The hook has to see a GET that became a POST, as method-override does
   private checkedMethod: string | null = null;
 
@@ -34,17 +38,20 @@ export class RequestRun implements MiddlewareExits {
     private readonly router: RequestRouter,
     private current: FirstHandler,
     private readonly request: BunHttpRequest,
-
-    // What the current route was looked up with; null for the request as it came
-    private url: string | null = null,
-    private method: string | null = null,
   ) {
     this.stage = router.firstStage;
   }
 
-  public start(): void {
+  public start(isHooked: boolean): void {
     try {
-      this.checkSecurity();
+      try {
+        // What Bun normalized stays a 404, whatever its URL is now
+        if (isHooked && this.current.skipsMiddleware !== true && this.isChanged()) this.followUrl();
+      } finally {
+        // The 400 of a URL that nobody can decode needs its headers too
+        this.checkSecurity();
+      }
+
       this.enterStage();
     } catch (error) {
       this.end(error);
@@ -139,6 +146,17 @@ export class RequestRun implements MiddlewareExits {
     this.current = this.router.findRoute(this.stage, request.method, path);
   }
 
+  // Outside the middleware, which checks a new URL itself
+  private followUrl(): void {
+    const { request } = this;
+    const path = RequestTarget.cutQuery(request.url);
+
+    if (this.isChanged()) RequestTarget.refuseMalformed(request.url, path);
+
+    this.follow(path);
+    request.params = this.current.params;
+  }
+
   private callRoute(): void {
     const { entry, handler, skipsMiddleware } = this.current;
 
@@ -165,14 +183,9 @@ export class RequestRun implements MiddlewareExits {
     }
 
     try {
-      const path = BunHttpRequest.cutQuery(this.request.url);
-
-      if (this.isChanged()) RouteTable.assertDecodable(this.request.url, path);
-
       this.stage = next;
       this.rest = null;
-      this.follow(path);
-      this.request.params = this.current.params;
+      this.followUrl();
       this.enterStage();
     } catch (error) {
       this.end(error);
@@ -204,7 +217,7 @@ export class RequestRun implements MiddlewareExits {
     const { current, request, stage } = this;
 
     if (current.entry !== null) {
-      const path = BunHttpRequest.cutQuery(this.url ?? request.target);
+      const path = RequestTarget.cutQuery(this.url ?? request.target);
 
       // Handlers of one route all run, whatever the first of them did to the method
       this.rest ??= stage.table.listRest(

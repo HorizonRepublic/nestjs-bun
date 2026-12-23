@@ -1,7 +1,7 @@
 import { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import type { BunHttpResponse } from '../adapters/bun-http-response.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
-import { RouteTable } from '../router/route-table.ts';
+import { RequestTarget } from '../router/request-target.ts';
 import type { MiddlewareExits, MiddlewareLayer } from '../types/middleware.ts';
 import type { Route } from '../types/router.ts';
 import type { MiddlewareStack } from './middleware-stack.ts';
@@ -31,7 +31,7 @@ export class MiddlewareRun {
   ) {
     this.layers = stack.listFor(route);
     this.url = request.url;
-    this.path = BunHttpRequest.cutQuery(this.url);
+    this.path = RequestTarget.cutQuery(this.url);
   }
 
   public start(): void {
@@ -70,8 +70,8 @@ export class MiddlewareRun {
     const last = this.layers[start - 1];
 
     this.url = this.request.url;
-    this.path = BunHttpRequest.cutQuery(this.url);
-    RouteTable.assertDecodable(this.url, this.path);
+    this.path = RequestTarget.cutQuery(this.url);
+    RequestTarget.refuseMalformed(this.url, this.path);
     this.layers = this.stack.listFor(null);
 
     return last === undefined ? 0 : this.layers.indexOf(last) + 1;

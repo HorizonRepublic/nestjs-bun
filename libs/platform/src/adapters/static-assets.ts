@@ -5,8 +5,8 @@ import { HttpStatus, Logger } from '@nestjs/common';
 import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.error.ts';
 import { SendFileError } from '../errors/send-file.error.ts';
 import { PathDecoder } from '../router/path-decoder.ts';
+import { RequestTarget } from '../router/request-target.ts';
 import type { FoundFile } from '../types/found-file.ts';
-import type { HeaderValue } from '../types/response.ts';
 import type { NextFunction } from '../types/route.ts';
 import type { SendFileSettings } from '../types/send-file.ts';
 import type { StaticAssetsOptions } from '../types/static-assets.ts';
@@ -16,6 +16,7 @@ import { SentFile } from './sent-file.ts';
 import { FileFinder } from './utils/file-finder.ts';
 import { FileOptions } from './utils/file-options.ts';
 import { HttpHeader } from './utils/http-header.ts';
+import { HttpMethod } from './utils/http-method.ts';
 import { MediaType } from './utils/media-type.ts';
 import { RedirectUrl } from './utils/redirect-url.ts';
 
@@ -27,9 +28,7 @@ type SetHeadersArguments = Parameters<NonNullable<StaticAssetsOptions['setHeader
  * Why not Bun's own folder routes: they come before Nest, and show files that start with a dot.
  */
 export class StaticAssets {
-  private static readonly methods: ReadonlySet<string> = new Set(['GET', 'HEAD']);
   private static readonly folderEnd = '/';
-  private static readonly directoryCode = 'EISDIR';
   private static readonly missingCode = 'ENOENT';
 
   private static readonly lowestServerError: number = HttpStatus.INTERNAL_SERVER_ERROR;
@@ -86,7 +85,7 @@ export class StaticAssets {
     response: BunHttpResponse,
     next: NextFunction,
   ): Promise<void> | undefined {
-    if (StaticAssets.methods.has(request.method)) return this.serve(request, response, next);
+    if (HttpMethod.reading.has(request.method)) return this.serve(request, response, next);
 
     if (this.fallsThrough) {
       next();
@@ -131,9 +130,7 @@ export class StaticAssets {
   private callSetHeaders(response: BunHttpResponse, { path, stats }: FoundFile): void {
     if (this.setHeaders === undefined) return;
 
-    const before = response
-      .getHeaderNames()
-      .map((name) => [name, response.getHeader(name)] as const);
+    const restoreHeaders = response.saveHeaders();
 
     try {
       const result = this.setHeaders(response, path, stats);
@@ -142,7 +139,7 @@ export class StaticAssets {
       if (result instanceof Promise) void this.logFailure(result);
     } catch (error) {
       // An error must not be cached as if it were the file
-      StaticAssets.restoreHeaders(response, before);
+      restoreHeaders();
 
       throw error;
     }
@@ -156,23 +153,10 @@ export class StaticAssets {
     }
   }
 
-  private static restoreHeaders(
-    response: BunHttpResponse,
-    before: readonly (readonly [string, HeaderValue | undefined])[],
-  ): void {
-    if (response.headersSent) return;
-
-    for (const name of response.getHeaderNames()) response.removeHeader(name);
-
-    for (const [name, value] of before) {
-      if (value !== undefined) response.setHeader(name, value);
-    }
-  }
-
   // The mount path itself, without a final "/", is the folder and not what is in it
   private static readPath(request: BunHttpRequest): string {
-    const [path = ''] = request.url.split('?', 1);
-    const [sent = ''] = request.originalUrl.split('?', 1);
+    const path = RequestTarget.cutQuery(request.url);
+    const sent = RequestTarget.cutQuery(request.originalUrl);
     const isMount = path === StaticAssets.folderEnd && !sent.endsWith(StaticAssets.folderEnd);
 
     return isMount ? '' : PathDecoder.decodeKeepingReserved(path);
@@ -225,7 +209,7 @@ export class StaticAssets {
     request: BunHttpRequest,
     next: NextFunction,
   ): void {
-    const isFolder = error instanceof SendFileError && error.code === StaticAssets.directoryCode;
+    const isFolder = SendFileError.isDirectory(error);
 
     if (isFolder && this.redirects && !path.endsWith(StaticAssets.folderEnd)) {
       StaticAssets.redirectToFolder(request);

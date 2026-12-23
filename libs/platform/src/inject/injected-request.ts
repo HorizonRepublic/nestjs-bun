@@ -2,6 +2,7 @@ import { PassThrough, pipeline, Readable } from 'node:stream';
 
 import { HttpHeader } from '../adapters/utils/http-header.ts';
 import { MediaType } from '../adapters/utils/media-type.ts';
+import { Reply } from '../adapters/utils/reply.ts';
 import { BodyReader } from '../body-parser/body-reader.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import type {
@@ -225,7 +226,7 @@ export abstract class InjectedRequest {
 
     if (isNative) return payload;
 
-    return InjectedRequest.isPipe(payload) ? InjectedRequest.toWebStream(payload) : null;
+    return Reply.isPipe(payload) ? InjectedRequest.toWebStream(payload) : null;
   }
 
   private static measure(body: string | Uint8Array, headers: Headers): Bun.BodyInit {
@@ -235,15 +236,6 @@ export abstract class InjectedRequest {
 
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Bun takes bytes of any buffer
     return body as Bun.BodyInit;
-  }
-
-  private static isPipe(payload: unknown): payload is NodeJS.ReadableStream {
-    return (
-      typeof payload === 'object' &&
-      payload !== null &&
-      'pipe' in payload &&
-      typeof payload.pipe === 'function'
-    );
   }
 
   // Text becomes bytes on the way, and the "form-data" package gives no Readable

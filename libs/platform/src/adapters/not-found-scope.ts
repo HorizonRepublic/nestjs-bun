@@ -2,6 +2,7 @@ import { HttpStatus } from '@nestjs/common';
 
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import { PathMatcher } from '../router/path-matcher.ts';
+import { RequestTarget } from '../router/request-target.ts';
 import { RoutePath } from '../router/route-path.ts';
 import type { BunHttpRequest } from './bun-http-request.ts';
 import { HttpHeader } from './utils/http-header.ts';
@@ -50,7 +51,7 @@ export class NotFoundScope {
 
   /** Shows the path as it was sent, and lets no browser take it for a page. */
   public static answerOutside(request: BunHttpRequest): void {
-    const path = request.target.split('?', 1).join('');
+    const path = RequestTarget.cutQuery(request.target);
 
     // Not status(), which middleware may have replaced
     request.res.statusCode = HttpStatus.NOT_FOUND;

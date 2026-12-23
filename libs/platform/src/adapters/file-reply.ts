@@ -15,7 +15,6 @@ import { MediaType } from './utils/media-type.ts';
 /** Sends a StreamableFile, which is also what Nest makes of a generator or a web stream. */
 export class FileReply {
   private static readonly logger = new Logger(FileReply.name);
-  private static readonly headMethod = 'HEAD';
 
   private readonly source: Readable;
 
@@ -134,7 +133,7 @@ export class FileReply {
   private sendParts(): void {
     const { source, response } = this;
 
-    if (response.req.originalMethod !== FileReply.headMethod) {
+    if (!response.isHead()) {
       (source.readableObjectMode ? FileReply.checkParts(source) : source).pipe(response);
 
       return;

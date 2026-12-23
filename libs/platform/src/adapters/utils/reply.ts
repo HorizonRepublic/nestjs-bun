@@ -24,16 +24,20 @@ export abstract class Reply {
     return ArrayBuffer.isView(body) || body instanceof ArrayBuffer;
   }
 
-  /** Streams, files and Web responses; as JSON they would lose their content. */
-  public static isStream(body: unknown): boolean {
-    const isNodeStream =
+  /** A stream of Node, or what has its pipe(), such as the "form-data" package. */
+  public static isPipe(body: unknown): body is NodeJS.ReadableStream {
+    return (
       typeof body === 'object' &&
       body !== null &&
       Reply.pipeMethod in body &&
-      typeof body[Reply.pipeMethod] === 'function';
+      typeof body[Reply.pipeMethod] === 'function'
+    );
+  }
 
+  /** Streams, files and Web responses; as JSON they would lose their content. */
+  public static isStream(body: unknown): boolean {
     return (
-      isNodeStream ||
+      Reply.isPipe(body) ||
       body instanceof ReadableStream ||
       body instanceof Blob ||
       body instanceof Response
