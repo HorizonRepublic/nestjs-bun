@@ -15,9 +15,10 @@ export abstract class TestingRequest {
     protocol: 'http',
   };
 
-  private static readonly settings: Omit<RequestSettings, 'proxies'> = {
+  private static readonly settings: RequestSettings = {
     parseQuery: (query) => QueryString.parseRequestQuery(query),
     limits: new TimeLimits(),
+    proxies: ProxyTrust.fromOption(),
   };
 
   public static create(
@@ -37,7 +38,9 @@ export abstract class TestingRequest {
       request,
       { id: '1' },
       { ...TestingRequest.server, ...server },
-      { ...TestingRequest.settings, proxies: ProxyTrust.fromOption(trustProxy) },
+      trustProxy === undefined
+        ? TestingRequest.settings
+        : { ...TestingRequest.settings, proxies: ProxyTrust.fromOption(trustProxy) },
     );
   }
 }
