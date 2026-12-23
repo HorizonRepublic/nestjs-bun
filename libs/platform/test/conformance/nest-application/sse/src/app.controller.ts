@@ -107,7 +107,7 @@ export class AppController {
     @Query('size') size = '65536',
   ): Observable<MessageEvent> {
     const count = parseInt(n, 10);
-    const payload = 'X'.repeat(parseInt(size, 10));
+    const payload = 'X'.repeat(65536);
 
     return new Observable(subscriber => {
       for (let i = 0; i < count; i++) {

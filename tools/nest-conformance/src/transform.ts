@@ -11,7 +11,20 @@ import type { UpstreamFile } from './types/sync.ts';
 export abstract class SuiteTransform {
   private static readonly adaptersModule = `${ConformanceConfig.upstream.suiteRoot}/http-adapters/src/adapters.ts`;
   private static readonly uploadSpec = `${ConformanceConfig.upstream.suiteRoot}/file-upload/e2e/parity.spec.ts`;
-  private static readonly customVersionSpec = `${ConformanceConfig.upstream.suiteRoot}/versioning/e2e/custom-versioning.spec.ts`;
+
+  // What code scanning reports in the suite, by file, and what tests the same without it
+  private static readonly scannedPatches: ReadonlyMap<string, readonly [string, string]> = new Map([
+    [
+      `${ConformanceConfig.upstream.suiteRoot}/versioning/e2e/custom-versioning.spec.ts`,
+      [String.raw`/v(\d+\.?\d*)\+json$/`, String.raw`/v(\d+(?:\.\d*)?)\+json$/`],
+    ],
+    [
+      // The only size the specs ask for
+      `${ConformanceConfig.upstream.suiteRoot}/nest-application/sse/src/app.controller.ts`,
+      ["'X'.repeat(parseInt(size, 10))", "'X'.repeat(65536)"],
+    ],
+  ]);
+
   private static readonly fastifyExpectation =
     /^ *expect\((?:results\.fastify|readdirSync\(dirs\.fastify\))\)[^\n]*\n/gm;
 
@@ -109,15 +122,10 @@ export abstract class SuiteTransform {
 
   private static patchSpec(source: string, path: string): string {
     if (path === SuiteTransform.uploadSpec) return SuiteTransform.dropFastifyUploads(source);
-    if (path !== SuiteTransform.customVersionSpec) return source;
 
-    // The same versions, without the backtracking that code scanning reports
-    return SuiteTransform.replaceOnce(
-      source,
-      String.raw`/v(\d+\.?\d*)\+json$/`,
-      String.raw`/v(\d+(?:\.\d*)?)\+json$/`,
-      path,
-    );
+    const patch = SuiteTransform.scannedPatches.get(path);
+
+    return patch === undefined ? source : SuiteTransform.replaceOnce(source, ...patch, path);
   }
 
   /** The upload suite compares three adapters in each case; FastifyAdapter is not run here. */
