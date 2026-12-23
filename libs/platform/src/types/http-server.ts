@@ -1,3 +1,5 @@
+import type { EventEmitter } from 'node:events';
+
 import type { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import type { TimeLimits } from '../adapters/utils/time-limits.ts';
 import type { BunServer, NativeRoutes } from './route.ts';
@@ -12,6 +14,9 @@ export interface GatewayHandler {
 
   /** Whether the request is its own, WebSocket or not; any other goes on to the routes. */
   serves(path: string, webRequest: Request): boolean;
+
+  /** Takes the listeners of "upgrade" on the server; without it such a listener is refused. */
+  listenForUpgrades?(server: EventEmitter): void;
 
   /** Gives no answer once `server.upgrade()` took the request: Bun has sent it. */
   handle(

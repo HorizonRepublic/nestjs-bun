@@ -34,6 +34,8 @@ export class BunHttpServer extends EventEmitter {
   // Bun tells of no connection; who listens only counts them, as Apollo Server does to close
   private static readonly silentEvents: readonly unknown[] = ['connection', 'secureConnection'];
 
+  private static readonly upgrade = 'upgrade';
+
   // EventEmitter's own, sent before a listener is added
   private static readonly newListener = 'newListener';
 
@@ -58,12 +60,25 @@ export class BunHttpServer extends EventEmitter {
     super();
 
     this.on(BunHttpServer.newListener, (event) => {
-      BunHttpServer.assertEmitted(event);
+      if (event === BunHttpServer.upgrade) this.listenForUpgrades();
+      else BunHttpServer.assertEmitted(event);
+
       this.hasWatcher ||= event === BunHttpServer.events.request;
     });
   }
 
-  // Others would wait forever, such as "upgrade": handleGateways() is for that
+  // There is no raw socket to give them, so a gateway handler has to know what to do instead
+  private listenForUpgrades(): void {
+    if (this.gatewayHandler?.listenForUpgrades === undefined) {
+      throw new UnsupportedFeatureError(
+        'The "upgrade" event of the HTTP server without BunWsAdapter',
+      );
+    }
+
+    this.gatewayHandler.listenForUpgrades(this);
+  }
+
+  // Others would wait forever
   private static assertEmitted(event: string | symbol): void {
     const emitted: readonly unknown[] = Object.values(BunHttpServer.events);
 

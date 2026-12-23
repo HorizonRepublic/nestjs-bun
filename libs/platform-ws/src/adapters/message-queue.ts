@@ -145,6 +145,9 @@ export class MessageQueue {
   }
 
   private handle(message: WsMessage): void {
+    // Such as those of GraphQL, which listens to the client itself
+    if (this.gateways.length === 0) return;
+
     const event = this.read(message);
 
     if (!event) return;
