@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "devDependencies": {
-    "@apollo/server": "^5.0.0",
+    "@apollo/server": "^6.0.1",
     "@as-integrations/express5": "^1.1.2",
     "@nestjs-bun/platform": "workspace:*",
     "@nestjs/apollo": "^14.3.0",
