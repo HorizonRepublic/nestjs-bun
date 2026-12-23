@@ -102,7 +102,7 @@ describe('JsonBodyParser', () => {
       HttpStatus.UNSUPPORTED_MEDIA_TYPE,
       { 'content-type': 'application/json; charset=utf-99' },
     ],
-    ['{}', HttpStatus.UNSUPPORTED_MEDIA_TYPE, { 'content-encoding': 'zstd' }],
+    ['{}', HttpStatus.UNSUPPORTED_MEDIA_TYPE, { 'content-encoding': 'compress' }],
     ['{}', HttpStatus.BAD_REQUEST, { 'content-encoding': 'gzip' }],
     ['{}', HttpStatus.BAD_REQUEST, { 'content-length': '2, 2' }],
   ])('refuses %j with %d', async (body, statusCode, headers) => {

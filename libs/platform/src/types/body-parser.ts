@@ -12,7 +12,7 @@ export interface BunBodyParserOptions {
   /** Media types to parse: "text/csv", "text/*", "+json", a file extension, or a function. */
   type?: string | readonly string[] | BodyMatcher;
 
-  /** Takes gzip, deflate and br, true by default; the limit counts what comes out. */
+  /** Takes gzip, deflate, br and zstd, true by default; the limit counts what comes out. */
   inflate?: boolean;
 }
 
@@ -22,6 +22,12 @@ export type Decompress = (
   options: { maxOutputLength: number },
   callback: (error: NodeJS.ErrnoException | null, result: Buffer) => void,
 ) => void;
+
+/** The bytes of `zstdDecompress()`, and how many it has read. */
+export interface ZstdResult {
+  readonly buffer: Buffer;
+  readonly engine: { readonly bytesWritten: number };
+}
 
 export interface BunJsonParserOptions extends BunBodyParserOptions {
   /** Takes only objects and arrays, true by default. */
