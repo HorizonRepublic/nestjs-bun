@@ -18,6 +18,18 @@ export type { AllowedOrigins, OriginCheck } from './types/origin.ts';
 
 export type { GatewayHandler } from './types/http-server.ts';
 
+export type { InjectChain } from './inject/inject-chain.ts';
+
+export type {
+  InjectCookies,
+  InjectedCookie,
+  InjectHeaders,
+  InjectOptions,
+  InjectQuery,
+  InjectResponse,
+  InjectUrl,
+} from './types/inject.ts';
+
 export type { NestBunApplication } from './types/application.ts';
 
 export type {

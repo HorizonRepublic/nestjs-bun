@@ -16,6 +16,7 @@ export abstract class HttpHeader {
   public static readonly host = 'host';
   public static readonly accept = 'accept';
   public static readonly vary = 'vary';
+  public static readonly cookie = 'cookie';
   public static readonly setCookie = 'set-cookie';
   public static readonly origin = 'origin';
   public static readonly requestHeaders = 'access-control-request-headers';

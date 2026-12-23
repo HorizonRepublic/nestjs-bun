@@ -30,6 +30,7 @@ import { MalformedPathError } from '../errors/malformed-path.error.ts';
 import { RequestBodyError } from '../errors/request-body.error.ts';
 import { SendFileError } from '../errors/send-file.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
+import { InjectChain } from '../inject/inject-chain.ts';
 import { CorsPolicy } from '../middleware/cors-policy.ts';
 import { MiddlewareRun } from '../middleware/middleware-run.ts';
 import { MiddlewareStack } from '../middleware/middleware-stack.ts';
@@ -46,8 +47,9 @@ import type {
 } from '../types/body-parser.ts';
 import type { Callback } from '../types/callback.ts';
 import type { GatewayHandler, ListenCallback } from '../types/http-server.ts';
+import type { InjectOptions } from '../types/inject.ts';
 import type { BunAdapterOptions, QueryParser } from '../types/options.ts';
-import type { RequestSettings } from '../types/request.ts';
+import type { RequestServer, RequestSettings } from '../types/request.ts';
 import type { HeaderValue } from '../types/response.ts';
 import type {
   BunServer,
@@ -651,6 +653,22 @@ export class BunAdapter extends AbstractHttpAdapter<
     return this.handleRequest(first, webRequest, server, target.text);
   }
 
+  /**
+   * Answers a request without a server, for tests; the application only has to be initialized.
+   *
+   * @example
+   * const response = await app.inject({ method: 'POST', url: '/cats', payload: { name: 'Tom' } });
+   */
+  public inject(options: string | InjectOptions = {}): InjectChain {
+    return new InjectChain(options, (webRequest, server) => {
+      const target = RequestTarget.parse(webRequest.url);
+      const { rung, params } = RouteLadder.matchPath(target.path, this.maxPathSegments);
+      const first = this.lookUp(webRequest, target, rung, params);
+
+      return this.handleRequest(first, webRequest, server, target.text);
+    });
+  }
+
   // As on Node, neither middleware nor routes see such a request
   private async handOver(
     handler: GatewayHandler,
@@ -749,7 +767,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   private handleRequest(
     first: FirstHandler,
     webRequest: Request,
-    server: BunServer,
+    server: RequestServer,
     target: string,
   ): Promise<Response> {
     const request = new BunHttpRequest(webRequest, first.params, server, this.settings, target);
@@ -882,7 +900,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   // Bun lifts the limit itself once a body is in; before that a silent client must not stay
-  private limitTime(request: Request, server: BunServer): void {
+  private limitTime(request: Request, server: RequestServer): void {
     const { limits } = this.settings;
 
     server.timeout(request, BodyReader.isExpected(request) ? limits.body : TimeLimits.none);

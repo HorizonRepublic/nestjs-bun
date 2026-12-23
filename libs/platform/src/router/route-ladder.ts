@@ -44,6 +44,25 @@ export abstract class RouteLadder {
     return rungs;
   }
 
+  /** The rung Bun.serve would pick for a path, for requests that do not come through it. */
+  public static matchPath(
+    path: string,
+    maxSegments: number,
+  ): { readonly rung: LadderRung | null; readonly params: RungParams } {
+    const segments = path.split(RouteLadder.separator).slice(1);
+    const endsWithSlash = segments.at(-1) === '';
+
+    if (endsWithSlash) segments.pop();
+    if (segments.length > maxSegments || segments.includes('')) return { rung: null, params: {} };
+
+    const names = segments.map((_segment, index) => `${RouteLadder.namePrefix}${index + 1}`);
+
+    return {
+      rung: { path, names, endsWithSlash },
+      params: Object.fromEntries(names.map((name, index) => [name, segments[index] ?? ''])),
+    };
+  }
+
   /** Whether the URL path, without its query, lost or changed a raw segment of the rung. */
   public static wasNormalized(path: string, rung: LadderRung, params: RungParams): boolean {
     const { names } = rung;

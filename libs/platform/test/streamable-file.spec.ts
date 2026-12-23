@@ -49,6 +49,9 @@ const failInHandler = async (): Promise<void> => {
   throw new RangeError('the handler broke');
 };
 
+// Numbers the files of /racing
+let racers = 0;
+
 @Controller()
 class FilesController {
   @Get('whole')
@@ -97,16 +100,20 @@ class FilesController {
 
   @Get('racing')
   public sendRacing(): StreamableFile {
-    const path = findPath('racing.txt');
+    const id = racers++;
 
-    writeFileSync(path, 'chosen');
+    // One file for each request, or the next one could replace it before it is open
+    const path = findPath(`racing-${id}.txt`);
+    const other = findPath(`other-${id}.txt`);
+
+    writeFileSync(path, `chosen ${id}`);
 
     const source = createReadStream(path);
 
     // Another file takes the name as soon as this one is open
     source.once('open', () => {
-      writeFileSync(findPath('other.txt'), 'other!');
-      renameSync(findPath('other.txt'), path);
+      writeFileSync(other, 'other!');
+      renameSync(other, path);
     });
 
     return new StreamableFile(source);
@@ -389,7 +396,7 @@ describe('StreamableFile on BunAdapter', () => {
     );
 
     // Then
-    expect(new Set(answers)).toEqual(new Set(['chosen']));
+    expect(new Set(answers)).toEqual(new Set(answers.map((_answer, id) => `chosen ${id}`)));
   });
 
   it('gives a client longer to take a file than a short answer', async () => {
