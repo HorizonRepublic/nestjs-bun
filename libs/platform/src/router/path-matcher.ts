@@ -1,12 +1,11 @@
 import type { TokenData } from 'path-to-regexp';
-import { noop } from 'rxjs';
 
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import type { PathMatch, PathWay, Route } from '../types/router.ts';
-import { TableUse } from '../types/router.ts';
+import { LoosePattern } from './loose-pattern.ts';
 import { RoutePath } from './route-path.ts';
 import { RoutePattern } from './route-pattern.ts';
-import { RouteTable } from './route-table.ts';
+import { TrieWay } from './trie-way.ts';
 
 /**
  * Tells whether a request path belongs to a middleware.
@@ -15,110 +14,92 @@ import { RouteTable } from './route-table.ts';
  * such as "/%61dmin" or "/admin/", reaches a route past its middleware.
  */
 export class PathMatcher {
-  // Nest checks the method itself, so the table needs only one
-  private static readonly method = 'ANY';
-
   // Requests are compared decoded, so such a path would silently protect nothing
   private static readonly escape = /%[\da-f]{2}/i;
 
-  // No limit: a long parameter must not switch a middleware off
-  private static readonly maxParamLength = Infinity;
+  // Names what is below a mount, where only the shape of a path counts
+  private static readonly belowName = 'below';
 
   // One per way to read a path, fullest first: the first that matches is the mount path
   private readonly ways: readonly PathWay[];
-  private readonly patterns: readonly RoutePattern[];
 
-  public constructor(
-    paths: readonly string[],
-    private readonly coversSubPaths: boolean,
-  ) {
-    const ways = paths.flatMap((path) => PathMatcher.expand(path, coversSubPaths));
+  // Null where a wildcard before the end may take anything
+  private readonly patterns: readonly RoutePattern[] | null;
 
-    this.ways = ways.map((variants) => PathMatcher.buildWay(variants));
-    this.patterns = ways.flatMap((variants) => PathMatcher.compile(variants));
+  public constructor(paths: readonly string[], coversSubPaths: boolean) {
+    this.ways = paths.flatMap((path) => PathMatcher.buildWays(path, coversSubPaths));
+    this.patterns = PathMatcher.compile(paths, coversSubPaths);
   }
 
   /** What the first matching path took of a request path, or null when none matches. */
   public match(path: string): PathMatch | null {
-    for (const { table, needsSlash, subPathName } of this.ways) {
-      const match = table.lookup(PathMatcher.method, path);
+    for (const way of this.ways) {
+      const match = way.match(path);
 
-      if (match === null || match === RouteTable.paramTooLong) continue;
-
-      const { params } = match;
-      const subPath = params[subPathName];
-
-      if (needsSlash && subPath === undefined && !path.endsWith('/')) continue;
-
-      delete params[subPathName];
-
-      return { params, mountEnd: this.coversSubPaths ? PathMatcher.findEnd(path, subPath) : 0 };
+      if (match !== null) return match;
     }
 
     return null;
   }
 
-  // Counted in segments, as the parameters are decoded and the request path is not
-  private static findEnd(path: string, subPath: string | string[] | undefined): number {
-    let end = path.length;
+  private static buildWays(path: string, coversSubPaths: boolean): PathWay[] {
+    const isMount = PathMatcher.isMount(path, coversSubPaths);
+    const variants = PathMatcher.expand(path);
+    const loose = variants.find((variant) => LoosePattern.isNeeded(variant));
 
-    for (let left = subPath?.length ?? 0; left > 0; left--) end = path.lastIndexOf('/', end - 1);
-
-    return path.endsWith('/', end) ? end - 1 : end;
+    // The whole path at once: the groups of such a path are left to path-to-regexp too
+    return loose === undefined
+      ? variants.map((variant) => new TrieWay(variant, isMount))
+      : [new LoosePattern(loose, isMount)];
   }
 
-  private static expand(givenPath: string, coversSubPaths: boolean): TokenData[][] {
+  // In a list "/" is only itself, as on NodeAdapter
+  private static isMount(path: string, coversSubPaths: boolean): boolean {
+    return coversSubPaths && path !== '/';
+  }
+
+  private static expand(givenPath: string): TokenData[] {
     // The route of "/admin/" also answers "/admin", so its middleware must run there
     const path = RoutePath.cutFinalSlashes(givenPath);
-
     const variants = RoutePath.canExpand(path) ? RoutePath.expand(path) : [];
 
     if (variants.length === 0 || variants.some((variant) => PathMatcher.hasEscape(variant))) {
       throw new UnsupportedFeatureError(`Middleware path "${path}"`);
     }
 
-    // In a list "/" is only itself, as on NodeAdapter
-    const isMount = coversSubPaths && givenPath !== '/';
-
-    return variants.map((variant) =>
-      isMount
-        ? [variant].concat(RoutePath.appendWildcard([variant], PathMatcher.nameSubPath(variant)))
-        : [variant],
-    );
+    return variants;
   }
 
   private static hasEscape({ tokens }: TokenData): boolean {
     return tokens.some((token) => token.type === 'text' && PathMatcher.escape.test(token.value));
   }
 
-  // Longer than the whole path, so none of its parameters has this name
-  private static nameSubPath({ originalPath = '' }: TokenData): string {
-    return '/'.repeat(originalPath.length + 1);
-  }
-
-  private static buildWay(variants: readonly TokenData[]): PathWay {
-    const table = new RouteTable(PathMatcher.maxParamLength, TableUse.Middleware);
-
-    table.add([PathMatcher.method], variants, noop);
-
-    return {
-      table,
-
-      // "/files/" of "/files/{*path}" is not "/files"
-      needsSlash: variants.some((variant) => RoutePath.endsWithSlash(variant)),
-      subPathName: variants[0] === undefined ? '' : PathMatcher.nameSubPath(variants[0]),
-    };
-  }
-
   /** False only when no request path can match both; any doubt gives true. */
   public mayMeet(route: Route): boolean {
-    const patterns = PathMatcher.compile(route.variants);
+    const own = this.patterns;
+    const theirs = PathMatcher.compileVariants(route.variants);
 
-    return this.patterns.some((own) => patterns.some((other) => own.mayOverlap(other)));
+    if (own === null || theirs === null) return true;
+
+    return own.some((pattern) => theirs.some((other) => pattern.mayOverlap(other)));
+  }
+
+  private static compile(paths: readonly string[], coversSubPaths: boolean): RoutePattern[] | null {
+    const variants = paths.flatMap((path) => {
+      const own = PathMatcher.expand(path);
+
+      return PathMatcher.isMount(path, coversSubPaths)
+        ? [...own, ...RoutePath.appendWildcard(own, PathMatcher.belowName)]
+        : own;
+    });
+
+    return PathMatcher.compileVariants(variants);
   }
 
   // Without the final "/", which a request may add or leave out
-  private static compile(variants: readonly TokenData[]): RoutePattern[] {
+  private static compileVariants(variants: readonly TokenData[]): RoutePattern[] | null {
+    if (variants.some((variant) => LoosePattern.isNeeded(variant))) return null;
+
     return variants.map((variant) => RoutePattern.compile(RoutePath.trimSlash(variant)));
   }
 }

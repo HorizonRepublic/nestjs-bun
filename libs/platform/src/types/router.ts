@@ -1,5 +1,6 @@
 import type { TokenData } from 'path-to-regexp';
 
+import type { LoosePattern } from '../router/loose-pattern.ts';
 import type { RouteTable } from '../router/route-table.ts';
 import type { RequestRoute } from './request.ts';
 import type { RouteHandler, RouteParams } from './route.ts';
@@ -20,6 +21,12 @@ export interface Route {
 export interface BareRoute {
   readonly route: Route;
   readonly table: RouteTable;
+}
+
+/** A route that path-to-regexp matches, as the trie cannot. */
+export interface LooseRoute {
+  readonly entry: RouteEntry;
+  readonly pattern: LoosePattern;
 }
 
 /** One path of a route in the table, with the param names it declares. */
@@ -68,13 +75,7 @@ export interface EscapedSegment {
 
 /** One way to read the path of a middleware, as its optional groups give several. */
 export interface PathWay {
-  readonly table: RouteTable;
-
-  /** Ends with "/", which a request must then have too. */
-  readonly needsSlash: boolean;
-
-  /** The parameter that holds what follows the mount path. */
-  readonly subPathName: string;
+  match(path: string): PathMatch | null;
 }
 
 /** What a middleware path took of a request path. */

@@ -653,8 +653,8 @@ describe('RouteTable on paths a small slip would lose', () => {
     expect(describeLookup(routes, method, path)).toEqual(expected);
   });
 
-  it('refuses a wildcard that is not the last segment', () => {
-    expect(() => buildTable([['GET', '/a/*x/b']])).toThrow(UnsupportedFeatureError);
+  it('refuses text before a last wildcard, which would lose to a param it wins against', () => {
+    expect(() => buildTable([['GET', '/a/v-*x']])).toThrow(UnsupportedFeatureError);
   });
 });
 
@@ -1092,5 +1092,43 @@ describe('RouteTable parity with platform-node', () => {
     ['/users/1/', [1, { id: '1' }]],
   ])('accepts a wildcard after a parameter on %s', (path, expected) => {
     expect(describeLookup([['GET', '/users/:id/{*path}']], 'GET', path)).toEqual(expected);
+  });
+});
+
+describe('RouteTable with a wildcard before the end of a path', () => {
+  it('gives a path with a final "/" to the route registered first', () => {
+    // Given
+    const { table } = buildTable([
+      ['GET', '/*p/b'],
+      ['GET', '/x/b/{*rest}'],
+    ]);
+
+    // When
+    const match = table.lookup('GET', '/x/b/');
+
+    // Then
+    expect(match).toMatchObject({ params: { p: ['x'] } });
+  });
+
+  it('is among the routes that next() goes on to', () => {
+    // Given
+    const { table } = buildTable([
+      ['GET', '/:id/edit'],
+      ['GET', '/*path/edit'],
+    ]);
+
+    const first = table.lookup('GET', '/a/edit');
+
+    if (first === null || typeof first === 'string') throw new TypeError('no route');
+
+    // When
+    const rest = [...table.listRest('GET', '/a/edit', first.entry)];
+
+    // Then
+    expect(rest.map(({ params }) => params)).toMatchObject([{ path: ['a'] }]);
+  });
+
+  it.each(['/a/EDIT', '/a//edit', '/edit'])('does not take %s for "/*path/edit"', (path) => {
+    expect(buildTable([['GET', '/*path/edit']]).table.lookup('GET', path)).toBeNull();
   });
 });

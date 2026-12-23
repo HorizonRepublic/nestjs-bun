@@ -2,11 +2,13 @@
 import type { TokenData } from 'path-to-regexp';
 
 import { MalformedPathError } from '../errors/malformed-path.error.ts';
+import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import type { RequestRoute } from '../types/request.ts';
 import type { RouteHandler, RouteParams } from '../types/route.ts';
 import type {
   BareRoute,
   EscapedSegment,
+  LooseRoute,
   MethodSlots,
   Route,
   RouteEntry,
@@ -14,7 +16,9 @@ import type {
   RouteStep,
 } from '../types/router.ts';
 import { RouteStepKind, TableUse } from '../types/router.ts';
+import { LoosePattern } from './loose-pattern.ts';
 import { MixedSegment } from './mixed-segment.ts';
+import { PathDecoder } from './path-decoder.ts';
 import { RouteNode } from './route-node.ts';
 import { RoutePath } from './route-path.ts';
 import { RoutePattern } from './route-pattern.ts';
@@ -40,11 +44,8 @@ export class RouteTable {
   private static readonly slash = 47;
   private static readonly percentCode = 37;
   private static readonly separator = '/';
+  private static readonly emptySegment = '//';
   private static readonly percent = '%';
-  private static readonly encodedPercent = '%25';
-
-  // "%25" as it must reach decodeURI() to come out as "%25"
-  private static readonly protectedPercent = '%2525';
 
   private static readonly fragmentStart = '#';
   private static readonly get = 'GET';
@@ -67,6 +68,9 @@ export class RouteTable {
 
   // Routes that also end with "/" ("/admin/" of "/admin/{*path}"), which only such a path takes
   private readonly bareRoutes: BareRoute[] = [];
+
+  // Routes with a wildcard before their end, tried once nothing in the trie matches
+  private readonly looseRoutes: LooseRoute[] = [];
 
   // All entries behind each slot, as a slot itself holds only the first per method
   private readonly entriesBySlots = new Map<MethodSlots, RouteEntry[]>();
@@ -124,15 +128,64 @@ export class RouteTable {
       if (entry.allowsEmpty && this.lacksParam(entry)) return this.matchFilled(method, path, entry);
     }
 
+    const isMissed = found === null || found === RouteTable.paramTooLong;
+
     if (this.bareRoutes.length > 0 && path.charCodeAt(path.length - 1) === RouteTable.slash) {
       found = this.preferBare(method, path, found);
     }
 
+    if (isMissed && this.looseRoutes.length > 0) found = this.preferLoose(method, path, found);
     if (found === null || found === RouteTable.paramTooLong) return found;
 
     const isFinal = !found.entry.isShortened || this.routes.length === 1;
 
     return isFinal ? found : this.readOwnParams(method, path, found);
+  }
+
+  // Next to a route that takes a final "/", the one registered first
+  private preferLoose(
+    method: string,
+    path: string,
+    found: RouteMatch | typeof RouteTable.paramTooLong | null,
+  ): RouteMatch | typeof RouteTable.paramTooLong | null {
+    if (found === null || found === RouteTable.paramTooLong) {
+      return this.matchLoose(method, path, found);
+    }
+
+    const loose = this.matchLoose(method, path, null);
+    const isMatch = loose !== null && loose !== RouteTable.paramTooLong;
+
+    return isMatch && loose.entry.route.order < found.entry.route.order ? loose : found;
+  }
+
+  // In registration order, as on NodeAdapter
+  private matchLoose(
+    method: string,
+    path: string,
+    missed: typeof RouteTable.paramTooLong | null,
+  ): RouteMatch | typeof RouteTable.paramTooLong | null {
+    // Bun never shows an empty segment, so no route may take one
+    if (path.includes(RouteTable.emptySegment)) return missed;
+
+    let result = missed;
+
+    for (const { entry, pattern } of this.looseRoutes) {
+      if (!RouteTable.accepts(entry.route, method)) continue;
+
+      const params = pattern.matchRoute(path);
+
+      if (params === null) continue;
+
+      const isTooLong = Object.values(params).some(
+        (value) => typeof value === 'string' && value.length > this.maxParamLength,
+      );
+
+      if (!isTooLong) return { handler: entry.handler, params, entry };
+
+      result = RouteTable.paramTooLong;
+    }
+
+    return result;
   }
 
   // By position, as a repeated name hides the empty one
@@ -208,7 +261,8 @@ export class RouteTable {
   private collectCandidates(path: string): Route[] {
     const endsWithSlash = path.length > 1 && path.charCodeAt(path.length - 1) === RouteTable.slash;
     const length = endsWithSlash ? path.length - 1 : path.length;
-    const found = new Set(endsWithSlash ? this.bareRoutes.map(({ route }) => route) : []);
+    const bare = endsWithSlash ? this.bareRoutes.map(({ route }) => route) : [];
+    const found = new Set([...bare, ...this.looseRoutes.map(({ entry }) => entry.route)]);
 
     this.collectBelow(this.root, path, length === 1 ? path.length + 1 : 1, length, found);
 
@@ -237,7 +291,7 @@ export class RouteTable {
 
     const child =
       node.statics.get(text) ??
-      (isEscaped ? node.statics.get(RouteTable.decodeKeepingReserved(text)) : undefined);
+      (isEscaped ? node.statics.get(PathDecoder.decodeKeepingReserved(text)) : undefined);
 
     const escaped = isEscaped ? RouteTable.readEscaped(text) : null;
 
@@ -371,7 +425,7 @@ export class RouteTable {
               // Counted in decoded characters, as platform-node does; most params never decode
               const isTooLong =
                 end - position > this.maxParamLength &&
-                RouteTable.decodeEscaped(path.slice(position, end)).length > this.maxParamLength;
+                PathDecoder.decodeEscaped(path.slice(position, end)).length > this.maxParamLength;
 
               if (isTooLong) {
                 exceeded ||= param.methods.has(method);
@@ -474,6 +528,14 @@ export class RouteTable {
   }
 
   private insert(route: Route, variants: readonly TokenData[]): void {
+    const loose = variants.find((variant) => LoosePattern.isNeeded(variant));
+
+    if (loose !== undefined) {
+      this.insertLoose(route, variants, loose);
+
+      return;
+    }
+
     const closed = variants.filter((variant) => !RoutePath.endsWithSlash(variant));
 
     const bare = variants
@@ -499,6 +561,30 @@ export class RouteTable {
     for (const [index, pattern] of patterns.entries()) {
       this.insertPattern(route, pattern, index > 0 && pattern.hasMixedSegment);
     }
+  }
+
+  private insertLoose(route: Route, variants: readonly TokenData[], loose: TokenData): void {
+    const ranked = variants.find((variant) => LoosePattern.isRanked(variant));
+
+    // Behind the trie it would lose to routes it wins against on NodeAdapter
+    if (ranked !== undefined) {
+      throw new UnsupportedFeatureError(`Route path "${ranked.originalPath ?? ''}"`);
+    }
+
+    this.routes.push(route);
+
+    this.looseRoutes.push({
+      pattern: new LoosePattern(loose, false),
+      entry: {
+        handler: route.handler,
+        paramNames: [],
+        endsWithWildcard: false,
+        allowsEmpty: false,
+        route,
+        isShortened: false,
+        slots: new Map(),
+      },
+    });
   }
 
   private insertPattern(route: Route, pattern: RoutePattern, isShortened: boolean): void {
@@ -722,7 +808,7 @@ export class RouteTable {
 
     for (let index = count; index < found; index++) {
       const slice = text.slice(this.starts[index], this.ends[index]);
-      const value = isDecoded ? slice : RouteTable.decodeEscaped(slice);
+      const value = isDecoded ? slice : PathDecoder.decodeEscaped(slice);
 
       if (value.length > this.maxParamLength) return RouteTable.tooLong;
 
@@ -734,17 +820,17 @@ export class RouteTable {
   }
 
   private findEscaped(node: RouteNode, text: string): RouteNode | undefined {
-    const child = node.statics.get(RouteTable.decodeKeepingReserved(text));
+    const child = node.statics.get(PathDecoder.decodeKeepingReserved(text));
 
     return child === undefined && this.use === TableUse.Middleware
-      ? node.statics.get(RoutePattern.encodeText(RouteTable.decodeEscaped(text)))
+      ? node.statics.get(RoutePattern.encodeText(PathDecoder.decodeEscaped(text)))
       : child;
   }
 
   private static readEscaped(text: string): EscapedSegment {
     return {
-      routing: RouteTable.decodeKeepingReserved(text),
-      decoded: RouteTable.decodeEscaped(text),
+      routing: PathDecoder.decodeKeepingReserved(text),
+      decoded: PathDecoder.decodeEscaped(text),
     };
   }
 
@@ -845,7 +931,7 @@ export class RouteTable {
       } else {
         const value = path.slice(starts[index], end);
 
-        params[name] = escapes[index] === 1 ? RouteTable.decodeEscaped(value) : value;
+        params[name] = escapes[index] === 1 ? PathDecoder.decodeEscaped(value) : value;
       }
     }
 
@@ -873,7 +959,7 @@ export class RouteTable {
       if (code === RouteTable.slash) {
         const piece = path.slice(from, index);
 
-        pieces.push(isEscaped ? RouteTable.decodeEscaped(piece) : piece);
+        pieces.push(isEscaped ? PathDecoder.decodeEscaped(piece) : piece);
         from = index + 1;
         isEscaped = false;
       } else {
@@ -883,28 +969,8 @@ export class RouteTable {
 
     const piece = path.slice(from, end);
 
-    pieces.push(isEscaped ? RouteTable.decodeEscaped(piece) : piece);
+    pieces.push(isEscaped ? PathDecoder.decodeEscaped(piece) : piece);
 
     return pieces;
-  }
-
-  private static decodeEscaped(text: string): string {
-    try {
-      return decodeURIComponent(text);
-    } catch (error) {
-      // NodeAdapter answers a path it cannot decode with 400, before it looks for a route
-      throw new MalformedPathError(error);
-    }
-  }
-
-  /** decodeURI() with "%25" kept, as find-my-way builds its routing path. */
-  public static decodeKeepingReserved(path: string): string {
-    const protectedPath = path.replaceAll(RouteTable.encodedPercent, RouteTable.protectedPercent);
-
-    try {
-      return decodeURI(protectedPath);
-    } catch (error) {
-      throw new MalformedPathError(error);
-    }
   }
 }
