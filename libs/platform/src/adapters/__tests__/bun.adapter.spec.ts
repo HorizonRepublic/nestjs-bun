@@ -247,7 +247,7 @@ describe('BunAdapter', () => {
       // Then
       expect(serve.mock.calls.map(([options]) => options.maxRequestBodySize)).toEqual([
         128 * 2 ** 20,
-        200 * 2 ** 20,
+        200 * 2 ** 20 * (9 / 8) + 2 ** 16,
       ]);
     } finally {
       serve.mockRestore();

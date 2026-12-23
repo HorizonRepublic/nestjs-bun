@@ -11,7 +11,17 @@ export interface BunBodyParserOptions {
 
   /** Media types to parse: "text/csv", "text/*", "+json", a file extension, or a function. */
   type?: string | readonly string[] | BodyMatcher;
+
+  /** Takes gzip, deflate and br, true by default; the limit counts what comes out. */
+  inflate?: boolean;
 }
+
+/** A function of `node:zlib`. */
+export type Decompress = (
+  bytes: Uint8Array,
+  options: { maxOutputLength: number },
+  callback: (error: NodeJS.ErrnoException | null, result: Buffer) => void,
+) => void;
 
 export interface BunJsonParserOptions extends BunBodyParserOptions {
   /** Takes only objects and arrays, true by default. */
@@ -38,6 +48,12 @@ export interface BunUrlencodedParserOptions extends BunBodyParserOptions {
 
   /** Charset of a form that names none: "utf-8", the default, or "iso-8859-1". */
   defaultCharset?: string;
+
+  /** Lets a "utf8" field with a check mark, as Rails sends, choose the charset; drops the field. */
+  charsetSentinel?: boolean;
+
+  /** Reads "&#9786;" as a character, in a form of iso-8859-1. */
+  interpretNumericEntities?: boolean;
 }
 
 /** The parsers of `app.useBodyParser()` and the options of each. */

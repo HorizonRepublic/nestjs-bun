@@ -80,7 +80,9 @@ describe('BodyParsers', () => {
 
     // When / Then
     expect(() => sut.read(post('application/json', '[10]'))).toThrow('request entity too large');
-    expect(sut.highestLimit).toBe(2 ** 20);
+
+    // Larger than the limit, for a compressed body
+    expect(sut.highestLimit).toBe(2 ** 20 * (9 / 8) + 2 ** 16);
   });
 
   it('asks a function about every request with a body', async () => {
@@ -191,7 +193,7 @@ describe('BodyParsers', () => {
     expect(request.rawBody).toBeUndefined();
   });
 
-  it.each(['inflate', 'verify', 'onProtoPoisoning', 'onConstructorPoisoning'])(
+  it.each(['verify', 'onProtoPoisoning', 'onConstructorPoisoning'])(
     'refuses the option "%s" rather than ignore it',
     (name) => {
       expect(() => {

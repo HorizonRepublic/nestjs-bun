@@ -15,6 +15,8 @@
     "http-adapters/e2e/body-parsers.spec.ts > limits > Body parsers (node) > should accept the limit Infinity",
     "http-adapters/e2e/body-parsers.spec.ts > limits > Body parsers (node) > should answer a body over the limit with 413",
     "http-adapters/e2e/body-parsers.spec.ts > urlencoded charset options > Body parsers (node) > should decode a body without a charset with defaultCharset",
+    "http-adapters/e2e/body-parsers.spec.ts > urlencoded charset options > Body parsers (node) > should decode numeric entities with interpretNumericEntities",
+    "http-adapters/e2e/body-parsers.spec.ts > urlencoded charset options > Body parsers (node) > should pick the charset from a \"utf8\" sentinel with charsetSentinel",
     "http-adapters/e2e/foreign-exception-filters.spec.ts > Global exception filters for another context (node) > should answer the HTTP errors a GraphQL-style filter returns",
     "http-adapters/e2e/foreign-exception-filters.spec.ts > Global exception filters for another context (node) > should answer the HTTP errors an async RPC-style filter leaves",
     "http-adapters/e2e/foreign-exception-filters.spec.ts > Global exception filters for another context (node) > should leave the answer to an async filter that answers",

@@ -98,7 +98,7 @@ export abstract class BodyReader {
     return new Uint8Array(sink.end());
   }
 
-  private static buildTooLargeError(): RequestBodyError {
+  public static buildTooLargeError(): RequestBodyError {
     return new RequestBodyError(HttpStatus.PAYLOAD_TOO_LARGE, 'request entity too large');
   }
 }

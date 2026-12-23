@@ -1,3 +1,4 @@
+import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import type { BodyMatcher, BunBodyParserOptions } from '../types/body-parser.ts';
 import { ByteSize } from './byte-size.ts';
@@ -10,12 +11,9 @@ export abstract class BodyParser {
 
   // NodeAdapter has these; ignored in silence, they could leave a hole
   private static readonly unsupportedOptions = [
-    'inflate',
     'verify',
     'onProtoPoisoning',
     'onConstructorPoisoning',
-    'charsetSentinel',
-    'interpretNumericEntities',
   ] as const;
 
   public readonly limit: number;
@@ -23,6 +21,9 @@ export abstract class BodyParser {
   /** The function given as "type", which has to see each request. */
   public readonly matcher: BodyMatcher | null;
   private readonly patterns: readonly string[];
+
+  /** Whether it takes compressed bodies. */
+  public readonly inflates: boolean;
 
   protected constructor(
     options: BunBodyParserOptions,
@@ -35,13 +36,23 @@ export abstract class BodyParser {
       throw new UnsupportedFeatureError(`Option "${unsupported}" of useBodyParser()`);
     }
 
-    const { limit = BodyParser.defaultLimit, type = defaultType } = options;
+    const { limit = BodyParser.defaultLimit, type = defaultType, inflate = true } = options;
+
+    BodyParser.assertSwitch('inflate', inflate);
+    this.inflates = inflate;
 
     this.limit = ByteSize.parse('limit', limit);
     this.matcher = typeof type === 'function' ? type : null;
 
     this.patterns =
       typeof type === 'function' ? [] : [type].flat().map((item) => TypePattern.normalize(item));
+  }
+
+  // Without types, "false" as a text would turn the option on
+  protected static assertSwitch(name: string, value: unknown): asserts value is boolean {
+    if (typeof value !== 'boolean') {
+      throw new InvalidAdapterOptionError(name, value, 'true or false');
+    }
   }
 
   public takes(mediaType: string): boolean {

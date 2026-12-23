@@ -19,3 +19,7 @@ app.useBodyParser('urlencoded', {}, (text) => qs.parse(text));
 - The function gets the body as text, and its result becomes `req.body`.
 - `limit` and `parameterLimit` (1000 fields) are checked before it runs. The limits on depth and array size, and the handling of `__proto__` keys, are then those of the parser you pass; check its defaults.
 - The built-in parser answers a form with a `__proto__` key with a 400.
+
+## Charsets
+
+Forms are read as `utf-8` or `iso-8859-1`. `charsetSentinel` lets the `utf8` field that Rails sends choose between the two, and `interpretNumericEntities` turns what a browser sends for a character outside of `iso-8859-1` (`&#9786;`) back into it. Unlike `qs`, it reads an emoji sent that way, and leaves a number that is no character as it was sent.
