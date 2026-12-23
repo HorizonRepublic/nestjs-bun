@@ -82,7 +82,7 @@ describe('MessageQueue', () => {
     });
 
     it('drops one that reads nothing for idleTimeout', () => {
-      jest.advanceTimersByTime(15_000);
+      jest.advanceTimersByTime(20_000);
       expect(socket.terminate).not.toHaveBeenCalled();
       jest.advanceTimersByTime(5000);
       expect(socket.terminate).toHaveBeenCalledTimes(1);
@@ -100,14 +100,42 @@ describe('MessageQueue', () => {
       expect(socket.ping).toHaveBeenCalledTimes(15);
     });
 
+    it.each([
+      [
+        'has read just before a check',
+        (): void => {
+          sut.checkBuffer();
+        },
+      ],
+      [
+        'was paused again just before a check',
+        (): void => {
+          sut.release();
+          sut.hold();
+        },
+      ],
+    ])('gives one that %s the whole idleTimeout', (_what, act) => {
+      // Given
+      jest.advanceTimersByTime(14_900);
+      act();
+
+      // When
+      jest.advanceTimersByTime(19_900);
+
+      // Then
+      expect(socket.terminate).not.toHaveBeenCalled();
+      jest.advanceTimersByTime(5200);
+      expect(socket.terminate).toHaveBeenCalled();
+    });
+
     it('starts to count when so much waits, and not when it is paused', () => {
       // Given
       socket.getBufferedAmount.mockReturnValue(0);
-      jest.advanceTimersByTime(60_000);
+      jest.advanceTimersByTime(64_900);
 
       // When
       socket.getBufferedAmount.mockReturnValue(2 ** 25);
-      jest.advanceTimersByTime(15_000);
+      jest.advanceTimersByTime(19_900);
 
       // Then
       expect(socket.terminate).not.toHaveBeenCalled();

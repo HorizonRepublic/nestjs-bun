@@ -31,6 +31,9 @@ export class MessageQueue {
   private static readonly pingMs = 5000;
   private static readonly second = 1000;
 
+  // The first check only starts to count: the client may have read just before it
+  private static readonly notStalled = -MessageQueue.pingMs;
+
   private readonly logger = new Logger(MessageQueue.name);
   private readonly gateways: Handlers[] = [];
   private readonly streams = new Set<Subscription>();
@@ -49,7 +52,7 @@ export class MessageQueue {
   private pingTimer: Timer | undefined;
 
   // Since the client has last read something, while more than the limit waits for it
-  private stalledMs = 0;
+  private stalledMs = MessageQueue.notStalled;
 
   public constructor(
     private readonly socket: QueueSocket,
@@ -125,7 +128,7 @@ export class MessageQueue {
 
   /** Something waits for the client, or it has read a part of it. */
   public checkBuffer(): void {
-    this.stalledMs = 0;
+    this.stalledMs = MessageQueue.notStalled;
 
     // Without handlers nothing answers here, and GraphQL has to hear that a client has had enough
     this.isFull =
@@ -153,7 +156,7 @@ export class MessageQueue {
 
     if (shouldPause) {
       this.socket.pause();
-      this.stalledMs = 0;
+      this.stalledMs = MessageQueue.notStalled;
 
       this.pingTimer = setInterval(() => {
         this.watchPaused();
@@ -169,7 +172,7 @@ export class MessageQueue {
     const { idleSeconds, maxSendBufferSize } = this.limits;
     const isOver = this.socket.getBufferedAmount() > maxSendBufferSize;
 
-    this.stalledMs = isOver ? this.stalledMs + MessageQueue.pingMs : 0;
+    this.stalledMs = isOver ? this.stalledMs + MessageQueue.pingMs : MessageQueue.notStalled;
 
     if (idleSeconds > 0 && this.stalledMs >= idleSeconds * MessageQueue.second) {
       this.socket.terminate();
