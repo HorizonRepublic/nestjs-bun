@@ -647,7 +647,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   // As on Node, neither middleware nor routes see such a request
-  private handOver(
+  private async handOver(
     handler: GatewayHandler,
     webRequest: Request,
     server: BunServer,
@@ -659,7 +659,12 @@ export class BunAdapter extends AbstractHttpAdapter<
     request.rememberClient();
     this.limitTime(webRequest, server);
 
-    return handler.handle(request, webRequest, server, path);
+    try {
+      return await handler.handle(request, webRequest, server, path);
+    } finally {
+      // Or a client it refused could keep the connection for good
+      server.timeout(webRequest, this.settings.limits.idle);
+    }
   }
 
   // A path the table cannot decode or route still goes through Nest's exception layer

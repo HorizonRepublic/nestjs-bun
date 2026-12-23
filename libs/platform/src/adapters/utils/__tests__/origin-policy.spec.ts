@@ -33,6 +33,22 @@ describe('OriginPolicy', () => {
     expect(await allows(origin)).toBe(false);
   });
 
+  it.each([
+    ['https://pub.test', true, true],
+    ['https://inner.test', true, false],
+    ['https://pub.test', false, false],
+    ['https://inner.test', false, true],
+  ])('of %s, with trustProxy %p, gives %p', async (origin, trustProxy, expected) => {
+    // Given
+    const headers = { host: 'inner.test', 'x-forwarded-host': 'pub.test', origin };
+    const request = new Request('http://localhost/', { headers });
+
+    // Then
+    expect(await new OriginPolicy().allows(TestingRequest.wrap(request, {}, trustProxy))).toBe(
+      expected,
+    );
+  });
+
   it('lets clients without an origin in, as they are no browsers', async () => {
     // Given
     const sut = new OriginPolicy([app]);

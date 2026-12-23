@@ -24,26 +24,38 @@ class PageModule {}
 describe('Gateway handler on BunAdapter', () => {
   let app: NestBunApplication;
   let requests: unknown[];
+  let timeouts: number[];
 
   const ask = async (path: string, init?: RequestInit): Promise<string> =>
     (await fetch(`${await app.getUrl()}${path}`, init)).text();
 
   beforeEach(async () => {
     requests = [];
+    timeouts = [];
 
     const handler: GatewayHandler = {
       websocket: {},
       serves: (path, { headers }) => path === '/chat' && !headers.has('x-page'),
-      handle: async ({ url, query, ip }, webRequest) => {
+      handle: async ({ url, query, ip }, webRequest, server) => {
+        jest.spyOn(server, 'timeout').mockImplementation((_request, seconds) => {
+          timeouts.push(seconds);
+        });
+
         requests.push({ url, query, ip, body: await webRequest.text() });
+
+        if (query['fail'] !== undefined) throw new TypeError('on purpose');
 
         return new Response('a gateway');
       },
     };
 
-    app = await NestFactory.create<NestBunApplication>(PageModule, new BunAdapter(), {
-      logger: false,
-    });
+    app = await NestFactory.create<NestBunApplication>(
+      PageModule,
+      new BunAdapter({ idleTimeout: 7000 }),
+      {
+        logger: false,
+      },
+    );
 
     app.getHttpServer().handleGateways(handler);
     await app.listen(0, Loopback.host);
@@ -63,6 +75,14 @@ describe('Gateway handler on BunAdapter', () => {
     // Then
     expect(answer).toBe('a gateway');
     expect(requests).toEqual([{ url: '/chat?a=1', query: { a: '1' }, ip: Loopback.host, body }]);
+  });
+
+  it.each(['/chat', '/chat?fail=1'])('drops a client that is idle after %s', async (path) => {
+    // When
+    await ask(path);
+
+    // Then
+    expect(timeouts).toEqual([7]);
   });
 
   it.each<[string, string, Record<string, string>]>([
