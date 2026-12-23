@@ -179,3 +179,26 @@ describe('SuiteTransform.patchTsconfig', () => {
     expect(() => SuiteTransform.patchTsconfig('{}')).toThrow(PatchAnchorMissingError);
   });
 });
+
+describe('SuiteTransform.markTypes', () => {
+  it('imports the interfaces of Nest as types, and leaves what exists at runtime', () => {
+    // Given
+    const source = [
+      "import { Body, RawBodyRequest as Raw, type NestModule } from '@nestjs/common';",
+      "import express, { Request, Router } from 'express';",
+      "import { NodeRequest } from '@nestjs/platform-node';",
+    ].join('\n');
+
+    // When
+    const marked = SuiteTransform.markTypes(source);
+
+    // Then
+    expect(marked).toBe(
+      [
+        "import { Body, type RawBodyRequest as Raw, type NestModule } from '@nestjs/common';",
+        "import express, { type Request, Router } from 'express';",
+        "import { NodeRequest } from '@nestjs/platform-node';",
+      ].join('\n'),
+    );
+  });
+});

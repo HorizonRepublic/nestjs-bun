@@ -30,3 +30,9 @@ describe('JunitReport.readPassingCases', () => {
     expect(JunitReport.readPassingCases('<testsuites />')).toEqual([]);
   });
 });
+
+describe('JunitReport.listFiles', () => {
+  it('lists each file once, also one whose cases all fail', () => {
+    expect([...JunitReport.listFiles(report)]).toEqual(['e2e/a.spec.ts']);
+  });
+});

@@ -1,13 +1,13 @@
 // Copied from nestjs/nest v12.7.3, integration/http-adapters/src/node-specifics/node-specifics.module.ts. MIT License, see LICENSE.
 import {
-  ArgumentsHost,
+  type ArgumentsHost,
   Catch,
   Controller,
-  ExceptionFilter,
+  type ExceptionFilter,
   Get,
-  MiddlewareConsumer,
+  type MiddlewareConsumer,
   Module,
-  NestModule,
+  type NestModule,
   Param,
 } from '@nestjs/common';
 import { markMiddleware } from '../adapters.js';

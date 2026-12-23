@@ -45,7 +45,7 @@ export abstract class UpstreamRepository {
     const paths = tree.entries
       .filter((entry) => entry.type === UpstreamRepository.fileEntryType)
       .map((entry) => entry.path)
-      .filter((path) => UpstreamRepository.isPlanned(path, plan.folders));
+      .filter((path) => UpstreamRepository.isPlanned(path, plan));
 
     if (paths.length === 0) throw new UpstreamFetchError(url, 'none of the planned folders exist');
 
@@ -59,8 +59,10 @@ export abstract class UpstreamRepository {
     return token === undefined ? accept : { ...accept, authorization: `Bearer ${token}` };
   }
 
-  private static isPlanned(path: string, folders: string[]): boolean {
-    return folders.some((folder) => path === folder || path.startsWith(`${folder}/`));
+  private static isPlanned(path: string, { folders, skipped }: SyncPlan): boolean {
+    const isInside = folders.some((folder) => path === folder || path.startsWith(`${folder}/`));
+
+    return isInside && skipped?.test(path) !== true;
   }
 
   private static readTree(body: unknown): Tree {

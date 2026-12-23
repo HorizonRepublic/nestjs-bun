@@ -8,6 +8,9 @@ export interface UpstreamFile {
 export interface SyncPlan {
   tag: string;
   folders: string[];
+
+  /** Paths left out, although a folder has them. */
+  skipped?: RegExp;
   outputDirectory: string;
 }
 

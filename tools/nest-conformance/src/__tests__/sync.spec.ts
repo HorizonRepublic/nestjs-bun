@@ -92,6 +92,22 @@ describe('SuiteSync.run', () => {
     ]);
   });
 
+  it('leaves out the files the plan skips', async () => {
+    // Given
+    const upstream = givenUpstream({
+      files: { ...suiteFiles, 'integration/http-adapters/e2e/fastify.spec.ts': 'export {};\n' },
+    });
+
+    // When
+    const manifest = await SuiteSync.run({ ...plan, skipped: /fastify/ }, upstream);
+
+    // Then
+    expect(Object.keys(manifest.files)).toEqual([
+      'integration/http-adapters/e2e/a.spec.ts',
+      'integration/http-adapters/src/views/index.tpl',
+    ]);
+  });
+
   it('sends GITHUB_TOKEN to the GitHub API when it is set', async () => {
     // Given
     const upstream = givenUpstream({ files: suiteFiles });

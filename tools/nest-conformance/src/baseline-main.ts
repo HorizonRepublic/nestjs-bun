@@ -3,10 +3,12 @@ import { join } from 'node:path';
 import { ConformanceBaseline } from './baseline.ts';
 import { ConformanceConfig } from './config.ts';
 import { JunitReport } from './junit-report.ts';
+import { SuiteManifest } from './manifest.ts';
 import { SuiteSync } from './sync.ts';
 import type { SyncManifest } from './types/sync.ts';
 
-// Arguments: [--report <JUnit XML of a BunAdapter run>] [--update]
+// Arguments: [--report <JUnit XML of a run>] [--update] [--control]
+// --control takes a run on NodeAdapter, which has to pass every case BunAdapter is credited with
 const workspaceRoot = join(import.meta.dir, '../../..');
 
 const { baselineAdapter, baselineFile, defaultPlan, localReportFile, targetAdapterVariable } =
@@ -29,9 +31,19 @@ if (givenReport === undefined) {
     .quiet();
 }
 
-const passing = JunitReport.readPassingCases(await Bun.file(reportPath).text());
+const report = await Bun.file(reportPath).text();
+const passing = JunitReport.readPassingCases(report);
 const manifestPath = join(workspaceRoot, defaultPlan.outputDirectory, SuiteSync.manifestFile);
 const manifest: SyncManifest = await Bun.file(manifestPath).json();
+
+// A file that fails to load reports nothing, and its cases would leave the baseline unseen
+const reported = JunitReport.listFiles(report);
+const silent = SuiteManifest.listSpecs(manifest).filter((path) => !reported.has(path));
+
+if (silent.length > 0) {
+  console.error(['Spec files without a single case:', ...silent].join('\n  - '));
+  process.exit(1);
+}
 
 if (process.argv.includes('--update')) {
   await Bun.write(
@@ -43,7 +55,8 @@ if (process.argv.includes('--update')) {
 } else {
   const baseline = ConformanceBaseline.parse(await Bun.file(baselinePath).text());
   const diff = ConformanceBaseline.compare(baseline, passing);
-  const problems = ConformanceBaseline.describe(diff);
+  const isControl = process.argv.includes('--control');
+  const problems = ConformanceBaseline.describe(isControl ? { ...diff, newlyPassing: [] } : diff);
 
   if (baseline.tag !== manifest.tag) {
     problems.unshift(

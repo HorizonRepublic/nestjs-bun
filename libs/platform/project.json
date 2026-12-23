@@ -10,7 +10,7 @@
       "cache": false,
       "options": {
         "cwd": "{projectRoot}/test/conformance",
-        "command": "bun --tsconfig-override=http-adapters/tsconfig.json test --preload \"$NX_WORKSPACE_ROOT/tools/nest-conformance/src/preload.ts\" ."
+        "command": "bun --tsconfig-override=http-adapters/tsconfig.json test --preload \"$NX_WORKSPACE_ROOT/tools/nest-conformance/src/preload.ts\" --preload ../conformance-setup.ts ."
       },
       "configurations": {
         "node": {

@@ -1,5 +1,7 @@
 import { posix } from 'node:path';
 
+import * as nestCommon from '@nestjs/common';
+
 import baseTsconfig from '../../../tsconfig.base.json' with { type: 'json' };
 import { ConformanceConfig } from './config.ts';
 import { PatchAnchorMissingError } from './errors/patch-anchor-missing.error.ts';
@@ -15,6 +17,11 @@ export abstract class SuiteTransform {
   // Any construction the plain anchor below would miss, such as generics or extra spaces
   private static readonly anyNodeAdapterConstruction = /new\s+NodeAdapter\b/;
   private static readonly nodeAdapterConstruction = 'new NodeAdapter(';
+  private static readonly typedImport =
+    /import (?:\w+, )?\{([^}]*)\} from '(@nestjs\/common|express)';/g;
+
+  // The only class among the names the suite takes from express
+  private static readonly expressValues: ReadonlySet<string> = new Set(['Router']);
   private static readonly targetAdapterConstruction = 'new TargetAdapter(';
 
   /** The synced copy of one upstream file: a source header, and the patches the harness needs. */
@@ -33,7 +40,7 @@ export abstract class SuiteTransform {
         ? SuiteTransform.patchAdaptersModule(file.content)
         : SuiteTransform.useTargetAdapter(file.content, file.path);
 
-    return header + patched;
+    return header + SuiteTransform.markTypes(patched);
   }
 
   /** Runs the "node" cases on the target adapter and skips the other adapters. */
@@ -93,6 +100,29 @@ export abstract class SuiteTransform {
     }
 
     return targetImport + withTargetAdapter;
+  }
+
+  /** Imports the interfaces of Nest and Express as types: Bun keeps an import that a decorated method names. */
+  public static markTypes(source: string): string {
+    return source.replaceAll(
+      SuiteTransform.typedImport,
+      (statement, names: string, from: string) => {
+        const marked = names.replaceAll(/(?:type )?\w+(?: as \w+)?/g, (name) => {
+          if (name.startsWith('type ')) return name;
+
+          const [exported = ''] = name.split(' ');
+
+          const isValue =
+            from === 'express'
+              ? SuiteTransform.expressValues.has(exported)
+              : exported in nestCommon;
+
+          return isValue ? name : `type ${name}`;
+        });
+
+        return statement.replace(names, () => marked);
+      },
+    );
   }
 
   /** Points the suite's tsconfig at Bun's test globals; upstream paths lead into the Nest monorepo. */

@@ -19,9 +19,23 @@ export abstract class ConformanceConfig {
   public static readonly defaultPlan: SyncPlan = {
     tag: `v${nestCorePackage.version}`,
     folders: [
-      `${ConformanceConfig.upstream.suiteRoot}/http-adapters`,
-      `${ConformanceConfig.upstream.suiteRoot}/_support/listen-on-loopback.ts`,
-    ],
+      '_support/listen-on-loopback.ts',
+      'cookies',
+      'cors',
+      'file-upload',
+      'graceful-shutdown',
+      'hello-world',
+      'http-adapters',
+      'nest-application',
+      'query-method',
+      'route-conflict',
+      'security',
+      'send-files',
+      'versioning',
+    ].map((folder) => `${ConformanceConfig.upstream.suiteRoot}/${folder}`),
+
+    // Specs of FastifyAdapter alone, and those that need a package we do not have
+    skipped: /\/[\w-]*fastify[\w-]*\.spec\.ts$|\/sse\/e2e\//,
     outputDirectory: 'libs/platform/test/conformance',
   };
 

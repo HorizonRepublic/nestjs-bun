@@ -2,9 +2,9 @@
 import {
   Controller,
   Get,
-  MiddlewareConsumer,
+  type MiddlewareConsumer,
   Module,
-  NestModule,
+  type NestModule,
 } from '@nestjs/common';
 import { markMiddleware } from '../adapters.js';
 

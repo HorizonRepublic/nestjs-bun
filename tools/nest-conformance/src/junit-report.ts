@@ -25,6 +25,15 @@ export abstract class JunitReport {
     return passing;
   }
 
+  /** The files that reported any case; one that fails to load reports none. */
+  public static listFiles(xml: string): Set<string> {
+    return new Set(
+      [...xml.matchAll(JunitReport.testCase)].map(([, attributes = '']) =>
+        JunitReport.readAttribute(attributes, 'file'),
+      ),
+    );
+  }
+
   private static buildCaseId(attributes: string): string {
     const parts = ['file', 'classname', 'name'].map((name) =>
       JunitReport.readAttribute(attributes, name),
