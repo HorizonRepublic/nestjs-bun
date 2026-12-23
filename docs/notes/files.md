@@ -41,4 +41,5 @@ It works as in Express: the type comes from the extension, `ETag` and `Last-Modi
 - An error answer carries neither the `ETag` nor the `Cache-Control` of the file.
 - Conditions and ranges count for `GET` and `HEAD` only.
 - Several ranges at once get the whole file.
+- A whole file sent instead of a range, as its `If-Range` is old or `acceptRanges` is off, may come without a length.
 - `response.send(stream)` sends the stream, where Express would send its fields as JSON.
