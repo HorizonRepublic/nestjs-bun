@@ -174,6 +174,27 @@ describe('Handshake of BunIoAdapter', () => {
       expect(seen).toEqual([]);
     });
 
+    it.each(['sid=', 'sid[]=a', 'sid=&sid=a'])(
+      'is asked for a new client with "%s"',
+      async (sid) => {
+        // Given
+        await start({
+          allowRequest: (_request, callback) => {
+            callback(null, false);
+          },
+        });
+
+        // When
+        const answers = await Promise.all([
+          sut.ask(`transport=polling&${sid}`),
+          sut.ask(`transport=websocket&${sid}`, { headers: upgradeHeaders }),
+        ]);
+
+        // Then
+        expect(answers.map(({ status }) => status)).toEqual([403, 403]);
+      },
+    );
+
     it('sees the request, once for each client', async () => {
       // Given
       const cookies: unknown[] = [];
@@ -212,6 +233,41 @@ describe('Handshake of BunIoAdapter', () => {
       expect(response.status).toBe(403);
       expect(await response.json()).toEqual({ code: 4, message: 'Forbidden' });
     });
+  });
+
+  it.each(['polling', 'websocket'])(
+    'knows a client with an empty id over %s',
+    async (transport) => {
+      // Given
+      await start({});
+
+      // When
+      const client = await sut.open('/', { transports: [transport], query: { sid: '' } });
+
+      // Then
+      expect(await client.emitWithAck('echo')).toBe(1);
+      expect(seen).toEqual(['127.0.0.1']);
+    },
+  );
+
+  it('pings once, however many pongs a client makes up', async () => {
+    // Given
+    await start({ pingInterval: 50 });
+
+    const client = await sut.open('/', { transports: ['websocket'] });
+    let pings = 0;
+
+    client.io.engine.on('ping', () => {
+      pings += 1;
+    });
+
+    // When
+    client.io.engine.transport.send(Array.from({ length: 100 }, () => ({ type: 'pong' })));
+
+    await Bun.sleep(80);
+
+    // Then
+    expect(pings).toBe(1);
   });
 
   it('takes only the transports it is told to', async () => {

@@ -132,7 +132,7 @@ export class BunIoAdapter extends IoAdapter {
     attachment?.engine.stop();
     await super.close(server);
 
-    // Only now: until then its clients may ask for their last messages
+    // Only now: until then a new server on the path would get its clients
     attachment?.router.remove(attachment.engine);
   }
 

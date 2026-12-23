@@ -154,6 +154,30 @@ describe('Servers of BunIoAdapter', () => {
     await http.close();
   });
 
+  it('lets go of a polling client that has not got everything', async () => {
+    // Given
+    @WebSocketGateway({ pingInterval: 60_000 })
+    class NewsGateway {
+      @WebSocketServer()
+      public readonly server!: Server;
+    }
+
+    const sut = await TestingSockets.start({ providers: [NewsGateway] });
+    const { server } = sut.app.get(NewsGateway);
+    const packet = await (await sut.ask('transport=polling')).text();
+    const { sid }: { sid: string } = JSON.parse(packet.slice(1));
+
+    await sut.ask(`transport=polling&sid=${sid}`, { method: 'POST', body: '40' });
+    expect(server.engine).toMatchObject({ clientsCount: 1 });
+
+    // When: it does not poll, so all of this waits
+    server.emit('news');
+    await sut.close();
+
+    // Then
+    expect(server.engine).toMatchObject({ clientsCount: 0 });
+  });
+
   it('takes messages above the 16 MiB that Bun allows by default', async () => {
     // Given
     @WebSocketGateway({ maxHttpBufferSize: 2e7 })

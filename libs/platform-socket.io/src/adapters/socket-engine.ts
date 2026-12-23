@@ -1,11 +1,11 @@
 import { HttpStatus, Logger } from '@nestjs/common';
 
-import { Server as Engine } from '@socket.io/bun-engine';
 import type { WebSocketData } from '@socket.io/bun-engine';
 
 import type { BunHttpRequest } from '@nestjs-bun/platform';
 
 import type { SocketData } from '../types/engine.ts';
+import { ClosingEngine } from './closing-engine.ts';
 import type { EngineSettings } from './utils/engine-settings.ts';
 
 /**
@@ -22,16 +22,16 @@ export class SocketEngine {
   private static readonly protocol = 4;
   private static readonly webSocket = 'websocket';
 
-  public readonly engine: Engine;
+  public readonly engine: ClosingEngine;
 
   private readonly logger = new Logger(SocketEngine.name);
 
-  // Those that open a connection, as the engine only knows Bun's own
-  private readonly handshakes = new WeakMap<Request, BunHttpRequest>();
+  // The engine only knows Bun's own
+  private readonly requests = new WeakMap<Request, BunHttpRequest>();
   private isClosed = false;
 
   public constructor(private readonly settings: EngineSettings) {
-    this.engine = new Engine({
+    this.engine = new ClosingEngine({
       ...settings.engine,
       allowRequest: (webRequest): Promise<void> => this.askApplication(webRequest),
 
@@ -43,7 +43,7 @@ export class SocketEngine {
 
     // Before "socket.io" binds its own listener, which reads all of this
     this.engine.on('connection', (socket, webRequest): void => {
-      const request = this.handshakes.get(webRequest);
+      const request = this.requests.get(webRequest);
 
       // oxlint-disable-next-line no-underscore-dangle -- where "socket.io" looks for the query
       const { _query } = socket.request;
@@ -52,6 +52,9 @@ export class SocketEngine {
         protocol: SocketEngine.protocol,
         remoteAddress: request?.ip,
         request: Object.assign(request ?? {}, { _query }),
+
+        // Until it has one, each "pong" a client makes up would start another timer
+        pingTimeoutTimer: setTimeout(() => undefined, 0),
       });
     });
   }
@@ -64,7 +67,7 @@ export class SocketEngine {
     return this.settings.maxPayload;
   }
 
-  /** New clients are refused from now on; the server closes the others. */
+  /** Answers nobody from now on; the server closes its clients. */
   public stop(): void {
     this.isClosed = true;
   }
@@ -75,7 +78,9 @@ export class SocketEngine {
     server: Bun.Server<unknown>,
   ): Promise<Response | undefined> {
     try {
-      return (await this.refuse(request)) ?? (await this.pass(request, webRequest, server));
+      return (
+        (await this.refuse(request, webRequest)) ?? (await this.pass(request, webRequest, server))
+      );
     } catch (error) {
       this.logger.error(error);
 
@@ -83,7 +88,7 @@ export class SocketEngine {
     }
   }
 
-  private async refuse(request: BunHttpRequest): Promise<Response | null> {
+  private async refuse(request: BunHttpRequest, webRequest: Request): Promise<Response | null> {
     if (this.isClosed) return new Response(null, { status: HttpStatus.SERVICE_UNAVAILABLE });
 
     // CORS alone would only stop polling: browsers do not apply it to WebSocket
@@ -91,21 +96,28 @@ export class SocketEngine {
       return SocketEngine.answer(HttpStatus.FORBIDDEN, SocketEngine.forbidden);
     }
 
-    return this.checkTransport(request) ?? this.checkBody(request);
+    return this.checkTransport(webRequest) ?? this.checkBody(request);
   }
 
-  private checkTransport({ headers, query }: BunHttpRequest): Response | null {
+  // Not request.query: a parser of the application may read it another way than the engine
+  private static readQuery({ url }: Request): URLSearchParams {
+    return new URL(url).searchParams;
+  }
+
+  private checkTransport(webRequest: Request): Response | null {
     const { transports, allowsUpgrades } = this.settings;
-    const { upgrade } = headers;
+    const query = SocketEngine.readQuery(webRequest);
+    const transport = query.get('transport');
+    const upgrade = webRequest.headers.get('upgrade');
     const isWebSocket = upgrade?.toLowerCase() === SocketEngine.webSocket;
     const actual = isWebSocket ? SocketEngine.webSocket : 'polling';
 
-    if (!transports.some((name) => name === query['transport'])) {
+    if (!transports.some((name) => name === transport)) {
       return SocketEngine.answer(HttpStatus.BAD_REQUEST, SocketEngine.unknownTransport);
     }
 
-    const isMismatch = query['transport'] !== actual || (upgrade !== undefined && !isWebSocket);
-    const isRefusedUpgrade = isWebSocket && query['sid'] !== undefined && !allowsUpgrades;
+    const isMismatch = transport !== actual || (upgrade !== null && !isWebSocket);
+    const isRefusedUpgrade = isWebSocket && Boolean(query.get('sid')) && !allowsUpgrades;
 
     return isMismatch || isRefusedUpgrade
       ? SocketEngine.answer(HttpStatus.BAD_REQUEST, SocketEngine.badRequest)
@@ -150,7 +162,7 @@ export class SocketEngine {
       },
     };
 
-    if (request.query['sid'] === undefined) this.handshakes.set(webRequest, request);
+    this.requests.set(webRequest, request);
 
     const response = await this.engine.handleRequest(
       webRequest,
@@ -164,13 +176,15 @@ export class SocketEngine {
   // The engine asks for every request, engine.io only for the one that opens a connection
   private async askApplication(webRequest: Request): Promise<void> {
     const { allowRequest } = this.settings;
-    const request = this.handshakes.get(webRequest);
+    const request = this.requests.get(webRequest);
 
-    if (allowRequest === undefined || request === undefined) return;
+    if (allowRequest === undefined || SocketEngine.readQuery(webRequest).get('sid')) return;
 
     let refusal: string | null = null;
 
     try {
+      if (request === undefined) throw new TypeError('A request the adapter does not know');
+
       refusal = await SocketEngine.ask(allowRequest, request);
     } catch (error) {
       this.logger.error(error);
