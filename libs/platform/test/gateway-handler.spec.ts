@@ -85,6 +85,15 @@ describe('Gateway handler on BunAdapter', () => {
     expect(timeouts).toEqual([7]);
   });
 
+  it('answers 500 when it fails, but not why', async () => {
+    // When
+    const response = await fetch(`${await app.getUrl()}/chat?fail=1`);
+
+    // Then
+    expect(response.status).toBe(500);
+    expect(await response.text()).not.toContain('on purpose');
+  });
+
   it.each<[string, string, Record<string, string>]>([
     ['another path', '/other', {}],
     ['a request it does not want', '/chat', { 'x-page': '1' }],

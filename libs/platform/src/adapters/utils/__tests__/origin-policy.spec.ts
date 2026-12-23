@@ -96,6 +96,8 @@ describe('OriginPolicy', () => {
     'https://App.example.com',
     'app.example.com',
     'https://*.example.com',
+    'https://app.example.com:bad',
+    'https://',
     'null',
     '',
   ])('refuses "%s", which no browser sends', (origin) => {

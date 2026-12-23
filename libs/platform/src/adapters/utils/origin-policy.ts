@@ -33,19 +33,24 @@ export class OriginPolicy {
     if (typeof origin !== 'string') throw new InvalidOriginError(origin);
 
     const url = URL.parse(origin);
-    const isWeb = url !== null && OriginPolicy.webProtocols.has(url.protocol);
-    const isSent = isWeb ? url.origin === origin : OriginPolicy.appOrigin.test(origin);
 
-    if (!isSent || origin.includes(OriginPolicy.anyOrigin)) {
+    if (url === null || origin.includes(OriginPolicy.anyOrigin)) {
       throw new InvalidOriginError(origin);
     }
+
+    const isWeb = OriginPolicy.webProtocols.has(url.protocol);
+    const isSent = isWeb ? url.origin === origin : OriginPolicy.appOrigin.test(origin);
+
+    if (!isSent) throw new InvalidOriginError(origin);
   }
 
   public async allows(request: BunHttpRequest): Promise<boolean> {
-    const origin = request.headers[HttpHeader.origin];
+    if (this.isOpen) return true;
+
+    const origin = request.readHeader(HttpHeader.origin);
 
     // Only browsers send it, and only their users can be tricked into connecting
-    if (this.isOpen || origin === undefined) return true;
+    if (origin === undefined) return true;
     if (OriginPolicy.isOwn(origin, request.hostname)) return true;
 
     if (this.check !== null) {
