@@ -1,0 +1,51 @@
+import { join } from 'node:path';
+
+interface PackageFile {
+  readonly version: string;
+  readonly dependencies?: Record<string, string>;
+  readonly devDependencies?: Record<string, string>;
+  readonly peerDependencies?: Record<string, string>;
+}
+
+const root = join(import.meta.dir, '..');
+
+const readPackage = async (folder: string): Promise<PackageFile | null> => {
+  const manifest = Bun.file(join(folder, 'package.json'));
+
+  if (!(await manifest.exists())) return null;
+
+  const content: PackageFile = await manifest.json();
+
+  return content;
+};
+
+const readInstalled = async (name: string): Promise<PackageFile | null> =>
+  readPackage(join(root, 'node_modules', name));
+
+// Tests may pass on a version that a package does not support yet, so passing says too little
+describe('The installed versions', () => {
+  it('are those that the packages next to them support', async () => {
+    // Given
+    const { devDependencies = {} } = (await readPackage(root)) ?? {};
+    const names = Object.keys(devDependencies);
+
+    const installed = new Map(
+      await Promise.all(names.map(async (name) => [name, await readInstalled(name)] as const)),
+    );
+
+    // When
+    const refused = names.flatMap((name) =>
+      Object.entries(installed.get(name)?.peerDependencies ?? {}).flatMap(([peer, range]) => {
+        const version = installed.get(peer)?.version;
+
+        return version === undefined || Bun.semver.satisfies(version, range)
+          ? []
+          : [`${name} needs ${peer} ${range}, not ${version}`];
+      }),
+    );
+
+    // Then
+    expect([...installed.values()]).not.toContain(null);
+    expect(refused).toEqual([]);
+  });
+});

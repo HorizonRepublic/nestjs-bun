@@ -56,6 +56,18 @@
       "description": "Oxc toolchain moves together",
       "matchPackageNames": ["oxlint", "oxlint-tsgolint", "oxfmt"],
       "groupName": "oxc"
+    },
+    {
+      "description": "Majors of GraphQL move together, once those of Nest support them; until then the ecosystem app fails",
+      "matchPackageNames": [
+        "@nestjs/graphql",
+        "@nestjs/apollo",
+        "@apollo/server",
+        "@as-integrations/express5",
+        "graphql"
+      ],
+      "matchUpdateTypes": ["major"],
+      "groupName": "graphql"
     }
   ]
 }
