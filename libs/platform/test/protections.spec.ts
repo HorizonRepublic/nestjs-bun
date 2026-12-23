@@ -53,7 +53,7 @@ describe('What BunAdapter refuses', () => {
     ['no Host', [], 400],
     ['two Host headers', ['Host: a.test', 'Host: b.test'], 400],
     ['a length and chunks', ['Host: h', 'Content-Length: 4', 'Transfer-Encoding: chunked'], 400],
-    ['two lengths', ['Host: h', 'Content-Length: 2', 'Content-Length: 3'], 400],
+    ['two different lengths', ['Host: h', 'Content-Length: 2', 'Content-Length: 3'], 400],
     ['a length with a sign', ['Host: h', 'Content-Length: +2'], 400],
     ['an unknown transfer coding', ['Host: h', 'Transfer-Encoding: xchunked'], 400],
     ['a space before the colon', ['Host: h', 'Content-Length : 2'], 400],
@@ -72,22 +72,22 @@ describe('What BunAdapter refuses', () => {
   });
 
   it.each([
-    ['chunks with a size that is no number', 'Transfer-Encoding: chunked', 'zz\r\n'],
-    ['a length', 'Content-Length: 38', ''],
-  ])('to take a body with %s for a request, when nobody reads it', async (_what, header, start) => {
-    // Given
-    const first = `POST /first HTTP/1.1\r\nHost: h.test\r\n${header}\r\n\r\n`;
-    const hidden = 'GET /hidden HTTP/1.1\r\nHost: h.test\r\n\r\n';
+    ['chunks with a size that is no number', 'Transfer-Encoding: chunked', 'zz\r\n', ['/first']],
+    ['a length', 'Content-Length: 38', '', ['/first', '/last']],
+  ])(
+    'to take a body with %s for a request, when nobody reads it',
+    async (_what, header, start, urls) => {
+      // Given
+      const first = `POST /first HTTP/1.1\r\nHost: h.test\r\n${header}\r\n\r\n`;
+      const hidden = 'GET /hidden HTTP/1.1\r\nHost: h.test\r\n\r\n';
 
-    // When
-    await RawHttp.send(port, `${first}${start}${hidden}GET /last HTTP/1.1\r\nHost: h.test`);
+      // When
+      await RawHttp.send(port, `${first}${start}${hidden}GET /last HTTP/1.1\r\nHost: h.test`);
 
-    // Then
-    const urls = handle.mock.calls.map(([{ url }]) => url);
-
-    expect(urls).toContain('/first');
-    expect(urls).not.toContain('/hidden');
-  });
+      // Then
+      expect(handle.mock.calls.map(([{ url }]) => url)).toEqual(urls);
+    },
+  );
 
   it.each<[string, (response: BunHttpResponse) => unknown, number]>([
     ['a header', (response): unknown => response.setHeader('X-A', injected), 500],
@@ -127,6 +127,7 @@ describe('What BunAdapter refuses', () => {
     const sut = await RawHttp.send(port, 'GET /none HTTP/1.1\r\nHost: h.test');
 
     // Then
+    expect(RawHttp.readStatus(sut)).toBe(200);
     expect(sut).not.toMatch(/^(server|x-powered-by):/im);
   });
 });
