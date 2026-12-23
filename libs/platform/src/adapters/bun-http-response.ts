@@ -22,6 +22,7 @@ import { FileOptions } from './utils/file-options.ts';
 import { FilePath } from './utils/file-path.ts';
 import { HeaderSet } from './utils/header-set.ts';
 import { HttpHeader } from './utils/http-header.ts';
+import { JsonDates } from './utils/json-dates.ts';
 import { MediaType } from './utils/media-type.ts';
 import { RedirectNote } from './utils/redirect-note.ts';
 import { RedirectUrl } from './utils/redirect-url.ts';
@@ -334,14 +335,14 @@ export class BunHttpResponse extends ResponseStream {
       this.assertStatus();
 
       // Bun's own type has no space before the charset, unlike all of Node's
-      this.finish(Response.json(value, this.common.getJsonHead(this.statusCode)));
+      this.finish(Response.json(JsonDates.write(value), this.common.getJsonHead(this.statusCode)));
     } else if (this.isSendReplaced() && !this.hasJsonPassedSend && !this.forbidsBody()) {
       this.jsonThroughSend(value);
     } else {
       if (!this.isWrapped()) this.assertStatus();
 
       // Made first: a value that cannot be sent must not leave its type to the error
-      this.sendBody(JSON.stringify(value), MediaType.jsonUtf8);
+      this.sendBody(JSON.stringify(JsonDates.write(value)), MediaType.jsonUtf8);
     }
 
     return this;
@@ -385,7 +386,7 @@ export class BunHttpResponse extends ResponseStream {
   }
 
   private jsonThroughSend(value: unknown): void {
-    const text = JSON.stringify(value);
+    const text = JSON.stringify(JsonDates.write(value));
 
     if (!this.isHeadWritten) this.setDefaultType(text, MediaType.jsonUtf8);
 
