@@ -13,6 +13,7 @@ import type {
 import { BodyInflater } from './body-inflater.ts';
 import type { BodyParser } from './body-parser.ts';
 import { BodyReader } from './body-reader.ts';
+import { Charset } from './charset.ts';
 import { ContentType } from './content-type.ts';
 import { JsonBodyParser } from './json-body-parser.ts';
 import { RawBodyParser } from './raw-body-parser.ts';
@@ -92,6 +93,19 @@ export class BodyParsers {
     const { limit, inflates } = match.parser;
     const decompress = BodyInflater.find(encoding, inflates);
 
+    // Bun decodes UTF-8 itself, faster than we can from the bytes
+    const isUtf8Text =
+      decompress === null &&
+      match.charset === Charset.utf8 &&
+      !match.parser.keepsRawBody &&
+      !request.isShared;
+
+    if (isUtf8Text && length !== null) {
+      const text = BodyReader.readText(request.webRequest, length, limit);
+
+      return BodyParsers.parse(text, match, request);
+    }
+
     if (decompress === null) {
       return BodyParsers.parse(BodyParsers.readBytes(request, length, limit), match, request);
     }
@@ -157,22 +171,24 @@ export class BodyParsers {
   }
 
   private static async parse(
-    body: Promise<Uint8Array>,
+    reading: Promise<Uint8Array | string>,
     { parser, charset }: BodyMatch,
     request: BunHttpRequest,
   ): Promise<unknown> {
-    let bytes: Uint8Array;
+    let body: Uint8Array | string;
 
     try {
-      bytes = await body;
+      body = await reading;
     } catch (error) {
       if (error instanceof RequestBodyError) throw error;
 
       throw new RequestBodyError(HttpStatus.BAD_REQUEST, 'request aborted', { cause: error });
     }
 
-    if (parser.keepsRawBody) request.rawBody = BodyReader.viewAsBuffer(bytes);
+    if (parser.keepsRawBody && typeof body !== 'string') {
+      request.rawBody = BodyReader.viewAsBuffer(body);
+    }
 
-    return parser.parse(bytes, charset);
+    return parser.parse(body, charset);
   }
 }

@@ -12,7 +12,7 @@ export class RawBodyParser extends BodyParser {
 
   // Bytes have no charset, so none is refused
   public override readCharset(): string {
-    return Charset.utf8;
+    return Charset.none;
   }
 
   public override parse(bytes: Uint8Array): Buffer {

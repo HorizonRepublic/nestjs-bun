@@ -16,6 +16,11 @@ class BodyController {
     return body;
   }
 
+  @Post('wrapped')
+  public wrap(@Body() text: unknown): object {
+    return { text };
+  }
+
   @Post('raw')
   public raw(@Req() incoming: RawBodyRequest<BunHttpRequest>): string {
     return String(incoming.rawBody);
@@ -118,5 +123,37 @@ describe('Body parsers of an application', () => {
 
     // Then
     expect(response.text).toBe('');
+  });
+
+  // Without rawBody Bun decodes the text, with it we do
+  it.each([
+    ['a byte order mark', [0xef, 0xbb, 0xbf, 0x61], 'a'],
+    ['two of them', [0xef, 0xbb, 0xbf, 0xef, 0xbb, 0xbf, 0x61], '\uFEFFa'],
+    ['bytes that are no UTF-8', [0x61, 0xff, 0x62], 'a\uFFFDb'],
+    ['a character that is cut off', [0x61, 0xe2, 0x82], 'a\uFFFD'],
+    ['a NUL', [0x61, 0x00], 'a\0'],
+  ])('reads text with %s the same with and without rawBody', async (_what, bytes, expected) => {
+    // Given
+    const read = async (rawBody: boolean): Promise<unknown> => {
+      await create({ rawBody });
+      app.useBodyParser('text');
+      await app.init();
+
+      const { body } = await request(app.getHttpServer())
+        .post('/wrapped')
+        .type('text/plain')
+        .send(Buffer.from(bytes));
+
+      return body;
+    };
+
+    // When
+    const plain = await read(false);
+
+    await app.close();
+
+    // Then
+    expect(plain).toEqual({ text: expected });
+    expect(await read(true)).toEqual({ text: expected });
   });
 });
