@@ -6,8 +6,8 @@ import type { Callback } from './callback.ts';
 
 /** Bun server type used by the adapter. */
 export type BunServer = Bun.Server<unknown> & {
-  /** What the socket is bound to; Bun has it, its types do not. */
-  readonly address?: Bun.SocketAddress | null;
+  /** What the socket is bound to, a path for a Unix one; Bun has it, its types do not. */
+  readonly address?: Bun.SocketAddress | string | null;
 };
 
 /** Route parameters by name; a wildcard gives the segments it took. */

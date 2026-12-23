@@ -107,7 +107,7 @@ describe('BunAdapter lifecycle', () => {
       response.send('fast');
     });
 
-    const port = sut.getHttpServer().address()?.port ?? 0;
+    const port = Loopback.readPort(sut.getHttpServer());
 
     // When: each ends once the server closes the connection
     const silent = await connect(port, 'GET /fast HTTP/1.1\r\nHost: h.test\r\n\r\n');
@@ -160,7 +160,7 @@ describe('BunAdapter lifecycle', () => {
       response.end();
     });
 
-    const client = await connect(sut.getHttpServer().address()?.port ?? 0, 'GET / HT');
+    const client = await connect(Loopback.readPort(sut.getHttpServer()), 'GET / HT');
 
     // Until the server has the connection
     await Bun.sleep(50);
@@ -187,7 +187,7 @@ describe('BunAdapter lifecycle', () => {
 
     const client = await Bun.connect({
       hostname: Loopback.host,
-      port: sut.getHttpServer().address()?.port ?? 0,
+      port: Loopback.readPort(sut.getHttpServer()),
       socket: {
         open: (socket): void => {
           socket.pause();
@@ -324,21 +324,7 @@ describe('BunAdapter lifecycle', () => {
     });
 
     // Then
-    expect(sut.getHttpServer().address()?.port).toBeGreaterThan(0);
-  });
-
-  it('refuses to listen on a Unix socket', async () => {
-    // Given
-    const failure = Promise.withResolvers<unknown>();
-
-    sut.initHttpServer({});
-    sut.getHttpServer().once('error', failure.resolve);
-
-    // When
-    sut.listen('/tmp/app.sock');
-
-    // Then
-    expect(await failure.promise).toBeInstanceOf(UnsupportedFeatureError);
+    expect(Loopback.readPort(sut.getHttpServer())).toBeGreaterThan(0);
   });
 
   it('tells request.socket listeners that the client has left', async () => {

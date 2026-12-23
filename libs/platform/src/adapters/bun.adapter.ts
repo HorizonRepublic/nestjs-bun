@@ -49,6 +49,7 @@ import type {
 import type { Callback } from '../types/callback.ts';
 import type { GatewayHandler, ListenCallback } from '../types/http-server.ts';
 import type { InjectOptions } from '../types/inject.ts';
+import type { BunListenOptions } from '../types/listen.ts';
 import type { BunAdapterOptions, QueryParser } from '../types/options.ts';
 import type { RequestServer, RequestSettings } from '../types/request.ts';
 import type { HeaderValue } from '../types/response.ts';
@@ -275,10 +276,10 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   public override listen(
-    port: string | number | undefined,
+    target: string | number | BunListenOptions | undefined,
     ...options: readonly (string | number | ListenCallback | undefined)[]
   ): void {
-    this.httpServer.listen(port, ...options);
+    this.httpServer.listen(target, ...options);
   }
 
   /** The server itself stays in use here: a request pays for no proxy. */

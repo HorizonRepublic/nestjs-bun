@@ -10,8 +10,10 @@ import type {
   GatewayHandler,
   ListenCallback,
 } from '../types/http-server.ts';
+import type { BunListenOptions, ListenTarget } from '../types/listen.ts';
 import type { BunServer } from '../types/route.ts';
 import { HttpHeader } from './utils/http-header.ts';
+import { ListenAddress } from './utils/listen-address.ts';
 import { MediaType } from './utils/media-type.ts';
 import { TimeLimits } from './utils/time-limits.ts';
 
@@ -93,7 +95,7 @@ export class BunHttpServer extends EventEmitter {
   }
 
   public listen(
-    port: number | string | undefined,
+    target: number | string | BunListenOptions | undefined,
     ...options: readonly (string | number | ListenCallback | undefined)[]
   ): this {
     if (this.server !== null) {
@@ -109,7 +111,7 @@ export class BunHttpServer extends EventEmitter {
     const onListening = options.find((option) => typeof option === 'function');
 
     try {
-      this.server = this.serve(BunHttpServer.readPort(port), hostname);
+      this.server = this.serve(ListenAddress.read(target, hostname));
     } catch (error) {
       // net.Server reports bind errors asynchronously; Nest's listen() waits for that
       queueMicrotask(() => this.emit(BunHttpServer.events.error, error));
@@ -125,7 +127,8 @@ export class BunHttpServer extends EventEmitter {
     return this;
   }
 
-  public address(): BunHttpServerAddress | null {
+  /** The path of a Unix socket, or an address with its port. */
+  public address(): BunHttpServerAddress | string | null {
     return this.server?.address ?? null;
   }
 
@@ -159,21 +162,11 @@ export class BunHttpServer extends EventEmitter {
     });
   }
 
-  // As net.Server does, no port is any free one; "PORT" is often unset
-  private static readPort(port: number | string | undefined): number {
-    const number = Number(port ?? 0);
-
-    if (Number.isNaN(number)) throw new UnsupportedFeatureError('listen() without a port number');
-
-    return number;
-  }
-
-  private serve(port: number, hostname: string | undefined): BunServer {
+  private serve(target: ListenTarget): BunServer {
     const handlers = this.handlers;
 
     return Bun.serve({
-      port,
-      ...(hostname === undefined ? {} : { hostname }),
+      ...target,
       websocket: this.gatewayHandler?.websocket ?? {},
       ...(handlers.tls === null ? {} : { tls: handlers.tls }),
       development: false,
