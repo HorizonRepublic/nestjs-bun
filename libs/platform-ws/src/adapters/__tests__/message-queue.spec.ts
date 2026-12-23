@@ -14,6 +14,7 @@ describe('MessageQueue', () => {
     ping: jest.fn(() => 1),
     pause: jest.fn(),
     resume: jest.fn(),
+    terminate: jest.fn(),
   } satisfies QueueSocket;
 
   let sut: MessageQueue;
@@ -54,6 +55,7 @@ describe('MessageQueue', () => {
 
   it('reads on only when a client has read most of what waits for it', () => {
     // Given
+    sut.bind(new Map());
     const mebibyte = 2 ** 20;
 
     socket.getBufferedAmount.mockReturnValueOnce(3 * mebibyte).mockReturnValueOnce(2 * mebibyte);
@@ -67,6 +69,24 @@ describe('MessageQueue', () => {
     expect(socket.resume).not.toHaveBeenCalled();
     sut.checkBuffer();
     expect(socket.resume).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a client that has missed an answer', async () => {
+    // Given
+    const answered = Promise.withResolvers<void>();
+
+    socket.send.mockReturnValueOnce(0);
+    socket.terminate.mockImplementationOnce(answered.resolve);
+
+    sut.bind(new Map([['ask', (): Promise<string> => Promise.resolve('answer')]]));
+
+    // When
+    sut.push('{"event":"ask"}');
+    await answered.promise;
+
+    // Then
+    expect(socket.send).toHaveBeenCalledWith('"answer"');
+    expect(socket.terminate).toHaveBeenCalledTimes(1);
   });
 
   it('handles a waiting message in the context it came in', async () => {

@@ -1,5 +1,7 @@
 import { EventEmitter } from 'node:events';
 
+import { Logger } from '@nestjs/common';
+
 import { SocketClosedError } from '../errors/socket-closed.error.ts';
 import type { SendCallback, SendOptions, WsPayload } from '../types/message.ts';
 import type { BunSocket } from '../types/socket.ts';
@@ -19,6 +21,8 @@ export class BunWsClient extends EventEmitter {
     pong: 'pong',
   } as const;
 
+  private static readonly logger = new Logger(BunWsClient.name);
+
   // The states, which code for the "ws" package reads from a client
   public readonly CONNECTING = 0;
   public readonly OPEN = 1;
@@ -30,6 +34,9 @@ export class BunWsClient extends EventEmitter {
 
   /** For the application, such as the user the handshake found. */
   public readonly data: Record<string, unknown> = {};
+
+  // Callbacks of messages that still wait for the client to read
+  private unsent: SendCallback[] = [];
 
   public constructor(
     private readonly socket: BunSocket,
@@ -62,7 +69,7 @@ export class BunWsClient extends EventEmitter {
     return this.queue.isPaused;
   }
 
-  /** The callback runs once Bun has the message, not once the client does. */
+  /** The callback runs once the message has left, so waiting for it keeps the pace of the client. */
   public send(message: WsPayload, callback?: SendCallback): void;
   public send(message: WsPayload, options: SendOptions, callback?: SendCallback): void;
   public send(
@@ -70,8 +77,7 @@ export class BunWsClient extends EventEmitter {
     options: SendOptions | SendCallback = {},
     callback?: SendCallback,
   ): void {
-    const settings = typeof options === 'function' ? {} : options;
-    const done = typeof options === 'function' ? options : callback;
+    const [settings, done] = typeof options === 'function' ? [{}, options] : [options, callback];
 
     if (!this.isOpen) {
       done?.(new SocketClosedError());
@@ -79,15 +85,56 @@ export class BunWsClient extends EventEmitter {
       return;
     }
 
-    const payload = Payload.encode(message, settings.binary);
-    const status = this.socket.send(payload, settings.compress);
+    this.transmit(Payload.encode(message, settings.binary), settings.compress, done);
+  }
+
+  private transmit(
+    payload: ReturnType<typeof Payload.encode>,
+    compress: boolean | undefined,
+    done: SendCallback | undefined,
+  ): void {
+    const status = this.socket.send(payload, compress);
+
+    const isDropped = status === 0 && Payload.measure(payload) > 0;
 
     if (status < 0) this.queue.checkBuffer();
 
-    // Bun has dropped it, and will drop the client that does not read; nothing sent is 0 too
-    const isDropped = status === 0 && Payload.measure(payload) > 0;
+    // Bun drops the client too, but not while its socket is paused
+    if (isDropped) this.terminate();
+    if (done === undefined) return;
 
-    done?.(...(isDropped ? [new SocketClosedError()] : []));
+    // Whoever waits for it then sends no faster than the client reads, as with "ws"
+    if (status < 0) {
+      this.unsent.push(done);
+
+      return;
+    }
+
+    done(...(isDropped ? [new SocketClosedError()] : []));
+  }
+
+  /**
+   * Tells those who wait that the client has read what they sent, or has gone.
+   *
+   * @internal
+   */
+  public settle(error?: Error): void {
+    if (this.unsent.length === 0 || (error === undefined && this.bufferedAmount > 0)) return;
+
+    const callbacks = this.unsent;
+
+    this.unsent = [];
+
+    for (const callback of callbacks) this.callBack(callback, error);
+  }
+
+  // One that throws must not keep the others, or the "close" event, from coming
+  private callBack(callback: SendCallback, error: Error | undefined): void {
+    try {
+      callback(...(error === undefined ? [] : [error]));
+    } catch (failure) {
+      BunWsClient.logger.error(failure);
+    }
   }
 
   public ping(data?: string | Bun.BufferSource): void {

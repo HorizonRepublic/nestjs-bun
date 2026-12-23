@@ -59,6 +59,14 @@ export class TestingClient {
     return socket;
   }
 
+  /** A short text message, as a client that writes to the socket itself has to send it. */
+  public static frame(text: string): Buffer {
+    const [fin, masked] = [0x81, 0x80];
+
+    // A mask of zeros leaves the text as it is
+    return Buffer.concat([Buffer.from([fin, masked + text.length, 0, 0, 0, 0]), Buffer.from(text)]);
+  }
+
   public send(event: string, data?: unknown): void {
     this.socket.send(JSON.stringify({ event, data }));
   }

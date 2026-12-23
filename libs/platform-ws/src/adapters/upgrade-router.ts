@@ -1,14 +1,18 @@
+import type { EventEmitter } from 'node:events';
+
 import { HttpStatus, Logger } from '@nestjs/common';
 
-import type { BunHttpRequest, GatewayHandler } from '@nestjs-bun/platform';
+import type { BunHttpRequest, GatewayHandler, OriginPolicy } from '@nestjs-bun/platform';
 
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
+import { SocketClosedError } from '../errors/socket-closed.error.ts';
 import type { WsMessage } from '../types/message.ts';
 import type { BunSocket, SocketData } from '../types/socket.ts';
 import { BunWsClient } from './bun-ws-client.ts';
 import type { BunWsServer } from './bun-ws-server.ts';
 import { Handshake } from './handshake.ts';
 import { MessageQueue } from './message-queue.ts';
+import { UpgradeSocket } from './upgrade-socket.ts';
 import type { WsLimits } from './utils/ws-limits.ts';
 
 /** The gateways on one port: brings each client to the server of its path. */
@@ -21,11 +25,24 @@ export class UpgradeRouter implements GatewayHandler {
   private readonly logger = new Logger(UpgradeRouter.name);
   private readonly servers = new Map<string, BunWsServer>();
 
-  public constructor(private readonly limits: WsLimits) {}
+  private upgrades: EventEmitter | null = null;
+
+  public constructor(
+    private readonly limits: WsLimits,
+    private readonly origins: OriginPolicy,
+  ) {}
 
   // One for all paths, as Bun has it; a smaller one is checked for each message
   public get maxPayload(): number {
-    return Math.max(...this.servers.values().map(({ maxPayload }) => maxPayload));
+    const sizes = this.servers
+      .values()
+      .map(({ maxPayload }) => maxPayload)
+      .toArray();
+
+    // A server that listens for "upgrade" takes no more than the adapter does
+    if (this.upgrades !== null || sizes.length === 0) sizes.push(this.limits.maxPayload);
+
+    return Math.max(...sizes);
   }
 
   public get websocket(): Bun.WebSocketHandler<SocketData> {
@@ -46,12 +63,14 @@ export class UpgradeRouter implements GatewayHandler {
       },
       drain: ({ data }): void => {
         data.client?.queue.checkBuffer();
+        data.client?.settle();
       },
       close: ({ data: { server, client } }, code, reason): void => {
         if (client === null) return;
 
         server.disconnect(client);
         client.queue.abandon();
+        client.settle(new SocketClosedError());
         client.emit(BunWsClient.events.close, code, Buffer.from(reason));
       },
       ping: ({ data }, payload): void => {
@@ -80,9 +99,13 @@ export class UpgradeRouter implements GatewayHandler {
   // A plain request to the same path is for a route
   public serves(path: string, { headers }: Request): boolean {
     return (
-      this.servers.has(path) &&
+      (this.upgrades !== null || this.servers.has(path)) &&
       headers.get(UpgradeRouter.upgradeHeader)?.toLowerCase() === UpgradeRouter.webSocket
     );
+  }
+
+  public listenForUpgrades(server: EventEmitter): void {
+    this.upgrades = server;
   }
 
   public async handle(
@@ -91,11 +114,23 @@ export class UpgradeRouter implements GatewayHandler {
     bunServer: Bun.Server<unknown>,
     path: string,
   ): Promise<Response | undefined> {
-    const server = this.servers.get(path);
+    const gateway = this.servers.get(path) ?? null;
+    const subscriptions = this.askListeners(request);
 
-    if (server === undefined) return Handshake.answer({ status: HttpStatus.SERVICE_UNAVAILABLE });
+    // The gateway would take the clients of the other, which then wait for ever
+    if (gateway !== null && subscriptions !== null) {
+      this.logger.error(
+        new GatewayConflictError(`A gateway and subscriptions on the path "${path}".`),
+      );
 
-    const refusal = await server.handshake.refuse(request);
+      return Handshake.answer({ status: HttpStatus.INTERNAL_SERVER_ERROR });
+    }
+
+    const server = gateway ?? subscriptions;
+
+    if (server === null) return Handshake.answer({ status: HttpStatus.NOT_FOUND });
+
+    const refusal = await server.handshake.refuse(request, this.origins);
 
     if (refusal !== null) return Handshake.answer(refusal);
 
@@ -116,6 +151,21 @@ export class UpgradeRouter implements GatewayHandler {
     });
 
     return isUpgraded ? undefined : Handshake.answer({ status: HttpStatus.BAD_REQUEST });
+  }
+
+  // As Node does for a request without a server of its own
+  private askListeners(request: BunHttpRequest): BunWsServer | null {
+    if (this.upgrades === null) return null;
+
+    const socket = new UpgradeSocket();
+
+    this.upgrades.emit(UpgradeRouter.upgradeHeader, request, socket, Buffer.alloc(0));
+
+    const server = socket.settle();
+
+    server?.capPayload(this.limits.maxPayload);
+
+    return server;
   }
 
   private open(socket: BunSocket): void {

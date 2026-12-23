@@ -110,7 +110,10 @@ export class MessageQueue {
 
   /** Something waits for the client, or it has read a part of it. */
   public checkBuffer(): void {
-    this.isFull = this.socket.getBufferedAmount() > MessageQueue.fullBuffer;
+    // Without handlers nothing answers here, and GraphQL has to hear that a client has had enough
+    this.isFull =
+      this.gateways.length > 0 && this.socket.getBufferedAmount() > MessageQueue.fullBuffer;
+
     this.updatePause();
   }
 
@@ -145,6 +148,9 @@ export class MessageQueue {
   }
 
   private handle(message: WsMessage): void {
+    // Such as those of GraphQL, which listens to the client itself
+    if (this.gateways.length === 0) return;
+
     const event = this.read(message);
 
     if (!event) return;
@@ -224,7 +230,13 @@ export class MessageQueue {
     const text: unknown = JSON.stringify(answer);
 
     // A function gives no JSON
-    if (typeof text === 'string' && this.socket.send(text) < 0) this.checkBuffer();
+    if (typeof text !== 'string') return;
+
+    const status = this.socket.send(text);
+
+    // One that misses an answer must not go on; Bun drops it only while its socket is not paused
+    if (status === 0) this.socket.terminate();
+    if (status < 0) this.checkBuffer();
   }
 
   private startWaiting(): void {

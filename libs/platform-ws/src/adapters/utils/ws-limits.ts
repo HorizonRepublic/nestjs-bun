@@ -4,6 +4,8 @@ import type { BunWsAdapterOptions } from '../../types/options.ts';
 
 /** The adapter's options, checked and with their defaults. */
 export class WsLimits {
+  public static readonly defaultMaxPayload: number = 2 ** 20;
+
   private static readonly most = 2 ** 32 - 1;
   private static readonly longestIdle = 960_000;
   private static readonly second = 1000;
@@ -22,7 +24,7 @@ export class WsLimits {
   public constructor({
     messageParser,
     maxConcurrentMessages = 1000,
-    maxPayload = 2 ** 20,
+    maxPayload = WsLimits.defaultMaxPayload,
     maxSendBufferSize = 2 ** 24,
     idleTimeout = 120_000,
     perMessageDeflate = false,

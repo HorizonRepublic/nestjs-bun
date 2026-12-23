@@ -65,6 +65,16 @@ export class BunWsAdapter extends AbstractWsAdapter {
     super(app);
     this.limits = new WsLimits(options);
     this.origins = new OriginPolicy(options.allowedOrigins);
+
+    this.openForUpgrades(this.httpServer);
+  }
+
+  // Now, as GraphQL adds its listener of "upgrade" before the first gateway is created
+  private openForUpgrades(server: unknown): void {
+    const isFree =
+      BunWsAdapter.isBunServer(server) && !server.listening && server.gateways === null;
+
+    if (isFree) this.shareRouter();
   }
 
   public override create(port: number, options: BunGatewayOptions = {}): BunWsServer {
@@ -85,7 +95,7 @@ export class BunWsAdapter extends AbstractWsAdapter {
     return new BunWsServer(
       normalizePath(options.path),
       WsLimits.checkPayload(maxPayload),
-      new Handshake(options, this.origins),
+      new Handshake(options),
     );
   }
 
@@ -103,16 +113,20 @@ export class BunWsAdapter extends AbstractWsAdapter {
   private shareRouter(): UpgradeRouter {
     if (this.sharedRouter !== null) return this.sharedRouter;
 
-    const server: Partial<BunHttpServer> | undefined = this.httpServer;
+    const server: unknown = this.httpServer;
 
-    if (typeof server?.handleGateways !== 'function') throw new MissingBunServerError();
+    if (!BunWsAdapter.isBunServer(server)) throw new MissingBunServerError();
 
-    const router = new UpgradeRouter(this.limits);
+    const router = new UpgradeRouter(this.limits, this.origins);
 
     server.handleGateways(router);
     this.sharedRouter = router;
 
     return router;
+  }
+
+  private static isBunServer(server: unknown): server is BunHttpServer {
+    return typeof server === 'object' && server !== null && 'handleGateways' in server;
   }
 
   private serveOwnPort(port: number, server: BunWsServer, host: string | undefined): void {
@@ -140,7 +154,7 @@ export class BunWsAdapter extends AbstractWsAdapter {
 
   private openPort(port: number, server: BunWsServer, host: string | undefined): void {
     const { trustProxy = false } = this.options;
-    const router = new UpgradeRouter(this.limits);
+    const router = new UpgradeRouter(this.limits, this.origins);
     const http = new BunAdapter({ trustProxy });
 
     router.add(server);

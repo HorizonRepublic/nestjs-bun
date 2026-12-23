@@ -1,5 +1,9 @@
 export { BunWsAdapter } from './adapters/bun-ws-adapter.ts';
 
+export { BunSubscriptionServer } from './adapters/bun-subscription-server.ts';
+
+export type { SubscriptionServerOptions } from './types/subscriptions.ts';
+
 export type { BunWsClient } from './adapters/bun-ws-client.ts';
 
 export type { BunWsServer } from './adapters/bun-ws-server.ts';

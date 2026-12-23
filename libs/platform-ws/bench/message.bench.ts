@@ -39,6 +39,7 @@ const socket: QueueSocket = {
   ping: () => 1,
   pause: () => undefined,
   resume: () => undefined,
+  terminate: () => undefined,
 };
 
 const queue = new MessageQueue(socket, limits.parse, limits.maxConcurrentMessages);

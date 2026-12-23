@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import {
   ConnectedSocket,
   MessageBody,
@@ -439,6 +440,9 @@ describe('BunWsServer and its clients', () => {
 
     const stalled = await TestingClient.openStalled(sut.port);
     const results: unknown[] = [];
+    const { promise: closed, resolve } = Promise.withResolvers<unknown>();
+
+    RoomGateway.last?.once('close', resolve);
 
     // When
     for (let count = 0; count < 20; count++) {
@@ -447,9 +451,64 @@ describe('BunWsServer and its clients', () => {
 
     RoomGateway.last?.send('', (error) => results.push(error?.name));
 
+    await closed;
+
+    // Then: also those that still waited for the client to read
+    expect(results).toHaveLength(21);
+    expect(results.filter((name) => name === 'SocketClosedError').length).toBeGreaterThan(18);
+    stalled.destroy();
+  });
+
+  it('calls every callback and handleDisconnect() also when a callback throws', async () => {
+    // Given
+    const errors = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+    await start();
+
+    const stalled = await TestingClient.openStalled(sut.port);
+    const { promise: closed, resolve } = Promise.withResolvers<unknown>();
+    const client = RoomGateway.last;
+
+    const callback = jest.fn(() => {
+      throw new TypeError('on purpose');
+    });
+
+    client?.once('close', resolve);
+
+    for (let count = 0; count < 3; count++) client?.send('x'.repeat(4 * mebibyte), callback);
+
+    // When
+    stalled.destroy();
+    await closed;
+
     // Then
-    expect(results[0]).toBeUndefined();
-    expect(results.at(-2)).toBe('SocketClosedError');
+    expect(callback).toHaveBeenCalledTimes(3);
+    expect(errors).toHaveBeenCalledTimes(3);
+    errors.mockRestore();
+  });
+
+  it('calls back only once a slow client has read the message', async () => {
+    // Given
+    await start();
+
+    const stalled = await TestingClient.openStalled(sut.port);
+    const { promise, resolve } = Promise.withResolvers<unknown[]>();
+
+    const callback = jest.fn((...results: unknown[]) => {
+      resolve(results);
+    });
+
+    // When
+    RoomGateway.last?.send('x'.repeat(8 * mebibyte), callback);
+    await Bun.sleep(20);
+
+    const callsBefore = callback.mock.calls.length;
+
+    stalled.resume();
+
+    // Then
+    expect(callsBefore).toBe(0);
+    expect(await promise).toEqual([]);
     stalled.destroy();
   });
 

@@ -28,13 +28,12 @@ export class Handshake {
 
   public constructor(
     private readonly options: Pick<BunGatewayOptions, 'handleProtocols' | 'verifyClient'>,
-    private readonly origins: OriginPolicy,
   ) {}
 
   /** Null for a client that may connect. */
-  public async refuse(request: BunHttpRequest): Promise<Refusal | null> {
+  public async refuse(request: BunHttpRequest, origins: OriginPolicy): Promise<Refusal | null> {
     try {
-      if (!(await this.origins.allows(request))) return Handshake.forbidden;
+      if (!(await origins.allows(request))) return Handshake.forbidden;
 
       return await this.verify(request);
     } catch (error) {
