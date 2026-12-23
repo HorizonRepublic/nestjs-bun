@@ -2,8 +2,15 @@
 export abstract class HttpHeader {
   public static readonly contentType = 'content-type';
   public static readonly contentLength = 'content-length';
+  public static readonly contentTypeOptions = 'x-content-type-options';
   public static readonly contentDisposition = 'content-disposition';
   public static readonly contentEncoding = 'content-encoding';
+  public static readonly contentLanguage = 'content-language';
+  public static readonly contentRange = 'content-range';
+  public static readonly acceptRanges = 'accept-ranges';
+  public static readonly cacheControl = 'cache-control';
+  public static readonly etag = 'etag';
+  public static readonly lastModified = 'last-modified';
   public static readonly transferEncoding = 'transfer-encoding';
   public static readonly location = 'location';
   public static readonly host = 'host';

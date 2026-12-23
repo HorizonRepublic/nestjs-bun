@@ -11,6 +11,7 @@ import {
   HttpException,
   HttpStatus,
   Logger,
+  NotFoundException,
   RequestMethod,
   StreamableFile,
 } from '@nestjs/common';
@@ -27,6 +28,7 @@ import { BodyReader } from '../body-parser/body-reader.ts';
 import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.error.ts';
 import { MalformedPathError } from '../errors/malformed-path.error.ts';
 import { RequestBodyError } from '../errors/request-body.error.ts';
+import { SendFileError } from '../errors/send-file.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import { CorsPolicy } from '../middleware/cors-policy.ts';
 import { MiddlewareRun } from '../middleware/middleware-run.ts';
@@ -149,6 +151,9 @@ export class BunAdapter extends AbstractHttpAdapter<
       parseQuery: BunAdapter.readQueryParser(options.querystringParser),
       limits: new TimeLimits(options),
       proxies: ProxyTrust.fromOption(options.trustProxy),
+      reportError: (error, request): void => {
+        void this.handleError(this.mapDirectory(error, request), request, request.res);
+      },
     };
 
     this.table = new RouteTable(BunAdapter.readMaxParamLength(options.maxParamLength));
@@ -969,6 +974,13 @@ export class BunAdapter extends AbstractHttpAdapter<
     await this.notFoundHandler(request, response, () => {
       response.end();
     });
+  }
+
+  // As in Express, a directory answers like a path no route takes
+  private mapDirectory(error: unknown, request: BunHttpRequest): unknown {
+    return error instanceof SendFileError && error.code === 'EISDIR'
+      ? new NotFoundException(`Cannot ${request.method} ${this.getRequestUrl(request)}`)
+      : error;
   }
 
   private async handleError(

@@ -10,6 +10,8 @@ export type { BunAdapterOptions, QueryParser, TrustProxy } from './types/options
 
 export type { CookieOptions } from './types/cookie.ts';
 
+export type { DotfilesRule, SendFileCallback, SendFileOptions } from './types/send-file.ts';
+
 export { OriginPolicy } from './adapters/utils/origin-policy.ts';
 
 export type { AllowedOrigins, OriginCheck } from './types/origin.ts';

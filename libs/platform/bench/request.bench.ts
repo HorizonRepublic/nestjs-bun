@@ -18,6 +18,7 @@ const settings = {
   parseQuery: (query: string): Record<string, unknown> => QueryString.parse(query),
   limits: new TimeLimits(),
   proxies: ProxyTrust.fromOption(),
+  reportError: (): void => {},
 };
 
 const behindProxy = { ...settings, proxies: ProxyTrust.fromOption('loopback, uniquelocal') };

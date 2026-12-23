@@ -1,5 +1,3 @@
-import { Readable } from 'node:stream';
-
 import { HttpStatus } from '@nestjs/common';
 
 import { InvalidHeaderValueError } from '../../errors/invalid-header-value.error.ts';
@@ -136,8 +134,8 @@ describe('BunHttpResponse', () => {
     expect(response.headers.get('content-type')).toStartWith('application/json');
   });
 
-  it.each([new ReadableStream(), Readable.from(['a']), Bun.file('a.txt'), new Response('a')])(
-    'refuses a stream or a file instead of sending its fields',
+  it.each([new ReadableStream(), Bun.file('a.txt'), new Response('a')])(
+    'refuses a web stream or a file instead of sending its fields',
     (stream) => {
       expect(() => sut.send(stream)).toThrow(UnsupportedFeatureError);
     },

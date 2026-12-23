@@ -324,6 +324,11 @@ export class BunHttpRequest extends RequestStream {
     return this.protocol === BunHttpRequest.https;
   }
 
+  /** Hands an error to the exception filters from where nothing would catch it. */
+  public reportError(error: unknown): void {
+    this.settings.reportError(error, this);
+  }
+
   /** For an answer sent in parts, until settle(). */
   public liftTimeout(): void {
     this.server.timeout(this.webRequest, TimeLimits.none);

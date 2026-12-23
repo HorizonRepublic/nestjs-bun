@@ -29,6 +29,12 @@ export class FileReply {
   public send(): void {
     const { source, response } = this;
 
+    if (this.hasLostClient()) {
+      source.on('error', () => undefined).destroy();
+
+      return;
+    }
+
     // Here an exception filter can still answer
     response.assertStatus();
 
@@ -58,6 +64,11 @@ export class FileReply {
     else if (this.isBuffered()) response.end(source.read());
     else if (isFile) void this.sendFile(source);
     else this.sendParts();
+  }
+
+  // Its "close" has come before, and would leave the source open
+  private hasLostClient(): boolean {
+    return this.response.destroyed && !this.response.headersSent;
   }
 
   // Such as a StreamableFile made of bytes: sent whole, it keeps its length
