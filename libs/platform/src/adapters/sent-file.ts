@@ -1,11 +1,12 @@
 import { createReadStream } from 'node:fs';
 import type { Stats } from 'node:fs';
-import { extname, sep } from 'node:path';
+import { extname } from 'node:path';
 
 import { HttpStatus } from '@nestjs/common';
 
 import { ResponseAlreadySentError } from '../errors/response-already-sent.error.ts';
 import { SendFileError } from '../errors/send-file.error.ts';
+import type { FoundFile } from '../types/found-file.ts';
 import type { HeaderValue } from '../types/response.ts';
 import type {
   ByteRange,
@@ -14,17 +15,10 @@ import type {
   SendFileSettings,
 } from '../types/send-file.ts';
 import type { BunHttpResponse } from './bun-http-response.ts';
-import { FileAccess } from './utils/file-access.ts';
 import { FileConditions } from './utils/file-conditions.ts';
-import { FilePath } from './utils/file-path.ts';
+import { FileFinder } from './utils/file-finder.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { MediaType } from './utils/media-type.ts';
-
-/** A file with what `stat()` tells about it. */
-interface FoundFile {
-  readonly path: string;
-  readonly stats: Stats;
-}
 
 /**
  * What `response.sendFile()` starts: finds the file, answers conditions and ranges.
@@ -34,11 +28,6 @@ interface FoundFile {
 export class SentFile {
   private static readonly headMethod = 'HEAD';
   private static readonly readMethods: ReadonlySet<string> = new Set(['GET', 'HEAD']);
-  private static readonly missing: ReadonlySet<unknown> = new Set([
-    'ENOENT',
-    'ENOTDIR',
-    'ENAMETOOLONG',
-  ]);
 
   // An exception filter may send a file itself, whose failure must not call it for ever
   private static readonly failed = new WeakSet<BunHttpResponse>();
@@ -73,8 +62,15 @@ export class SentFile {
       this.assertUnanswered();
       if (this.callback !== null) this.followResponse();
 
-      const file = await this.find();
+      this.sendFound(await FileFinder.find(this.path, this.settings));
+    } catch (error) {
+      this.finish(error);
+    }
+  }
 
+  /** Sends a file that is known to exist; what goes wrong reaches the callback or the filters. */
+  public sendFound(file: FoundFile): void {
+    try {
       // Something else may have answered meanwhile
       this.assertUnanswered();
 
@@ -107,62 +103,6 @@ export class SentFile {
   private finishAborted(): void {
     if (this.callback !== null) {
       this.finish(Object.assign(new Error('Request aborted'), { code: 'ECONNABORTED' }));
-    }
-  }
-
-  private async find(): Promise<FoundFile> {
-    const path = FilePath.resolve(this.path, this.settings);
-
-    if (!this.path.endsWith(sep) || this.settings.index.length === 0) return SentFile.inspect(path);
-
-    return SentFile.findFirst(
-      this.settings.index.map((name) => FilePath.resolve(`${this.path}${name}`, this.settings)),
-    );
-  }
-
-  private static async findFirst([path = '', ...others]: readonly string[]): Promise<FoundFile> {
-    try {
-      return await SentFile.inspect(path);
-    } catch (error) {
-      if (others.length === 0) throw error;
-
-      return SentFile.findFirst(others);
-    }
-  }
-
-  private static async inspect(path: string): Promise<FoundFile> {
-    const stats = await SentFile.readStats(path);
-
-    if (stats.isDirectory()) {
-      throw new SendFileError(HttpStatus.NOT_FOUND, 'The file to send is a directory', 'EISDIR');
-    }
-
-    // A pipe or a device may never end
-    if (!stats.isFile()) {
-      throw new SendFileError(HttpStatus.NOT_FOUND, 'The file to send is no plain file');
-    }
-
-    return { path, stats };
-  }
-
-  private static async readStats(path: string): Promise<Stats> {
-    try {
-      const stats = await Bun.file(path).stat();
-
-      await FileAccess.assertReadable(path, stats);
-
-      return stats;
-    } catch (error) {
-      const code = error instanceof Error && 'code' in error ? String(error.code) : undefined;
-
-      throw SentFile.missing.has(code)
-        ? new SendFileError(HttpStatus.NOT_FOUND, 'The file to send does not exist', code, error)
-        : new SendFileError(
-            HttpStatus.INTERNAL_SERVER_ERROR,
-            'The file to send cannot be read',
-            code,
-            error,
-          );
     }
   }
 

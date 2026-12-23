@@ -65,6 +65,7 @@ import type {
   VersionedHandler,
 } from '../types/route.ts';
 import type { FirstHandler, LadderRung, RouteMatch, RungParams } from '../types/router.ts';
+import type { StaticAssetsOptions } from '../types/static-assets.ts';
 import type { ViewData, ViewOptions } from '../types/views.ts';
 import { ViewRenderer } from '../views/view-renderer.ts';
 import { BunHttpRequest } from './bun-http-request.ts';
@@ -74,6 +75,7 @@ import { FileReply } from './file-reply.ts';
 import { NotFoundScope } from './not-found-scope.ts';
 import { ProxyTrust } from './proxy-trust.ts';
 import { RequestHooks } from './request-hooks.ts';
+import { StaticAssets } from './static-assets.ts';
 import { CallbackOnce } from './utils/callback-once.ts';
 import { HttpErrors } from './utils/http-errors.ts';
 import { HttpHeader } from './utils/http-header.ts';
@@ -542,8 +544,13 @@ export class BunAdapter extends AbstractHttpAdapter<
     });
   }
 
-  public override useStaticAssets(): never {
-    throw new UnsupportedFeatureError('Static assets');
+  /** Serves the files of a folder: `app.useStaticAssets('public', { prefix: '/assets' })`. */
+  public override useStaticAssets(folder: string, options: StaticAssetsOptions = {}): this {
+    const assets = new StaticAssets(folder, options);
+
+    this.use(options.prefix ?? BunAdapter.rootPath, assets.handle.bind(assets));
+
+    return this;
   }
 
   /** Chooses the engine of `@Render()`: `'ejs'`, or `{ engine: { ejs }, root: 'views' }`. */
