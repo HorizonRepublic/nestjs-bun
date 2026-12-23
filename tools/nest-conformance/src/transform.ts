@@ -11,6 +11,7 @@ import type { UpstreamFile } from './types/sync.ts';
 export abstract class SuiteTransform {
   private static readonly adaptersModule = `${ConformanceConfig.upstream.suiteRoot}/http-adapters/src/adapters.ts`;
   private static readonly uploadSpec = `${ConformanceConfig.upstream.suiteRoot}/file-upload/e2e/parity.spec.ts`;
+  private static readonly customVersionSpec = `${ConformanceConfig.upstream.suiteRoot}/versioning/e2e/custom-versioning.spec.ts`;
   private static readonly fastifyExpectation =
     /^ *expect\((?:results\.fastify|readdirSync\(dirs\.fastify\))\)[^\n]*\n/gm;
 
@@ -44,12 +45,7 @@ export abstract class SuiteTransform {
         ? SuiteTransform.patchAdaptersModule(file.content)
         : SuiteTransform.useTargetAdapter(file.content, file.path);
 
-    const own =
-      file.path === SuiteTransform.uploadSpec
-        ? SuiteTransform.dropFastifyUploads(patched)
-        : patched;
-
-    return header + SuiteTransform.markTypes(own);
+    return header + SuiteTransform.markTypes(SuiteTransform.patchSpec(patched, file.path));
   }
 
   /** Runs the "node" cases on the target adapter and skips the other adapters. */
@@ -109,6 +105,19 @@ export abstract class SuiteTransform {
     }
 
     return targetImport + withTargetAdapter;
+  }
+
+  private static patchSpec(source: string, path: string): string {
+    if (path === SuiteTransform.uploadSpec) return SuiteTransform.dropFastifyUploads(source);
+    if (path !== SuiteTransform.customVersionSpec) return source;
+
+    // The same versions, without the backtracking that code scanning reports
+    return SuiteTransform.replaceOnce(
+      source,
+      String.raw`/v(\d+\.?\d*)\+json$/`,
+      String.raw`/v(\d+(?:\.\d*)?)\+json$/`,
+      path,
+    );
   }
 
   /** The upload suite compares three adapters in each case; FastifyAdapter is not run here. */

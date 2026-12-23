@@ -230,3 +230,18 @@ describe('SuiteTransform.dropFastifyUploads', () => {
     );
   });
 });
+
+describe('SuiteTransform.transformFile on the custom versioning spec', () => {
+  it('reads the same versions with an expression that does not backtrack', () => {
+    // Given
+    const file = {
+      path: 'integration/versioning/e2e/custom-versioning.spec.ts',
+      content: String.raw`header.match(/v(\d+\.?\d*)\+json$/)`,
+    };
+
+    // When / Then
+    expect(SuiteTransform.transformFile(file, tag)).toContain(
+      String.raw`header.match(/v(\d+(?:\.\d*)?)\+json$/)`,
+    );
+  });
+});

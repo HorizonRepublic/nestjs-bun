@@ -37,8 +37,7 @@ export abstract class ConformanceConfig {
 
     // Specs of FastifyAdapter alone, of an option given to express(), and those that need
     // a package we do not have
-    skipped:
-      /\/[\w-]*(?:fastify|strict-routing|all-method-versioning)[\w-]*\.spec\.ts$|\/sse\/e2e\//,
+    skipped: /\/[\w-]*(?:fastify|strict-routing|all-method-versioning)[\w-]*\.spec\.ts$|\/sse\//,
     outputDirectory: 'libs/platform/test/conformance',
   };
 

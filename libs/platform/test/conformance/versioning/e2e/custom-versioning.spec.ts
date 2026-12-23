@@ -11,7 +11,7 @@ describe('Custom Versioning', () => {
     const versions = request
       .header('Accept')
       ?.split(',')
-      .map(header => header.match(/v(\d+\.?\d*)\+json$/))
+      .map(header => header.match(/v(\d+(?:\.\d*)?)\+json$/))
       .filter(match => match && match.length)
       .map(matchArray => matchArray![1])
       .sort()
