@@ -1,5 +1,11 @@
 import { constants } from 'node:buffer';
-import { brotliDecompress, gunzip, inflate } from 'node:zlib';
+import {
+  brotliDecompress,
+  gunzip,
+  inflate,
+  constants as zlibConstants,
+  zstdDecompress,
+} from 'node:zlib';
 
 import { HttpStatus } from '@nestjs/common';
 
@@ -15,11 +21,20 @@ import { BodyReader } from './body-reader.ts';
 export abstract class BodyInflater {
   private static readonly identity = 'identity';
 
+  // RFC 9659: 8 MB for HTTP; a body could ask for 128 MB otherwise, before the limit counts
+  private static readonly zstdParams = { [zlibConstants.ZSTD_d_windowLogMax]: 23 };
+
   private static readonly formats: ReadonlyMap<string, Decompress> = new Map<string, Decompress>([
     ['gzip', gunzip],
     ['x-gzip', gunzip],
     ['deflate', inflate],
     ['br', brotliDecompress],
+    [
+      'zstd',
+      (bytes, options, callback): void => {
+        zstdDecompress(bytes, { ...options, params: BodyInflater.zstdParams }, callback);
+      },
+    ],
   ]);
 
   // DEFLATE makes a body larger by an eighth at most; the rest is room for its frame

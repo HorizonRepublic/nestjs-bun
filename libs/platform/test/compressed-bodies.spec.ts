@@ -1,5 +1,5 @@
 import { constants } from 'node:buffer';
-import { brotliCompressSync, deflateSync, gunzip, gzipSync } from 'node:zlib';
+import { brotliCompressSync, deflateSync, gunzip, gzipSync, zstdCompressSync } from 'node:zlib';
 
 import type { INestApplication, RawBodyRequest } from '@nestjs/common';
 import { Body, Controller, HttpStatus, Module, Post, Req } from '@nestjs/common';
@@ -96,7 +96,7 @@ describe('Compressed bodies', () => {
     ['deflate', 'deflate', deflateSync(text)],
     ['br', 'br', brotliCompressSync(text)],
     ['identity', 'identity', Buffer.from(text)],
-    ['an unknown format', 'zstd', Buffer.from(text)],
+    ['an unknown format', 'compress', Buffer.from(text)],
     ['two formats at once', 'gzip, br', gzipSync(text)],
     ['bytes of another format', 'gzip', Buffer.from(text)],
     ['an empty body', 'gzip', new Uint8Array()],
@@ -116,6 +116,50 @@ describe('Compressed bodies', () => {
 
     // Then
     expect(show(actual)).toBe(show(expected));
+  });
+
+  // Nest's Node adapter answers 415 to it
+  describe('in zstd', () => {
+    // One stored block; a compressor would ask for no more than the text needs
+    const askFor = (windowLog: number): Buffer => {
+      const [magic, noSize, lastStored] = [[0x28, 0xb5, 0x2f, 0xfd], 0, 1];
+      const window = (windowLog - 10) << 3;
+      const block = (text.length << 3) | lastStored;
+
+      return Buffer.concat([
+        Buffer.from([...magic, noSize, window, block & 0xff, block >> 8, 0]),
+        Buffer.from(text),
+      ]);
+    };
+
+    it.each<[string, Uint8Array, number]>([
+      ['a body', zstdCompressSync(text), HttpStatus.CREATED],
+      [
+        'two frames',
+        Buffer.concat([zstdCompressSync(text.slice(0, 9)), zstdCompressSync(text.slice(9))]),
+        HttpStatus.CREATED,
+      ],
+      ['the largest window of HTTP', askFor(23), HttpStatus.CREATED],
+      ['a larger window', askFor(24), HttpStatus.BAD_REQUEST],
+      ['bytes of another format', gzipSync(text), HttpStatus.BAD_REQUEST],
+      ['a cut body', zstdCompressSync(text).subarray(0, 20), HttpStatus.BAD_REQUEST],
+      ['an empty body', new Uint8Array(), HttpStatus.BAD_REQUEST],
+      [
+        'a body that grows past the limit',
+        zstdCompressSync(Buffer.alloc(200 * 1024, ' ')),
+        HttpStatus.PAYLOAD_TOO_LARGE,
+      ],
+    ])('answers %s', async (_kind, body, status) => {
+      // Given
+      await start(app);
+
+      // When
+      const answer = await post(app, body, 'zstd');
+
+      // Then
+      expect(answer.status).toBe(status);
+      expect(answer.text === `{"body":${text}}`).toBe(status === created);
+    });
   });
 
   it('gives rawBody the bytes that came out', async () => {
@@ -174,32 +218,41 @@ describe('Compressed bodies', () => {
     expect(answer.text.length).toBeGreaterThan(megabyte);
   });
 
-  it('refuses many bombs at once without unpacking them, and goes on', async () => {
-    // Given: small enough as they are sent, but 10 GB together
-    app.useBodyParser('json', { limit: '1mb' });
-    await start(app);
+  it.each([
+    ['gzip', gzipSync],
+    ['zstd', zstdCompressSync],
+  ])(
+    'refuses many bombs of %s at once without unpacking them, and goes on',
+    async (encoding, compress) => {
+      // Given: small enough as they are sent, but 10 GB together
+      app.useBodyParser('json', { limit: '1mb' });
+      await start(app);
 
-    const bomb = gzipSync(Buffer.alloc(256 * megabyte));
+      const bomb = compress(Buffer.alloc(256 * megabyte));
 
-    Bun.gc(true);
+      Bun.gc(true);
 
-    const before = process.memoryUsage.rss();
+      const before = process.memoryUsage.rss();
 
-    // When
-    const answers = await Promise.all(Array.from({ length: 40 }, () => post(app, bomb, 'gzip')));
-    const grown = process.memoryUsage.rss() - before;
-    const after = await post(app, gzipSync(text), 'gzip');
+      // When
+      const answers = await Promise.all(
+        Array.from({ length: 40 }, () => post(app, bomb, encoding)),
+      );
 
-    // Then
-    expect(bomb.length).toBeLessThan(megabyte);
+      const grown = process.memoryUsage.rss() - before;
+      const after = await post(app, compress(text), encoding);
 
-    expect(new Set(answers.map(({ status }) => status))).toEqual(
-      new Set([HttpStatus.PAYLOAD_TOO_LARGE]),
-    );
+      // Then
+      expect(bomb.length).toBeLessThan(megabyte);
 
-    expect(grown).toBeLessThan(300 * megabyte);
-    expect(after.status).toBe(HttpStatus.CREATED);
-  });
+      expect(new Set(answers.map(({ status }) => status))).toEqual(
+        new Set([HttpStatus.PAYLOAD_TOO_LARGE]),
+      );
+
+      expect(grown).toBeLessThan(300 * megabyte);
+      expect(after.status).toBe(HttpStatus.CREATED);
+    },
+  );
 
   it('gives each of many requests its own body', async () => {
     // Given

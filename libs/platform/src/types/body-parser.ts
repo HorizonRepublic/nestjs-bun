@@ -12,7 +12,7 @@ export interface BunBodyParserOptions {
   /** Media types to parse: "text/csv", "text/*", "+json", a file extension, or a function. */
   type?: string | readonly string[] | BodyMatcher;
 
-  /** Takes gzip, deflate and br, true by default; the limit counts what comes out. */
+  /** Takes gzip, deflate, br and zstd, true by default; the limit counts what comes out. */
   inflate?: boolean;
 }
 
