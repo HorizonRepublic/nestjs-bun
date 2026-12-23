@@ -30,6 +30,8 @@ export type {
   InjectUrl,
 } from './types/inject.ts';
 
+export type { ViewOptions } from './types/views.ts';
+
 export type { NestBunApplication } from './types/application.ts';
 
 export type {

@@ -1,0 +1,150 @@
+import { dirname } from 'node:path';
+
+import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
+import { ViewError } from '../errors/view.error.ts';
+import type { RenderView, ViewData, ViewFunction, ViewSettings } from '../types/views.ts';
+
+/** Calls the template engines, each in the way it knows. */
+export abstract class ViewEngine {
+  /** Loads an engine from where the application is, as this package does not depend on it. */
+  public static async load(name: string): Promise<unknown> {
+    try {
+      const loaded: { default?: unknown } = await import(ViewEngine.locate(name));
+
+      return loaded.default ?? loaded;
+    } catch (error) {
+      throw new ViewError(`Cannot load the view engine "${name}"; is it installed?`, {
+        cause: error,
+      });
+    }
+  }
+
+  // The entry file first: in a monorepo the process may run elsewhere
+  private static locate(name: string): string {
+    try {
+      return Bun.resolveSync(name, dirname(Bun.main));
+    } catch {
+      return Bun.resolveSync(name, process.cwd());
+    }
+  }
+
+  public static async compile(
+    engine: unknown,
+    file: string,
+    settings: ViewSettings,
+  ): Promise<RenderView> {
+    if (ViewEngine.isFunction(engine)) return ViewEngine.renderAsExpress(engine, file, settings);
+
+    const { __express: express, renderFile, compile } = ViewEngine.readMembers(engine);
+
+    if (ViewEngine.isEjs(engine) && ViewEngine.isFunction(renderFile)) {
+      return ViewEngine.renderEjs(renderFile.bind(engine), file, settings);
+    }
+
+    if (ViewEngine.isFunction(express)) {
+      return ViewEngine.renderAsExpress(express.bind(engine), file, settings);
+    }
+
+    if (ViewEngine.isFunction(compile)) {
+      const template: unknown = compile.call(engine, await Bun.file(file).text(), {
+        ...settings.options,
+        filename: file,
+      });
+
+      // An Eta template runs with its instance as "this"
+      if (ViewEngine.isFunction(template)) {
+        return async (data) => String(await template.call(engine, data, { filepath: file }));
+      }
+    }
+
+    if (ViewEngine.isFunction(renderFile)) {
+      return ViewEngine.renderAsExpress(renderFile.bind(engine), file, settings);
+    }
+
+    throw new ViewError('The view engine has no __express(), compile() or renderFile()');
+  }
+
+  /** Throws at startup for an engine that would only fail with the first view. */
+  public static assertSupported(engine: unknown): void {
+    const { Environment: environment } = ViewEngine.readMembers(engine);
+
+    if (typeof environment === 'function') throw new UnsupportedFeatureError('nunjucks');
+  }
+
+  private static renderAsExpress(
+    render: ViewFunction,
+    file: string,
+    settings: ViewSettings,
+  ): RenderView {
+    return (data) =>
+      ViewEngine.call((callback) =>
+        render(file, ViewEngine.mergeOptions(data, settings), callback),
+      );
+  }
+
+  // With the data alone, ejs would take options such as "delimiter" from it, and so from a request
+  private static renderEjs(render: ViewFunction, file: string, settings: ViewSettings): RenderView {
+    const options = {
+      views: settings.roots,
+      ...settings.options,
+      cache: settings.isProduction,
+    };
+
+    return (data) =>
+      ViewEngine.call((callback) =>
+        render(file, ViewEngine.mergeOptions(data, settings), options, callback),
+      );
+  }
+
+  // "settings" comes last: engines read their options from it, and the data may be of a request
+  private static mergeOptions(data: ViewData, settings: ViewSettings): ViewData {
+    const { roots, extension, options, isProduction } = settings;
+
+    return {
+      ...options,
+      ...data,
+      cache: isProduction,
+      settings: {
+        views: roots.length === 1 ? roots[0] : roots,
+        'view engine': extension,
+        'view options': options,
+        'view cache': isProduction,
+      },
+    };
+  }
+
+  // An engine calls back, gives the text, or a promise of it
+  private static call(
+    render: (callback: (error: unknown, html?: string) => void) => unknown,
+  ): Promise<string> {
+    const { promise, resolve, reject } = Promise.withResolvers<string>();
+
+    const wait = async (): Promise<void> => {
+      const html = await render((error, text) => {
+        if (error) reject(error);
+        else resolve(text ?? '');
+      });
+
+      if (typeof html === 'string') resolve(html);
+    };
+
+    wait().catch(reject);
+
+    return promise;
+  }
+
+  private static isEjs(engine: unknown): boolean {
+    const { __express: express, renderFile, resolveInclude } = ViewEngine.readMembers(engine);
+
+    return renderFile === express && typeof resolveInclude === 'function';
+  }
+
+  private static readMembers(engine: unknown): Record<string, unknown> {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- each member is checked where it is used
+    return Object(engine) as Record<string, unknown>;
+  }
+
+  private static isFunction(value: unknown): value is ViewFunction {
+    return typeof value === 'function';
+  }
+}

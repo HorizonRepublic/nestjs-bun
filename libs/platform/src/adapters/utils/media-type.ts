@@ -7,6 +7,7 @@ export abstract class MediaType {
   public static readonly json = 'application/json';
   public static readonly jsonUtf8: string = `${MediaType.json}${MediaType.charsetParameter}`;
   public static readonly plainText: string = `text/plain${MediaType.charsetParameter}`;
+  public static readonly html: string = `text/html${MediaType.charsetParameter}`;
   public static readonly octetStream = 'application/octet-stream';
   private static readonly binaryExtensions: ReadonlySet<string> = new Set(['bin', '.bin']);
 
