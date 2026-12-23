@@ -1,5 +1,5 @@
 import type { ExceptionFilter } from '@nestjs/common';
-import { Controller, Get, HttpException, Module, Param, Render, Res } from '@nestjs/common';
+import { Controller, Get, HttpException, Module, Render, Res } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
 import {
@@ -12,16 +12,6 @@ import {
 } from '../src/index.ts';
 import type { BunHttpResponse, NestBunApplication } from '../src/index.ts';
 
-const failures: Readonly<Record<string, (response: BunHttpResponse) => unknown>> = {
-  header: (response) =>
-    response.setHeader('content-disposition', 'attachment; filename="\u0416.pdf"'),
-  cookie: (response) => response.cookie('n', 'v', { domain: 'a;b' }),
-  twice: (response) => response.send('first').send('second'),
-  file: (response) => {
-    response.sendFile('/none/file.txt');
-  },
-};
-
 @Controller()
 class FailingController {
   @Get('view')
@@ -30,9 +20,24 @@ class FailingController {
     return {};
   }
 
-  @Get(':name')
-  public fail(@Param('name') name: string, @Res() response: BunHttpResponse): void {
-    failures[name]?.(response);
+  @Get('header')
+  public setHeader(@Res() response: BunHttpResponse): void {
+    response.setHeader('content-disposition', 'attachment; filename="\u0416.pdf"');
+  }
+
+  @Get('cookie')
+  public setCookie(@Res() response: BunHttpResponse): void {
+    response.cookie('n', 'v', { domain: 'a;b' });
+  }
+
+  @Get('twice')
+  public answerTwice(@Res() response: BunHttpResponse): void {
+    response.send('first').send('second');
+  }
+
+  @Get('file')
+  public miss(@Res() response: BunHttpResponse): void {
+    response.sendFile('/none/file.txt');
   }
 
   @Get('callback/file')
