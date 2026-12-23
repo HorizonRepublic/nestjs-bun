@@ -1094,3 +1094,41 @@ describe('RouteTable parity with platform-node', () => {
     expect(describeLookup([['GET', '/users/:id/{*path}']], 'GET', path)).toEqual(expected);
   });
 });
+
+describe('RouteTable with a wildcard before the end of a path', () => {
+  it('gives a path with a final "/" to the route registered first', () => {
+    // Given
+    const { table } = buildTable([
+      ['GET', '/*p/b'],
+      ['GET', '/x/b/{*rest}'],
+    ]);
+
+    // When
+    const match = table.lookup('GET', '/x/b/');
+
+    // Then
+    expect(match).toMatchObject({ params: { p: ['x'] } });
+  });
+
+  it('is among the routes that next() goes on to', () => {
+    // Given
+    const { table } = buildTable([
+      ['GET', '/:id/edit'],
+      ['GET', '/*path/edit'],
+    ]);
+
+    const first = table.lookup('GET', '/a/edit');
+
+    if (first === null || typeof first === 'string') throw new TypeError('no route');
+
+    // When
+    const rest = [...table.listRest('GET', '/a/edit', first.entry)];
+
+    // Then
+    expect(rest.map(({ params }) => params)).toMatchObject([{ path: ['a'] }]);
+  });
+
+  it.each(['/a/EDIT', '/a//edit', '/edit'])('does not take %s for "/*path/edit"', (path) => {
+    expect(buildTable([['GET', '/*path/edit']]).table.lookup('GET', path)).toBeNull();
+  });
+});

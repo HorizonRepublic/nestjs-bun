@@ -82,7 +82,8 @@ export class LoosePattern implements PathWay {
   }
 
   private matchOtherForms(routingPath: string): MatchResult<RouteParams> | false {
-    if (this.matchDecoded === null) return false;
+    // Without an escape they are the path that has just been compared
+    if (this.matchDecoded === null || !routingPath.includes('%')) return false;
 
     const decoded = PathDecoder.decodeReserved(routingPath);
 

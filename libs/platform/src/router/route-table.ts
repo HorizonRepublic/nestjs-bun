@@ -153,9 +153,9 @@ export class RouteTable {
     }
 
     const loose = this.matchLoose(method, path, null);
-    const isFirst = loose !== null && loose !== RouteTable.paramTooLong;
+    const isMatch = loose !== null && loose !== RouteTable.paramTooLong;
 
-    return isFirst && loose.entry.route.order < found.entry.route.order ? loose : found;
+    return isMatch && loose.entry.route.order < found.entry.route.order ? loose : found;
   }
 
   // In registration order, as on NodeAdapter
