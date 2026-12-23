@@ -27,7 +27,7 @@ export class TextBodyParser extends BodyParser {
     return ContentType.readCharset(contentType) ?? this.defaultCharset;
   }
 
-  public override parse(bytes: Uint8Array, charset: string): string {
-    return Charset.decode(bytes, charset);
+  public override parse(body: Uint8Array | string, charset: string): string {
+    return Charset.decode(body, charset);
   }
 }

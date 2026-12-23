@@ -62,5 +62,5 @@ export abstract class BodyParser {
   /** The charset to decode with; throws a 415 for one this parser refuses. */
   public abstract readCharset(contentType: string): string;
 
-  public abstract parse(bytes: Uint8Array, charset: string): unknown;
+  public abstract parse(body: Uint8Array | string, charset: string): unknown;
 }

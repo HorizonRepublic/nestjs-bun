@@ -59,6 +59,10 @@ export class BunHttpResponse extends ResponseStream {
     [HttpHeader.contentType]: MediaType.jsonUtf8,
   });
 
+  private static readonly onlyText: Headers = new Headers({
+    [HttpHeader.contentType]: MediaType.plainText,
+  });
+
   private static readonly varyOnAccept = 'Accept';
 
   /** Public because Nest and middleware assign it directly. */
@@ -298,15 +302,7 @@ export class BunHttpResponse extends ResponseStream {
   }
 
   public json(value?: unknown): this {
-    const isPlain =
-      typeof value === 'object' &&
-      this.headers === null &&
-      !this.isHeadWritten &&
-      !this.isWrapped() &&
-      !this.isSendReplaced() &&
-      !this.forbidsBody();
-
-    if (isPlain) {
+    if (typeof value === 'object' && !this.isSendReplaced() && this.isUntouched()) {
       this.assertStatus();
 
       // Bun's own type has no space before the charset, unlike all of Node's
@@ -321,6 +317,17 @@ export class BunHttpResponse extends ResponseStream {
     }
 
     return this;
+  }
+
+  // Nothing but the status was set, so the headers can be shared ones
+  private isUntouched(): boolean {
+    return this.headers === null && !this.isHeadWritten && !this.isWrapped() && !this.forbidsBody();
+  }
+
+  private finishText(text: string): void {
+    this.assertStatus();
+
+    this.finish(new Response(text, { status: this.statusCode, headers: BunHttpResponse.onlyText }));
   }
 
   /** What a handler that returns nothing sends; middleware that replaced send() sees it too. */
@@ -394,11 +401,13 @@ export class BunHttpResponse extends ResponseStream {
       return;
     }
 
-    const isEncoded =
-      typeof body === 'string' &&
-      encoding !== undefined &&
-      Buffer.isEncoding(encoding) &&
-      !BunHttpResponse.defaultEncodings.has(encoding.toLowerCase());
+    if (typeof body === 'string' && encoding === undefined && this.isUntouched()) {
+      this.finishText(body);
+
+      return;
+    }
+
+    const isEncoded = typeof body === 'string' && BunHttpResponse.isOtherEncoding(encoding);
 
     const isTyped = this.isHeadWritten || this.hasHeader(HttpHeader.contentType);
 
@@ -406,6 +415,14 @@ export class BunHttpResponse extends ResponseStream {
     if (!isTyped) this.setHeader(HttpHeader.contentType, Reply.nameType(body, isEncoded));
 
     this.finishWith(isEncoded ? Buffer.from(body, encoding) : body);
+  }
+
+  private static isOtherEncoding(encoding: string | undefined): encoding is BufferEncoding {
+    return (
+      encoding !== undefined &&
+      Buffer.isEncoding(encoding) &&
+      !BunHttpResponse.defaultEncodings.has(encoding.toLowerCase())
+    );
   }
 
   /** Fixes the status and headers; they leave with the first part of the body. */
@@ -537,6 +554,14 @@ export class BunHttpResponse extends ResponseStream {
   private sendBody(body: string | BinaryBody, defaultType: string): void {
     if (this.forbidsBody()) {
       this.sendEmpty();
+
+      return;
+    }
+
+    const isPlainText = typeof body === 'string' && defaultType === MediaType.plainText;
+
+    if (isPlainText && this.isUntouched()) {
+      this.finishText(body);
 
       return;
     }

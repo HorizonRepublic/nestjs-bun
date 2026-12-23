@@ -48,6 +48,11 @@ class ResponseApiController {
     response.json({ ok: true });
   }
 
+  @Get('writes-head')
+  public writeHead(@Res() response: BunHttpResponse): void {
+    response.writeHead(HttpStatus.ACCEPTED).end('text');
+  }
+
   @Get('sends-twice')
   public sendTwice(@Res() response: BunHttpResponse): void {
     response.send('first');
@@ -80,6 +85,16 @@ describe('Response API in a Nest application', () => {
     expect(response.status).toBe(HttpStatus.ACCEPTED);
     expect(response.headers['x-one']).toBe('1');
     expect(response.body).toEqual({ ok: true });
+  });
+
+  it('keeps a head that was written before the text', async () => {
+    const response = await request(sut.getHttpServer()).get('/writes-head');
+
+    expect(response.status).toBe(HttpStatus.ACCEPTED);
+    expect(response.text).toBe('text');
+
+    // The type of Bun, as the head has none of ours
+    expect(response.headers['content-type']).toBe('text/plain;charset=utf-8');
   });
 
   it.each([

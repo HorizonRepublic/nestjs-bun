@@ -8,6 +8,9 @@ export abstract class Charset {
   public static readonly utf8 = 'utf-8';
   public static readonly latin1 = 'iso-8859-1';
 
+  /** Of a body that stays bytes: no charset, so nothing decodes it as text. */
+  public static readonly none = '';
+
   // TextDecoder does not know "utf16" and takes "utf-16" for little endian
   private static readonly utf16: ReadonlySet<string> = new Set(['utf-16', 'utf16']);
 
@@ -27,13 +30,14 @@ export abstract class Charset {
   private static readonly utf8Decoder = new TextDecoder();
 
   /** Throws a 415 for a charset TextDecoder does not know. */
-  public static decode(bytes: Uint8Array, charset: string): string {
-    if (charset === Charset.utf8) return Charset.utf8Decoder.decode(bytes);
-    if (Charset.latin1Names.has(charset)) return BodyReader.viewAsBuffer(bytes).toString('latin1');
+  public static decode(body: Uint8Array | string, charset: string): string {
+    if (typeof body === 'string') return body;
+    if (charset === Charset.utf8) return Charset.utf8Decoder.decode(body);
+    if (Charset.latin1Names.has(charset)) return BodyReader.viewAsBuffer(body).toString('latin1');
 
-    const label = Charset.utf16.has(charset) ? Charset.detectUtf16(bytes) : charset;
+    const label = Charset.utf16.has(charset) ? Charset.detectUtf16(body) : charset;
 
-    return Charset.createDecoder(label).decode(bytes);
+    return Charset.createDecoder(label).decode(body);
   }
 
   public static isKnown(charset: string): boolean {

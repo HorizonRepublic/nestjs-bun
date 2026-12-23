@@ -39,6 +39,19 @@ export abstract class BodyReader {
     // A stream costs several times more, so only a body of unknown length is read as one
     if (length === null) return BodyReader.readStream(request, limit);
 
+    BodyReader.assertLength(length, limit);
+
+    return request.bytes();
+  }
+
+  /** The same as UTF-8 text. */
+  public static readText(request: Request, length: string, limit: number): Promise<string> {
+    BodyReader.assertLength(length, limit);
+
+    return request.text();
+  }
+
+  private static assertLength(length: string, limit: number): void {
     const size = Number(length);
 
     // Bun lets a repeated length through as "7, 7"
@@ -47,8 +60,6 @@ export abstract class BodyReader {
     }
 
     if (size > limit) throw BodyReader.buildTooLargeError();
-
-    return request.bytes();
   }
 
   /** Reads a body that others listen to as well; throws a 413 past the limit. */

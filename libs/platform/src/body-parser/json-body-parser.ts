@@ -33,8 +33,8 @@ export class JsonBodyParser extends BodyParser {
     return charset;
   }
 
-  public override parse(bytes: Uint8Array, charset: string): unknown {
-    const text = Charset.decode(bytes, charset);
+  public override parse(body: Uint8Array | string, charset: string): unknown {
+    const text = Charset.decode(body, charset);
 
     // An empty body is a common client mistake
     if (text === '') return {};
