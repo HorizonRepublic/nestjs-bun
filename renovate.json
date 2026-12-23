@@ -58,16 +58,10 @@
       "groupName": "oxc"
     },
     {
-      "description": "Majors of GraphQL move together, once those of Nest support them; until then the ecosystem app fails",
-      "matchPackageNames": [
-        "@nestjs/graphql",
-        "@nestjs/apollo",
-        "@apollo/server",
-        "@as-integrations/express5",
-        "graphql"
-      ],
+      "description": "Majors of Nest and GraphQL move together; the ecosystem app fails until they support each other",
+      "matchPackageNames": ["@nestjs/**", "@apollo/server", "@as-integrations/express5", "graphql"],
       "matchUpdateTypes": ["major"],
-      "groupName": "graphql"
+      "groupName": "nest and graphql"
     }
   ]
 }

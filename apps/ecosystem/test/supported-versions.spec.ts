@@ -2,7 +2,6 @@ import { join } from 'node:path';
 
 interface PackageFile {
   readonly version: string;
-  readonly dependencies?: Record<string, string>;
   readonly devDependencies?: Record<string, string>;
   readonly peerDependencies?: Record<string, string>;
 }
@@ -45,6 +44,7 @@ describe('The installed versions', () => {
     );
 
     // Then
+    expect(names).toContain('graphql');
     expect([...installed.values()]).not.toContain(null);
     expect(refused).toEqual([]);
   });
