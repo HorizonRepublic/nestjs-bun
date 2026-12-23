@@ -47,3 +47,13 @@ export type {
   BunUrlencodedParserOptions,
   FormParser,
 } from './types/body-parser.ts';
+
+export { InvalidCookieError } from './errors/invalid-cookie.error.ts';
+
+export { InvalidHeaderValueError } from './errors/invalid-header-value.error.ts';
+
+export { ResponseAlreadySentError } from './errors/response-already-sent.error.ts';
+
+export { SendFileError } from './errors/send-file.error.ts';
+
+export { ViewError } from './errors/view.error.ts';

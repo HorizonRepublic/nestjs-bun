@@ -8,7 +8,8 @@ import type { Server, Socket } from 'socket.io';
 import { BunAdapter } from '@nestjs-bun/platform';
 import type { NestBunApplication } from '@nestjs-bun/platform';
 
-import { BunIoAdapter, GatewayConflictError, GatewayPortError } from '../src/index.ts';
+import { GatewayConflictError } from '../src/errors/gateway-conflict.error.ts';
+import { BunIoAdapter, GatewayPortError } from '../src/index.ts';
 import type { IoServer, IoServerOptions } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 import { TestingSockets } from '../src/testing/testing-sockets.ts';

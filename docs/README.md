@@ -19,4 +19,5 @@ Short notes to keep until the full documentation is written. Each note states wh
 | [Static files](notes/static-files.md)            | How to serve a folder, and how to protect a part of it                                    |
 | [Views](notes/views.md)                          | Which template engines work, and what a view gets                                         |
 | [Integrations](notes/integrations.md)            | What GraphQL and tools that watch the server need                                         |
+| [Errors to catch](notes/errors.md)               | Which errors the packages export                                                          |
 | [Testing](notes/testing.md)                      | How to answer requests without a server, and what `app.inject()` leaves out               |
