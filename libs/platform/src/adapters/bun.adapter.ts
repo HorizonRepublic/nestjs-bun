@@ -585,17 +585,11 @@ export class BunAdapter extends AbstractHttpAdapter<
   private addRoute(methods: readonly string[], path: string, handler: RouteHandler): void {
     const wildcard = RoutePath.findBareWildcard(path);
 
-    if (wildcard !== null) {
-      this.addRoute(methods, `/${path}`, BunAdapter.keepFirstSlash(wildcard, handler));
-      this.addRoute(methods, BunAdapter.rootPath, BunAdapter.keepFirstSlash(wildcard, handler));
-
-      return;
-    }
-
     // Past six groups NodeAdapter falls back to path-to-regexp, not ported yet
     if (!RoutePath.canExpand(path)) throw new UnsupportedFeatureError(`Route path "${path}"`);
 
-    const variants = RoutePath.expand(path);
+    // Such a route matches "/" too, where its wildcard is empty
+    const variants = RoutePath.expand(wildcard === null ? path : `{${path}}`);
 
     // Refused here rather than answered 404 on every request
     if (!variants.some((variant) => RoutePath.isReachable(variant, this.maxPathSegments))) {
@@ -609,7 +603,12 @@ export class BunAdapter extends AbstractHttpAdapter<
     // Frozen, as all requests of the route get the same one
     const description = Object.freeze({ path, methods: Object.freeze(Object.fromEntries(names)) });
 
-    this.table.add(methods, variants, handler, description);
+    this.table.add(
+      methods,
+      variants,
+      wildcard === null ? handler : BunAdapter.keepFirstSlash(wildcard, handler),
+      description,
+    );
   }
 
   // Without a slash before it, a wildcard takes the first one too, as an empty segment
@@ -1046,6 +1045,9 @@ export class BunAdapter extends AbstractHttpAdapter<
 
       return;
     }
+
+    // Middleware answers it, and still called next()
+    if (response.headersSent) return;
 
     if (this.notFoundScope?.covers(BunHttpRequest.cutQuery(request.url)) === false) {
       NotFoundScope.answerOutside(request);

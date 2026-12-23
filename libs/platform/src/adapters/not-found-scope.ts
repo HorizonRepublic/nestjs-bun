@@ -1,5 +1,6 @@
 import { HttpStatus } from '@nestjs/common';
 
+import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import { PathMatcher } from '../router/path-matcher.ts';
 import type { BunHttpRequest } from './bun-http-request.ts';
 import { HttpHeader } from './utils/http-header.ts';
@@ -16,8 +17,8 @@ export class NotFoundScope {
 
   private constructor(prefix: string, excludedPaths: readonly string[]) {
     this.matchers = [
-      new PathMatcher([prefix], true),
-      ...excludedPaths.map((path) => new PathMatcher([path], false)),
+      ...NotFoundScope.compile(prefix, true),
+      ...excludedPaths.flatMap((path) => NotFoundScope.compile(path, false)),
     ];
   }
 
@@ -33,6 +34,17 @@ export class NotFoundScope {
     return path === '' ? null : new NotFoundScope(path, excludedPaths);
   }
 
+  // Refused for middleware, which would protect nothing; here it only picks the kind of 404
+  private static compile(path: string, coversSubPaths: boolean): PathMatcher[] {
+    try {
+      return [new PathMatcher([path], coversSubPaths)];
+    } catch (error) {
+      if (error instanceof UnsupportedFeatureError) return [];
+
+      throw error;
+    }
+  }
+
   public covers(path: string): boolean {
     return this.matchers.some((matcher) => matcher.match(path) !== null);
   }
@@ -41,8 +53,10 @@ export class NotFoundScope {
   public static answerOutside(request: BunHttpRequest): void {
     const path = request.target.split('?', 1).join('');
 
+    // Not status(), which middleware may have replaced
+    request.res.statusCode = HttpStatus.NOT_FOUND;
+
     request.res
-      .status(HttpStatus.NOT_FOUND)
       .setHeader(HttpHeader.contentType, MediaType.plainText)
       .setHeader(HttpHeader.contentSecurityPolicy, "default-src 'none'")
       .setHeader(HttpHeader.contentTypeOptions, 'nosniff')

@@ -1,5 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
-import { Controller, Get, Module, RequestMethod } from '@nestjs/common';
+import { Controller, Get, Logger, Module, RequestMethod } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { NodeAdapter } from '@nestjs/platform-node';
 
@@ -61,6 +61,15 @@ const prefixed: Setup = (app) => {
 
 const tenanted: Setup = (app) => {
   app.setGlobalPrefix('v/:tenant');
+};
+
+const answering: Setup = (app) => {
+  app.setGlobalPrefix('api');
+
+  app.use((_request: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
+    response.end('done');
+    next();
+  });
 };
 
 const rewriting: Setup = (app) => {
@@ -128,7 +137,65 @@ describe('A path without a route, as on NodeAdapter', () => {
   });
 });
 
+describe('A path without a route on BunAdapter', () => {
+  it.each<[string, Setup]>([
+    [
+      'an escaped prefix',
+      (app): void => {
+        app.setGlobalPrefix('caf%C3%A9');
+      },
+    ],
+    [
+      'an escaped excluded path',
+      (app): void => {
+        app.setGlobalPrefix('api', { exclude: ['a%20b'] });
+      },
+    ],
+  ])('starts with %s', async (_kind, setup) => {
+    // When
+    const answer = await ask(new BunAdapter(), setup, '/none');
+
+    // Then
+    expect(answer).toHaveProperty('text', 'Cannot GET /none');
+  });
+
+  it('leaves an answer of middleware that still calls next() alone', async () => {
+    // Given
+    const errors = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+    // When
+    const answer = await ask(new BunAdapter(), answering, '/other');
+    const count = errors.mock.calls.length;
+
+    errors.mockRestore();
+
+    // Then
+    expect(answer).toHaveProperty('text', 'done');
+    expect(count).toBe(0);
+  });
+});
+
 describe('A wildcard route without a slash, as on NodeAdapter', () => {
+  it.each(['{*any}', '*any'])('runs %s once for "/", under its own path', async (route) => {
+    // Given
+    const seen: unknown[] = [];
+
+    const adapter = new BunAdapter();
+
+    const setup: Setup = () => {
+      adapter.get(route, (request, _response, next) => {
+        seen.push(request.route?.path);
+        next();
+      });
+    };
+
+    // When
+    await ask(adapter, setup, '/');
+
+    // Then
+    expect(seen).toEqual([route]);
+  });
+
   it.each(
     ['{*any}', '*any', '/{*any}'].flatMap((route) =>
       ['/', '/a', '/a/b', '/a/b/', '/a%20b/c'].map((path) => [route, path]),
