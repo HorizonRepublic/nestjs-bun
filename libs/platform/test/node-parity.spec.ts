@@ -325,11 +325,14 @@ describe('What Node code expects of BunAdapter', () => {
         done();
       });
 
+      app.useSecurityHeaders();
+
       // When
-      const { status } = await read('/seen');
+      const { status, headers } = await read('/seen');
 
       // Then
       expect(status).toBe(HttpStatus.BAD_REQUEST);
+      expect(headers).toHaveProperty('x-content-type-options', 'nosniff');
     });
 
     it('keep the rest of the routes of the new URL for next()', async () => {

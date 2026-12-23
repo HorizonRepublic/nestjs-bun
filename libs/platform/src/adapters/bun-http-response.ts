@@ -216,7 +216,8 @@ export class BunHttpResponse extends ResponseStream {
   }
 
   public getHeaderNames(): string[] {
-    return [...(this.readHeaders()?.keys() ?? [])];
+    // Headers names "set-cookie" once per cookie
+    return [...new Set(this.readHeaders()?.keys())];
   }
 
   public hasHeader(name: string): boolean {
@@ -501,14 +502,17 @@ export class BunHttpResponse extends ResponseStream {
     }
   }
 
+  // A method, as an object whose prototype a library replaced has to fail here, not end silently
+  private sendServerError(): void {
+    this.statusCode = HttpStatus.INTERNAL_SERVER_ERROR;
+    this.end();
+  }
+
   /** Answers with a bare 500, or cuts an answer that has begun; also when a library broke the object. */
   public static abandon(response: BunHttpResponse): void {
     try {
       if (response.isStreaming) response.destroy();
-      else {
-        response.statusCode = HttpStatus.INTERNAL_SERVER_ERROR;
-        response.end();
-      }
+      else response.sendServerError();
     } catch {
       response.resolveResult?.(new Response(null, { status: HttpStatus.INTERNAL_SERVER_ERROR }));
     }

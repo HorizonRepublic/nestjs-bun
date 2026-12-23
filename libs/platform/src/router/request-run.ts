@@ -44,10 +44,14 @@ export class RequestRun implements MiddlewareExits {
 
   public start(isHooked: boolean): void {
     try {
-      // What Bun normalized stays a 404, whatever its URL is now
-      if (isHooked && this.current.skipsMiddleware !== true && this.isChanged()) this.followUrl();
+      try {
+        // What Bun normalized stays a 404, whatever its URL is now
+        if (isHooked && this.current.skipsMiddleware !== true && this.isChanged()) this.followUrl();
+      } finally {
+        // The 400 of a URL that nobody can decode needs its headers too
+        this.checkSecurity();
+      }
 
-      this.checkSecurity();
       this.enterStage();
     } catch (error) {
       this.end(error);

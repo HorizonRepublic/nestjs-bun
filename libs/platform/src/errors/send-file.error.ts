@@ -22,6 +22,11 @@ export class SendFileError extends Error {
 
   /** Whether a path led to a folder; also for the errors of Node's file system. */
   public static isDirectory(error: unknown): boolean {
-    return error instanceof Error && 'code' in error && error.code === SendFileError.directoryCode;
+    return (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      error.code === SendFileError.directoryCode
+    );
   }
 }

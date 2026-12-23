@@ -5,7 +5,7 @@ import { InvalidStatusCodeError } from '../../errors/invalid-status-code.error.t
 import { ResponseAlreadySentError } from '../../errors/response-already-sent.error.ts';
 import { UnsupportedFeatureError } from '../../errors/unsupported-feature.error.ts';
 import { TestingRequest } from '../../testing/testing-request.ts';
-import type { BunHttpResponse } from '../bun-http-response.ts';
+import { BunHttpResponse } from '../bun-http-response.ts';
 
 describe('BunHttpResponse', () => {
   let sut: BunHttpResponse;
@@ -41,6 +41,51 @@ describe('BunHttpResponse', () => {
 
     // Then
     expect(sut.getHeader('x-one')).toBeUndefined();
+  });
+
+  it('brings back the headers it had when they were saved', () => {
+    // Given
+    sut.setHeader('x-one', '1').setHeader('vary', 'Origin');
+    sut.appendHeader('set-cookie', ['a=1', 'b=2']);
+
+    const restore = sut.saveHeaders();
+
+    sut.setHeader('x-one', '2').setHeader('content-disposition', 'attachment');
+    sut.appendHeader('set-cookie', 'c=3');
+    sut.removeHeader('vary');
+
+    // When
+    restore();
+
+    // Then
+    expect(sut.getHeaderNames().toSorted()).toEqual(['set-cookie', 'vary', 'x-one']);
+    expect(sut.getHeader('x-one')).toBe('1');
+    expect(sut.getHeader('set-cookie')).toEqual(['a=1', 'b=2']);
+  });
+
+  it('brings back no header where there was none', () => {
+    // Given
+    const restore = sut.saveHeaders();
+
+    sut.setHeader('x-one', '1');
+
+    // When
+    restore();
+
+    // Then
+    expect(sut.getHeaderNames()).toEqual([]);
+  });
+
+  it('answers 500 also when a library replaced its prototype', async () => {
+    // Given
+    const result = sut.takeResult();
+
+    // When
+    Object.setPrototypeOf(sut, { end: () => undefined });
+    BunHttpResponse.abandon(sut);
+
+    // Then
+    expect((await result).status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
   });
 
   it('sends bytes as application/octet-stream', async () => {
