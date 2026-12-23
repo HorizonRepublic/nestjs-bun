@@ -44,7 +44,7 @@ export abstract class BodyReader {
     return request.bytes();
   }
 
-  /** The same as UTF-8 text, which Bun decodes faster than we can from the bytes. */
+  /** The same as UTF-8 text. */
   public static readText(request: Request, length: string, limit: number): Promise<string> {
     BodyReader.assertLength(length, limit);
 

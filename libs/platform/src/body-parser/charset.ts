@@ -8,7 +8,7 @@ export abstract class Charset {
   public static readonly utf8 = 'utf-8';
   public static readonly latin1 = 'iso-8859-1';
 
-  /** Of a body that stays bytes. */
+  /** Of a body that stays bytes: no charset, so nothing decodes it as text. */
   public static readonly none = '';
 
   // TextDecoder does not know "utf16" and takes "utf-16" for little endian
