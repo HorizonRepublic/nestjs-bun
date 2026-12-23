@@ -23,7 +23,7 @@ export class ChatGateway implements OnGatewayInit {
 ```
 
 - **`cors.origin` decides for both transports.** Browsers apply CORS to polling only, so elsewhere any page can open the WebSocket. Here a page that is not listed gets a 403.
-- **Without `cors`, only pages of the own host may connect**, on any port. `cors: true`, or `cors` without an `origin`, lets every page in, as in the `cors` package.
+- **Pages of the own host may always connect**, on any port, and without `cors` nobody else. `cors: true`, or `cors` without an `origin`, lets every page in, as in the `cors` package.
 - **Pages on another port need `cors` for polling**, or `transports: ['websocket']` in the client.
 - **Behind a proxy that changes `Host`**, set [`trustProxy`](proxies.md) or list the origin. A gateway on a port of its own takes it from `new BunIoAdapter(app, { trustProxy })`.
 - **`allowRequest` runs once for each client**, before it connects; `server.use()` runs for each namespace and sees `handshake.auth`.
@@ -47,6 +47,7 @@ export class RedisIoAdapter extends BunIoAdapter {
 ## Coming from `IoAdapter`
 
 - An option that would do nothing throws at startup, among them `cookie`, `perMessageDeflate`, `allowEIO3`, `serveClient: true` and `cors` as a function.
+- The path is matched exactly, so with `addTrailingSlash: false` the client needs the same option.
 - `/socket.io/socket.io.js` is not served: bundle `socket.io-client` or load it from a CDN.
 - `server.engine.use()` does not exist. Middleware such as `express-session` cannot run for a handshake; read the cookie in `allowRequest`.
 - `handshake.address` is the client behind a trusted proxy, not the proxy.
