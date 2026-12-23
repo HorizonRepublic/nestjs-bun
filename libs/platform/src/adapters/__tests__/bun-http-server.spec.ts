@@ -61,6 +61,7 @@ describe('BunHttpServer', () => {
     // Given
     const gateways: GatewayHandler = {
       websocket: {},
+      owns: () => true,
       serves: () => true,
       handle: () => Promise.resolve(undefined),
     };

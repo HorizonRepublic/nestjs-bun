@@ -35,6 +35,7 @@ describe('Gateway handler on BunAdapter', () => {
 
     const handler: GatewayHandler = {
       websocket: {},
+      owns: () => true,
       serves: (path, { headers }) => path === '/chat' && !headers.has('x-page'),
       handle: async ({ url, query, ip }, webRequest, server) => {
         jest.spyOn(server, 'timeout').mockImplementation((_request, seconds) => {

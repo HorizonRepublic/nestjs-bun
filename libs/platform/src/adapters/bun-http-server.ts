@@ -13,6 +13,7 @@ import type {
 import type { BunListenOptions, ListenTarget } from '../types/listen.ts';
 import type { BunServer } from '../types/route.ts';
 import type { BunHttpRequest } from './bun-http-request.ts';
+import { GatewayGroup } from './gateway-group.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { ListenAddress } from './utils/listen-address.ts';
 import { MediaType } from './utils/media-type.ts';
@@ -71,7 +72,7 @@ export class BunHttpServer extends EventEmitter {
   private listenForUpgrades(): void {
     if (this.gatewayHandler?.listenForUpgrades === undefined) {
       throw new UnsupportedFeatureError(
-        'The "upgrade" event of the HTTP server without BunWsAdapter',
+        'The "upgrade" event of the HTTP server without BunWsAdapter or BunSubscriptionServer.attach()',
       );
     }
 
@@ -119,9 +120,21 @@ export class BunHttpServer extends EventEmitter {
   /** Lets one handler take requests and WebSockets; Bun wants to know before it listens. */
   public handleGateways(handler: GatewayHandler): void {
     if (this.server !== null) throw new ServerAlreadyListeningError();
-    if (this.gatewayHandler !== null) throw new UnsupportedFeatureError('A second gateway handler');
 
-    this.gatewayHandler = handler;
+    const known = this.gatewayHandler;
+
+    this.gatewayHandler = known === null ? handler : BunHttpServer.combine(known, handler);
+  }
+
+  // Two of a kind would take the clients of each other
+  private static combine(known: GatewayHandler, added: GatewayHandler): GatewayHandler {
+    const takesUpgrades = [known, added].filter((one) => one.listenForUpgrades !== undefined);
+
+    if (known instanceof GatewayGroup || takesUpgrades.length !== 1) {
+      throw new UnsupportedFeatureError('A second gateway handler of a kind');
+    }
+
+    return new GatewayGroup([known, added]);
   }
 
   public get listening(): boolean {

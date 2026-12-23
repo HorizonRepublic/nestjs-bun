@@ -14,7 +14,7 @@ Most packages of the Nest ecosystem need nothing special: Passport, the throttle
 
 - The HTTP server emits `request` for tools that watch requests. Listeners only watch: the route runs for every request, also when a listener answers it or the other listeners are removed. Requests that a WebSocket gateway takes, and those refused while the application closes, are not among them.
 
-  The server cannot tell of connections: a listener of `connection` is accepted and never called. A listener of `upgrade` is refused, unless `BunWsAdapter` is there to serve GraphQL subscriptions.
+  The server cannot tell of connections: a listener of `connection` is accepted and never called. A listener of `upgrade` is refused, unless `BunWsAdapter` or `BunSubscriptionServer.attach()` is there to serve GraphQL subscriptions.
 
 ## GraphQL subscriptions
 
@@ -33,11 +33,17 @@ GraphQLModule.forRoot<ApolloDriverConfig>({
 });
 ```
 
+With Socket.IO gateways, or without any gateway, open the server for subscriptions yourself in place of `BunWsAdapter`:
+
+```ts
+app.useWebSocketAdapter(new BunIoAdapter(app));
+BunSubscriptionServer.attach(app, { allowedOrigins: ['https://app.example.com'] });
+```
+
 Resolvers, `context`, `onConnect` and the clients in the browser stay as they are. What differs from Node:
 
-- Only pages of the own host may connect. Name others in `allowedOrigins` of `BunWsAdapter`; browsers send cookies along, so any site could open a subscription otherwise.
-- `'graphql-ws': true` and a `WebSocketServer` of "ws" do not work. The start fails without `BunWsAdapter`; with it, clients are refused and the log names this server.
-- `maxPayload` is 1 MiB by default, and never more than that of `BunWsAdapter`.
+- Only pages of the own host may connect. Name others in `allowedOrigins` of `BunWsAdapter` or of `attach()`; browsers send cookies along, so any site could open a subscription otherwise.
+- `'graphql-ws': true` and a `WebSocketServer` of "ws" do not work. The start fails without `BunWsAdapter` or `attach()`; with one of them, clients are refused and the log names this server.
+- `maxPayload` is 1 MiB by default, and never more than that of `BunWsAdapter` or `attach()`.
 - `maxConcurrentMessages` and `gracefulShutdown` of `BunWsAdapter` are for gateways only.
 - `extra.request` has headers and cookies, but no raw socket.
-- Subscriptions do not work next to Socket.IO gateways yet, as an application has one WebSocket adapter.

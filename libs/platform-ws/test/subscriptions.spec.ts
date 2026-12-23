@@ -224,6 +224,45 @@ describe('BunSubscriptionServer', () => {
     );
   });
 
+  it('works without an adapter for gateways, once it is attached', async () => {
+    // Given
+    server = new BunSubscriptionServer();
+    BunSubscriptionServer.attach(app, { maxPayload: 10 });
+
+    app
+      .getHttpServer()
+      .on('upgrade', (request: BunHttpRequest, socket: UpgradeSocket, head: Buffer) => {
+        server.handleUpgrade(request, socket, head, (client) => {
+          client.on('message', () => {
+            client.send('taken');
+          });
+        });
+      });
+
+    await app.listen(0, '127.0.0.1');
+
+    const url = `${await app.getUrl()}/graphql`.replace('http', 'ws');
+
+    // When / Then
+    expect(await talk(url)).toBe('taken');
+    expect(await talk(url, 'x'.repeat(11))).toBe(1009);
+  });
+
+  it('is attached once, and only to BunAdapter', () => {
+    // Given
+    BunSubscriptionServer.attach(app);
+
+    // When / Then
+    expect(() => {
+      // @ts-expect-error -- an application on another adapter
+      BunSubscriptionServer.attach({ getHttpServer: () => ({}) });
+    }).toThrow('needs an application on BunAdapter');
+
+    expect(() => {
+      BunSubscriptionServer.attach(app);
+    }).toThrow('second gateway handler');
+  });
+
   it('refuses the socket of another HTTP server', () => {
     // Given
     server = new BunSubscriptionServer();

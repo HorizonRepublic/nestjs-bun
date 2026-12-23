@@ -1,11 +1,21 @@
+import type { INestApplication } from '@nestjs/common';
+
+import { OriginPolicy } from '@nestjs-bun/platform';
 import type { BunHttpRequest } from '@nestjs-bun/platform';
 
 import { ForeignSocketError } from '../errors/foreign-socket.error.ts';
-import type { SubscriptionServerOptions, UpgradeCallback } from '../types/subscriptions.ts';
+import { MissingBunServerError } from '../errors/missing-bun-server.error.ts';
+import type {
+  SubscriptionAttachOptions,
+  SubscriptionServerOptions,
+  UpgradeCallback,
+} from '../types/subscriptions.ts';
 import type { BunWsClient } from './bun-ws-client.ts';
 import { BunWsServer } from './bun-ws-server.ts';
 import { Handshake } from './handshake.ts';
+import { UpgradeRouter } from './upgrade-router.ts';
 import { UpgradeSocket } from './upgrade-socket.ts';
+import { BunServerGuard } from './utils/bun-server.ts';
 import { WsLimits } from './utils/ws-limits.ts';
 
 /**
@@ -26,6 +36,26 @@ export class BunSubscriptionServer extends BunWsServer {
 
     super(path, WsLimits.checkPayload(maxPayload), new Handshake(ownOptions));
     this.options = ownOptions;
+  }
+
+  /**
+   * Opens the server of an application for subscriptions when `BunWsAdapter` does not do it:
+   * next to Socket.IO, or without gateways. Call it before the application starts.
+   *
+   * @example
+   * app.useWebSocketAdapter(new BunIoAdapter(app));
+   * BunSubscriptionServer.attach(app, { allowedOrigins: ['https://app.example.com'] });
+   */
+  public static attach(app: INestApplication, options: SubscriptionAttachOptions = {}): void {
+    const server: unknown = app.getHttpServer();
+
+    if (!BunServerGuard.accepts(server)) {
+      throw new MissingBunServerError(BunSubscriptionServer.name);
+    }
+
+    server.handleGateways(
+      new UpgradeRouter(new WsLimits(options), new OriginPolicy(options.allowedOrigins)),
+    );
   }
 
   /** What Nest calls for an "upgrade" request to the path of GraphQL. */
