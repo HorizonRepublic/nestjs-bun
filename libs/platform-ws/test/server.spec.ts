@@ -447,9 +447,36 @@ describe('BunWsServer and its clients', () => {
 
     RoomGateway.last?.send('', (error) => results.push(error?.name));
 
+    await Bun.sleep(5);
+
+    // Then: also those that still waited for the client to read
+    expect(results).toHaveLength(21);
+    expect(results.filter((name) => name === 'SocketClosedError').length).toBeGreaterThan(18);
+    stalled.destroy();
+  });
+
+  it('calls back only once a slow client has read the message', async () => {
+    // Given
+    await start();
+
+    const stalled = await TestingClient.openStalled(sut.port);
+    const { promise, resolve } = Promise.withResolvers<unknown[]>();
+
+    const callback = jest.fn((...results: unknown[]) => {
+      resolve(results);
+    });
+
+    // When
+    RoomGateway.last?.send('x'.repeat(8 * mebibyte), callback);
+    await Bun.sleep(20);
+
+    const callsBefore = callback.mock.calls.length;
+
+    stalled.resume();
+
     // Then
-    expect(results[0]).toBeUndefined();
-    expect(results.at(-2)).toBe('SocketClosedError');
+    expect(callsBefore).toBe(0);
+    expect(await promise).toEqual([]);
     stalled.destroy();
   });
 

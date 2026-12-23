@@ -31,6 +31,9 @@ export class BunWsClient extends EventEmitter {
   /** For the application, such as the user the handshake found. */
   public readonly data: Record<string, unknown> = {};
 
+  // Callbacks of messages that still wait for the client to read
+  private unsent: SendCallback[] = [];
+
   public constructor(
     private readonly socket: BunSocket,
     private readonly topicPrefix: string,
@@ -62,7 +65,7 @@ export class BunWsClient extends EventEmitter {
     return this.queue.isPaused;
   }
 
-  /** The callback runs once Bun has the message, not once the client does. */
+  /** The callback runs once the message has left, so waiting for it keeps the pace of the client. */
   public send(message: WsPayload, callback?: SendCallback): void;
   public send(message: WsPayload, options: SendOptions, callback?: SendCallback): void;
   public send(
@@ -70,8 +73,7 @@ export class BunWsClient extends EventEmitter {
     options: SendOptions | SendCallback = {},
     callback?: SendCallback,
   ): void {
-    const settings = typeof options === 'function' ? {} : options;
-    const done = typeof options === 'function' ? options : callback;
+    const [settings, done] = typeof options === 'function' ? [{}, options] : [options, callback];
 
     if (!this.isOpen) {
       done?.(new SocketClosedError());
@@ -83,11 +85,34 @@ export class BunWsClient extends EventEmitter {
     const status = this.socket.send(payload, settings.compress);
 
     if (status < 0) this.queue.checkBuffer();
+    if (done === undefined) return;
+
+    // Whoever waits for it then sends no faster than the client reads, as with "ws"
+    if (status < 0) {
+      this.unsent.push(done);
+
+      return;
+    }
 
     // Bun has dropped it, and will drop the client that does not read; nothing sent is 0 too
     const isDropped = status === 0 && Payload.measure(payload) > 0;
 
-    done?.(...(isDropped ? [new SocketClosedError()] : []));
+    done(...(isDropped ? [new SocketClosedError()] : []));
+  }
+
+  /**
+   * Tells those who wait that the client has read what they sent, or has gone.
+   *
+   * @internal
+   */
+  public settle(error?: Error): void {
+    if (this.unsent.length === 0 || (error === undefined && this.bufferedAmount > 0)) return;
+
+    const callbacks = this.unsent;
+
+    this.unsent = [];
+
+    for (const callback of callbacks) callback(...(error === undefined ? [] : [error]));
   }
 
   public ping(data?: string | Bun.BufferSource): void {

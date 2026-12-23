@@ -31,9 +31,7 @@ export class BunWsServer extends EventEmitter {
 
   public constructor(
     public readonly path: string,
-
-    /** @internal */
-    public readonly maxPayload: number,
+    private payloadLimit: number,
 
     /** @internal */
     public readonly handshake: Handshake,
@@ -41,6 +39,20 @@ export class BunWsServer extends EventEmitter {
     super();
     this.topicPrefix = `${BunWsServer.nextId++}${BunWsServer.topicStart}`;
     this.everyoneTopic = BunWsServer.everyone + this.topicPrefix;
+  }
+
+  /** @internal */
+  public get maxPayload(): number {
+    return this.payloadLimit;
+  }
+
+  /**
+   * For a server that was made without the adapter whose limit it has to keep.
+   *
+   * @internal
+   */
+  public capPayload(bytes: number): void {
+    this.payloadLimit = Math.min(this.payloadLimit, bytes);
   }
 
   /** Whether new clients may still connect. */

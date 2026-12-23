@@ -180,21 +180,21 @@ describe.each(platforms)(
     it('are closed with the application', async () => {
       // Given
       const socket = new WebSocket(`${origin}/graphql`, 'graphql-transport-ws');
-      const { promise, resolve } = Promise.withResolvers<number>();
+      const { promise, resolve } = Promise.withResolvers<unknown>();
 
       await new Promise((onOpen) => {
         socket.addEventListener('open', onOpen);
       });
 
-      socket.addEventListener('close', ({ code }) => {
-        resolve(code);
+      socket.addEventListener('close', ({ code, reason }) => {
+        resolve({ code, reason });
       });
 
       // When
       await app.close();
 
       // Then
-      expect(await promise).toBe(1001);
+      expect(await promise).toEqual({ code: 1001, reason: 'Going away' });
     });
   },
 );

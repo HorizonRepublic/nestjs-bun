@@ -54,6 +54,7 @@ describe('MessageQueue', () => {
 
   it('reads on only when a client has read most of what waits for it', () => {
     // Given
+    sut.bind(new Map());
     const mebibyte = 2 ** 20;
 
     socket.getBufferedAmount.mockReturnValueOnce(3 * mebibyte).mockReturnValueOnce(2 * mebibyte);

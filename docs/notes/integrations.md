@@ -14,11 +14,11 @@ Most packages of the Nest ecosystem need nothing special: Passport, the throttle
 
 - The HTTP server emits `request` for tools that watch requests. Listeners only watch: the route runs for every request, also when a listener answers it or the other listeners are removed. Requests that a WebSocket gateway takes, and those refused while the application closes, are not among them.
 
-  The server cannot tell of connections: a listener of `connection` is accepted and never called. Listeners of events that would answer requests, such as `upgrade`, are refused.
+  The server cannot tell of connections: a listener of `connection` is accepted and never called. A listener of `upgrade` is refused, unless `BunWsAdapter` is there to serve GraphQL subscriptions.
 
 ## GraphQL subscriptions
 
-`Bun.serve` gives nobody a raw socket, which the "ws" package needs. Use our server in its place, and `BunWsAdapter`, which shares the port and its limits with it:
+`Bun.serve` gives nobody a raw socket, which the "ws" package needs. Use our server in its place, and `BunWsAdapter`, which shares the port with it:
 
 ```ts
 const app = await NestFactory.create(AppModule, new BunAdapter({ platformType: 'node' }));
@@ -36,7 +36,8 @@ GraphQLModule.forRoot<ApolloDriverConfig>({
 Resolvers, `context`, `onConnect` and the clients in the browser stay as they are. What differs from Node:
 
 - Only pages of the own host may connect. Name others in `allowedOrigins` of `BunWsAdapter`; browsers send cookies along, so any site could open a subscription otherwise.
-- `'graphql-ws': true` and a `WebSocketServer` of "ws" do not work. The start fails without `BunWsAdapter`; with it, clients get a 500 and the log names this server.
+- `'graphql-ws': true` and a `WebSocketServer` of "ws" do not work. The start fails without `BunWsAdapter`; with it, clients are refused and the log names this server.
 - `maxPayload` is 1 MiB by default, and never more than that of `BunWsAdapter`.
+- `maxConcurrentMessages` and `gracefulShutdown` of `BunWsAdapter` are for gateways only.
 - `extra.request` has headers and cookies, but no raw socket.
 - Subscriptions do not work next to Socket.IO gateways yet, as an application has one WebSocket adapter.

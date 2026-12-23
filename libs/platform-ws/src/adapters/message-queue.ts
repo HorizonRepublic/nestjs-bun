@@ -110,7 +110,10 @@ export class MessageQueue {
 
   /** Something waits for the client, or it has read a part of it. */
   public checkBuffer(): void {
-    this.isFull = this.socket.getBufferedAmount() > MessageQueue.fullBuffer;
+    // Without handlers nothing answers here, and GraphQL has to hear that a client has had enough
+    this.isFull =
+      this.gateways.length > 0 && this.socket.getBufferedAmount() > MessageQueue.fullBuffer;
+
     this.updatePause();
   }
 

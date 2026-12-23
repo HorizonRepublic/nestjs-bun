@@ -66,8 +66,15 @@ export class BunWsAdapter extends AbstractWsAdapter {
     this.limits = new WsLimits(options);
     this.origins = new OriginPolicy(options.allowedOrigins);
 
-    // Now, as GraphQL adds its listener of "upgrade" before the first gateway is created
-    if (BunWsAdapter.isBunServer(this.httpServer)) this.shareRouter();
+    this.openForUpgrades(this.httpServer);
+  }
+
+  // Now, as GraphQL adds its listener of "upgrade" before the first gateway is created
+  private openForUpgrades(server: unknown): void {
+    const isFree =
+      BunWsAdapter.isBunServer(server) && !server.listening && server.gateways === null;
+
+    if (isFree) this.shareRouter();
   }
 
   public override create(port: number, options: BunGatewayOptions = {}): BunWsServer {

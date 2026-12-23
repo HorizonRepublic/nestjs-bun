@@ -5,6 +5,7 @@ import { HttpStatus, Logger } from '@nestjs/common';
 import type { BunHttpRequest, GatewayHandler, OriginPolicy } from '@nestjs-bun/platform';
 
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
+import { SocketClosedError } from '../errors/socket-closed.error.ts';
 import type { WsMessage } from '../types/message.ts';
 import type { BunSocket, SocketData } from '../types/socket.ts';
 import { BunWsClient } from './bun-ws-client.ts';
@@ -62,12 +63,14 @@ export class UpgradeRouter implements GatewayHandler {
       },
       drain: ({ data }): void => {
         data.client?.queue.checkBuffer();
+        data.client?.settle();
       },
       close: ({ data: { server, client } }, code, reason): void => {
         if (client === null) return;
 
         server.disconnect(client);
         client.queue.abandon();
+        client.settle(new SocketClosedError());
         client.emit(BunWsClient.events.close, code, Buffer.from(reason));
       },
       ping: ({ data }, payload): void => {
@@ -111,7 +114,19 @@ export class UpgradeRouter implements GatewayHandler {
     bunServer: Bun.Server<unknown>,
     path: string,
   ): Promise<Response | undefined> {
-    const server = this.servers.get(path) ?? this.askListeners(request);
+    const gateway = this.servers.get(path) ?? null;
+    const subscriptions = this.askListeners(request);
+
+    // The gateway would take the clients of the other, which then wait for ever
+    if (gateway !== null && subscriptions !== null) {
+      this.logger.error(
+        new GatewayConflictError(`A gateway and subscriptions on the path "${path}".`),
+      );
+
+      return Handshake.answer({ status: HttpStatus.INTERNAL_SERVER_ERROR });
+    }
+
+    const server = gateway ?? subscriptions;
 
     if (server === null) return Handshake.answer({ status: HttpStatus.NOT_FOUND });
 
@@ -140,11 +155,17 @@ export class UpgradeRouter implements GatewayHandler {
 
   // As Node does for a request without a server of its own
   private askListeners(request: BunHttpRequest): BunWsServer | null {
+    if (this.upgrades === null) return null;
+
     const socket = new UpgradeSocket();
 
-    this.upgrades?.emit(UpgradeRouter.upgradeHeader, request, socket, Buffer.alloc(0));
+    this.upgrades.emit(UpgradeRouter.upgradeHeader, request, socket, Buffer.alloc(0));
 
-    return socket.server;
+    const server = socket.settle();
+
+    server?.capPayload(this.limits.maxPayload);
+
+    return server;
   }
 
   private open(socket: BunSocket): void {
