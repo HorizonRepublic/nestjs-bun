@@ -1,0 +1,19 @@
+# Limits and timeouts
+
+What the adapter refuses with its default options. All of it can be changed, except what Bun decides.
+
+| What                                                 | Default                                       | Where to change it                                    |
+| ---------------------------------------------------- | --------------------------------------------- | ----------------------------------------------------- |
+| JSON or form body                                    | 100 KB, counted after decompression; then 413 | `app.useBodyParser(type, { limit })`                  |
+| Body a handler reads by itself                       | 128 MB; then 413                              | a higher `limit` of a body parser raises it           |
+| Fields of a form                                     | 1000; then 413                                | `app.useBodyParser('urlencoded', { parameterLimit })` |
+| Time for a parsed body, or for each part of a stream | 60 s                                          | `bodyTimeout`                                         |
+| Silent connection, or headers that do not end        | 10 s                                          | `idleTimeout`                                         |
+| Route parameter                                      | 100 characters; then 414                      | `maxParamLength`                                      |
+| Segments of a path                                   | 32; then 404                                  | `maxPathSegments`                                     |
+| Requests still running after `app.close()`           | 10 s                                          | `shutdownTimeout`                                     |
+| Request line and headers                             | about 16 KB, or about 200 headers; then 431   | decided by Bun                                        |
+
+Bun looks at the time every few seconds, so a connection may live a little longer. Behind a load balancer, set `idleTimeout` higher than the idle timeout there.
+
+Requests that two servers could read in two ways are refused: two `Host` headers, a length together with chunks, two different lengths. Several `Authorization` headers are the exception: Bun joins them with a comma, while Node takes the first. The joined value is no valid Basic or Bearer credential; let a proxy refuse those requests if it reads the header too.

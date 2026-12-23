@@ -8,6 +8,7 @@ Short notes to keep until the full documentation is written. Each note states wh
 | [Forms](notes/forms.md)                         | Why `user[name]=John` is not nested by default, and how to plug in `qs`                   |
 | [Compressed bodies](notes/compressed-bodies.md) | Which formats a request may use, and what the limit counts                                |
 | [AOT and JIT](notes/aot-and-jit.md)             | Why the JIT is the recommended mode, when AOT is worth it, and how to read our benchmarks |
+| [Limits and timeouts](notes/limits.md)          | What is refused by default, and where to change it                                        |
 | [Listening](notes/listening.md)                 | Ports, Unix sockets and several processes on one port                                     |
 | [HTTPS](notes/https.md)                         | Which TLS options work, and what happens to requests while an application closes          |
 | [Proxies](notes/proxies.md)                     | Which client address, host and protocol an application sees behind a proxy                |
