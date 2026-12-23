@@ -193,6 +193,14 @@ describe('Handshake of BunWsAdapter', () => {
     expect(seen).toEqual([]);
   });
 
+  it('reads the Upgrade header in any case', async () => {
+    // Given
+    await start({});
+
+    // Then
+    expect((await ask({ upgrade: 'WebSocket' })).status).toBe(101);
+  });
+
   it('leaves a plain request on its path to the routes', async () => {
     // Given
     await start({});
