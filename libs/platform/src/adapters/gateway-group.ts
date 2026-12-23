@@ -26,8 +26,12 @@ export class GatewayGroup implements GatewayHandler {
     const all = this.handlers.map((handler) => ({ handler, settings: handler.websocket }));
     const settings = all.map((one) => one.settings);
 
-    const find = (data: unknown): Settings | undefined =>
-      all.find(({ handler }) => handler.owns(data))?.settings;
+    // Called for every message, so a plain loop
+    const find = (data: unknown): Settings | undefined => {
+      for (const one of all) if (one.handler.owns(data)) return one.settings;
+
+      return undefined;
+    };
 
     return {
       ...GatewayGroup.mergeLimits(settings),
@@ -44,14 +48,15 @@ export class GatewayGroup implements GatewayHandler {
     };
   }
 
-  // The widest of each: every handler checks its own messages, and Socket.IO its own pings
+  // Bun checks these for all sockets alike. Handlers check the size of their own messages, but not
+  // what waits for a slow client, so there the lower limit counts for both
   private static mergeLimits(settings: readonly Settings[]): Partial<Settings> {
     const idle = settings.map(({ idleTimeout = 0 }) => idleTimeout);
 
     return {
       maxPayloadLength: Math.max(...settings.map(({ maxPayloadLength = 0 }) => maxPayloadLength)),
-      backpressureLimit: Math.max(
-        ...settings.map(({ backpressureLimit = 0 }) => backpressureLimit),
+      backpressureLimit: Math.min(
+        ...settings.map(({ backpressureLimit = Infinity }) => backpressureLimit),
       ),
       closeOnBackpressureLimit: true,
       idleTimeout: idle.includes(0) ? 0 : Math.max(...idle),

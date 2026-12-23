@@ -16,7 +16,7 @@ const buildHandler = (
 });
 
 describe('GatewayGroup', () => {
-  it('has the widest limits of its handlers', () => {
+  it('takes the largest message of any handler, and buffers no more than the strictest', () => {
     // Given
     const sut = new GatewayGroup([
       buildHandler('one', { maxPayloadLength: 10, backpressureLimit: 7, idleTimeout: 120 }),
@@ -26,7 +26,7 @@ describe('GatewayGroup', () => {
     // When / Then
     expect(sut.websocket).toMatchObject({
       maxPayloadLength: 10,
-      backpressureLimit: 9,
+      backpressureLimit: 7,
       closeOnBackpressureLimit: true,
       idleTimeout: 0,
       perMessageDeflate: true,

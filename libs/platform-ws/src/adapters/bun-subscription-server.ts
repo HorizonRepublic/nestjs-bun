@@ -41,6 +41,7 @@ export class BunSubscriptionServer extends BunWsServer {
   /**
    * Opens the server of an application for subscriptions when `BunWsAdapter` does not do it:
    * next to Socket.IO, or without gateways. Call it before the application starts.
+   * Gateways still need an adapter of ours: with it, Nest's own would start and serve nobody.
    *
    * @example
    * app.useWebSocketAdapter(new BunIoAdapter(app));

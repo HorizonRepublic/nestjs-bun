@@ -40,10 +40,13 @@ app.useWebSocketAdapter(new BunIoAdapter(app));
 BunSubscriptionServer.attach(app, { allowedOrigins: ['https://app.example.com'] });
 ```
 
+Do not leave out `BunIoAdapter`: Nest would load its own adapter for the gateways, which starts next to `attach()` but serves nobody.
+
 Resolvers, `context`, `onConnect` and the clients in the browser stay as they are. What differs from Node:
 
 - Only pages of the own host may connect. Name others in `allowedOrigins` of `BunWsAdapter` or of `attach()`; browsers send cookies along, so any site could open a subscription otherwise.
 - `'graphql-ws': true` and a `WebSocketServer` of "ws" do not work. The start fails without `BunWsAdapter` or `attach()`; with one of them, clients are refused and the log names this server.
 - `maxPayload` is 1 MiB by default, and never more than that of `BunWsAdapter` or `attach()`.
 - `maxConcurrentMessages` and `gracefulShutdown` of `BunWsAdapter` are for gateways only.
+- Next to Socket.IO the lower `maxSendBufferSize` of the two counts for both, as Bun has one for the port.
 - `extra.request` has headers and cookies, but no raw socket.
