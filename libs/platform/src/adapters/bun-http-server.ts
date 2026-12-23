@@ -114,6 +114,8 @@ export class BunHttpServer extends EventEmitter {
   public announce(request: BunHttpRequest): void {
     if (!this.hasWatcher) return;
 
+    request.show();
+
     this.emit(BunHttpServer.events.request, request, request.res);
   }
 

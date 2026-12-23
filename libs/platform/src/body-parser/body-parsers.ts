@@ -155,6 +155,8 @@ export class BodyParsers {
 
     const mediaType = ContentType.readMediaType(contentType);
 
+    if (this.hasMatchers) request.show();
+
     const parser = this.parsers.find((candidate) =>
       candidate.matcher === null ? candidate.takes(mediaType) : candidate.matcher(request),
     );

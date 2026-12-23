@@ -22,16 +22,17 @@ import { ScopedRoute } from './scoped-route.ts';
 /** Makes the handlers of routes for the adapters that asked for it. */
 export class RouteFactory {
   private static readonly contextType = 'http';
+  private static readonly replying = ['reply', 'setHeader', 'status'] as const;
   private static readonly logger = new Logger(RouteFactory.name);
-  private static readonly adapters = new WeakSet<object>();
+  private static readonly adapters = new WeakMap<object, object>();
   private static readonly warned = new WeakSet<object>();
   private static installed: Promise<boolean> | null = null;
 
   private constructor(private readonly parts: NestParts) {}
 
   /** Has to be done before Nest registers the routes. */
-  public static async serve(adapter: object): Promise<void> {
-    RouteFactory.adapters.add(adapter);
+  public static async serve(adapter: object, base: object): Promise<void> {
+    RouteFactory.adapters.set(adapter, base);
     RouteFactory.installed ??= RouteFactory.install();
 
     if (!(await RouteFactory.installed)) RouteFactory.warn(adapter);
@@ -155,17 +156,24 @@ export class RouteFactory {
     RouteFactory.fixHeaders(metadata.responseHeaders);
 
     const { destroyUnsentBody, getClassRef, isStreamingBody, listenForStreamError } = this.parts;
+    const guards = router.guardsContextCreator.create(...target);
+    const interceptors = router.interceptorsContextCreator.create(...target);
+    const reader = new RouteParams(params, pipes, metadata.argsLength, router);
 
     return {
       router,
       metadata,
       classRef: getClassRef(instance),
-      guards: router.guardsContextCreator.create(...target),
-      interceptors: router.interceptorsContextCreator.create(...target),
+      guards,
+      interceptors,
+      showsRequest:
+        guards.length > 0 ||
+        interceptors.length > 0 ||
+        reader.showsRequest ||
+        RouteFactory.isExtended(router.applicationRef),
       pipes: RouteFactory.listPipes(pipes, params),
       handlesResponse: router.isResponseHandled(instance, methodName, params),
-      params:
-        params.length === 0 ? null : new RouteParams(params, pipes, metadata.argsLength, router),
+      params: params.length === 0 ? null : reader,
       isStreamingBody,
       listenForStreamError,
       destroyUnsentBody,
@@ -176,6 +184,16 @@ export class RouteFactory {
     for (const { name, value } of headers) {
       if (typeof value === 'string') HeaderSet.fix(name, value);
     }
+  }
+
+  // Methods of its own get the response, and with it the request
+  private static isExtended(adapter: object): boolean {
+    const base = RouteFactory.adapters.get(adapter);
+
+    return (
+      Object.getPrototypeOf(adapter) !== base ||
+      RouteFactory.replying.some((method) => Object.hasOwn(adapter, method))
+    );
   }
 
   private static isRendered(router: NestRouterContext, callback: RouteCallback): boolean {

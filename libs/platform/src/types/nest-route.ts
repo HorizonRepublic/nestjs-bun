@@ -197,6 +197,9 @@ export interface RoutePlan {
   readonly pipes: readonly PipeTransform[];
   readonly handlesResponse: boolean;
 
+  /** Whether a guard, an interceptor or a parameter gets the request itself. */
+  readonly showsRequest: boolean;
+
   /** Null for a handler without parameters. */
   readonly params: ParamReader | null;
   isStreamingBody(this: void, value: unknown): boolean;

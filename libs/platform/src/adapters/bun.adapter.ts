@@ -169,7 +169,7 @@ export class BunAdapter extends AbstractHttpAdapter<
 
   /** Nest waits for it before it registers the routes. */
   public override async init(): Promise<void> {
-    if (this.hasFastRoutes) await RouteFactory.serve(this);
+    if (this.hasFastRoutes) await RouteFactory.serve(this, BunAdapter.prototype);
   }
 
   public override initHttpServer(options: NestApplicationOptions): void {
@@ -716,6 +716,8 @@ export class BunAdapter extends AbstractHttpAdapter<
     if (this.hooks === null) {
       this.router.run(first, request);
     } else {
+      request.show();
+
       this.hooks.start(request, request.res, (error) => {
         if (error) void this.handleError(error, request, request.res);
         else this.router.run(first, request, true);
@@ -733,7 +735,11 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   private runSecurityHook(request: BunHttpRequest, response: BunHttpResponse): void {
-    const rejection = this.securityHook?.(request, response);
+    if (this.securityHook === null) return;
+
+    request.show();
+
+    const rejection = this.securityHook(request, response);
 
     if (rejection !== undefined) throw rejection;
   }
