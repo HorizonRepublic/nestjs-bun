@@ -12,8 +12,6 @@ import { RedirectUrl } from './utils/redirect-url.ts';
  * Why: as on Nest's other adapters, any other path is not of the application.
  */
 export class NotFoundScope {
-  private static readonly finalSlashes = /\/+$/;
-
   private readonly matchers: readonly PathMatcher[];
 
   private constructor(prefix: string, excludedPaths: readonly string[]) {
@@ -28,7 +26,9 @@ export class NotFoundScope {
     prefix: string | undefined,
     excludedPaths: readonly string[],
   ): NotFoundScope | null {
-    const path = (prefix ?? '').replace(NotFoundScope.finalSlashes, '');
+    let path = prefix ?? '';
+
+    while (path.endsWith('/')) path = path.slice(0, -1);
 
     return path === '' ? null : new NotFoundScope(path, excludedPaths);
   }
