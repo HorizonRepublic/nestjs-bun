@@ -1,0 +1,11 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "ecosystem",
+  "targets": {
+    "test": {
+      "options": {
+        "command": "bun --config={projectRoot}/bunfig.toml --tsconfig-override={projectRoot}/tsconfig.json test {projectRoot}"
+      }
+    }
+  }
+}
