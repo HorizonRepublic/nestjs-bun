@@ -173,6 +173,56 @@ describe('Servers of BunIoAdapter', () => {
     await sut.close();
   });
 
+  it('starts without a gateway whose port is taken', async () => {
+    // Given
+    const other = Bun.serve({ port: 0, fetch: () => new Response('other') });
+
+    @WebSocketGateway(other.port)
+    class LateGateway {}
+
+    // When
+    const sut = await TestingSockets.start({ providers: [LateGateway] });
+
+    // Then
+    expect(await (await fetch(`http://127.0.0.1:${other.port}/`)).text()).toBe('other');
+
+    await sut.close();
+    await other.stop(true);
+  });
+
+  it.each(['polling', 'websocket'])(
+    'goes on when a listener of the engine fails over %s',
+    async (transport) => {
+      // Given
+      @WebSocketGateway()
+      class FragileGateway implements OnGatewayConnection {
+        public handleConnection({ conn }: Socket): void {
+          conn.on('packet', ({ data }: { data?: unknown }) => {
+            if (String(data).includes('boom')) throw new TypeError('on purpose');
+          });
+        }
+
+        @SubscribeMessage('name')
+        public name(): string {
+          return 'here';
+        }
+      }
+
+      const sut = await TestingSockets.start({ providers: [FragileGateway] });
+      const fragile = await sut.open('/', { transports: [transport] });
+      const other = await sut.open('/', { transports: [transport] });
+
+      // When
+      fragile.emit('boom');
+      await Bun.sleep(20);
+
+      // Then
+      expect(await other.emitWithAck('name')).toBe('here');
+
+      await sut.close();
+    },
+  );
+
   it('works through a subclass written for IoAdapter', async () => {
     // Given
     class ConfiguredAdapter extends BunIoAdapter {
