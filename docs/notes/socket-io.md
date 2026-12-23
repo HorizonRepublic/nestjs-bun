@@ -44,7 +44,8 @@ handleConnection({ request }: Socket) {
 }
 ```
 
-- It runs for **every request**, so for each poll too. Skip those with `request.query.sid` when only the first matters.
+- It runs for **every request**, so for each poll too. To check only new clients, skip those that have `request._query.sid`; the engine refuses an id it does not know.
+- Preflights of browsers are answered before it, as they carry no cookie.
 - A page of a forbidden origin is refused before any middleware runs.
 - An error passed to `next()` answers 400 and is logged. Middleware may also answer itself, such as with a 401.
 

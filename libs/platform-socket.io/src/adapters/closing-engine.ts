@@ -38,18 +38,26 @@ export class ClosingEngine extends Engine {
   }
 
   /**
-   * Lets listeners of "initial_headers" and "headers" add to an answer, as engine.io does.
+   * Lets listeners of "initial_headers" and "headers" change the headers of an answer, as engine.io does.
    *
    * @internal
    */
   public announceHeaders(headers: Headers, request: BunHttpRequest, isInitial: boolean): void {
     for (const event of isInitial ? ['initial_headers', 'headers'] : ['headers']) {
-      const added: Record<string, string | readonly string[]> = {};
+      // oxlint-disable-next-line typescript/unbound-method -- the types know no such event
+      const listeners: unknown[] = Reflect.apply(super.listeners, this, [event]);
+
+      if (listeners.length === 0) continue;
+
+      const all: Record<string, string | readonly string[]> = { ...headers.toJSON() };
+      const before = Object.keys(all);
 
       // oxlint-disable-next-line typescript/unbound-method -- the types know no such event
-      Reflect.apply(super.emit, this, [event, added, request]);
+      Reflect.apply(super.emit, this, [event, all, request]);
 
-      for (const [name, value] of Object.entries(added)) {
+      for (const name of before) headers.delete(name);
+
+      for (const [name, value] of Object.entries(all)) {
         headers.delete(name);
         for (const one of [value].flat()) headers.append(name, one);
       }

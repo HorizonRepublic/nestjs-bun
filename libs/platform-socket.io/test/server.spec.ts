@@ -116,6 +116,7 @@ describe('Servers of BunIoAdapter', () => {
 
     // Then
     expect(() => create({ maxHttpBufferSize: 101 })).toThrow(GatewayConflictError);
+    expect(() => create({ perMessageDeflate: true })).toThrow(GatewayConflictError);
     expect(() => create()).not.toThrow();
 
     await sut.dispose();

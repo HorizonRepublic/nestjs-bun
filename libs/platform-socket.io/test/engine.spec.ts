@@ -37,6 +37,14 @@ const openForOne = (
   });
 };
 
+const refuse: Handler = (_request, response) => {
+  response.status(401).end();
+};
+
+const fail: Handler = (_request, _response, next) => {
+  next(new TypeError('secret'));
+};
+
 describe('The engine of BunIoAdapter', () => {
   let sut: TestingSockets;
   let users: unknown[];
@@ -188,6 +196,177 @@ describe('The engine of BunIoAdapter', () => {
     expect(await response.json()).toEqual({ code: 3, message: 'Bad request' });
     expect((await upgrade()).status).toBe(400);
     expect(users).toEqual([]);
+  });
+
+  it.each<[string, (request: BunHttpRequest) => unknown]>([
+    ['request.query', (request): unknown => request.query['sid']],
+    [
+      'request._query',
+      (request): unknown => {
+        const query: { sid?: unknown } = Reflect.get(request, '_query');
+
+        return query.sid;
+      },
+    ],
+  ])('lets nobody pass for a known client by %s', async (_name, readId) => {
+    // Given
+    await useAll((request, response, next) => {
+      if (readId(request)) next();
+      else response.status(401).end();
+    });
+
+    // When
+    const queries = ['', '&sid=', '&sid=&sid=a', '&sid[a]=b', '&sid[]=b'];
+
+    const answers = await Promise.all(
+      queries.flatMap((query) => [
+        sut.ask(`transport=polling${query}`),
+        sut.ask(`transport=websocket${query}`, { headers: upgradeHeaders }),
+      ]),
+    );
+
+    // Then
+    expect(new Set(answers.map(({ status }) => status))).toEqual(new Set([401]));
+    expect(users).toEqual([]);
+  });
+
+  it('runs middleware for each request of a client that is known', async () => {
+    // Given
+    let isOpen = true;
+
+    await useAll((_request, response, next) => {
+      if (isOpen) next();
+      else response.status(401).end();
+    });
+
+    const sid = await readSid(await poll());
+
+    // When
+    isOpen = false;
+
+    const answers = await Promise.all([
+      sut.ask(`transport=polling&sid=${sid}`),
+      sendTo(sid),
+      sut.ask(`transport=websocket&sid=${sid}`, { headers: upgradeHeaders }),
+    ]);
+
+    // Then
+    expect(answers.map(({ status }) => status)).toEqual([401, 401, 401]);
+    expect(users).toEqual([]);
+  });
+
+  describe('for a page of another origin', () => {
+    const origin = 'https://app.test';
+    const cors = { origin, credentials: true, exposedHeaders: ['x-a', 'x-b'] };
+
+    it.each([
+      ['answers', refuse, 401],
+      ['fails', fail, 400],
+    ])('lets it read what middleware %s', async (_what, handler, expected) => {
+      // Given
+      await start(
+        (engine) => {
+          engine.use(handler);
+        },
+        { cors },
+      );
+
+      // When
+      const { status, headers } = await sut.ask('transport=polling', { headers: { origin } });
+
+      // Then
+      expect(status).toBe(expected);
+
+      expect(Object.fromEntries(headers)).toMatchObject({
+        'access-control-allow-origin': origin,
+        'access-control-allow-credentials': 'true',
+        'access-control-expose-headers': 'x-a,x-b',
+        vary: 'Origin',
+      });
+    });
+
+    it('answers its preflight before middleware, which gets no cookie with it', async () => {
+      // Given
+      await start(
+        (engine) => {
+          engine.use(refuse);
+        },
+        { cors },
+      );
+
+      // When
+      const { status, headers } = await sut.ask('transport=polling', {
+        method: 'OPTIONS',
+        headers: { origin, 'access-control-request-method': 'GET' },
+      });
+
+      // Then
+      expect([status, headers.get('access-control-allow-origin')]).toEqual([204, origin]);
+      expect(users).toEqual([]);
+    });
+  });
+
+  it('tells whoever waits for the end of an answer that middleware failed', async () => {
+    // Given
+    const finished = jest.fn();
+
+    await useAll(
+      (_request, response, next) => {
+        response.once('finish', finished);
+        next();
+      },
+      (_request, _response, next) => {
+        next(new TypeError('secret'));
+      },
+    );
+
+    // When
+    await poll();
+
+    // Then
+    expect(finished).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends the cookies of middleware and of a listener with a handshake', async () => {
+    // Given
+    await start((engine) => {
+      engine.use((_request: BunHttpRequest, response: BunHttpResponse, next: Next) => {
+        response.setHeader('Set-Cookie', 'sess=1');
+        next();
+      });
+
+      engine.on('initial_headers', (headers: Record<string, unknown>) => {
+        headers['Set-Cookie'] = 'mine=1';
+      });
+    });
+
+    // When
+    const { headers } = await upgrade();
+
+    // Then
+    expect(headers.getSetCookie().toSorted()).toEqual(['mine=1', 'sess=1']);
+  });
+
+  it('shows listeners the headers of an answer, which they may take away', async () => {
+    // Given
+    const seen: unknown[] = [];
+
+    await start(
+      (engine) => {
+        engine.on('headers', (headers: Record<string, unknown>) => {
+          seen.push(...Object.keys(headers));
+          delete headers['set-cookie'];
+        });
+      },
+      { cookie: true },
+    );
+
+    // When
+    const { headers } = await poll();
+
+    // Then
+    expect(seen).toEqual(expect.arrayContaining(['content-type', 'set-cookie']));
+    expect(headers.has('set-cookie')).toBe(false);
   });
 
   it('does not run middleware for a page that may not connect', async () => {

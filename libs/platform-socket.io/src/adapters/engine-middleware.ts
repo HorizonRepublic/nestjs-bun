@@ -64,6 +64,8 @@ export class EngineMiddleware {
     res.writeHead(EngineMiddleware.ok);
 
     for (const name of res.getHeaderNames()) {
+      if (!EngineMiddleware.lists.has(name)) headers.delete(name);
+
       for (const value of [res.getHeader(name) ?? []].flat()) headers.append(name, value);
     }
   }

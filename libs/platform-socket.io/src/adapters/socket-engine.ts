@@ -6,6 +6,7 @@ import type { BunHttpRequest } from '@nestjs-bun/platform';
 
 import type { EngineCompression, ReadCors, SocketData } from '../types/engine.ts';
 import { ClosingEngine } from './closing-engine.ts';
+import { CorsHeaders } from './utils/cors-headers.ts';
 import type { EngineSettings } from './utils/engine-settings.ts';
 
 /**
@@ -107,11 +108,13 @@ export class SocketEngine {
     server: Bun.Server<unknown>,
   ): Promise<Response | undefined> {
     try {
+      SocketEngine.assignQuery(request, webRequest);
+
       const cors = await this.settings.readCors(request);
 
       return (
         (await this.refuse(request, webRequest, cors)) ??
-        (await this.runMiddleware(request)) ??
+        (await this.runMiddleware(request, webRequest, cors)) ??
         (await this.pass(request, webRequest, server, cors))
       );
     } catch (error) {
@@ -136,17 +139,44 @@ export class SocketEngine {
     return this.checkTransport(webRequest) ?? this.checkBody(request);
   }
 
-  private async runMiddleware(request: BunHttpRequest): Promise<Response | null> {
-    const { middleware } = this.engine;
+  // Middleware skips a client that has an id, so it has to see the one the engine goes by
+  private static assignQuery(request: BunHttpRequest, webRequest: Request): void {
+    const params = SocketEngine.readQuery(webRequest);
+    const sid = params.get('sid') ?? '';
 
-    if (middleware.isEmpty) return null;
+    Object.assign(request, { _query: { ...Object.fromEntries(params), sid: sid || undefined } });
+    request.query = { ...request.query, sid: sid || undefined };
+  }
+
+  private async runMiddleware(
+    request: BunHttpRequest,
+    webRequest: Request,
+    cors: ReadCors,
+  ): Promise<Response | null> {
+    // The engine answers a preflight itself; browsers send no cookie with it
+    const isPreflight = webRequest.method === 'OPTIONS' && cors.headers !== undefined;
+
+    if (this.engine.middleware.isEmpty || isPreflight) return null;
+
+    const answer = await this.askMiddleware(request);
+
+    if (answer !== null) CorsHeaders.addTo(answer.headers, request, cors.headers);
+
+    return answer;
+  }
+
+  private async askMiddleware(request: BunHttpRequest): Promise<Response | null> {
+    const { middleware } = this.engine;
 
     try {
       return await middleware.run(request);
     } catch (error) {
       this.logger.error(error);
 
-      return SocketEngine.answer(HttpStatus.BAD_REQUEST, SocketEngine.badRequest);
+      const refusal = SocketEngine.answer(HttpStatus.BAD_REQUEST, SocketEngine.badRequest);
+
+      // Through the response, so that whoever waits for its end learns of it
+      return request.res.headersSent ? refusal : middleware.finish(request, refusal);
     }
   }
 
@@ -209,9 +239,9 @@ export class SocketEngine {
       ): boolean => {
         const socketData: SocketData = { ...data, engine: this, isProbed: false };
 
-        if (!this.engine.middleware.isEmpty) this.engine.middleware.addTo(request, headers);
-
         this.engine.announceHeaders(headers, request, isInitial);
+
+        if (!this.engine.middleware.isEmpty) this.engine.middleware.addTo(request, headers);
 
         outcome.isUpgraded = bunServer.upgrade(upgraded, { headers, data: socketData });
 
