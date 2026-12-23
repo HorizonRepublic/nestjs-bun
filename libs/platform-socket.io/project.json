@@ -1,0 +1,13 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "platform-socket.io",
+  "targets": {
+    "build": {},
+    "test": {
+      "options": {
+        "command": "bun --config={projectRoot}/bunfig.toml --tsconfig-override={projectRoot}/tsconfig.json test {projectRoot}/ --coverage-dir=coverage/{projectRoot}"
+      }
+    },
+    "check-package": {}
+  }
+}

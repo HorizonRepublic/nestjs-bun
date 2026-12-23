@@ -1,0 +1,151 @@
+import { Logger } from '@nestjs/common';
+import type { INestApplicationContext } from '@nestjs/common';
+import { IoAdapter } from '@nestjs/platform-socket.io';
+
+import { BunAdapter } from '@nestjs-bun/platform';
+import type { BunHttpServer } from '@nestjs-bun/platform';
+
+import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
+import { GatewayPortError } from '../errors/gateway-port.error.ts';
+import { MissingBunServerError } from '../errors/missing-bun-server.error.ts';
+import type { BunIoAdapterOptions, IoServer, IoServerOptions } from '../types/options.ts';
+import { EngineRouter } from './engine-router.ts';
+import { SocketEngine } from './socket-engine.ts';
+import { EngineSettings } from './utils/engine-settings.ts';
+
+/** A port that only gateways use. */
+interface OwnPort {
+  readonly router: EngineRouter;
+  readonly http: BunAdapter;
+
+  /** What the port took when it opened, which Bun cannot raise. */
+  readonly maxPayload: number;
+}
+
+/** Where a server gets its clients from. */
+interface Attachment {
+  readonly router: EngineRouter;
+  readonly engine: SocketEngine;
+}
+
+/** Serves Nest's Socket.IO gateways on Bun: `app.useWebSocketAdapter(new BunIoAdapter(app))`. */
+export class BunIoAdapter extends IoAdapter {
+  // Nest's port for "the one of the application"
+  private static readonly sharedPort = 0;
+
+  private static readonly defaultSendBufferSize = 2 ** 24;
+
+  private readonly ports = new Logger(BunIoAdapter.name);
+  private readonly ownPorts = new Map<number, OwnPort>();
+  private readonly attachments = new WeakMap<object, Attachment>();
+  private readonly maxSendBufferSize: number;
+  private sharedRouter: EngineRouter | null = null;
+
+  public constructor(
+    app?: INestApplicationContext | BunHttpServer,
+    private readonly options: BunIoAdapterOptions = {},
+  ) {
+    super(app, options);
+
+    this.maxSendBufferSize = EngineSettings.check(
+      'maxSendBufferSize',
+      options.maxSendBufferSize ?? BunIoAdapter.defaultSendBufferSize,
+    );
+  }
+
+  /** Subclasses may extend it as that of IoAdapter, such as for `server.adapter()`. */
+  public override createIOServer(port: number | undefined, options?: IoServerOptions): IoServer {
+    const settings = new EngineSettings(options);
+
+    // Without a port Nest attaches it to nothing, so it takes our engine
+    const server = super.createIOServer(undefined, options);
+
+    if (port === undefined) return server;
+
+    const engine = new SocketEngine(settings);
+
+    const router =
+      port === BunIoAdapter.sharedPort && this.httpServer
+        ? this.shareRouter(engine)
+        : this.serveOwnPort(port, engine);
+
+    this.attachments.set(server, { router, engine });
+
+    return server.bind(engine.engine);
+  }
+
+  private shareRouter(engine: SocketEngine): EngineRouter {
+    if (this.sharedRouter === null) {
+      const server: Partial<BunHttpServer> = this.httpServer;
+
+      if (typeof server.handleGateways !== 'function') throw new MissingBunServerError();
+
+      const router = new EngineRouter(this.maxSendBufferSize);
+
+      server.handleGateways(router);
+      this.sharedRouter = router;
+    }
+
+    this.sharedRouter.add(engine);
+
+    return this.sharedRouter;
+  }
+
+  private serveOwnPort(port: number, engine: SocketEngine): EngineRouter {
+    const known = this.ownPorts.get(port);
+
+    if (known === undefined) return this.openPort(port, engine);
+
+    // The port listens already, on what its first gateway has asked for
+    if (engine.maxPayload > known.maxPayload) {
+      throw new GatewayConflictError(
+        `Declare the gateway with the largest "maxHttpBufferSize" on port ${port} first.`,
+      );
+    }
+
+    known.router.add(engine);
+
+    return known.router;
+  }
+
+  private openPort(port: number, engine: SocketEngine): EngineRouter {
+    const { trustProxy = false } = this.options;
+    const router = new EngineRouter(this.maxSendBufferSize);
+    const http = new BunAdapter({ trustProxy });
+
+    router.add(engine);
+    http.initHttpServer({});
+
+    const httpServer = http.getHttpServer();
+
+    httpServer.on('error', (error: unknown) => {
+      this.ports.error(error);
+    });
+
+    httpServer.handleGateways(router);
+    httpServer.listen(port);
+
+    // Bun binds at once; only the "error" event with the reason comes later
+    if (!httpServer.listening) throw new GatewayPortError(port);
+
+    this.ownPorts.set(port, { router, http, maxPayload: router.maxPayload });
+
+    return router;
+  }
+
+  public override async close(server: IoServer): Promise<void> {
+    const attachment = this.attachments.get(server);
+
+    attachment?.engine.stop();
+    await super.close(server);
+
+    // Only now: until then a new server on the path would get its clients
+    attachment?.router.remove(attachment.engine);
+  }
+
+  public override async dispose(): Promise<void> {
+    await super.dispose();
+    await Promise.all(this.ownPorts.values().map(({ http }) => http.close()));
+    this.ownPorts.clear();
+  }
+}

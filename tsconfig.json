@@ -20,6 +20,12 @@
       "path": "./libs/platform/test"
     },
     {
+      "path": "./libs/platform-socket.io"
+    },
+    {
+      "path": "./libs/platform-socket.io/test"
+    },
+    {
       "path": "./libs/platform-ws"
     },
     {

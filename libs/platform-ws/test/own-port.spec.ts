@@ -4,7 +4,7 @@ import type { OnGatewayConnection } from '@nestjs/websockets';
 
 import type { BunHttpRequest } from '@nestjs-bun/platform';
 
-import { BunWsAdapter } from '../src/index.ts';
+import { BunWsAdapter, GatewayPortError } from '../src/index.ts';
 import type { BunGatewayOptions, BunWsAdapterOptions, BunWsClient } from '../src/index.ts';
 import { TestingClient } from '../src/testing/testing-client.ts';
 import { TestingGateways } from '../src/testing/testing-gateways.ts';
@@ -125,18 +125,16 @@ describe('Gateways on a port of their own', () => {
     await again.stop(true);
   });
 
-  it('try a port again that was taken the first time', async () => {
+  it('stop the start when it is taken, until it is free', async () => {
     // Given
     const taken = Bun.serve({ port, hostname: host, fetch: () => new Response() });
     const adapter = new BunWsAdapter();
 
-    adapter.create(port, { host });
-    await Bun.sleep(5);
+    expect(() => adapter.create(port, { host })).toThrow(GatewayPortError);
     await taken.stop(true);
 
     // When
     adapter.create(port, { host });
-    await Bun.sleep(5);
 
     // Then
     expect((await fetch(`http://${host}:${port}/`)).status).toBe(426);

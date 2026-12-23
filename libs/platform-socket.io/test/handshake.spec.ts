@@ -1,0 +1,408 @@
+import { SubscribeMessage, WebSocketGateway } from '@nestjs/websockets';
+import type { OnGatewayConnection } from '@nestjs/websockets';
+
+import type { Socket } from 'socket.io';
+
+import type { BunAdapterOptions } from '@nestjs-bun/platform';
+
+import type { IoServerOptions } from '../src/index.ts';
+import { TestingSockets } from '../src/testing/testing-sockets.ts';
+
+const upgradeHeaders = {
+  connection: 'Upgrade',
+  upgrade: 'websocket',
+  'sec-websocket-version': '13',
+  'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==',
+};
+
+const app = 'https://app.test';
+
+describe('Handshake of BunIoAdapter', () => {
+  let sut: TestingSockets;
+  let seen: string[];
+
+  const start = async (
+    options: Partial<IoServerOptions>,
+    http?: BunAdapterOptions,
+  ): Promise<void> => {
+    seen = [];
+
+    @WebSocketGateway(options)
+    class SecretGateway implements OnGatewayConnection {
+      public handleConnection({ handshake }: Socket): void {
+        seen.push(handshake.address);
+      }
+
+      @SubscribeMessage('echo')
+      public echo(): number {
+        return 1;
+      }
+    }
+
+    sut = await TestingSockets.start({ providers: [SecretGateway] }, {}, http);
+  };
+
+  const poll = (headers: Record<string, string> = {}): Promise<Response> =>
+    sut.ask('transport=polling', { headers });
+
+  const upgrade = (headers: Record<string, string> = {}): Promise<Response> =>
+    sut.ask('transport=websocket', { headers: { ...upgradeHeaders, ...headers } });
+
+  // The id of a client that polls
+  const openPolling = async (): Promise<string> => {
+    const packet = await (await poll()).text();
+    const { sid }: { sid: string } = JSON.parse(packet.slice(1));
+
+    return sid;
+  };
+
+  afterEach(async () => {
+    await sut.close();
+  });
+
+  describe('origin', () => {
+    it.each<[string, IoServerOptions['cors'] | undefined, number, number]>([
+      [app, undefined, 403, 403],
+      ['http://127.0.0.1:5173', undefined, 200, 101],
+      [app, { origin: app }, 200, 101],
+      [app, { origin: [/\.test$/] }, 200, 101],
+      ['https://evil.test.example', { origin: [/\.test$/] }, 403, 403],
+      ['https://evil.test', { origin: app }, 403, 403],
+      ['https://evil.test', { origin: '*' }, 200, 101],
+      ['https://evil.test', { origin: true }, 200, 101],
+      ['https://evil.test', { credentials: true }, 200, 101],
+      ['https://evil.test', { origin: false }, 403, 403],
+    ])(
+      'of %s with cors %p answers polling %d, WebSocket %d',
+      async (origin, cors, polling, webSocket) => {
+        // Given
+        await start(cors === undefined ? {} : { cors });
+
+        // When
+        const answers = [await poll({ origin }), await upgrade({ origin })];
+
+        // Then
+        expect(answers.map(({ status }) => status)).toEqual([polling, webSocket]);
+      },
+    );
+
+    it.each<[string, unknown, number]>([
+      ['true', true, 200],
+      ['a list', [app], 200],
+      ['another origin', 'https://other.test', 403],
+      ['false', false, 403],
+      ['nothing', undefined, 403],
+      ['a wrong value', 'app.test', 500],
+    ])('asks a function that calls back with %s', async (_name, answer, status) => {
+      // Given
+      await start({
+        cors: {
+          origin: (_origin, callback): void => {
+            // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- what JavaScript may pass
+            callback(null, answer as boolean);
+          },
+        },
+      });
+
+      // Then
+      expect((await poll({ origin: app })).status).toBe(status);
+      expect((await poll()).status).toBe(200);
+    });
+
+    it.each<[string, () => never | Promise<never>]>([
+      [
+        'throws',
+        (): never => {
+          throw new TypeError('secret');
+        },
+      ],
+      ['rejects', (): Promise<never> => Promise.reject(new TypeError('secret'))],
+    ])('lets nobody in when the function %s', async (_name, fail) => {
+      // Given
+      await start({
+        cors: {
+          // oxlint-disable-next-line typescript/no-misused-promises -- async functions are passed too
+          origin: fail,
+        },
+      });
+
+      // When
+      const response = await upgrade({ origin: app });
+
+      // Then
+      expect([response.status, await response.text()]).toEqual([500, '']);
+      expect(seen).toEqual([]);
+    });
+
+    it('answers a preflight with optionsSuccessStatus', async () => {
+      // Given
+      await start({ cors: { origin: app, optionsSuccessStatus: 200 } });
+
+      // When
+      const { status, headers } = await sut.ask('transport=polling', {
+        method: 'OPTIONS',
+        headers: { origin: app, 'access-control-request-method': 'POST' },
+      });
+
+      // Then
+      expect([status, headers.get('access-control-allow-origin')]).toEqual([200, app]);
+    });
+
+    it('tells the browser what the page may do', async () => {
+      // Given
+      await start({ cors: { origin: app, credentials: true, allowedHeaders: ['x-token'] } });
+
+      // When
+      const answer = await poll({ origin: app });
+
+      const preflight = await sut.ask('transport=polling', {
+        method: 'OPTIONS',
+        headers: { origin: app, 'access-control-request-method': 'POST' },
+      });
+
+      // Then
+      expect(answer.headers.get('access-control-allow-origin')).toBe(app);
+      expect(answer.headers.get('access-control-allow-credentials')).toBe('true');
+      expect(answer.headers.get('vary')).toBe('Origin');
+      expect(preflight.status).toBe(204);
+      expect(preflight.headers.get('access-control-allow-headers')).toBe('x-token');
+      expect((await poll()).headers.get('access-control-allow-origin')).toBeNull();
+    });
+  });
+
+  describe('allowRequest', () => {
+    it('refuses with its message', async () => {
+      // Given
+      await start({
+        allowRequest: (_request, callback) => {
+          callback('come back later', false);
+        },
+      });
+
+      // When
+      const answers = [await poll(), await upgrade()];
+
+      // Then
+      expect(answers.map(({ status }) => status)).toEqual([403, 403]);
+      expect(await answers[0]?.json()).toEqual({ code: 4, message: 'come back later' });
+      expect(seen).toEqual([]);
+    });
+
+    it.each(['sid=', 'sid[]=a', 'sid=&sid=a'])(
+      'is asked for a new client with "%s"',
+      async (sid) => {
+        // Given
+        await start({
+          allowRequest: (_request, callback) => {
+            callback(null, false);
+          },
+        });
+
+        // When
+        const answers = await Promise.all([
+          sut.ask(`transport=polling&${sid}`),
+          sut.ask(`transport=websocket&${sid}`, { headers: upgradeHeaders }),
+        ]);
+
+        // Then
+        expect(answers.map(({ status }) => status)).toEqual([403, 403]);
+      },
+    );
+
+    it('sees the request, once for each client', async () => {
+      // Given
+      const cookies: unknown[] = [];
+
+      await start({
+        allowRequest: (request, callback) => {
+          cookies.push(request.headers.cookie);
+
+          setTimeout(() => {
+            callback(null, true);
+          }, 1);
+        },
+      });
+
+      // When
+      const client = await sut.open('/', { extraHeaders: { cookie: 'session=1' } });
+
+      expect(await client.emitWithAck('echo')).toBe(1);
+
+      // Then
+      expect(cookies).toEqual(['session=1']);
+    });
+
+    it('lets nobody in when it fails', async () => {
+      // Given
+      await start({
+        allowRequest: () => {
+          throw new TypeError('secret');
+        },
+      });
+
+      // When
+      const response = await poll();
+
+      // Then
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({ code: 4, message: 'Forbidden' });
+    });
+  });
+
+  it.each(['polling', 'websocket'])(
+    'knows a client with an empty id over %s',
+    async (transport) => {
+      // Given
+      await start({});
+
+      // When
+      const client = await sut.open('/', { transports: [transport], query: { sid: '' } });
+
+      // Then
+      expect(await client.emitWithAck('echo')).toBe(1);
+      expect(seen).toEqual(['127.0.0.1']);
+    },
+  );
+
+  it('pings once, however many pongs a client makes up', async () => {
+    // Given
+    await start({ pingInterval: 50 });
+
+    const client = await sut.open('/', { transports: ['websocket'] });
+    let pings = 0;
+
+    client.io.engine.on('ping', () => {
+      pings += 1;
+    });
+
+    // When
+    client.io.engine.transport.send(Array.from({ length: 100 }, () => ({ type: 'pong' })));
+
+    await Bun.sleep(80);
+
+    // Then
+    expect(pings).toBe(1);
+  });
+
+  it('takes only the transports it is told to', async () => {
+    // Given
+    await start({ transports: ['websocket'] });
+
+    // Then
+    expect((await poll()).status).toBe(400);
+    expect((await upgrade()).status).toBe(101);
+  });
+
+  it.each([
+    ['transport=websocket', {}],
+    ['transport=polling', upgradeHeaders],
+    ['transport=polling', { connection: 'upgrade', upgrade: 'h2c' }],
+    ['transport=carrier-pigeon', {}],
+    ['', {}],
+    ['transport=polling&sid=unknown', {}],
+    ['transport=polling&sid=a&sid=b', {}],
+  ])('refuses "%s" with the headers %p', async (query, headers) => {
+    // Given
+    await start({});
+
+    // Then
+    expect((await sut.ask(query, { headers })).status).toBe(400);
+    expect(seen).toEqual([]);
+  });
+
+  it('keeps a client on polling without allowUpgrades', async () => {
+    // Given
+    await start({ allowUpgrades: false });
+
+    // When
+    const client = await sut.open();
+
+    await Bun.sleep(30);
+
+    // Then
+    expect(client.io.engine.transport.name).toBe('polling');
+    expect(await client.emitWithAck('echo')).toBe(1);
+
+    expect((await sut.ask('transport=websocket&sid=', { headers: upgradeHeaders })).status).toBe(
+      101,
+    );
+  });
+
+  it('drops a client that asks twice to move to WebSocket', async () => {
+    // Given
+    await start({});
+
+    const query = `EIO=4&transport=websocket&sid=${await openPolling()}`;
+    const client = new WebSocket(`ws://127.0.0.1:${sut.port}/socket.io/?${query}`);
+    const answers: unknown[] = [];
+
+    client.addEventListener('message', ({ data }) => answers.push(data));
+
+    client.addEventListener('open', () => {
+      client.send('2probe');
+      client.send('2probe');
+    });
+
+    // When
+    const code = await new Promise((resolve) => {
+      client.addEventListener('close', (event) => {
+        resolve(event.code);
+      });
+    });
+
+    // Then
+    expect(code).toBe(1008);
+    expect(answers).toEqual(['3probe']);
+  });
+
+  it('takes no body larger than maxHttpBufferSize, nor one of unknown size', async () => {
+    // Given
+    await start({ maxHttpBufferSize: 10 });
+
+    const query = `transport=polling&sid=${await openPolling()}`;
+
+    const parts = new ReadableStream({
+      start: (controller): void => {
+        controller.enqueue('4');
+        controller.close();
+      },
+    });
+
+    // Then
+    expect((await sut.ask(query, { method: 'POST', body: '4'.repeat(11) })).status).toBe(413);
+    expect((await sut.ask(query, { method: 'POST', body: parts })).status).toBe(411);
+    expect((await sut.ask(query, { method: 'POST', body: '40' })).status).toBe(200);
+  });
+
+  it('drops a client whose WebSocket message is too large', async () => {
+    // Given
+    await start({ maxHttpBufferSize: 1000 });
+
+    const client = await sut.open('/', { transports: ['websocket'] });
+
+    // When
+    client.emit('echo', 'a'.repeat(1001));
+
+    // Then
+    expect(await TestingSockets.once(client, 'disconnect')).toBe('transport close');
+  });
+
+  it('gives the address behind a trusted proxy', async () => {
+    // Given
+    await start({}, { trustProxy: 'loopback' });
+
+    // When
+    await sut.open('/', { extraHeaders: { 'x-forwarded-for': '203.0.113.7' } });
+
+    // Then
+    expect(seen).toEqual(['203.0.113.7']);
+  });
+
+  it('leaves other paths to the routes', async () => {
+    // Given
+    await start({});
+
+    // Then
+    expect((await fetch(`http://127.0.0.1:${sut.port}/socket.io/other`)).status).toBe(404);
+  });
+});

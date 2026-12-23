@@ -1,0 +1,56 @@
+# Socket.IO gateways
+
+`@nestjs-bun/platform-socket.io` serves Nest's Socket.IO gateways on Bun, on the port of your application or on one of their own:
+
+```ts
+app.useWebSocketAdapter(new BunIoAdapter(app));
+```
+
+It extends `IoAdapter` of `@nestjs/platform-socket.io` and replaces the layer below the `socket.io` package with the official `@socket.io/bun-engine`. Clients stay as they are. For plain WebSocket, which is lighter, see [WebSocket gateways](websockets.md).
+
+## Who may connect
+
+```ts
+@WebSocketGateway({
+  cors: { origin: 'https://app.example.com', credentials: true },
+  allowRequest: (req, callback) => callback(null, sessions.isValid(req.headers.cookie)),
+})
+export class ChatGateway implements OnGatewayInit {
+  afterInit(server: Server) {
+    server.use((socket, next) => next(isValid(socket.handshake.auth.token) ? undefined : new Error('unauthorized')));
+  }
+}
+```
+
+- **`cors.origin` decides for both transports.** Browsers apply CORS to polling only, so elsewhere any page can open the WebSocket. Here a page that is not listed gets a 403.
+- **Pages of the own host may always connect**, on any port, and without `cors` nobody else. `cors: true`, or `cors` without an `origin`, lets every page in, as in the `cors` package.
+- **Pages on another port need `cors` for polling**, or `transports: ['websocket']` in the client.
+- **Behind a proxy that changes `Host`**, set [`trustProxy`](proxies.md) or list the origin. A gateway on a port of its own takes it from `new BunIoAdapter(app, { trustProxy })`.
+- **`allowRequest` runs once for each client**, before it connects; `server.use()` runs for each namespace and sees `handshake.auth`.
+
+## Your own adapter
+
+A class that extends `IoAdapter` only needs another parent:
+
+```ts
+export class RedisIoAdapter extends BunIoAdapter {
+  createIOServer(port: number, options?: IoServerOptions) {
+    const server = super.createIOServer(port, options);
+
+    server.adapter(this.adapterConstructor);
+
+    return server;
+  }
+}
+```
+
+## Coming from `IoAdapter`
+
+- An option that would do nothing throws at startup, among them `cookie`, `perMessageDeflate`, `allowEIO3`, `serveClient: true` and `cors` as a function.
+- The path is matched exactly, so with `addTrailingSlash: false` the client needs the same option.
+- `/socket.io/socket.io.js` is not served: bundle `socket.io-client` or load it from a CDN.
+- `server.engine.use()` does not exist. Middleware such as `express-session` cannot run for a handshake; read the cookie in `allowRequest`.
+- `handshake.address` is the client behind a trusted proxy, not the proxy.
+- A WebSocket client that does not read is dropped once `maxSendBufferSize` bytes wait for it, 16 MiB by default. For one that polls there is no such limit, only that of missed pings.
+- A gateway whose own port is taken stops the start with a `GatewayPortError`, which you can catch.
+- With several processes, a client that polls has to reach the same one each time, as on Node.
