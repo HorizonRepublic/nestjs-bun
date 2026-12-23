@@ -32,6 +32,8 @@ export type {
 
 export type { ViewOptions } from './types/views.ts';
 
+export type { BunListenOptions } from './types/listen.ts';
+
 export type { NestBunApplication } from './types/application.ts';
 
 export type {

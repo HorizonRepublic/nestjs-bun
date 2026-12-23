@@ -25,6 +25,13 @@ export abstract class Loopback {
 
   /** The origin a listening server answers on. */
   public static buildOrigin(server: BunHttpServer): string {
-    return `http://${Loopback.host}:${server.address()?.port}`;
+    return `http://${Loopback.host}:${Loopback.readPort(server)}`;
+  }
+
+  /** 0 for a server that does not listen on a port. */
+  public static readPort(server: BunHttpServer): number {
+    const address = server.address();
+
+    return typeof address === 'object' ? (address?.port ?? 0) : 0;
   }
 }

@@ -128,14 +128,14 @@ describe('BunHttpServer', () => {
 
     await Loopback.listen(sut);
 
-    const port = sut.address()?.port;
+    const port = Loopback.readPort(sut);
 
     // When
     const failure = Loopback.listen(sut);
 
     // Then
     await expect(failure).rejects.toThrow(ServerAlreadyListeningError);
-    expect(sut.address()?.port).toBe(port);
+    expect(Loopback.readPort(sut)).toBe(port);
 
     await Loopback.close(sut);
   });
@@ -148,7 +148,7 @@ describe('BunHttpServer', () => {
     await Loopback.listen(first);
 
     // When
-    const failure = Loopback.listen(second, first.address()?.port ?? 0);
+    const failure = Loopback.listen(second, Loopback.readPort(first));
 
     // Then
     await expect(failure).rejects.toThrow(/in use/);

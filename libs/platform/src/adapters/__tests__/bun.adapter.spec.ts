@@ -460,7 +460,7 @@ describe('BunAdapter routing parity with NodeAdapter', () => {
   const listen = async (): Promise<number> => {
     await Loopback.listen(sut.getHttpServer());
 
-    return sut.getHttpServer().address()?.port ?? 0;
+    return Loopback.readPort(sut.getHttpServer());
   };
 
   beforeEach(() => {
@@ -895,7 +895,7 @@ describe('BunAdapter routing parity with NodeAdapter', () => {
     try {
       // When
       const status = await sendRaw(
-        limited.getHttpServer().address()?.port ?? 0,
+        Loopback.readPort(limited.getHttpServer()),
         `${line}\r\nHost: h.test`,
       );
 

@@ -1,5 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 
+import type { BunHttpServer } from '../adapters/bun-http-server.ts';
 import type { InjectChain } from '../inject/inject-chain.ts';
 import type {
   BunBodyParserOptionsMap,
@@ -8,6 +9,7 @@ import type {
   FormParser,
 } from './body-parser.ts';
 import type { InjectOptions } from './inject.ts';
+import type { BunListenOptions } from './listen.ts';
 import type { ViewOptions } from './views.ts';
 
 /**
@@ -18,6 +20,10 @@ import type { ViewOptions } from './views.ts';
  * app.useBodyParser('json', { limit: '1mb' });
  */
 export interface NestBunApplication extends INestApplication {
+  /** Listens on a port of a host, on a Unix socket ("/run/app.sock"), or as an object says. */
+  listen(target: number | string | BunListenOptions, callback?: () => void): Promise<BunHttpServer>;
+  listen(port: number | string, hostname: string, callback?: () => void): Promise<BunHttpServer>;
+
   /** Answers a request without a server, for tests; needs `app.init()` before. */
   inject(options?: string | InjectOptions): InjectChain;
 

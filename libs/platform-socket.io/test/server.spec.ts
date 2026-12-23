@@ -13,6 +13,9 @@ import type { IoServer, IoServerOptions } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 import { TestingSockets } from '../src/testing/testing-sockets.ts';
 
+const readPort = (address: { port: number } | string | null): number =>
+  typeof address === 'object' ? (address?.port ?? 0) : 0;
+
 describe('Servers of BunIoAdapter', () => {
   it('serves gateways on different paths apart', async () => {
     // Given
@@ -166,7 +169,7 @@ describe('Servers of BunIoAdapter', () => {
     });
 
     const poll = async (): Promise<number> => {
-      const port = httpServer.address()?.port ?? 0;
+      const port = readPort(httpServer.address());
       const url = `http://127.0.0.1:${port}/socket.io/?EIO=4&transport=polling`;
 
       return (await fetch(url)).status;
@@ -278,7 +281,7 @@ describe('Servers of BunIoAdapter', () => {
       httpServer.listen(0, '127.0.0.1', resolve);
     });
 
-    const port = httpServer.address()?.port ?? 0;
+    const port = readPort(httpServer.address());
 
     const answer = fetch(`http://127.0.0.1:${port}/socket.io/?EIO=4&transport=polling`, {
       headers: { origin: 'https://app.test' },
