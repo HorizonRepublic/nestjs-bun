@@ -28,6 +28,27 @@ export class ChatGateway implements OnGatewayInit {
 - **Behind a proxy that changes `Host`**, set [`trustProxy`](proxies.md) or list the origin. A gateway on a port of its own takes it from `new BunIoAdapter(app, { trustProxy })`.
 - **`allowRequest` runs once for each client**, before it connects; `server.use()` runs for each namespace and sees `handshake.auth`.
 
+## Sessions and Passport
+
+Express middleware runs for a client as on Node, before `allowRequest`. What it leaves on the request is on `socket.request`:
+
+```ts
+afterInit(server: Server) {
+  server.engine.use(session(options)); // the same options as for app.use()
+  server.engine.use(passport.initialize());
+  server.engine.use(passport.session());
+}
+
+handleConnection({ request }: Socket) {
+  request.user;
+}
+```
+
+- It runs for **every request**, so for each poll too. To check only new clients, skip those that have `request._query.sid`; the engine refuses an id it does not know.
+- Preflights of browsers are answered before it, as they carry no cookie.
+- A page of a forbidden origin is refused before any middleware runs.
+- An error passed to `next()` answers 400 and is logged. Middleware may also answer itself, such as with a 401.
+
 ## Your own adapter
 
 A class that extends `IoAdapter` only needs another parent:
@@ -46,10 +67,11 @@ export class RedisIoAdapter extends BunIoAdapter {
 
 ## Coming from `IoAdapter`
 
-- An option that would do nothing throws at startup, among them `cookie`, `perMessageDeflate`, `allowEIO3`, `serveClient: true` and `cors` as a function.
+- An option that would do nothing throws at startup, among them `allowEIO3`, `serveClient: true` and, in `perMessageDeflate`, all but `threshold`.
+- `perMessageDeflate` compresses messages from `threshold` bytes, 1024 by default. Answers to polling are not compressed.
+- `cookie` marks clients that poll, as on Node; `cors` may be a function of the request.
 - The path is matched exactly, so with `addTrailingSlash: false` the client needs the same option.
 - `/socket.io/socket.io.js` is not served: bundle `socket.io-client` or load it from a CDN.
-- `server.engine.use()` does not exist. Middleware such as `express-session` cannot run for a handshake; read the cookie in `allowRequest`.
 - `handshake.address` is the client behind a trusted proxy, not the proxy.
 - A WebSocket client that does not read is dropped once `maxSendBufferSize` bytes wait for it, 16 MiB by default. For one that polls there is no such limit, only that of missed pings.
 - A gateway whose own port is taken stops the start with a `GatewayPortError`, which you can catch.

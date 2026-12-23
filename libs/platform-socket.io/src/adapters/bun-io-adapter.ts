@@ -20,6 +20,7 @@ interface OwnPort {
 
   /** What the port took when it opened, which Bun cannot raise. */
   readonly maxPayload: number;
+  readonly compresses: boolean;
 }
 
 /** Where a server gets its clients from. */
@@ -103,6 +104,12 @@ export class BunIoAdapter extends IoAdapter {
       );
     }
 
+    if (engine.compression !== null && !known.compresses) {
+      throw new GatewayConflictError(
+        `Declare the gateway with "perMessageDeflate" on port ${port} first.`,
+      );
+    }
+
     known.router.add(engine);
 
     return known.router;
@@ -128,7 +135,12 @@ export class BunIoAdapter extends IoAdapter {
     // Bun binds at once; only the "error" event with the reason comes later
     if (!httpServer.listening) throw new GatewayPortError(port);
 
-    this.ownPorts.set(port, { router, http, maxPayload: router.maxPayload });
+    this.ownPorts.set(port, {
+      router,
+      http,
+      maxPayload: router.maxPayload,
+      compresses: engine.compression !== null,
+    });
 
     return router;
   }

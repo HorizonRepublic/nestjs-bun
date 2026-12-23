@@ -33,9 +33,10 @@ export class EngineRouter implements GatewayHandler {
       // Without the second, Bun would silently leave messages out
       backpressureLimit: this.maxSendBufferSize,
       closeOnBackpressureLimit: true,
+      perMessageDeflate: this.engines.values().some(({ compression }) => compression !== null),
 
       open: (socket): void => {
-        socket.data.engine.engine.onWebSocketOpen(socket);
+        socket.data.engine.open(socket);
       },
       message: (socket, message): void => {
         EngineRouter.receive(socket, message);
