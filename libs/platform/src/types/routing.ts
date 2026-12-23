@@ -14,6 +14,6 @@ export interface RoutingActions {
 
   handleError(error: unknown, request: BunHttpRequest, response: BunHttpResponse): Promise<void>;
 
-  /** Ends a request when even the error could not be handled. */
-  failRequest(failure: unknown, response: BunHttpResponse): void;
+  /** For an error that comes after the one that was answered. */
+  logError(error: unknown): void;
 }

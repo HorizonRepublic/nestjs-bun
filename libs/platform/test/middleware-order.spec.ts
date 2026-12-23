@@ -1,5 +1,5 @@
 import type { ArgumentsHost, INestApplication } from '@nestjs/common';
-import { Body, Controller, Get, Module, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Logger, Module, Param, Post } from '@nestjs/common';
 import type { RequestHandler } from '@nestjs/common/internal';
 import { NestFactory } from '@nestjs/core';
 import type { AbstractHttpAdapter } from '@nestjs/core';
@@ -141,6 +141,15 @@ describe('Middleware added after a route', () => {
         });
 
         adapter.use('/', note('late'));
+      },
+    ],
+    [
+      'runs every handler of a route, whatever the first did to the method',
+      '/docs',
+      ['second'],
+      (adapter, note): void => {
+        adapter.get('/docs', changeMethod);
+        adapter.get('/docs', note('second'));
       },
     ],
     [
@@ -325,6 +334,41 @@ describe('Middleware added after a route', () => {
       // Then
       expect(status).toBe(500);
       expect(seen).toEqual([failure]);
+    });
+
+    it('answers the first of two errors, and logs the second', async () => {
+      // Given
+      const seen: unknown[] = [];
+      const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const second = new TypeError('second');
+
+      adapter.get(
+        '/docs',
+        (_request: BunHttpRequest, _response: BunHttpResponse, next: NextFunction) => {
+          next(new TypeError('first'));
+
+          throw second;
+        },
+      );
+
+      app.useGlobalFilters({
+        catch: (error: Error, host: ArgumentsHost): void => {
+          seen.push(error.message);
+          host.switchToHttp().getResponse<BunHttpResponse>().status(500).end();
+        },
+      });
+
+      await app.listen(0, Loopback.host);
+
+      // When
+      const { status } = await fetch(`${await app.getUrl()}/docs`);
+
+      // Then
+      expect(status).toBe(500);
+      expect(seen).toEqual(['first']);
+      expect(logged).toHaveBeenCalledWith(second);
+
+      logged.mockRestore();
     });
 
     it('is not reached by a path that Bun changed', async () => {

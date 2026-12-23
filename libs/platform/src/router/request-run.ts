@@ -19,6 +19,7 @@ export class RequestRun implements MiddlewareExits {
 
   // An error ends routing for good: a next() after it must not reach another route
   private isOver = false;
+  private hasFailed = false;
 
   private stage: RouteStage;
   private rest: Iterator<RouteMatch, void> | null = null;
@@ -205,7 +206,13 @@ export class RequestRun implements MiddlewareExits {
     if (current.entry !== null) {
       const path = BunHttpRequest.cutQuery(this.url ?? request.target);
 
-      this.rest ??= stage.table.listRest(request.method, path, current.entry);
+      // Handlers of one route all run, whatever the first of them did to the method
+      this.rest ??= stage.table.listRest(
+        request,
+        path,
+        current.entry,
+        this.method ?? request.originalMethod,
+      );
     }
 
     const match = this.rest?.next().value;
@@ -257,7 +264,15 @@ export class RequestRun implements MiddlewareExits {
     }
   }
 
+  // Exception filters answer once; a second failure can only be logged
   private end(error: unknown): void {
+    if (this.hasFailed) {
+      this.router.actions.logError(error);
+
+      return;
+    }
+
+    this.hasFailed = true;
     this.isOver = true;
     void this.router.actions.handleError(error, this.request, this.request.res);
   }

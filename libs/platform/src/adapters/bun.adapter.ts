@@ -168,8 +168,8 @@ export class BunAdapter extends AbstractHttpAdapter<
         readBody: (request): Promise<unknown> | null => this.bodyParsers.read(request),
         handleError: (error, request, response): Promise<void> =>
           this.handleError(error, request, response),
-        failRequest: (failure, response): void => {
-          this.failRequest(failure, response);
+        logError: (error): void => {
+          this.logger.error(error);
         },
       },
       BunAdapter.readMaxParamLength(options.maxParamLength),
