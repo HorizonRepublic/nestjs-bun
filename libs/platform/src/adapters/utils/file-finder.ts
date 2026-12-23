@@ -20,7 +20,10 @@ export abstract class FileFinder {
   public static async find(path: string, settings: SendFileSettings): Promise<FoundFile> {
     const resolved = FilePath.resolve(path, settings);
 
-    if (!path.endsWith(sep) || settings.index.length === 0) return FileFinder.inspect(resolved);
+    // The path of a URL ends with "/" on Windows too
+    const isFolder = path.endsWith('/') || path.endsWith(sep);
+
+    if (!isFolder || settings.index.length === 0) return FileFinder.inspect(resolved);
 
     return FileFinder.findFirst(
       settings.index.map((name) => FilePath.resolve(`${path}${name}`, settings)),

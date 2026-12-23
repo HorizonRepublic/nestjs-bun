@@ -1,13 +1,14 @@
-import { mkdir, rm, symlink, utimes } from 'node:fs/promises';
+import { chmod, mkdir, rm, symlink, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { INestApplication } from '@nestjs/common';
+import type { ArgumentsHost, INestApplication } from '@nestjs/common';
 import { Controller, Get, Logger, Module, Param } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { NodeAdapter } from '@nestjs/platform-node';
 
+import { StaticAssets } from '../src/adapters/static-assets.ts';
 import { InvalidAdapterOptionError } from '../src/errors/invalid-adapter-option.error.ts';
 import { InvalidSendFileError } from '../src/errors/invalid-send-file.error.ts';
 import type {
@@ -86,6 +87,7 @@ describe('app.useStaticAssets()', () => {
       Bun.write(join(folder, 'a b.txt'), 'space'),
       Bun.write(join(folder, 'docs', 'index.html'), '<p>docs</p>'),
       Bun.write(join(folder, '.env'), 'KEY=1'),
+      Bun.write(join(folder, 'locked.txt'), 'locked'),
       Bun.write(join(folder, '.git', 'config'), 'git'),
     ]);
 
@@ -96,6 +98,7 @@ describe('app.useStaticAssets()', () => {
       ),
     );
 
+    await chmod(join(folder, 'locked.txt'), 0);
     await symlink(join(folder, 'app.js'), join(folder, 'link.js'));
   });
 
@@ -145,6 +148,8 @@ describe('app.useStaticAssets()', () => {
     ['/none.js', { fallthrough: false }, {}],
     ['/docs', {}, {}],
     ['/docs?a=1', {}, {}],
+    ['/docs?a=1?b', {}, {}],
+    ['/docs/', { index: false }, {}],
     ['/docs', { redirect: false }, {}],
     ['/docs/', {}, {}],
     ['/docs/index.html', {}, {}],
@@ -237,41 +242,108 @@ describe('app.useStaticAssets()', () => {
     expect(response.status).toBe(304);
   });
 
-  it.each(['//evil.example/..%2fdocs', '//docs', '/\\docs', '///docs'])(
-    'never redirects %s to another host',
-    async (target) => {
-      // Given
-      await listen({});
-
-      const port = Loopback.readPort(bun.getHttpServer());
-
-      // When
-      const answer = await RawHttp.send(port, `GET ${target} HTTP/1.1\r\nHost: h.test`);
-      const location = /^location: (.*)$/im.exec(answer)?.[1] ?? '/';
-
-      // Then
-      expect(new URL(location, 'http://h.test').host).toBe('h.test');
-    },
-  );
-
   it('redirects within the host also when middleware wrote the URL', async () => {
     // Given
     bun.use((request: BunHttpRequest, _response: BunHttpResponse, next: NextFunction) => {
-      request.url = '/docs';
+      request.originalUrl = '//evil.example/docs';
       next();
     });
 
     bun.useStaticAssets(folder);
-    await bun.listen(0, Loopback.host);
+    await bun.init();
 
     // When
-    const answer = await RawHttp.send(
-      Loopback.readPort(bun.getHttpServer()),
-      'GET //evil.example HTTP/1.1\r\nHost: h.test',
-    );
+    const response = await bun.inject('/docs');
 
     // Then
-    expect(answer).not.toMatch(/^location: \/\//im);
+    expect(response.statusCode).toBe(301);
+    expect(response.headers['location']).toBe('/evil.example/docs/');
+  });
+
+  it.each(['//docs/index.html', '/empty/../docs/index.html', '/./docs/index.html'])(
+    'gives no file to a URL that middleware rewrote to %s',
+    async (url) => {
+      // Given
+      const assets = new StaticAssets(folder, {});
+
+      bun.use((request: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
+        request.url = url;
+        void assets.handle(request, response, next);
+      });
+
+      await bun.init();
+
+      // When
+      const response = await bun.inject('/docs/index.html');
+
+      // Then
+      expect(response.body).not.toContain('<p>docs</p>');
+    },
+  );
+
+  it('leaves the answer of other middleware alone', async () => {
+    // Given
+    bun.use((_request: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
+      next();
+      response.status(503).end();
+    });
+
+    bun.useStaticAssets(folder);
+    await bun.init();
+
+    // When
+    const response = await bun.inject('/docs');
+
+    // The disk is read after the answer
+    await Bun.sleep(20);
+
+    // Then
+    expect(response.statusCode).toBe(503);
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  it('answers 500 for a file it may not read', async () => {
+    // Given
+    bun.useStaticAssets(folder);
+    await bun.init();
+
+    // When / Then
+    expect((await bun.inject('/locked.txt')).statusCode).toBe(500);
+  });
+
+  it('shows exception filters the whole URL', async () => {
+    // Given
+    const urls: string[] = [];
+
+    bun.useGlobalFilters({
+      catch: (_error: unknown, host: ArgumentsHost): void => {
+        const http = host.switchToHttp();
+
+        urls.push(http.getRequest<BunHttpRequest>().url);
+        http.getResponse<BunHttpResponse>().status(418).end();
+      },
+    });
+
+    bun.useStaticAssets(folder, { prefix: '/files' });
+    await bun.init();
+
+    // When
+    const response = await bun.inject({ url: '/files/app.js', headers: { range: 'bytes=99-' } });
+
+    // Then
+    expect(response.statusCode).toBe(418);
+    expect(urls).toEqual(['/files/app.js']);
+  });
+
+  it('takes one extension without a list', async () => {
+    // Given
+    const options: object = { extensions: 'html' };
+
+    bun.useStaticAssets(folder, options);
+    await bun.init();
+
+    // When / Then
+    expect((await bun.inject('/about')).body).toBe('<p>about</p>');
   });
 
   it('tries the extensions in turn', async () => {
@@ -313,10 +385,17 @@ describe('app.useStaticAssets()', () => {
     expect(route.headers['x-own']).toBeUndefined();
   });
 
-  it('answers 500 when setHeaders() throws', async () => {
+  it('answers 500 without the headers of a setHeaders() that throws', async () => {
     // Given
+    bun.use((_request: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
+      response.setHeader('X-Own', 'before');
+      next();
+    });
+
     bun.useStaticAssets(folder, {
-      setHeaders: () => {
+      setHeaders: (response) => {
+        response.setHeader('X-Own', 'hook').setHeader('Cache-Control', 'immutable');
+
         throw new TypeError('broken');
       },
     });
@@ -328,11 +407,36 @@ describe('app.useStaticAssets()', () => {
 
     // Then
     expect(response.statusCode).toBe(500);
+    expect(response.headers['x-own']).toBe('before');
+    expect(response.headers['cache-control']).toBeUndefined();
+  });
+
+  it('logs what an async setHeaders() rejects with', async () => {
+    // Given
+    const failure = new TypeError('broken');
+
+    bun.useStaticAssets(folder, {
+      // oxlint-disable-next-line typescript/no-misused-promises -- what applications do anyway
+      setHeaders: async () => {
+        await Promise.reject(failure);
+      },
+    });
+
+    await bun.init();
+
+    // When
+    const response = await bun.inject('/app.js');
+
+    // Then
+    expect(response.statusCode).toBe(200);
+    expect(errors).toHaveBeenCalledWith(failure);
   });
 
   it.each([
     ['', {}],
     ['public', { setHeaders: 'x' }],
+    ['public', { extensions: null }],
+    ['public', { extensions: [1] }],
   ])('refuses the folder %j with %j', (path, options: object) => {
     expect(() => bun.useStaticAssets(path, options)).toThrow(InvalidAdapterOptionError);
   });

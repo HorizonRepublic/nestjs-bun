@@ -1,11 +1,12 @@
 import { extname } from 'node:path';
 
-import { HttpStatus } from '@nestjs/common';
+import { HttpStatus, Logger } from '@nestjs/common';
 
 import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.error.ts';
 import { SendFileError } from '../errors/send-file.error.ts';
 import { PathDecoder } from '../router/path-decoder.ts';
 import type { FoundFile } from '../types/found-file.ts';
+import type { HeaderValue } from '../types/response.ts';
 import type { NextFunction } from '../types/route.ts';
 import type { SendFileSettings } from '../types/send-file.ts';
 import type { StaticAssetsOptions } from '../types/static-assets.ts';
@@ -42,7 +43,8 @@ export class StaticAssets {
   private readonly extensions: readonly string[];
   private readonly fallsThrough: boolean;
   private readonly redirects: boolean;
-  private readonly setHeaders: ((...args: SetHeadersArguments) => void) | undefined;
+  private readonly setHeaders: ((...args: SetHeadersArguments) => unknown) | undefined;
+  private readonly logger = new Logger(StaticAssets.name);
 
   public constructor(folder: string, options: StaticAssetsOptions) {
     const {
@@ -63,20 +65,36 @@ export class StaticAssets {
     }
 
     this.settings = FileOptions.read({ ...fileOptions, root: folder });
-    this.extensions = extensions === false ? [] : extensions;
+    this.extensions = StaticAssets.readExtensions(extensions);
     this.fallsThrough = fallthrough;
     this.redirects = redirect;
     this.setHeaders = hook;
   }
 
-  public handle(request: BunHttpRequest, response: BunHttpResponse, next: NextFunction): void {
-    if (StaticAssets.methods.has(request.method)) {
-      void this.serve(request, response, next);
-    } else if (this.fallsThrough) {
+  // One name without a list works too, as in serve-static
+  private static readExtensions(extensions: unknown): readonly string[] {
+    const names: readonly unknown[] = extensions === false ? [] : [extensions].flat();
+
+    if (names.every((name) => typeof name === 'string')) return names;
+
+    throw new InvalidAdapterOptionError('extensions', extensions, 'a list of names, or false');
+  }
+
+  /** The promise is for what goes wrong: the caller takes it to the exception filters. */
+  public handle(
+    request: BunHttpRequest,
+    response: BunHttpResponse,
+    next: NextFunction,
+  ): Promise<void> | undefined {
+    if (StaticAssets.methods.has(request.method)) return this.serve(request, response, next);
+
+    if (this.fallsThrough) {
       next();
     } else {
       response.status(HttpStatus.METHOD_NOT_ALLOWED).setHeader(HttpHeader.allow, 'GET, HEAD').end();
     }
+
+    return undefined;
   }
 
   private async serve(
@@ -103,15 +121,52 @@ export class StaticAssets {
       return;
     }
 
-    try {
-      this.setHeaders?.(response, file.path, file.stats);
-    } catch (error) {
-      next(error);
+    this.callSetHeaders(response, file);
 
-      return;
-    }
-
+    // Exception filters see the whole URL, also of a range the file does not have
+    request.mountAt(0);
     new SentFile(response, file.path, this.settings, null).sendFound(file);
+  }
+
+  private callSetHeaders(response: BunHttpResponse, { path, stats }: FoundFile): void {
+    if (this.setHeaders === undefined) return;
+
+    const before = response
+      .getHeaderNames()
+      .map((name) => [name, response.getHeader(name)] as const);
+
+    try {
+      const result = this.setHeaders(response, path, stats);
+
+      // The file does not wait for it, so a failure can only be logged
+      if (result instanceof Promise) void this.logFailure(result);
+    } catch (error) {
+      // An error must not be cached as if it were the file
+      StaticAssets.restoreHeaders(response, before);
+
+      throw error;
+    }
+  }
+
+  private async logFailure(result: Promise<unknown>): Promise<void> {
+    try {
+      await result;
+    } catch (error) {
+      this.logger.error(error);
+    }
+  }
+
+  private static restoreHeaders(
+    response: BunHttpResponse,
+    before: readonly (readonly [string, HeaderValue | undefined])[],
+  ): void {
+    if (response.headersSent) return;
+
+    for (const name of response.getHeaderNames()) response.removeHeader(name);
+
+    for (const [name, value] of before) {
+      if (value !== undefined) response.setHeader(name, value);
+    }
   }
 
   // The mount path itself, without a final "/", is the folder and not what is in it
@@ -189,6 +244,9 @@ export class StaticAssets {
   }
 
   private static redirectToFolder({ originalUrl, res }: BunHttpRequest): void {
+    // Something else may have answered while the disk was read
+    if (res.headersSent) return;
+
     const [path = '', ...query] = originalUrl.split('?');
     const folder = `${path}/`.replace(StaticAssets.leadingSlashes, '/');
     const location = RedirectUrl.encode([folder, ...query].join('?'));
