@@ -1,5 +1,5 @@
 import type { Stats } from 'node:fs';
-import { sep } from 'node:path';
+import { extname, sep } from 'node:path';
 
 import { HttpStatus } from '@nestjs/common';
 
@@ -11,6 +11,8 @@ import { FilePath } from './file-path.ts';
 
 /** Finds the plain file a path stands for, or tells why there is none. */
 export abstract class FileFinder {
+  private static readonly missingCode = 'ENOENT';
+
   private static readonly missing: ReadonlySet<unknown> = new Set([
     'ENOENT',
     'ENOTDIR',
@@ -18,12 +20,31 @@ export abstract class FileFinder {
   ]);
 
   public static async find(path: string, settings: SendFileSettings): Promise<FoundFile> {
+    try {
+      return await FileFinder.findExact(path, settings);
+    } catch (error) {
+      const isMissing = error instanceof SendFileError && error.code === FileFinder.missingCode;
+      const isNamed = extname(path) === '' && !FileFinder.isFolder(path);
+
+      if (!isMissing || !isNamed || settings.extensions.length === 0) throw error;
+
+      return FileFinder.findFirst(
+        settings.extensions.map((extension) => FilePath.resolve(`${path}.${extension}`, settings)),
+      );
+    }
+  }
+
+  // The path of a URL ends with "/" on Windows too
+  private static isFolder(path: string): boolean {
+    return path.endsWith('/') || path.endsWith(sep);
+  }
+
+  private static async findExact(path: string, settings: SendFileSettings): Promise<FoundFile> {
     const resolved = FilePath.resolve(path, settings);
 
-    // The path of a URL ends with "/" on Windows too
-    const isFolder = path.endsWith('/') || path.endsWith(sep);
-
-    if (!isFolder || settings.index.length === 0) return FileFinder.inspect(resolved);
+    if (!FileFinder.isFolder(path) || settings.index.length === 0) {
+      return FileFinder.inspect(resolved);
+    }
 
     return FileFinder.findFirst(
       settings.index.map((name) => FilePath.resolve(`${path}${name}`, settings)),

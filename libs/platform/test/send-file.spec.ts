@@ -8,6 +8,7 @@ import { All, Catch, Controller, Get, Module, Req, Res } from '@nestjs/common';
 import type { ArgumentsHost, ExceptionFilter } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
+import { InvalidSendFileError } from '../src/errors/invalid-send-file.error.ts';
 import { BunAdapter } from '../src/index.ts';
 import type {
   BunHttpRequest,
@@ -246,6 +247,8 @@ describe('response.sendFile() on BunAdapter', () => {
     [{ range: 'bytes=-3' }, 'bytes 7-9/10', '789'],
     [{ range: 'bytes=-50' }, 'bytes 0-9/10', '0123456789'],
     [{ range: 'bytes=8-99' }, 'bytes 8-9/10', '89'],
+    [{ range: 'bytes=4-5, 0-1,2-3' }, 'bytes 0-5/10', '012345'],
+    [{ range: 'bytes=1-5,2-3,20-' }, 'bytes 1-5/10', '12345'],
     [{ range: 'bytes=0-0', 'if-range': etag }, 'bytes 0-0/10', '0'],
     [{ range: 'bytes=0-0', 'if-range': lastModified }, 'bytes 0-0/10', '0'],
   ])('sends the part %p', async (headers, contentRange, body) => {
@@ -263,6 +266,7 @@ describe('response.sendFile() on BunAdapter', () => {
 
   it.each([
     { range: 'bytes=0-1,4-5' },
+    { range: 'bytes=0-1,x' },
     { range: 'lines=0-1' },
     { range: 'bytes=0-1', 'if-range': '"x"' },
     { range: 'bytes=0-1', 'if-range': 'Fri, 02 Jan 2026 03:04:04 GMT' },
@@ -277,16 +281,103 @@ describe('response.sendFile() on BunAdapter', () => {
     expect([response.status, await response.text()]).toEqual([200, '0123456789']);
   });
 
-  it.each(['bytes=10-', 'bytes=-0', 'bytes=5-2'])('has no part "%s"', async (range) => {
+  it.each(['bytes=10-', 'bytes=-0', 'bytes=5-2', 'bytes=10-11,5-2'])(
+    'has no part "%s"',
+    async (range) => {
+      // Given
+      await start(sendDigits());
+
+      // When
+      const response = await askWith({ range });
+
+      // Then
+      expect(await response.json()).toEqual({ statusCode: 416, message: 'Range Not Satisfiable' });
+      expect(response.headers.get('content-range')).toBe('bytes */10');
+    },
+  );
+
+  it.each<[SendFileOptions, Record<string, string>, number, string, string | null]>([
+    [{ start: 2, end: 6 }, {}, 200, '23456', null],
+    [{ start: 7 }, {}, 200, '789', null],
+    [{ end: 0 }, {}, 200, '0', null],
+    [{ start: 8, end: 99 }, {}, 200, '89', null],
+    [{ start: 10 }, {}, 200, '', null],
+    [{ start: 2, end: 6 }, { range: 'bytes=1-2' }, 206, '34', 'bytes 1-2/5'],
+    [{ start: 2, end: 6 }, { range: 'bytes=-1' }, 206, '6', 'bytes 4-4/5'],
+    [{ start: 2, end: 6 }, { range: 'bytes=0-9' }, 206, '23456', 'bytes 0-4/5'],
+    [{ start: 2, end: 6 }, { range: 'bytes=0-0,3-3' }, 200, '23456', null],
+    [{ start: 2, end: 6 }, { range: 'bytes=0-0', 'if-range': '"x"' }, 200, '23456', null],
+    [{ start: 2, end: 6, acceptRanges: false }, { range: 'bytes=0-0' }, 200, '23456', null],
+  ])('sends of %p for %p', async (options, headers, status, body, contentRange) => {
     // Given
-    await start(sendDigits());
+    await start(sendDigits(options));
 
     // When
-    const response = await askWith({ range });
+    const response = await askWith(headers);
 
     // Then
-    expect(await response.json()).toEqual({ statusCode: 416, message: 'Range Not Satisfiable' });
-    expect(response.headers.get('content-range')).toBe('bytes */10');
+    expect([response.status, await response.text()]).toEqual([status, body]);
+    expect(response.headers.get('content-range')).toBe(contentRange);
+  });
+
+  it('counts the ranges a part does not have by its own size', async () => {
+    // Given
+    await start(sendDigits({ start: 2, end: 6 }));
+
+    // When
+    const { status, headers } = await askWith({ range: 'bytes=5-' });
+
+    // Then
+    expect([status, headers.get('content-range')]).toEqual([416, 'bytes */5']);
+  });
+
+  it.each<[string, SendFileOptions, number]>([
+    ['page', { extensions: ['txt', 'html'] }, 200],
+    ['page', { extensions: 'html' }, 200],
+    ['page', { extensions: ['txt'] }, 404],
+    ['page', { extensions: false }, 404],
+    ['page.txt', { extensions: ['html'] }, 404],
+    ['../secret', { extensions: ['txt'] }, 403],
+    ['page/', { extensions: ['html'], index: false }, 404],
+  ])('looks for "%s" with %p', async (path, options, status) => {
+    // Given
+    await start((response) => {
+      response.sendFile(path, { root, ...options });
+    });
+
+    // When
+    const response = await ask();
+
+    // Then
+    expect(response.status).toBe(status);
+  });
+
+  it.each<object>([
+    { start: -1 },
+    { start: 1.5 },
+    { start: '1' },
+    { end: Number.NaN },
+    { start: 5, end: 4 },
+    { extensions: null },
+    { extensions: [1] },
+  ])('refuses %p', async (options) => {
+    // Given
+    let failure: unknown;
+
+    await start((response) => {
+      try {
+        response.sendFile('digits.txt', { root, ...options });
+      } catch (error) {
+        failure = error;
+        response.end();
+      }
+    });
+
+    // When
+    await ask();
+
+    // Then
+    expect(failure).toBeInstanceOf(InvalidSendFileError);
   });
 
   it('looks at no condition or range of a POST', async () => {

@@ -609,6 +609,26 @@ describe('BunHttpResponse as a stream', () => {
       expect(sut).not.toContain('Content-Length');
     });
 
+    it('takes headers and an answer after it, which nobody gets', async () => {
+      // Given
+      const seen: unknown[] = [];
+
+      await answerWith((response) => {
+        response.setHeader('X-Early', '1').destroy();
+        seen.push(response.headersSent, response.destroyed, response.getHeader('X-Early'));
+        response.setHeader('X-Late', '1').json({ late: true });
+        response.send('again').end();
+        seen.push(response.getHeader('X-Late'));
+      });
+
+      // When
+      const sut = await RawHttp.send(readPort(), 'GET /stream HTTP/1.1\r\nHost: x');
+
+      // Then
+      expect(seen).toEqual([false, true, '1', '1']);
+      expect(sut).not.toContain('late');
+    });
+
     it('leaves an answer that is out alone', async () => {
       // Given
       await answerWith((response) => {

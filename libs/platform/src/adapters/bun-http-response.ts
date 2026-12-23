@@ -1,13 +1,11 @@
-import { Readable } from 'node:stream';
-
-import { HttpStatus, StreamableFile } from '@nestjs/common';
+import { HttpStatus } from '@nestjs/common';
+import type { StreamableFile } from '@nestjs/common';
 
 import { InvalidCookieError } from '../errors/invalid-cookie.error.ts';
 import { InvalidHeaderValueError } from '../errors/invalid-header-value.error.ts';
 import { InvalidStatusCodeError } from '../errors/invalid-status-code.error.ts';
 import { ResponseAlreadySentError } from '../errors/response-already-sent.error.ts';
 import { SendFileError } from '../errors/send-file.error.ts';
-import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import type { CookieOptions } from '../types/cookie.ts';
 import type {
   BinaryBody,
@@ -75,7 +73,7 @@ export class BunHttpResponse extends ResponseStream {
 
   /** True after writeHead() too, as in Node: the headers can no longer change. */
   public get headersSent(): boolean {
-    return this.result !== null || this.isHeadWritten;
+    return (this.result !== null && !this.isCut) || this.isHeadWritten;
   }
 
   /** Values that guards, interceptors and handlers share for one request. */
@@ -230,14 +228,12 @@ export class BunHttpResponse extends ResponseStream {
 
   /** Objects, numbers and booleans go out as JSON, bytes and streams as binary, the rest as text. */
   public send(body?: unknown): this {
-    if (body instanceof Readable) {
-      this.sendStream(body);
-    } else if (body === undefined || body === null) {
+    if (body === undefined || body === null) {
       this.sendEmpty();
     } else if (Reply.isBinary(body)) {
       this.sendBody(body, MediaType.octetStream);
     } else if (Reply.isStream(body)) {
-      throw new UnsupportedFeatureError('A web stream, Blob or Response in response.send()');
+      this.sendStream(Reply.openStream(body));
     } else if (typeof body === 'string') {
       this.sendBody(body, MediaType.plainText);
     } else if (typeof body === 'object' || typeof body === 'number' || typeof body === 'boolean') {
@@ -275,15 +271,18 @@ export class BunHttpResponse extends ResponseStream {
     void new SentFile(this, path, settings, (isCallback ? given : callback) ?? null).send();
   }
 
-  private sendStream(source: Readable): void {
+  private sendStream(file: StreamableFile): void {
     if (this.headersSent) {
       // Nobody reads it, and it may still fail to open its file
-      source.on('error', () => undefined).destroy();
+      file
+        .getStream()
+        .on('error', () => undefined)
+        .destroy();
 
       throw new ResponseAlreadySentError();
     }
 
-    const file = new StreamableFile(source).setErrorHandler((error, response) => {
+    file.setErrorHandler((error, response) => {
       this.answerStreamError(error, response);
     });
 
@@ -520,7 +519,7 @@ export class BunHttpResponse extends ResponseStream {
 
   // After a reply, what was sent: Response.json() adds a content type of its own
   private readHeaders(): Headers | null {
-    return this.result?.headers ?? this.headers;
+    return this.isCut ? this.headers : (this.result?.headers ?? this.headers);
   }
 
   private openHeaders(): Headers {
@@ -584,7 +583,7 @@ export class BunHttpResponse extends ResponseStream {
   }
 
   private endWrapped(body?: string | BinaryBody): void {
-    if (this.result !== null) throw new ResponseAlreadySentError();
+    if (this.result !== null && !this.isCut) throw new ResponseAlreadySentError();
 
     // Compression chooses by the size, and Bun adds it only at the end
     if (body !== undefined && !this.isHeadWritten) {

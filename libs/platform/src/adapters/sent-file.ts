@@ -128,10 +128,12 @@ export class SentFile {
     }
 
     const canSplit = isRead && this.settings.acceptsRanges;
-    const range = canSplit ? FileConditions.readRange(headers, version, stats.size) : undefined;
+    const part = this.cutPart(stats.size);
+    const size = part.end - part.start + 1;
+    const range = canSplit ? FileConditions.readRange(headers, version, size) : undefined;
 
     if (range === null) {
-      response.setHeader(HttpHeader.contentRange, `bytes */${stats.size}`);
+      response.setHeader(HttpHeader.contentRange, `bytes */${size}`);
 
       throw new SendFileError(
         HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE,
@@ -140,7 +142,15 @@ export class SentFile {
     }
 
     this.setFields(fields);
-    this.sendContent(path, stats.size, range);
+    this.sendContent(path, part, range);
+  }
+
+  // The file may be shorter than what "start" and "end" ask for
+  private cutPart(size: number): ByteRange {
+    const { start, end } = this.settings.part;
+    const first = Math.min(start, size);
+
+    return { start: first, end: Math.max(first, Math.min(end + 1, size)) - 1 };
   }
 
   // Set only once the file goes out, as an error says nothing about it
@@ -206,15 +216,9 @@ export class SentFile {
     response.status(HttpStatus.NOT_MODIFIED).end();
   }
 
-  private sendContent(path: string, size: number, range: ByteRange | undefined): void {
+  private sendContent(path: string, part: ByteRange, range: ByteRange | undefined): void {
     const { response } = this;
-    const { start, end } = range ?? { start: 0, end: size - 1 };
-
-    if (range !== undefined) {
-      response
-        .status(HttpStatus.PARTIAL_CONTENT)
-        .setHeader(HttpHeader.contentRange, `bytes ${start}-${end}/${size}`);
-    }
+    const { start, end } = range === undefined ? part : this.pickRange(part, range);
 
     if (response.forbidsBody()) {
       response.end();
@@ -223,8 +227,25 @@ export class SentFile {
     } else {
       const file = Bun.file(path);
 
-      response.sendBlob(range === undefined ? file : file.slice(start, end + 1));
+      response.sendBlob(this.isWhole(range) ? file : file.slice(start, end + 1));
     }
+  }
+
+  // Not by the size: the file may have grown since, and Bun would send what came
+  private isWhole(range: ByteRange | undefined): boolean {
+    const { start, end } = this.settings.part;
+
+    return range === undefined && start === 0 && end === Infinity;
+  }
+
+  private pickRange(part: ByteRange, { start, end }: ByteRange): ByteRange {
+    const size = part.end - part.start + 1;
+
+    this.response
+      .status(HttpStatus.PARTIAL_CONTENT)
+      .setHeader(HttpHeader.contentRange, `bytes ${start}-${end}/${size}`);
+
+    return { start: part.start + start, end: part.start + end };
   }
 
   // Bun looks at the Range of a whole file itself, and knows nothing of our options and ETag

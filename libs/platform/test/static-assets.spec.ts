@@ -1,3 +1,4 @@
+import { appendFileSync } from 'node:fs';
 import { chmod, mkdir, rm, symlink, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -442,6 +443,35 @@ describe('app.useStaticAssets()', () => {
     expect(seen).toEqual([failure]);
   });
 
+  it.each<[Partial<StaticAssetsOptions>, Record<string, string>, string]>([
+    [{}, { range: 'bytes=0-' }, 'bytes 0-3/4'],
+    [{ start: 0, end: 3 }, {}, 'null'],
+  ])(
+    'sends no more of a file that grows than %p and %p ask for',
+    async (options, headers, range) => {
+      // Given
+      const path = join(folder, 'grows.log');
+
+      await Bun.write(path, 'four');
+
+      bun.useStaticAssets(folder, {
+        ...options,
+        setHeaders: () => {
+          appendFileSync(path, 'more');
+        },
+      });
+
+      await bun.listen(0, Loopback.host);
+
+      // When
+      const response = await fetch(`${await bun.getUrl()}/grows.log`, { headers });
+
+      // Then
+      expect(await response.text()).toBe('four');
+      expect(String(response.headers.get('content-range'))).toBe(range);
+    },
+  );
+
   it('logs what an async setHeaders() rejects with', async () => {
     // Given
     const failure = new TypeError('broken');
@@ -466,15 +496,16 @@ describe('app.useStaticAssets()', () => {
   it.each([
     ['', {}],
     ['public', { setHeaders: 'x' }],
-    ['public', { extensions: null }],
-    ['public', { extensions: [1] }],
   ])('refuses the folder %j with %j', (path, options: object) => {
     expect(() => bun.useStaticAssets(path, options)).toThrow(InvalidAdapterOptionError);
   });
 
-  it('refuses an option it does not know, such as a mistyped "dotfiles"', () => {
-    const options: object = { dotfile: 'deny' };
-
+  it.each<object>([
+    // A mistyped name
+    { dotfile: 'deny' },
+    { extensions: null },
+    { extensions: [1] },
+  ])('refuses %p', (options) => {
     expect(() => bun.useStaticAssets(folder, options)).toThrow(InvalidSendFileError);
   });
 });

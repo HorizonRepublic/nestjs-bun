@@ -1,7 +1,12 @@
 import { resolve } from 'node:path';
 
 import { InvalidSendFileError } from '../../errors/invalid-send-file.error.ts';
-import type { DotfilesRule, SendFileOptions, SendFileSettings } from '../../types/send-file.ts';
+import type {
+  ByteRange,
+  DotfilesRule,
+  SendFileOptions,
+  SendFileSettings,
+} from '../../types/send-file.ts';
 
 /** Checks the options of `response.sendFile()` and fills in the defaults of Express. */
 export abstract class FileOptions {
@@ -18,6 +23,9 @@ export abstract class FileOptions {
     etag: true,
     acceptRanges: true,
     index: true,
+    extensions: true,
+    start: true,
+    end: true,
   };
 
   // A year, the most a cache should be told
@@ -52,7 +60,27 @@ export abstract class FileOptions {
       hasEtag: options.etag !== false,
       acceptsRanges: options.acceptRanges !== false,
       index: index === false ? [] : [index].flat(),
+      extensions: FileOptions.readExtensions(options.extensions),
+      part: FileOptions.readPart(options),
     };
+  }
+
+  // One name without a list works too, as in Express
+  private static readExtensions(extensions: unknown = false): readonly string[] {
+    const names: readonly unknown[] = extensions === false ? [] : [extensions].flat();
+
+    if (names.every((name) => typeof name === 'string')) return names;
+
+    throw new InvalidSendFileError('option "extensions"', 'a list of names, or false');
+  }
+
+  private static readPart({ start = 0, end = Infinity }: SendFileOptions): ByteRange {
+    const isStart = Number.isSafeInteger(start) && start >= 0;
+    const isEnd = end === Infinity || Number.isSafeInteger(end);
+
+    if (isStart && isEnd && end >= start) return { start, end };
+
+    throw new InvalidSendFileError('options "start" and "end"', 'the first and the last byte');
   }
 
   // A mistyped "root" or "dotfiles" would open more than was meant

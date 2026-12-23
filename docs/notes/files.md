@@ -4,7 +4,7 @@
 | -------------------------------------------- | ----------------------------------------------------------- |
 | `return new StreamableFile(stream)`          | anything a stream or a buffer gives; interceptors still run |
 | `response.sendFile(path, options, callback)` | a file on the disk, with caching, 304 and ranges            |
-| `response.send(stream)`                      | a Node.js stream, together with `@Res()`                    |
+| `response.send(stream)`                      | a stream of Node.js or the web, or a `Blob`, with `@Res()`  |
 
 Bun reads a file itself, so it goes out with its length and without passing through JavaScript.
 
@@ -34,12 +34,15 @@ It works as in Express: the type comes from the extension, `ETag` and `Last-Modi
 | `acceptRanges`         | `true`         |                                                        |
 | `headers`              | none           | set only when the file is sent                         |
 | `index`                | `'index.html'` | for a path that ends with a slash; `false` for none    |
+| `extensions`           | none           | tried when a file is missing: `['html']`               |
+| `start`, `end`         | the whole file | first and last byte; ranges count within them          |
 
 ## Coming from Express
 
-- An unknown option throws, as a mistyped `root` would open more than you meant. `start`, `end` and `extensions` are not supported.
+- An unknown option throws, as a mistyped `root` would open more than you meant.
 - An error answer carries neither the `ETag` nor the `Cache-Control` of the file.
 - Conditions and ranges count for `GET` and `HEAD` only.
-- Several ranges at once get the whole file.
+- Several ranges at once get the whole file, unless they touch, as in Express.
 - A whole file sent instead of a range, as its `If-Range` is old or `acceptRanges` is off, may come without a length.
-- `response.send(stream)` sends the stream, where Express would send its fields as JSON.
+- `response.send(stream)` sends the stream, where Express would send its fields as JSON. It takes the type of a `Blob`, but Bun sends all but small ones without a length; `sendFile()` keeps it and is faster for a file on the disk.
+- `response.send()` refuses a `Response`: set its status and headers, then send its `body`.
