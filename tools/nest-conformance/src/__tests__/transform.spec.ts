@@ -127,6 +127,20 @@ describe('SuiteTransform.transformFile', () => {
     expect(SuiteTransform.transformFile(template, tag)).toBe('<p>{{name}}</p>');
   });
 
+  it('gives the burst of events its size, which code scanning wants from no request', () => {
+    // When
+    const copied = SuiteTransform.transformFile(
+      {
+        path: 'integration/nest-application/sse/src/app.controller.ts',
+        content: "const payload = 'X'.repeat(parseInt(size, 10));",
+      },
+      tag,
+    );
+
+    // Then
+    expect(copied).toContain("const payload = 'X'.repeat(65536);");
+  });
+
   it('patches the adapters module', () => {
     // When
     const copied = SuiteTransform.transformFile(

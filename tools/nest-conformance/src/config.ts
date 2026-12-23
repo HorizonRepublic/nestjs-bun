@@ -35,9 +35,8 @@ export abstract class ConformanceConfig {
       'versioning',
     ].map((folder) => `${ConformanceConfig.upstream.suiteRoot}/${folder}`),
 
-    // Specs of FastifyAdapter alone, of an option given to express(), and those that need
-    // a package we do not have
-    skipped: /\/[\w-]*(?:fastify|strict-routing|all-method-versioning)[\w-]*\.spec\.ts$|\/sse\//,
+    // Specs of FastifyAdapter alone, and of an option given to express()
+    skipped: /\/[\w-]*(?:fastify|strict-routing|all-method-versioning)[\w-]*\.spec\.ts$/,
     outputDirectory: 'libs/platform/test/conformance',
   };
 
