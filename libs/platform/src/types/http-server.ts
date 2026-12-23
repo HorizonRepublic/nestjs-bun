@@ -5,16 +5,16 @@ import type { BunServer, NativeRoutes } from './route.ts';
 /** What `BunHttpServer.address()` returns: Bun's socket address, shaped like `net.AddressInfo`. */
 export type BunHttpServerAddress = Bun.SocketAddress;
 
-/** Takes over the requests that ask for a WebSocket, such as those of Nest gateways. */
-export interface UpgradeHandler {
+/** Takes requests before the routes see them, such as those of Nest gateways. */
+export interface GatewayHandler {
   /** Settings and callbacks for `Bun.serve`, read when the server starts. */
   readonly websocket: Bun.WebSocketHandler<unknown>;
 
-  /** Whether it serves this path; any other request goes on to the routes. */
-  serves(path: string): boolean;
+  /** Whether the request is its own, WebSocket or not; any other goes on to the routes. */
+  serves(path: string, webRequest: Request): boolean;
 
-  /** Gives an answer only to a client it refuses: Bun answers the others in `server.upgrade()`. */
-  upgrade(
+  /** Gives no answer once `server.upgrade()` took the request: Bun has sent it. */
+  handle(
     request: BunHttpRequest,
     webRequest: Request,
     server: BunServer,

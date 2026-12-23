@@ -18,7 +18,6 @@ export abstract class HttpHeader {
   public static readonly allowHeaders = 'access-control-allow-headers';
   public static readonly exposeHeaders = 'access-control-expose-headers';
   public static readonly maxAge = 'access-control-max-age';
-  public static readonly upgrade = 'upgrade';
   public static readonly forwardedFor = 'x-forwarded-for';
   public static readonly forwardedHost = 'x-forwarded-host';
   public static readonly forwardedProto = 'x-forwarded-proto';

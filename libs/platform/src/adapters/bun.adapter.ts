@@ -43,7 +43,7 @@ import type {
   FormParser,
 } from '../types/body-parser.ts';
 import type { Callback } from '../types/callback.ts';
-import type { ListenCallback, UpgradeHandler } from '../types/http-server.ts';
+import type { GatewayHandler, ListenCallback } from '../types/http-server.ts';
 import type { BunAdapterOptions, QueryParser } from '../types/options.ts';
 import type { RequestSettings } from '../types/request.ts';
 import type { HeaderValue } from '../types/response.ts';
@@ -105,8 +105,6 @@ export class BunAdapter extends AbstractHttpAdapter<
 
   // Its target is a host, whatever it looks like; Node closes such a connection
   private static readonly connectMethod = 'CONNECT';
-
-  private static readonly webSocket = 'websocket';
 
   // Nest marks a path without its sub-paths with it: "/api$"
   private static readonly exactPathEnd = '$';
@@ -637,10 +635,10 @@ export class BunAdapter extends AbstractHttpAdapter<
     params: RungParams,
   ): Promise<Response | undefined> {
     const target = RequestTarget.parse(webRequest.url);
-    const { upgrades } = this.httpServer;
+    const { gateways } = this.httpServer;
 
-    if (upgrades?.serves(target.path) && BunAdapter.asksForWebSocket(webRequest)) {
-      return this.upgrade(upgrades, webRequest, server, target);
+    if (gateways?.serves(target.path, webRequest)) {
+      return this.handOver(gateways, webRequest, server, target);
     }
 
     const first = this.lookUp(webRequest, target, rung, params);
@@ -648,13 +646,9 @@ export class BunAdapter extends AbstractHttpAdapter<
     return this.handleRequest(first, webRequest, server, target.text);
   }
 
-  private static asksForWebSocket({ headers }: Request): boolean {
-    return headers.get(HttpHeader.upgrade)?.toLowerCase() === BunAdapter.webSocket;
-  }
-
   // As on Node, neither middleware nor routes see such a request
-  private upgrade(
-    handler: UpgradeHandler,
+  private handOver(
+    handler: GatewayHandler,
     webRequest: Request,
     server: BunServer,
     { text, path }: RequestTarget,
@@ -665,7 +659,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     request.rememberClient();
     this.limitTime(webRequest, server);
 
-    return handler.upgrade(request, webRequest, server, path);
+    return handler.handle(request, webRequest, server, path);
   }
 
   // A path the table cannot decode or route still goes through Nest's exception layer
