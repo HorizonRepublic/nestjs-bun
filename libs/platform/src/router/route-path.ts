@@ -13,6 +13,15 @@ export abstract class RoutePath {
     return RoutePath.countGroups(parse(path).tokens) <= RoutePath.maxExpandedGroups;
   }
 
+  /** The name of the wildcard in "*path" or "{*path}", where it is all there is; null for others. */
+  public static findBareWildcard(path: string): string | null {
+    const { tokens } = parse(path);
+    const [token, ...others] = tokens[0]?.type === 'group' ? tokens[0].tokens : tokens;
+    const isAlone = tokens.length === 1 && others.length === 0;
+
+    return isAlone && token?.type === 'wildcard' ? token.name : null;
+  }
+
   /** Every path a pattern stands for, optional groups expanded, one per shape; each starts with "/". */
   public static expand(path: string): TokenData[] {
     const variants = RoutePath.expandTokens(parse(path).tokens);
