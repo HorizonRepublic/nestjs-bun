@@ -75,13 +75,7 @@ export interface EscapedSegment {
 
 /** One way to read the path of a middleware, as its optional groups give several. */
 export interface PathWay {
-  readonly table: RouteTable;
-
-  /** Ends with "/", which a request must then have too. */
-  readonly needsSlash: boolean;
-
-  /** The parameter that holds what follows the mount path. */
-  readonly subPathName: string;
+  match(path: string): PathMatch | null;
 }
 
 /** What a middleware path took of a request path. */

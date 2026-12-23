@@ -1,5 +1,5 @@
 import type { INestApplication, MiddlewareConsumer, NestModule } from '@nestjs/common';
-import { Controller, Get, Head, Module, Param, Post } from '@nestjs/common';
+import { Controller, Get, Head, Header, Module, Param, Post } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { NodeAdapter } from '@nestjs/platform-node';
 
@@ -40,13 +40,25 @@ class PathsController {
   }
 
   @Get('*path/late')
+  @Header('X-Route', 'get')
   public late(): string {
     return 'first';
   }
 
   @Head('*path/late')
+  @Header('X-Route', 'head')
   public lateHead(): void {
     // Nothing to send
+  }
+
+  @Get('*org/:team-admin/members/list')
+  public members(@Param() params: object): object {
+    return { route: 'members', params };
+  }
+
+  @Get('acme/:file.json/meta/raw')
+  public meta(@Param() params: object): object {
+    return { route: 'meta', params };
   }
 }
 
@@ -58,7 +70,15 @@ const mark = (_request: BunHttpRequest, response: BunHttpResponse, next: NextFun
 @Module({ controllers: [PathsController] })
 class PathsModule implements NestModule {
   public configure(consumer: MiddlewareConsumer): void {
-    consumer.apply(mark).forRoutes('*path/edit', '*path/a@b', '*path/versions/:version');
+    consumer
+      .apply(mark)
+      .forRoutes(
+        '*path/edit',
+        '*path/a@b',
+        '*path/versions/:version',
+        '*org/:team-admin',
+        '*org/:file.json',
+      );
   }
 }
 
@@ -77,6 +97,7 @@ const ask = async (app: INestApplication, method: string, path: string): Promise
     status: response.status,
     text: await response.text(),
     guard: response.headers.get('x-guard'),
+    route: response.headers.get('x-route'),
   };
 };
 
@@ -107,6 +128,9 @@ describe('A wildcard before the end of a path', () => {
     ['GET', `/a/versions/${'9'.repeat(101)}`],
     ['GET', '/from/a/b/to/c/to/d'],
     ['GET', '/from/to/x'],
+    ['GET', '/acme/dev-admin/members/list'],
+    ['GET', '/acme/a.json/meta/raw'],
+    ['GET', '/acme/b/a.json/meta/raw'],
     ['POST', '/a/edit'],
     ['DELETE', '/a/edit'],
     ['HEAD', '/a/late'],

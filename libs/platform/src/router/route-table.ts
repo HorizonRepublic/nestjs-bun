@@ -164,16 +164,15 @@ export class RouteTable {
     path: string,
     missed: typeof RouteTable.paramTooLong | null,
   ): RouteMatch | typeof RouteTable.paramTooLong | null {
-    // Bun never shows an empty segment, so no route may take one; middleware still runs for it
-    if (this.use !== TableUse.Middleware && path.includes(RouteTable.emptySegment)) return missed;
+    // Bun never shows an empty segment, so no route may take one
+    if (path.includes(RouteTable.emptySegment)) return missed;
 
     let result = missed;
 
     for (const { entry, pattern } of this.looseRoutes) {
       if (!RouteTable.accepts(entry.route, method)) continue;
 
-      const params =
-        this.use === TableUse.Middleware ? pattern.matchAnySpelling(path) : pattern.match(path);
+      const params = pattern.matchRoute(path);
 
       if (params === null) continue;
 
@@ -529,8 +528,10 @@ export class RouteTable {
   }
 
   private insert(route: Route, variants: readonly TokenData[]): void {
-    if (variants.some((variant) => LoosePattern.isNeeded(variant))) {
-      this.insertLoose(route, variants);
+    const loose = variants.find((variant) => LoosePattern.isNeeded(variant));
+
+    if (loose !== undefined) {
+      this.insertLoose(route, variants, loose);
 
       return;
     }
@@ -562,21 +563,18 @@ export class RouteTable {
     }
   }
 
-  private insertLoose(route: Route, variants: readonly TokenData[]): void {
+  private insertLoose(route: Route, variants: readonly TokenData[], loose: TokenData): void {
     const ranked = variants.find((variant) => LoosePattern.isRanked(variant));
 
     // Behind the trie it would lose to routes it wins against on NodeAdapter
-    if (ranked !== undefined && this.use !== TableUse.Middleware) {
+    if (ranked !== undefined) {
       throw new UnsupportedFeatureError(`Route path "${ranked.originalPath ?? ''}"`);
     }
 
     this.routes.push(route);
 
     this.looseRoutes.push({
-      pattern:
-        this.use === TableUse.Middleware
-          ? LoosePattern.compileMiddleware(variants)
-          : LoosePattern.compileRoute(variants),
+      pattern: new LoosePattern(loose, false),
       entry: {
         handler: route.handler,
         paramNames: [],

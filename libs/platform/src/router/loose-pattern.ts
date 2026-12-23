@@ -1,34 +1,40 @@
-import type { MatchFunction, TokenData } from 'path-to-regexp';
+import type { MatchFunction, MatchResult, TokenData } from 'path-to-regexp';
 import { match } from 'path-to-regexp';
 
 import type { RouteParams } from '../types/route.ts';
+import type { PathMatch, PathWay } from '../types/router.ts';
 import { PathDecoder } from './path-decoder.ts';
 import { RoutePath } from './route-path.ts';
 
 /**
- * A route path with a wildcard before its end, such as "/*path/edit".
+ * A path with a wildcard before its end, such as "/*path/edit".
  *
  * Why: the trie cannot tell where such a wildcard ends, so path-to-regexp does, as on NodeAdapter.
  */
-export class LoosePattern {
+export class LoosePattern implements PathWay {
+  // Text a request may also send escaped, which a routing path then keeps so
+  private static readonly escapable = /[#$%&+,:;=?@]/;
+
   private readonly matchPath: MatchFunction<RouteParams>;
-  private readonly matchDecoded: MatchFunction<RouteParams>;
 
-  private constructor(paths: (string | TokenData)[]) {
-    const options = { end: true, sensitive: true };
+  // For middleware alone: other forms of a path that a route may match too
+  private readonly matchDecoded: MatchFunction<RouteParams> | null;
 
-    this.matchPath = match(paths, { ...options, decode: PathDecoder.decodeEscaped });
-    this.matchDecoded = match(paths, { ...options, decode: false });
-  }
+  /** Takes the path as registered, as which of its groups come first decides the params. */
+  public constructor(
+    variant: TokenData,
+    private readonly isMount: boolean,
+  ) {
+    const path = RoutePath.cutFinalSlashes(variant.originalPath ?? '');
 
-  /** By the path as registered: which of its groups come first decides the params. */
-  public static compileRoute([variant]: readonly TokenData[]): LoosePattern {
-    return new LoosePattern([RoutePath.cutFinalSlashes(variant?.originalPath ?? '')]);
-  }
+    // Not a wildcard of our own for what is below: after another one it takes a single segment
+    const options = { end: !isMount, sensitive: true };
 
-  /** By its expanded paths, as each may go on with a wildcard for what is below a mount. */
-  public static compileMiddleware(variants: readonly TokenData[]): LoosePattern {
-    return new LoosePattern(variants.map((variant) => RoutePath.trimSlash(variant)));
+    this.matchPath = match(path, { ...options, decode: PathDecoder.decodeEscaped });
+
+    this.matchDecoded = LoosePattern.escapable.test(path)
+      ? match(path, { ...options, decode: false })
+      : null;
   }
 
   /** Whether the trie cannot hold a path: a wildcard is not its whole last segment. */
@@ -55,23 +61,46 @@ export class LoosePattern {
     );
   }
 
-  /** The parameters of a request path, or null when it does not match. */
-  public match(path: string): RouteParams | null {
+  /** The parameters of a request that a route takes, or null. */
+  public matchRoute(path: string): RouteParams | null {
     const result = this.matchPath(PathDecoder.decodeKeepingReserved(path));
 
     return result === false ? null : result.params;
   }
 
-  /** The same for middleware, which runs for every spelling a route may take ("%40" for "@"). */
-  public matchAnySpelling(path: string): RouteParams | null {
+  /** For middleware, which runs for every spelling a route may take ("%40" for "@"). */
+  public match(path: string): PathMatch | null {
     const routingPath = PathDecoder.decodeKeepingReserved(path);
-    const exact = this.matchPath(routingPath);
+    const result = this.matchPath(routingPath) || this.matchOtherForms(routingPath);
 
-    if (exact !== false) return exact.params;
+    if (result === false) return null;
+
+    return {
+      params: result.params,
+      mountEnd: this.isMount ? LoosePattern.findEnd(path, result.path) : 0,
+    };
+  }
+
+  private matchOtherForms(routingPath: string): MatchResult<RouteParams> | false {
+    if (this.matchDecoded === null) return false;
 
     const decoded = PathDecoder.decodeReserved(routingPath);
-    const other = this.matchDecoded(decoded) || this.matchDecoded(decoded.replaceAll('%25', '%'));
 
-    return other === false ? null : other.params;
+    return this.matchDecoded(decoded) || this.matchDecoded(decoded.replaceAll('%25', '%'));
+  }
+
+  // Counted in segments, as the matched text is decoded and the request path is not
+  private static findEnd(path: string, matched: string): number {
+    let end = 0;
+
+    for (let left = RoutePath.cutFinalSlashes(matched).split('/').length - 1; left > 0; left--) {
+      const next = path.indexOf('/', end + 1);
+
+      if (next === -1) return path.length;
+
+      end = next;
+    }
+
+    return end;
   }
 }
