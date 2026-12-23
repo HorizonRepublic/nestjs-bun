@@ -92,6 +92,47 @@ describe('app.listen() on BunAdapter', () => {
     expect(await app.getUrl()).toStartWith(`http://${Loopback.host}:`);
   });
 
+  it.each([
+    [{ port: 0, host: Loopback.host, path: '' }],
+    [{ host: Loopback.host, path: '' }],
+    [{ port: 0, host: Loopback.host, path: '/tmp/unused.sock' }],
+    [{ port: 0, host: Loopback.host, readableAll: undefined }],
+  ])('listens on the host and port of %j', async (target) => {
+    // When
+    await app.listen(target);
+
+    // Then
+    expect(await app.getUrl()).toStartWith(`http://${Loopback.host}:`);
+  });
+
+  it('listens on any free port without a target, as a configuration may leave it', async () => {
+    // Given
+    const server = app.getHttpServer();
+
+    // When
+    // @ts-expect-error -- from code without types
+    await app.listen(null);
+
+    // Then
+    expect(Loopback.readPort(server)).toBeGreaterThan(0);
+  });
+
+  it('answers IPv6 alone with ipv6Only', async () => {
+    // Given
+    await app.listen({ port: 0, host: '::', ipv6Only: true });
+
+    const port = Loopback.readPort(app.getHttpServer());
+
+    // When
+    const [six, four] = await Promise.allSettled([
+      fetch(`http://[::1]:${port}/`),
+      fetch(`http://127.0.0.1:${port}/`),
+    ]);
+
+    // Then
+    expect([six.status, four.status]).toEqual(['fulfilled', 'rejected']);
+  });
+
   it('shares a port with reusePort alone', async () => {
     // Given
     const other = await createApp();

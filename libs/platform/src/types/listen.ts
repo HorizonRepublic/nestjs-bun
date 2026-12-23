@@ -4,7 +4,7 @@ export interface BunListenOptions {
   readonly port?: number | string;
   readonly host?: string;
 
-  /** A Unix socket, in place of a port and a host. */
+  /** A Unix socket; counts without a port only, as on Node. */
   readonly path?: string;
 
   /** Lets several processes listen on one port, which the system spreads clients over. */

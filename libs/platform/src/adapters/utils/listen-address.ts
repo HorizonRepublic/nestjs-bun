@@ -16,27 +16,26 @@ export abstract class ListenAddress {
   private static readonly socketMarks = ['/', '\0'];
 
   public static read(
-    target: number | string | BunListenOptions | undefined,
+    target: number | string | BunListenOptions | null | undefined,
     host: string | undefined,
   ): ListenTarget {
-    if (typeof target === 'object') return ListenAddress.readOptions(target);
+    if (typeof target === 'object' && target !== null) return ListenAddress.readOptions(target);
     if (ListenAddress.isSocket(target)) return { unix: target };
 
     return ListenAddress.withHost(ListenAddress.readPort(target), host);
   }
 
   private static readOptions(options: BunListenOptions): ListenTarget {
-    const unknown = Object.keys(options).find(
-      (name) => !Object.hasOwn(ListenAddress.knownOptions, name),
-    );
+    for (const [name, value] of Object.entries(options)) {
+      if (value === undefined || Object.hasOwn(ListenAddress.knownOptions, name)) continue;
 
-    if (unknown !== undefined) {
-      throw new UnsupportedFeatureError(`The option "${unknown}" of listen()`);
+      throw new UnsupportedFeatureError(`The option "${name}" of listen()`);
     }
 
     const { port, host, path, reusePort = false, ipv6Only = false } = options;
 
-    if (path !== undefined) return { unix: path };
+    // As on Node, a port wins; an empty path would make Bun listen on a port of its own choice
+    if (path && port === undefined) return { unix: path };
 
     return {
       ...ListenAddress.withHost(ListenAddress.readPort(port), host),
@@ -53,14 +52,14 @@ export abstract class ListenAddress {
   }
 
   // Not any text, as on Node: a mistake in PORT would leave a file of that name
-  private static isSocket(target: number | string | undefined): target is string {
+  private static isSocket(target: number | string | null | undefined): target is string {
     return (
       typeof target === 'string' && ListenAddress.socketMarks.some((mark) => target.includes(mark))
     );
   }
 
   // As net.Server does, no port is any free one; "PORT" is often unset
-  private static readPort(port: number | string | undefined): number {
+  private static readPort(port: number | string | null | undefined): number {
     const number = Number(port ?? 0);
 
     if (Number.isNaN(number)) throw new UnsupportedFeatureError('listen() without a port number');
