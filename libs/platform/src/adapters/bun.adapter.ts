@@ -80,6 +80,8 @@ import { MediaType } from './utils/media-type.ts';
 import { QueryString } from './utils/query.ts';
 import { Reply } from './utils/reply.ts';
 import { TimeLimits } from './utils/time-limits.ts';
+import { TlsServer } from './utils/tls-server.ts';
+import { TlsSettings } from './utils/tls-settings.ts';
 
 /**
  * NestJS HTTP adapter on `Bun.serve`.
@@ -138,6 +140,8 @@ export class BunAdapter extends AbstractHttpAdapter<
   );
   private readonly maxPathSegments: number;
   private readonly shutdownTimeout: number;
+  private refusesOnClosing = false;
+  private shownServer: BunHttpServer | null = null;
   private hooks: RequestHooks | null = null;
   private securityHook: SecurityRequestHook<BunHttpRequest> | null = null;
   private notFoundHandler: RouteHandler | null = null;
@@ -179,13 +183,12 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   public override initHttpServer(options: NestApplicationOptions): void {
-    if (options.httpsOptions !== undefined) throw new UnsupportedFeatureError('httpsOptions');
+    const { httpsOptions, return503OnClosing } = options;
 
-    if (options.return503OnClosing === true) {
-      throw new UnsupportedFeatureError('return503OnClosing');
-    }
+    this.refusesOnClosing = return503OnClosing === true;
 
     this.httpServer = new BunHttpServer({
+      tls: httpsOptions ? TlsSettings.read(httpsOptions) : null,
       limits: this.settings.limits,
       shutdownTimeout: options.forceCloseConnections === true ? 0 : this.shutdownTimeout,
       readMaxBodySize: (): number => this.bodyParsers.highestLimit,
@@ -193,6 +196,8 @@ export class BunAdapter extends AbstractHttpAdapter<
       fetch: (request, server): Promise<Response | undefined> =>
         this.handleTable(request, server, null, BunAdapter.noParams),
     });
+
+    this.shownServer = httpsOptions ? TlsServer.present(this.httpServer) : null;
   }
 
   public override get(pathOrHandler: string | RouteHandler, ...handlers: RouteHandlers): void {
@@ -274,6 +279,16 @@ export class BunAdapter extends AbstractHttpAdapter<
     ...options: readonly (string | number | ListenCallback | undefined)[]
   ): void {
     this.httpServer.listen(port, ...options);
+  }
+
+  /** The server itself stays in use here: a request pays for no proxy. */
+  public override getHttpServer(): BunHttpServer {
+    return this.shownServer ?? this.httpServer;
+  }
+
+  /** Nest calls it before the shutdown hooks run, which may take a while. */
+  public override beforeClose(): void {
+    if (this.refusesOnClosing) this.httpServer.refuseRequests();
   }
 
   public override close(): Promise<void> {

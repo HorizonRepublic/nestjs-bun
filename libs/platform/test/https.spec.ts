@@ -1,0 +1,282 @@
+import { constants } from 'node:crypto';
+import type { ConnectionOptions } from 'node:tls';
+import { connect, DEFAULT_CIPHERS } from 'node:tls';
+
+import type { NestApplicationOptions } from '@nestjs/common';
+import { Controller, Get, Module, Req } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+
+import request from 'supertest';
+
+import { InvalidTlsOptionError } from '../src/errors/invalid-tls-option.error.ts';
+import { UnsupportedFeatureError } from '../src/errors/unsupported-feature.error.ts';
+import type { BunHttpRequest, NestBunApplication } from '../src/index.ts';
+import { BunAdapter } from '../src/index.ts';
+import { TestCertificates } from '../src/testing/test-certificates.ts';
+
+@Controller()
+class SeenController {
+  @Get()
+  public show(@Req() request: BunHttpRequest): object {
+    const { protocol, secure, socket } = request;
+
+    return { protocol, secure, encrypted: socket.encrypted };
+  }
+}
+
+@Module({ controllers: [SeenController] })
+class SeenModule {}
+
+const weakCipher = 'ECDHE-RSA-AES128-GCM-SHA256';
+const strongCipher = 'ECDHE-RSA-AES256-GCM-SHA384';
+const refused = 'refused';
+
+type HttpsOptions = NonNullable<NestApplicationOptions['httpsOptions']>;
+
+describe('HTTPS on BunAdapter', () => {
+  let certificates: TestCertificates;
+  let app: NestBunApplication | undefined;
+
+  beforeAll(async () => {
+    certificates = await TestCertificates.create();
+  });
+
+  afterEach(async () => {
+    await app?.close();
+    app = undefined;
+  });
+
+  const listen = async (httpsOptions: HttpsOptions): Promise<string> => {
+    const sut = await NestFactory.create<NestBunApplication>(SeenModule, new BunAdapter(), {
+      httpsOptions,
+      logger: false,
+      abortOnError: false,
+    });
+
+    app = sut;
+    await sut.listen(0, '127.0.0.1');
+
+    return sut.getUrl();
+  };
+
+  // The cipher of a connection that got an answer
+  const shake = async (origin: string, options: ConnectionOptions = {}): Promise<string> => {
+    const { promise, resolve } = Promise.withResolvers<string>();
+    const { hostname, port } = new URL(origin);
+
+    const socket = connect({
+      host: hostname,
+      port: Number(port),
+      ca: certificates.ca,
+      servername: 'localhost',
+      ...options,
+    });
+
+    socket.write('GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n');
+
+    socket.once('data', () => {
+      resolve(socket.getCipher().name);
+    });
+
+    socket.once('error', () => {
+      resolve(refused);
+    });
+
+    socket.once('close', () => {
+      resolve(refused);
+    });
+
+    const cipher = await promise;
+
+    socket.destroy();
+
+    return cipher;
+  };
+
+  it('serves over TLS and tells the application', async () => {
+    // Given
+    const origin = await listen(certificates.server);
+
+    // When
+    const response = await fetch(origin, { tls: { ca: certificates.ca } });
+
+    // Then
+    expect(origin).toStartWith('https://');
+    expect(await response.json()).toEqual({ protocol: 'https', secure: true, encrypted: true });
+  });
+
+  it('works with supertest', async () => {
+    // Given
+    await listen(certificates.server);
+
+    // When
+    const response = await request(app?.getHttpServer()).get('/').ca(certificates.ca);
+
+    // Then
+    expect(response.body).toMatchObject({ protocol: 'https' });
+  });
+
+  it('answers no plain HTTP', async () => {
+    // Given
+    const origin = await listen(certificates.server);
+
+    // When
+    const [result] = await Promise.allSettled([fetch(origin.replace('https', 'http'))]);
+
+    // Then
+    expect(result.status).toBe('rejected');
+  });
+
+  it('takes an encrypted key with its passphrase', async () => {
+    // Given
+    const { encryptedKey: key, server } = certificates;
+
+    const origin = await listen({
+      key,
+      cert: server.cert,
+      passphrase: TestCertificates.passphrase,
+    });
+
+    // When / Then
+    expect(await shake(origin)).not.toBe(refused);
+  });
+
+  it('refuses clients without a certificate of the CA with requestCert', async () => {
+    // Given
+    const { ca, client, server, stranger } = certificates;
+    const origin = await listen({ ...server, ca, requestCert: true });
+
+    // When
+    const answers = [
+      await shake(origin),
+      await shake(origin, stranger),
+      await shake(origin, client),
+    ];
+
+    // Then
+    expect(answers.map((answer) => answer === refused)).toEqual([true, true, false]);
+  });
+
+  it('refuses a client whose certificate is revoked', async () => {
+    // Given
+    const { ca, client, crl, server } = certificates;
+    const origin = await listen({ ...server, ca, crl, requestCert: true });
+
+    // When / Then
+    expect(await shake(origin, client)).toBe(refused);
+  });
+
+  it('lets clients without a certificate in with rejectUnauthorized: false', async () => {
+    // Given
+    const { ca, server } = certificates;
+    const origin = await listen({ ...server, ca, requestCert: true, rejectUnauthorized: false });
+
+    // When / Then
+    expect(await shake(origin)).not.toBe(refused);
+  });
+
+  it.each([
+    ['maxVersion', { maxVersion: 'TLSv1.2' }],
+    ['secureOptions', { secureOptions: constants.SSL_OP_NO_TLSv1_3 }],
+    [
+      'secureOptions with the highest flag',
+      { secureOptions: (constants.SSL_OP_NO_TLSv1_3 | (2 ** 31)) >>> 0 },
+    ],
+  ])('keeps to %s', async (_name, options) => {
+    // Given
+    const origin = await listen({ ...certificates.server, ...options });
+
+    // When / Then
+    expect(await shake(origin, { minVersion: 'TLSv1.3' })).toBe(refused);
+    expect(await shake(origin)).not.toBe(refused);
+  });
+
+  it('keeps to minVersion', async () => {
+    // Given
+    const options = { ...certificates.server, minVersion: 'TLSv1.3' };
+    const origin = await listen(options);
+
+    // When / Then
+    expect(await shake(origin, { maxVersion: 'TLSv1.2' })).toBe(refused);
+    expect(await shake(origin)).not.toBe(refused);
+  });
+
+  it.each([
+    [{ honorCipherOrder: true }, weakCipher],
+    [{}, weakCipher],
+    [{ honorCipherOrder: false }, strongCipher],
+  ])('with %j picks %s, as Node does', async (order, expected) => {
+    // Given
+    const ciphers = `${weakCipher}:${strongCipher}`;
+    const origin = await listen({ ...certificates.server, ciphers, ...order });
+
+    // When
+    const cipher = await shake(origin, {
+      maxVersion: 'TLSv1.2',
+      ciphers: `${strongCipher}:${weakCipher}`,
+    });
+
+    // Then
+    expect(cipher).toBe(expected);
+  });
+
+  it.each([
+    ['no key and certificate', {}],
+    ['no certificate', { key: 'x' }],
+    ['no key', { cert: 'x' }],
+    ['an empty key', { key: '', cert: 'x' }],
+    ['an empty list', { key: [], cert: [] }],
+    ['a key with a passphrase of its own', { key: [{ pem: 'x', passphrase: 'y' }], cert: 'x' }],
+    ['a switch that is a text', { key: 'x', cert: 'x', requestCert: 'true' }],
+    ['flags that are a text', { key: 'x', cert: 'x', secureOptions: 'SSL_OP_NO_TLSv1_2' }],
+    ['flags that are no number', { key: 'x', cert: 'x', secureOptions: Number.NaN }],
+    ['a switch that is null', { key: 'x', cert: 'x', rejectUnauthorized: null }],
+  ])('does not start with %s', async (_kind, options: object) => {
+    await expect(listen(options)).rejects.toBeInstanceOf(InvalidTlsOptionError);
+  });
+
+  it.each(['pfx', 'SNICallback', 'NPNProtocols', 'requestCerts'])(
+    'does not start with "%s", which Bun would ignore',
+    async (name) => {
+      const options = { ...certificates.server, [name]: 'x' };
+
+      await expect(listen(options)).rejects.toBeInstanceOf(UnsupportedFeatureError);
+    },
+  );
+
+  it.each([
+    `TLS_AES_256_GCM_SHA384:${strongCipher}`,
+    `${strongCipher};TLS_AES_256_GCM_SHA384`,
+    `!TLS_AES_128_GCM_SHA256:${strongCipher}`,
+  ])('does not start with the ciphers %s, as Bun chooses those of TLS 1.3', async (ciphers) => {
+    const options = { ...certificates.server, ciphers };
+
+    await expect(listen(options)).rejects.toBeInstanceOf(UnsupportedFeatureError);
+  });
+
+  it.each([DEFAULT_CIPHERS, 'HIGH:!aNULL', 'TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384'])(
+    'starts with the ciphers %s',
+    async (ciphers) => {
+      // Given
+      const origin = await listen({ ...certificates.server, ciphers });
+
+      // When / Then
+      expect(await shake(origin)).not.toBe(refused);
+      expect(await shake(origin, { maxVersion: 'TLSv1.2' })).not.toBe(refused);
+    },
+  );
+
+  it('does not start with a key of another certificate, and tells nothing of it', async () => {
+    // Given
+    const { server, stranger } = certificates;
+
+    // When
+    const failure: unknown = await listen({ key: stranger.key, cert: server.cert }).catch(
+      (error: unknown) => error,
+    );
+
+    // Then
+    expect(failure).toBeInstanceOf(Error);
+    expect(String(failure)).not.toContain('PRIVATE KEY');
+  });
+});
