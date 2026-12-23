@@ -1,0 +1,77 @@
+import type { BunHttpRequest, BunHttpResponse } from '@nestjs-bun/platform';
+
+import type { EngineHandler } from '../types/engine.ts';
+
+/**
+ * What `server.engine.use()` adds: Express middleware for every request of a client, such as
+ * `express-session`, whose session is then `socket.request.session`.
+ */
+export class EngineMiddleware {
+  // Several values of them are a list, not a mistake
+  private static readonly lists: ReadonlySet<string> = new Set(['set-cookie', 'vary']);
+  private static readonly ok = 200;
+
+  private readonly handlers: EngineHandler[] = [];
+
+  public add(handler: EngineHandler): void {
+    this.handlers.push(handler);
+  }
+
+  public get isEmpty(): boolean {
+    return this.handlers.length === 0;
+  }
+
+  /** Null once each has called next(); otherwise the answer of the one that gave it. */
+  public run(request: BunHttpRequest): Promise<Response | null> {
+    return Promise.race([request.res.takeResult(), this.callAll(request)]);
+  }
+
+  private async callAll(request: BunHttpRequest): Promise<null> {
+    for (const handler of this.handlers) {
+      // oxlint-disable-next-line no-await-in-loop -- one after the other, as in Express
+      await EngineMiddleware.call(handler, request);
+    }
+
+    return null;
+  }
+
+  private static call(handler: EngineHandler, request: BunHttpRequest): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const next = (error?: unknown): void => {
+        if (error) reject(new Error('A middleware of the engine failed', { cause: error }));
+        else resolve();
+      };
+
+      // An async one may fail before it calls back
+      Promise.resolve(handler(request, request.res, next)).catch(reject);
+    });
+  }
+
+  /** Sends an answer of the engine through the response, which middleware may have wrapped. */
+  public async finish({ res }: BunHttpRequest, response: Response): Promise<Response> {
+    const body = await response.text();
+
+    EngineMiddleware.addHeaders(res, response.headers);
+    res.statusCode = response.status;
+    res.end(body);
+
+    return res.takeResult();
+  }
+
+  /** Adds what middleware wants to send to the headers of a WebSocket handshake. */
+  public addTo({ res }: BunHttpRequest, headers: Headers): void {
+    // Some set a cookie only when the head is written; Bun writes that of a handshake itself
+    res.writeHead(EngineMiddleware.ok);
+
+    for (const name of res.getHeaderNames()) {
+      for (const value of [res.getHeader(name) ?? []].flat()) headers.append(name, value);
+    }
+  }
+
+  private static addHeaders(res: BunHttpResponse, headers: Headers): void {
+    for (const [name, value] of headers) {
+      if (EngineMiddleware.lists.has(name)) res.appendHeader(name, value);
+      else res.setHeader(name, value);
+    }
+  }
+}

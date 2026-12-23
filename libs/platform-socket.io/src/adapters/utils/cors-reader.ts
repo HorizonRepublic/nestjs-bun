@@ -1,12 +1,13 @@
 import { OriginPolicy } from '@nestjs-bun/platform';
-import type { AllowedOrigins, OriginCheck } from '@nestjs-bun/platform';
+import type { AllowedOrigins, BunHttpRequest, OriginCheck } from '@nestjs-bun/platform';
 
 import { UnsupportedGatewayOptionError } from '../../errors/unsupported-gateway-option.error.ts';
-import type { CorsSettings } from '../../types/engine.ts';
+import type { CorsSettings, ReadCors } from '../../types/engine.ts';
 import type { IoServerOptions } from '../../types/options.ts';
 
 type Cors = NonNullable<IoServerOptions['cors']>;
 type CorsOptions = Exclude<Cors, (...rest: never) => void>;
+type AnswerCallback = (error: unknown, answer?: unknown) => void;
 type Origin = NonNullable<CorsOptions['origin']>;
 
 /** Reads the `cors` option of a gateway. */
@@ -18,15 +19,45 @@ export abstract class CorsReader {
     preflightStatus: undefined,
   };
 
-  public static read(cors: unknown): CorsSettings {
-    if (!cors) return CorsReader.ownHostOnly;
+  /** The settings for one request; those of a function may differ for each. */
+  public static compile(cors: unknown): (request: BunHttpRequest) => Promise<ReadCors> | ReadCors {
+    if (typeof cors !== 'function') {
+      const read = CorsReader.complete(cors);
 
-    if (typeof cors === 'function') {
-      throw new UnsupportedGatewayOptionError('cors', 'as a function, use "cors.origin" instead');
+      return () => read;
     }
+
+    return async (request) =>
+      CorsReader.complete(
+        await CorsReader.ask((callback): unknown =>
+          Reflect.apply(cors, undefined, [request, callback]),
+        ),
+      );
+  }
+
+  private static complete(cors: unknown): ReadCors {
+    const { allowed, ...settings } = CorsReader.read(cors);
+
+    return { ...settings, origins: new OriginPolicy(allowed) };
+  }
+
+  private static read(cors: unknown): CorsSettings {
+    if (!cors) return CorsReader.ownHostOnly;
 
     // `cors: true` stands for the defaults, as in the "cors" package
     return CorsReader.readOptions(typeof cors === 'object' ? cors : {});
+  }
+
+  // The answer of a function that calls back; an async one may fail before it does
+  private static ask(call: (callback: AnswerCallback) => unknown): Promise<unknown> {
+    return new Promise((resolve, reject) => {
+      const callback: AnswerCallback = (error, answer) => {
+        if (error) reject(new Error('The check of the origin failed', { cause: error }));
+        else resolve(answer);
+      };
+
+      Promise.resolve(call(callback)).catch(reject);
+    });
   }
 
   private static readOptions(options: CorsOptions): CorsSettings {
@@ -69,17 +100,9 @@ export abstract class CorsReader {
   // It answers a callback, with a boolean or with origins
   private static wrap(check: (...rest: never) => unknown): OriginCheck {
     return async (origin, request) => {
-      const answer = await new Promise<unknown>((resolve, reject) => {
-        const settle = (error: unknown, allowed?: unknown): void => {
-          if (error) reject(new Error('The check of the origin failed', { cause: error }));
-          else resolve(allowed);
-        };
-
-        // An async one may fail before it calls back
-        const outcome: unknown = Reflect.apply(check, undefined, [origin, settle]);
-
-        Promise.resolve(outcome).catch(reject);
-      });
+      const answer = await CorsReader.ask((callback) =>
+        Reflect.apply(check, undefined, [origin, callback]),
+      );
 
       if (!answer || answer === true) return answer === true;
 

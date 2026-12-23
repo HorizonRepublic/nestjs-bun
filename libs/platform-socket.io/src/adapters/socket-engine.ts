@@ -4,7 +4,7 @@ import type { WebSocketData } from '@socket.io/bun-engine';
 
 import type { BunHttpRequest } from '@nestjs-bun/platform';
 
-import type { SocketData } from '../types/engine.ts';
+import type { EngineCompression, ReadCors, SocketData } from '../types/engine.ts';
 import { ClosingEngine } from './closing-engine.ts';
 import type { EngineSettings } from './utils/engine-settings.ts';
 
@@ -28,6 +28,9 @@ export class SocketEngine {
 
   // The engine only knows Bun's own
   private readonly requests = new WeakMap<Request, BunHttpRequest>();
+
+  // The ids of clients that have just come, for their cookie
+  private readonly opened = new WeakMap<BunHttpRequest, string>();
   private isClosed = false;
 
   public constructor(private readonly settings: EngineSettings) {
@@ -44,6 +47,8 @@ export class SocketEngine {
     // Before "socket.io" binds its own listener, which reads all of this
     this.engine.on('connection', (socket, webRequest): void => {
       const request = this.requests.get(webRequest);
+
+      if (request !== undefined) this.opened.set(request, socket.id);
 
       // oxlint-disable-next-line no-underscore-dangle -- where "socket.io" looks for the query
       const { _query } = socket.request;
@@ -67,6 +72,30 @@ export class SocketEngine {
     return this.settings.maxPayload;
   }
 
+  public get compression(): EngineCompression | null {
+    return this.settings.compression;
+  }
+
+  /** Hands the engine a socket that compresses large messages, which it does not ask Bun for. */
+  public open(socket: Bun.ServerWebSocket<SocketData>): void {
+    const { compression } = this;
+
+    if (compression !== null) {
+      const send = socket.send.bind(socket);
+
+      socket.send = (data): number =>
+        send(data, SocketEngine.measure(data) >= compression.threshold);
+    }
+
+    this.engine.onWebSocketOpen(socket);
+  }
+
+  private static measure(data: string | Bun.BufferSource | Blob): number {
+    if (typeof data === 'string') return Buffer.byteLength(data);
+
+    return data instanceof Blob ? data.size : data.byteLength;
+  }
+
   /** Answers nobody from now on; the server closes its clients. */
   public stop(): void {
     this.isClosed = true;
@@ -78,8 +107,12 @@ export class SocketEngine {
     server: Bun.Server<unknown>,
   ): Promise<Response | undefined> {
     try {
+      const cors = await this.settings.readCors(request);
+
       return (
-        (await this.refuse(request, webRequest)) ?? (await this.pass(request, webRequest, server))
+        (await this.refuse(request, webRequest, cors)) ??
+        (await this.runMiddleware(request)) ??
+        (await this.pass(request, webRequest, server, cors))
       );
     } catch (error) {
       this.logger.error(error);
@@ -88,15 +121,33 @@ export class SocketEngine {
     }
   }
 
-  private async refuse(request: BunHttpRequest, webRequest: Request): Promise<Response | null> {
+  private async refuse(
+    request: BunHttpRequest,
+    webRequest: Request,
+    { origins }: ReadCors,
+  ): Promise<Response | null> {
     if (this.isClosed) return new Response(null, { status: HttpStatus.SERVICE_UNAVAILABLE });
 
     // CORS alone would only stop polling: browsers do not apply it to WebSocket
-    if (!(await this.settings.origins.allows(request))) {
+    if (!(await origins.allows(request))) {
       return SocketEngine.answer(HttpStatus.FORBIDDEN, SocketEngine.forbidden);
     }
 
     return this.checkTransport(webRequest) ?? this.checkBody(request);
+  }
+
+  private async runMiddleware(request: BunHttpRequest): Promise<Response | null> {
+    const { middleware } = this.engine;
+
+    if (middleware.isEmpty) return null;
+
+    try {
+      return await middleware.run(request);
+    } catch (error) {
+      this.logger.error(error);
+
+      return SocketEngine.answer(HttpStatus.BAD_REQUEST, SocketEngine.badRequest);
+    }
   }
 
   // Not request.query: a parser of the application may read it another way than the engine
@@ -145,7 +196,9 @@ export class SocketEngine {
     request: BunHttpRequest,
     webRequest: Request,
     bunServer: Bun.Server<unknown>,
+    cors: ReadCors,
   ): Promise<Response | undefined> {
+    const isInitial = !SocketEngine.readQuery(webRequest).get('sid');
     const outcome = { isUpgraded: false };
 
     // All the engine takes of Bun's server
@@ -156,6 +209,10 @@ export class SocketEngine {
       ): boolean => {
         const socketData: SocketData = { ...data, engine: this, isProbed: false };
 
+        if (!this.engine.middleware.isEmpty) this.engine.middleware.addTo(request, headers);
+
+        this.engine.announceHeaders(headers, request, isInitial);
+
         outcome.isUpgraded = bunServer.upgrade(upgraded, { headers, data: socketData });
 
         return outcome.isUpgraded;
@@ -163,6 +220,9 @@ export class SocketEngine {
     };
 
     this.requests.set(webRequest, request);
+
+    // The engine reads it before anything can come in between, so each request gets its own
+    Object.assign(this.engine.opts, { cors: cors.headers });
 
     const response = await this.engine.handleRequest(
       webRequest,
@@ -172,12 +232,45 @@ export class SocketEngine {
 
     if (outcome.isUpgraded) return undefined;
 
-    const { preflightStatus } = this.settings;
-
     // Some old browsers take no 204, which the engine always gives
-    return webRequest.method === 'OPTIONS' && preflightStatus !== undefined
-      ? new Response(null, { status: preflightStatus, headers: response.headers })
-      : response;
+    const answer =
+      webRequest.method === 'OPTIONS' && cors.preflightStatus !== undefined
+        ? new Response(null, { status: cors.preflightStatus, headers: response.headers })
+        : response;
+
+    return this.finish(request, answer, isInitial);
+  }
+
+  private async finish(
+    request: BunHttpRequest,
+    answer: Response,
+    isInitial: boolean,
+  ): Promise<Response> {
+    const { middleware } = this.engine;
+    const id = this.opened.get(request);
+
+    // Only for polling, as with engine.io: that is what a load balancer has to keep together
+    if (id !== undefined) this.addCookie(request, answer.headers, id);
+
+    this.engine.announceHeaders(answer.headers, request, isInitial);
+
+    return middleware.isEmpty ? answer : middleware.finish(request, answer);
+  }
+
+  private addCookie({ res }: BunHttpRequest, headers: Headers, id: string): void {
+    const { cookie } = this.settings;
+
+    if (cookie === null) return;
+
+    const restore = res.saveHeaders();
+
+    res.cookie(cookie.name, id, cookie.options);
+
+    for (const line of [res.getHeader('set-cookie') ?? []].flat().slice(-1)) {
+      headers.append('set-cookie', line);
+    }
+
+    restore();
   }
 
   // The engine asks for every request, engine.io only for the one that opens a connection

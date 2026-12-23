@@ -1,10 +1,15 @@
 import type { ServerOptions } from '@socket.io/bun-engine';
 
-import { OriginPolicy } from '@nestjs-bun/platform';
+import type { BunHttpRequest } from '@nestjs-bun/platform';
 
 import { InvalidIoOptionError } from '../../errors/invalid-io-option.error.ts';
 import { UnsupportedGatewayOptionError } from '../../errors/unsupported-gateway-option.error.ts';
-import type { TransportName } from '../../types/engine.ts';
+import type {
+  EngineCompression,
+  EngineCookie,
+  ReadCors,
+  TransportName,
+} from '../../types/engine.ts';
 import type { IoServerOptions } from '../../types/options.ts';
 import { CorsReader } from './cors-reader.ts';
 
@@ -15,6 +20,8 @@ export class EngineSettings {
   // The longest delay a timer takes
   private static readonly most = 2 ** 31 - 1;
 
+  private static readonly defaultThreshold = 1024;
+
   private static readonly transportNames: readonly TransportName[] = ['polling', 'websocket'];
 
   private static readonly known: ReadonlySet<string> = new Set([
@@ -24,6 +31,8 @@ export class EngineSettings {
     'allowUpgrades',
     'allowRequest',
     'cors',
+    'cookie',
+    'perMessageDeflate',
     'pingInterval',
     'pingTimeout',
     'upgradeTimeout',
@@ -39,7 +48,6 @@ export class EngineSettings {
 
   private static readonly hints: Readonly<Record<string, string>> = {
     allowEIO3: 'clients need version 3 or newer',
-    cookie: 'it is not needed for sticky sessions of most load balancers',
     serveClient: 'serve the client with your pages',
   };
 
@@ -47,22 +55,22 @@ export class EngineSettings {
   public readonly transports: readonly TransportName[];
   public readonly allowsUpgrades: boolean;
   public readonly allowRequest: IoServerOptions['allowRequest'];
-  public readonly origins: OriginPolicy;
   public readonly maxPayload: number;
-  public readonly preflightStatus: number | undefined;
+  public readonly readCors: (request: BunHttpRequest) => Promise<ReadCors> | ReadCors;
+  public readonly cookie: EngineCookie | null;
+  public readonly compression: EngineCompression | null;
   public readonly engine: Partial<ServerOptions>;
 
   public constructor(options: Partial<IoServerOptions> = {}) {
     EngineSettings.assertKnown(options);
 
-    const { allowed, headers, preflightStatus } = CorsReader.read(options.cors);
-
     this.path = EngineSettings.readPath(options);
     this.transports = EngineSettings.readTransports(options.transports);
     this.allowsUpgrades = options.allowUpgrades !== false;
     this.allowRequest = options.allowRequest;
-    this.origins = new OriginPolicy(allowed);
-    this.preflightStatus = preflightStatus;
+    this.readCors = CorsReader.compile(options.cors);
+    this.cookie = EngineSettings.readCookie(options.cookie);
+    this.compression = EngineSettings.readCompression(options.perMessageDeflate);
     this.maxPayload = EngineSettings.check('maxHttpBufferSize', options.maxHttpBufferSize ?? 1e6);
 
     this.engine = {
@@ -71,7 +79,6 @@ export class EngineSettings {
       pingTimeout: EngineSettings.check('pingTimeout', options.pingTimeout ?? 20_000),
       upgradeTimeout: EngineSettings.check('upgradeTimeout', options.upgradeTimeout ?? 10_000),
       maxHttpBufferSize: this.maxPayload,
-      ...(headers === undefined ? {} : { cors: headers }),
     };
   }
 
@@ -101,6 +108,46 @@ export class EngineSettings {
     }
 
     return allowed;
+  }
+
+  // engine.io takes every object, and names what is missing
+  private static readCookie(given: unknown): EngineCookie | null {
+    if (!given) return null;
+
+    const { name = 'io', ...options } =
+      given === true ? {} : EngineSettings.toObject('cookie', given);
+
+    if (typeof name !== 'string') throw new InvalidIoOptionError('cookie.name', name, 'a text');
+
+    // In seconds there, as in the "cookie" package
+    const { maxAge, ...rest } = options;
+    const lifetime = typeof maxAge === 'number' ? { maxAge: maxAge * 1000 } : {};
+
+    return { name, options: { path: '/', httpOnly: true, sameSite: 'lax', ...rest, ...lifetime } };
+  }
+
+  private static readCompression(given: unknown): EngineCompression | null {
+    if (!given) return null;
+
+    const { threshold = EngineSettings.defaultThreshold, ...others } =
+      given === true ? {} : EngineSettings.toObject('perMessageDeflate', given);
+
+    const [unknown] = Object.keys(others);
+
+    if (unknown !== undefined) {
+      throw new UnsupportedGatewayOptionError(
+        `perMessageDeflate.${unknown}`,
+        'Bun chooses it for the whole server',
+      );
+    }
+
+    return { threshold: threshold === 0 ? 0 : EngineSettings.check('threshold', threshold) };
+  }
+
+  private static toObject(option: string, given: unknown): Record<string, unknown> {
+    if (typeof given === 'object' && given !== null) return { ...given };
+
+    throw new InvalidIoOptionError(option, given, 'an object with its options');
   }
 
   public static check(option: string, value: unknown): number {

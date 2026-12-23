@@ -6,15 +6,22 @@ import { EngineSettings } from '../utils/engine-settings.ts';
 
 describe('BunIoAdapter', () => {
   it.each([
-    ['cookie', true],
-    ['perMessageDeflate', {}],
+    ['perMessageDeflate', { zlibDeflateOptions: {} }],
     ['serveClient', true],
     ['initialPacket', 'hi'],
     ['allowEIO3', true],
     ['verifyClient', (): boolean => true],
-    ['cors', (): undefined => undefined],
   ])('refuses the option "%s", which would do nothing', (name, value) => {
     expect(() => new EngineSettings({ [name]: value })).toThrow(UnsupportedGatewayOptionError);
+  });
+
+  it.each([
+    ['cookie', 'io'],
+    ['cookie', { name: 1 }],
+    ['perMessageDeflate', 'yes'],
+    ['perMessageDeflate', { threshold: -1 }],
+  ])('refuses %s: %p', (name, value) => {
+    expect(() => new EngineSettings({ [name]: value })).toThrow(InvalidIoOptionError);
   });
 
   it.each(['cookie', 'perMessageDeflate', 'serveClient', 'allowEIO3'])(

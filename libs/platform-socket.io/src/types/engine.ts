@@ -1,6 +1,12 @@
 import type { ServerOptions, WebSocketData } from '@socket.io/bun-engine';
 
-import type { AllowedOrigins } from '@nestjs-bun/platform';
+import type {
+  AllowedOrigins,
+  BunHttpRequest,
+  BunHttpResponse,
+  CookieOptions,
+  OriginPolicy,
+} from '@nestjs-bun/platform';
 
 import type { SocketEngine } from '../adapters/socket-engine.ts';
 
@@ -12,8 +18,27 @@ export interface SocketData extends WebSocketData {
   isProbed: boolean;
 }
 
+/** Express middleware for `server.engine.use()`. */
+export type EngineHandler = (
+  request: BunHttpRequest,
+  response: BunHttpResponse,
+  next: (error?: unknown) => void,
+) => unknown;
+
 /** The two ways a client reaches the server. */
 export type TransportName = 'polling' | 'websocket';
+
+/** The `cookie` option: names the client for load balancers. */
+export interface EngineCookie {
+  readonly name: string;
+  readonly options: CookieOptions;
+}
+
+/** The `perMessageDeflate` option. */
+export interface EngineCompression {
+  /** Bytes from which a message is compressed. */
+  readonly threshold: number;
+}
 
 /** The `cors` option, split in who may connect and what browsers are told. */
 export interface CorsSettings {
@@ -22,4 +47,9 @@ export interface CorsSettings {
 
   /** What a preflight is answered with; 204 when not set. */
   readonly preflightStatus: number | undefined;
+}
+
+/** The same, ready to decide. */
+export interface ReadCors extends Omit<CorsSettings, 'allowed'> {
+  readonly origins: OriginPolicy;
 }

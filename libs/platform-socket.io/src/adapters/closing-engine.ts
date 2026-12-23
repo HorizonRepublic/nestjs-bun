@@ -1,8 +1,16 @@
 import { Server as Engine } from '@socket.io/bun-engine';
 import type { ServerOptions } from '@socket.io/bun-engine';
 
+import type { BunHttpRequest } from '@nestjs-bun/platform';
+
+import type { EngineHandler } from '../types/engine.ts';
+import { EngineMiddleware } from './engine-middleware.ts';
+
 /** The engine of `@socket.io/bun-engine` that knows its clients and lets go of them at once. */
 export class ClosingEngine extends Engine {
+  /** @internal */
+  public readonly middleware: EngineMiddleware = new EngineMiddleware();
+
   private readonly sockets = new Set<object>();
 
   public constructor(options: Partial<ServerOptions>) {
@@ -15,6 +23,37 @@ export class ClosingEngine extends Engine {
         this.sockets.delete(socket);
       });
     });
+  }
+
+  /**
+   * Runs Express middleware for every request of a client, before `allowRequest`.
+   *
+   * @example
+   * afterInit(server: Server) {
+   *   server.engine.use(session({ secret, resave: false, saveUninitialized: false }));
+   * }
+   */
+  public use(handler: EngineHandler): void {
+    this.middleware.add(handler);
+  }
+
+  /**
+   * Lets listeners of "initial_headers" and "headers" add to an answer, as engine.io does.
+   *
+   * @internal
+   */
+  public announceHeaders(headers: Headers, request: BunHttpRequest, isInitial: boolean): void {
+    for (const event of isInitial ? ['initial_headers', 'headers'] : ['headers']) {
+      const added: Record<string, string | readonly string[]> = {};
+
+      // oxlint-disable-next-line typescript/unbound-method -- the types know no such event
+      Reflect.apply(super.emit, this, [event, added, request]);
+
+      for (const [name, value] of Object.entries(added)) {
+        headers.delete(name);
+        for (const one of [value].flat()) headers.append(name, one);
+      }
+    }
   }
 
   /** As engine.io has it, for metrics. */
