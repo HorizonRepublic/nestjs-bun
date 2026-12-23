@@ -63,6 +63,8 @@ import type {
   VersionedHandler,
 } from '../types/route.ts';
 import type { FirstHandler, LadderRung, RouteMatch, RungParams } from '../types/router.ts';
+import type { ViewData, ViewOptions } from '../types/views.ts';
+import { ViewRenderer } from '../views/view-renderer.ts';
 import { BunHttpRequest } from './bun-http-request.ts';
 import { BunHttpResponse } from './bun-http-response.ts';
 import { BunHttpServer } from './bun-http-server.ts';
@@ -128,6 +130,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   private readonly settings: RequestSettings;
   private readonly table: RouteTable;
   private readonly bodyParsers = new BodyParsers();
+  private readonly views = new ViewRenderer();
   private readonly middleware = new MiddlewareStack((request, _response, next) =>
     this.readBody(request, next),
   );
@@ -512,12 +515,37 @@ export class BunAdapter extends AbstractHttpAdapter<
     throw new UnsupportedFeatureError('Static assets');
   }
 
-  public override setViewEngine(): never {
-    throw new UnsupportedFeatureError('View engines');
+  /** Chooses the engine of `@Render()`: `'ejs'`, or `{ engine: { ejs }, root: 'views' }`. */
+  public override setViewEngine(engine: string | ViewOptions): this {
+    this.views.setEngine(engine);
+
+    return this;
   }
 
-  public override render(): never {
-    throw new UnsupportedFeatureError('View rendering');
+  /** The folder of the views, or several. */
+  public setBaseViewsDir(folders: string | readonly string[]): this {
+    this.views.setFolders(folders);
+
+    return this;
+  }
+
+  /** A value every view gets, unless `response.locals` or the handler give another. */
+  public setLocal(name: string, value: unknown): void {
+    this.views.setLocal(name, value);
+  }
+
+  public override async render(
+    response: BunHttpResponse,
+    view: string,
+    data?: ViewData,
+  ): Promise<void> {
+    const html = await this.views.render(view, { ...response.locals, ...data });
+
+    if (!response.hasHeader(HttpHeader.contentType)) {
+      response.setHeader(HttpHeader.contentType, MediaType.html);
+    }
+
+    response.send(html);
   }
 
   public override applyVersionFilter(

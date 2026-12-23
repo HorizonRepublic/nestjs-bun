@@ -11,4 +11,5 @@ Short notes to keep until the full documentation is written. Each note states wh
 | [Files](notes/files.md)                 | What sending a file supports, and where it differs from Express                           |
 | [WebSockets](notes/websockets.md)       | Which pages may connect to a gateway, and how to allow more                               |
 | [Socket.IO](notes/socket-io.md)         | What the Socket.IO adapter supports, and which options it refuses                         |
+| [Views](notes/views.md)                 | Which template engines work, and what a view gets                                         |
 | [Testing](notes/testing.md)             | How to answer requests without a server, and what `app.inject()` leaves out               |

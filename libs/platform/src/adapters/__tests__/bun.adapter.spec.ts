@@ -424,15 +424,17 @@ describe('BunAdapter', () => {
       },
     ],
     [
-      'view engines',
+      'nunjucks',
       (adapter: BunAdapter): void => {
-        adapter.setViewEngine();
+        adapter.setViewEngine({ engine: { nunjucks: { Environment: jest.fn() } } });
       },
     ],
     [
-      'rendering',
+      'an unknown view option',
       (adapter: BunAdapter): void => {
-        adapter.render();
+        const options = { engine: { ejs: {} }, layout: 'main' };
+
+        adapter.setViewEngine(options);
       },
     ],
     [

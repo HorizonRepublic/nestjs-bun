@@ -1,0 +1,38 @@
+/** What `app.setViewEngine()` takes, as `@fastify/view` does. */
+export interface ViewOptions {
+  /** The engine by its name, which is also the extension of its views: `{ ejs }`. */
+  readonly engine: Readonly<Record<string, unknown>>;
+
+  /** The folder of the views, or several; "views" unless given. */
+  readonly root?: string | readonly string[];
+
+  /** Same as `root`. */
+  readonly templates?: string | readonly string[];
+
+  /** The extension of a view named without one. */
+  readonly viewExt?: string;
+
+  /** What every view gets; `app.setLocal()` wins over it. */
+  readonly defaultContext?: Readonly<Record<string, unknown>>;
+
+  /** Goes to the engine. */
+  readonly options?: Readonly<Record<string, unknown>>;
+
+  /** Keeps compiled views; on when NODE_ENV is "production". */
+  readonly production?: boolean;
+}
+
+export type ViewData = Readonly<Record<string, unknown>>;
+
+export type RenderView = (data: ViewData) => Promise<string>;
+
+/** What an engine is told next to the data. */
+export interface ViewSettings {
+  readonly roots: readonly string[];
+  readonly extension: string;
+  readonly options: ViewData;
+  readonly isProduction: boolean;
+}
+
+/** A function of an engine; what it takes depends on the engine. */
+export type ViewFunction = (...args: unknown[]) => unknown;

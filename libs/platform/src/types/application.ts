@@ -8,6 +8,7 @@ import type {
   FormParser,
 } from './body-parser.ts';
 import type { InjectOptions } from './inject.ts';
+import type { ViewOptions } from './views.ts';
 
 /**
  * An application on BunAdapter.
@@ -19,6 +20,15 @@ import type { InjectOptions } from './inject.ts';
 export interface NestBunApplication extends INestApplication {
   /** Answers a request without a server, for tests; needs `app.init()` before. */
   inject(options?: string | InjectOptions): InjectChain;
+
+  /** Chooses the engine of `@Render()`: `'ejs'`, or `{ engine: { ejs }, root: 'views' }`. */
+  setViewEngine(engine: string | ViewOptions): this;
+
+  /** The folder of the views, or several. */
+  setBaseViewsDir(folders: string | readonly string[]): this;
+
+  /** A value every view gets, unless `response.locals` or the handler give another. */
+  setLocal(name: string, value: unknown): void;
 
   /** Parses forms with a function of yours, such as `(text) => qs.parse(text)`. */
   useBodyParser(
