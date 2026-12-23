@@ -183,13 +183,7 @@ export class UpgradeRouter implements GatewayHandler {
 
     data.request = null;
 
-    const queue = new MessageQueue(
-      socket,
-      this.limits.parse,
-      this.limits.maxConcurrentMessages,
-      this.limits.maxSendBufferSize,
-    );
-
+    const queue = new MessageQueue(socket, this.limits);
     const client = new BunWsClient(socket, server.topicPrefix, queue, protocol);
 
     data.client = client;

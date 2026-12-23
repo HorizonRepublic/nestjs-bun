@@ -8,6 +8,12 @@ import type { Observable, Subscription } from 'rxjs';
 
 import type { WsMessage, WsMessageParser } from '../types/message.ts';
 import type { QueueSocket } from '../types/socket.ts';
+import type { WsLimits } from './utils/ws-limits.ts';
+
+type QueueLimits = Pick<
+  WsLimits,
+  'idleSeconds' | 'maxConcurrentMessages' | 'maxSendBufferSize' | 'parse'
+>;
 
 type Handlers = ReadonlyMap<string, WsMessageHandler['callback']>;
 
@@ -23,11 +29,15 @@ export class MessageQueue {
 
   // Without reading, only a failed write tells that the client has left
   private static readonly pingMs = 5000;
+  private static readonly second = 1000;
 
   private readonly logger = new Logger(MessageQueue.name);
   private readonly gateways: Handlers[] = [];
   private readonly streams = new Set<Subscription>();
   private waiting: (() => void)[] = [];
+
+  private readonly parse: WsMessageParser;
+  private readonly limit: number;
 
   // Moves along instead of shift(), which costs more the longer the list is
   private nextWaiting = 0;
@@ -38,15 +48,16 @@ export class MessageQueue {
   private isSocketPaused = false;
   private pingTimer: Timer | undefined;
 
-  // What waited for the client when it was last looked at
-  private lastBuffered = Infinity;
+  // Since the client has last read something, while more than the limit waits for it
+  private stalledMs = 0;
 
   public constructor(
     private readonly socket: QueueSocket,
-    private readonly parse: WsMessageParser,
-    private readonly limit: number,
-    private readonly maxBuffered: number,
-  ) {}
+    private readonly limits: QueueLimits,
+  ) {
+    this.parse = limits.parse;
+    this.limit = limits.maxConcurrentMessages;
+  }
 
   /** Nothing runs or waits, and the client has got every answer. */
   public get isIdle(): boolean {
@@ -114,6 +125,8 @@ export class MessageQueue {
 
   /** Something waits for the client, or it has read a part of it. */
   public checkBuffer(): void {
+    this.stalledMs = 0;
+
     // Without handlers nothing answers here, and GraphQL has to hear that a client has had enough
     this.isFull =
       this.gateways.length > 0 && this.socket.getBufferedAmount() > MessageQueue.fullBuffer;
@@ -140,7 +153,7 @@ export class MessageQueue {
 
     if (shouldPause) {
       this.socket.pause();
-      this.lastBuffered = Infinity;
+      this.stalledMs = 0;
 
       this.pingTimer = setInterval(() => {
         this.watchPaused();
@@ -153,13 +166,16 @@ export class MessageQueue {
 
   // Bun drops a client whose buffer is full, but only once it reads from the socket again
   private watchPaused(): void {
-    const buffered = this.socket.getBufferedAmount();
-    const isStalled = buffered > this.maxBuffered && buffered >= this.lastBuffered;
+    const { idleSeconds, maxSendBufferSize } = this.limits;
+    const isOver = this.socket.getBufferedAmount() > maxSendBufferSize;
 
-    this.lastBuffered = buffered;
+    this.stalledMs = isOver ? this.stalledMs + MessageQueue.pingMs : 0;
 
-    if (isStalled) this.socket.terminate();
-    else this.socket.ping();
+    if (idleSeconds > 0 && this.stalledMs >= idleSeconds * MessageQueue.second) {
+      this.socket.terminate();
+    } else {
+      this.socket.ping();
+    }
   }
 
   private stopPinging(): void {

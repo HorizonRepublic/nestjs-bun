@@ -42,7 +42,7 @@ const socket: QueueSocket = {
   terminate: () => undefined,
 };
 
-const queue = new MessageQueue(socket, limits.parse, limits.maxConcurrentMessages, 2 ** 24);
+const queue = new MessageQueue(socket, limits);
 
 queue.bind(new Map(handlers.map(({ message: event, callback }) => [event, callback])));
 
