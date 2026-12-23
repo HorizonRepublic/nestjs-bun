@@ -1,3 +1,4 @@
+import { truncateSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, rm, symlink, unlink, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -47,6 +48,9 @@ describe('response.sendFile() on BunAdapter', () => {
 
   const ask = async (init?: RequestInit): Promise<Response> =>
     fetch(`${await app.getUrl()}/file`, init);
+
+  const askForStatus = async (status: number): Promise<Response> =>
+    fetch(`${await app.getUrl()}/file?status=${status}`, { headers: { 'if-none-match': etag } });
 
   const askWith = (headers: Record<string, string>, method = 'GET'): Promise<Response> =>
     ask({ method, headers });
@@ -200,6 +204,23 @@ describe('response.sendFile() on BunAdapter', () => {
     // Then
     expect([response.status, await response.text()]).toEqual([status, body]);
     expect(response.headers.get('etag')).toBe(etag);
+  });
+
+  it('sends an error page whole, also to who has it, and a 304 without what describes it', async () => {
+    // Given
+    await start((response) => {
+      const { status } = response.req.query;
+
+      response.setHeader('Content-Language', 'uk');
+      response.status(Number(status)).sendFile('digits.txt', { root });
+    });
+
+    // When
+    const [page, fresh] = [await askForStatus(404), await askForStatus(200)];
+
+    // Then
+    expect([page.status, await page.text()]).toEqual([404, '0123456789']);
+    expect([fresh.status, fresh.headers.get('content-language')]).toEqual([304, null]);
   });
 
   it.each([{ 'if-match': '"x"' }, { 'if-unmodified-since': 'Fri, 02 Jan 2026 03:04:04 GMT' }])(
@@ -379,6 +400,21 @@ describe('response.sendFile() on BunAdapter', () => {
     expect((await ask({ method })).headers.get('content-length')).toBe('10');
   });
 
+  it('takes its headers and status back when it cannot send the file after all', async () => {
+    // Given
+    await start(sendDigits({ maxAge: '1d', headers: { 'x-kind': 'secret', 'x-bad': 'a\nb' } }));
+
+    // When
+    const { status, headers } = await askWith({ range: 'bytes=0-1' });
+
+    // Then
+    expect(status).toBe(500);
+
+    const names = ['x-kind', 'cache-control', 'etag', 'last-modified', 'content-range'];
+
+    expect(names.filter((name) => headers.has(name))).toEqual([]);
+  });
+
   it('answers a directory like a path no route takes', async () => {
     // Given
     await start((response) => {
@@ -508,6 +544,28 @@ describe('response.sendFile() on BunAdapter', () => {
       expect(calls).toEqual([[]]);
     });
 
+    it('tells it that something else has answered', async () => {
+      // Given
+      const calls: unknown[] = [];
+
+      await start((response) => {
+        response.sendFile('digits.txt', { root }, (error) => {
+          calls.push(error);
+        });
+
+        response.send('other');
+      });
+
+      // When
+      const body = await (await ask()).text();
+
+      await Bun.sleep(5);
+
+      // Then
+      expect(body).toBe('other');
+      expect(calls).toMatchObject([{ name: 'ResponseAlreadySentError' }]);
+    });
+
     it('leaves the answer to it when there is no file', async () => {
       // Given
       const errors: unknown[] = [];
@@ -548,14 +606,19 @@ describe('response.sendFile() on BunAdapter', () => {
       });
     });
 
-    it('tells it that the client has left', async () => {
+    it.each([false, true])('tells it that the client has left, before: %p', async (isBefore) => {
       // Given
       const told = Promise.withResolvers<unknown>();
       const client = new AbortController();
 
       await start(async (response) => {
+        const hasLeft = new Promise((resolve) => {
+          if (isBefore) response.once('close', resolve);
+          else setTimeout(resolve, 5);
+        });
+
         client.abort();
-        await Bun.sleep(5);
+        await hasLeft;
         response.sendFile('digits.txt', { root }, told.resolve);
       });
 
@@ -606,6 +669,36 @@ describe('response.sendFile() on BunAdapter', () => {
     expect(await (await ask()).text()).toBe('first');
     await Bun.sleep(5);
     expect(errors).toMatchObject([{ name: 'ResponseAlreadySentError' }]);
+  });
+
+  it('cuts the answer to such middleware when the file has become shorter', async () => {
+    // Given
+    const path = join(root, 'shrinking.txt');
+
+    await Bun.write(path, 'all of it');
+
+    app.use((_request: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
+      const write = response.write.bind(response);
+      const setHeader = response.setHeader.bind(response);
+
+      response.write = (part: Uint8Array): boolean => write(part);
+
+      // The last thing before the file is opened
+      response.setHeader = (name, value): BunHttpResponse => {
+        if (name === 'content-length') truncateSync(path, 3);
+
+        return setHeader(name, value);
+      };
+
+      next();
+    });
+
+    await start((response) => {
+      response.sendFile(path);
+    });
+
+    // Then
+    await expect(ask().then((response) => response.text())).rejects.toThrow('socket connection');
   });
 
   it('stops reading for such middleware when the client leaves', async () => {

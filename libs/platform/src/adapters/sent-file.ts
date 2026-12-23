@@ -55,6 +55,10 @@ export class SentFile {
   private static readonly highestSuccess = 299;
 
   private isDone = false;
+  private isHandedOver = false;
+
+  // Takes back the headers of the file, or an error would be cached as if it were the file
+  private undo: (() => void) | null = null;
 
   public constructor(
     private readonly response: BunHttpResponse,
@@ -73,7 +77,12 @@ export class SentFile {
 
       // Something else may have answered meanwhile
       this.assertUnanswered();
-      this.answer(file);
+
+      // "close" does not come twice, and would close no file opened after it
+      if (this.response.destroyed) this.finishAborted();
+      else this.answer(file);
+
+      this.isHandedOver = true;
     } catch (error) {
       this.finish(error);
     }
@@ -86,11 +95,19 @@ export class SentFile {
   private followResponse(): void {
     this.response
       .once('finish', () => {
-        this.finish();
+        // Something else may have answered before the file was found
+        this.finish(this.isHandedOver ? undefined : new ResponseAlreadySentError());
       })
       .once('close', () => {
-        this.finish(Object.assign(new Error('Request aborted'), { code: 'ECONNABORTED' }));
+        this.finishAborted();
       });
+  }
+
+  // Nobody is left to answer, so only the callback is told
+  private finishAborted(): void {
+    if (this.callback !== null) {
+      this.finish(Object.assign(new Error('Request aborted'), { code: 'ECONNABORTED' }));
+    }
   }
 
   private async find(): Promise<FoundFile> {
@@ -186,7 +203,7 @@ export class SentFile {
     this.sendContent(path, stats.size, range);
   }
 
-  // Set only once the file goes out, or an error would be cached as if it were the file
+  // Set only once the file goes out, as an error says nothing about it
   private describe(path: string, stats: Stats): ReadonlyMap<string, HeaderValue> {
     const { headers, acceptsRanges, cacheControl, hasEtag, hasLastModified } = this.settings;
     const fields = new Map<string, HeaderValue>();
@@ -221,6 +238,16 @@ export class SentFile {
   }
 
   private setFields(fields: ReadonlyMap<string, HeaderValue>): void {
+    const { statusCode } = this.response;
+
+    this.undo = (): void => {
+      this.response.statusCode = statusCode;
+
+      for (const name of [...fields.keys(), HttpHeader.contentLength, HttpHeader.contentRange]) {
+        this.response.removeHeader(name);
+      }
+    };
+
     for (const [name, value] of fields) this.response.setHeader(name, value);
   }
 
@@ -290,6 +317,11 @@ export class SentFile {
       else this.finish(error);
     });
 
+    // First, as pipe() ends the answer there: the file may have become shorter
+    source.once('end', () => {
+      if (source.bytesRead <= end - start) response.destroy();
+    });
+
     response.once('close', () => {
       source.destroy();
     });
@@ -302,6 +334,8 @@ export class SentFile {
     if (this.isDone) return;
 
     this.isDone = true;
+
+    if (error !== undefined && !this.response.headersSent) this.undo?.();
 
     if (this.callback !== null) void this.runCallback(this.callback, error);
     else if (error !== undefined) this.report(error);

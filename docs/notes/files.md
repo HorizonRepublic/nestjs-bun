@@ -22,7 +22,7 @@ It works as in Express: the type comes from the extension, `ETag` and `Last-Modi
 - **Give a `root` when the path comes from a request.** Nothing leads out of it: `..` is a 403. Symbolic links are followed, so nobody else should be able to create them there.
 - **Names that start with a dot are a 404**, for folders of the path too; `dotfiles` allows them or answers 403.
 - **A missing file goes to your exception filters** as a 404 that does not tell the path. With a callback, answering is up to you: `(error) => { ... }`, where `error.code` is `ENOENT`.
-- **Without an error the callback runs once the file is handed to Bun**, and may delete it. Bun does not tell when the last byte is out.
+- **Without an error the callback runs once the file is handed to Bun**, and may delete it. Bun does not tell when the last byte is out, nor that it could not open the file after all, such as for an ACL or without a free descriptor: the client then gets a bare 500, and the log has the error.
 
 | Option                 | Default        |                                                        |
 | ---------------------- | -------------- | ------------------------------------------------------ |

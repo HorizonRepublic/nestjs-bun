@@ -1,7 +1,7 @@
 import { createReadStream } from 'node:fs';
 import { Readable } from 'node:stream';
 
-import { Controller, Get, Module, Res } from '@nestjs/common';
+import { Controller, Get, Module, Res, StreamableFile } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
 import { BunAdapter } from '../src/index.ts';
@@ -136,6 +136,35 @@ describe('response.send() with a stream on BunAdapter', () => {
 
     // Then
     expect(await response.text()).toBe(body);
+    expect(source.destroyed).toBe(true);
+  });
+
+  it.each<[string, (source: Readable, response: BunHttpResponse) => unknown]>([
+    ['response.send()', (source, response): unknown => response.send(source)],
+    ['a StreamableFile', (source): StreamableFile => new StreamableFile(source)],
+  ])('closes the stream given to %s after the client has left', async (_name, send) => {
+    // Given: "close" has come before the stream
+    const client = new AbortController();
+    const source = createReadStream(ownFile);
+    const isClosed = new Promise((resolve) => source.once('close', resolve));
+
+    const answer = ask(
+      async (response) => {
+        const hasLeft = new Promise((resolve) => response.once('close', resolve));
+
+        client.abort();
+        await hasLeft;
+
+        const result = send(source, response);
+
+        if (result instanceof StreamableFile) app.getHttpAdapter().reply(response, result);
+      },
+      { signal: client.signal },
+    );
+
+    // Then
+    await expect(answer).rejects.toMatchObject({ name: 'AbortError' });
+    await isClosed;
     expect(source.destroyed).toBe(true);
   });
 
