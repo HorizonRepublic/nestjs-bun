@@ -47,3 +47,9 @@ export type {
   BunUrlencodedParserOptions,
   FormParser,
 } from './types/body-parser.ts';
+
+export { ResponseAlreadySentError } from './errors/response-already-sent.error.ts';
+
+export { SendFileError } from './errors/send-file.error.ts';
+
+export { ViewError } from './errors/view.error.ts';

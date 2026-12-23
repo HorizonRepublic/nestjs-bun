@@ -22,3 +22,5 @@ export type {
 } from './types/options.ts';
 
 export { GatewayPortError } from './errors/gateway-port.error.ts';
+
+export { SocketClosedError } from './errors/socket-closed.error.ts';
