@@ -7,8 +7,9 @@ export abstract class FileConditions {
   private static readonly weakPrefix = /^W\//;
   private static readonly noCache = /(?:^|,)\s*no-cache\s*(?:,|$)/;
 
-  // One range, read as loosely as Bun does; for several, a whole file is a valid answer
-  private static readonly oneRange = /^\s*bytes\s*=\s*(\d*)\s*-\s*(\d*)\s*$/i;
+  // Read as loosely as Bun does
+  private static readonly bytesUnit = /^\s*bytes\s*=/i;
+  private static readonly oneRange = /^\s*(\d*)\s*-\s*(\d*)\s*$/;
 
   /** The client wanted another version than the one there is now. */
   public static areFailed(headers: RequestHeaders, version: FileVersion): boolean {
@@ -55,9 +56,37 @@ export abstract class FileConditions {
       : undefined;
   }
 
+  // Several that touch are one, as in Express; for others, a whole file is a valid answer
+  private static parseRange(header: string, size: number): ByteRange | null | undefined {
+    if (!FileConditions.bytesUnit.test(header)) return undefined;
+
+    const ranges = header
+      .replace(FileConditions.bytesUnit, '')
+      .split(',')
+      .map((text) => FileConditions.parseOne(text, size));
+
+    if (ranges.includes(undefined)) return undefined;
+
+    const [first, ...others] = ranges
+      .filter((range) => range !== undefined && range !== null)
+      .toSorted((left, right) => left.start - right.start);
+
+    if (first === undefined) return null;
+
+    let { end } = first;
+
+    for (const range of others) {
+      if (range.start > end + 1) return undefined;
+
+      end = Math.max(end, range.end);
+    }
+
+    return { start: first.start, end };
+  }
+
   // One that runs backwards is refused too, as Bun does with some of them
-  private static parseRange(range: string, size: number): ByteRange | null | undefined {
-    const [, first = '', last = ''] = FileConditions.oneRange.exec(range) ?? [];
+  private static parseOne(text: string, size: number): ByteRange | null | undefined {
+    const [, first = '', last = ''] = FileConditions.oneRange.exec(text) ?? [];
 
     if (first + last === '') return undefined;
 

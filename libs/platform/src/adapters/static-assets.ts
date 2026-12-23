@@ -1,5 +1,3 @@
-import { extname } from 'node:path';
-
 import { HttpStatus, Logger } from '@nestjs/common';
 
 import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.error.ts';
@@ -29,7 +27,6 @@ type SetHeadersArguments = Parameters<NonNullable<StaticAssetsOptions['setHeader
  */
 export class StaticAssets {
   private static readonly folderEnd = '/';
-  private static readonly missingCode = 'ENOENT';
 
   private static readonly lowestServerError: number = HttpStatus.INTERNAL_SERVER_ERROR;
 
@@ -39,7 +36,6 @@ export class StaticAssets {
   private static readonly leadingSlashes = /^\/{2,}/;
 
   private readonly settings: SendFileSettings;
-  private readonly extensions: readonly string[];
   private readonly fallsThrough: boolean;
   private readonly redirects: boolean;
   private readonly setHeaders: ((...args: SetHeadersArguments) => unknown) | undefined;
@@ -48,7 +44,6 @@ export class StaticAssets {
   public constructor(folder: string, options: StaticAssetsOptions) {
     const {
       prefix: _prefix,
-      extensions = [],
       fallthrough = true,
       redirect = true,
       setHeaders: hook,
@@ -64,19 +59,9 @@ export class StaticAssets {
     }
 
     this.settings = FileOptions.read({ ...fileOptions, root: folder });
-    this.extensions = StaticAssets.readExtensions(extensions);
     this.fallsThrough = fallthrough;
     this.redirects = redirect;
     this.setHeaders = hook;
-  }
-
-  // One name without a list works too, as in serve-static
-  private static readExtensions(extensions: unknown): readonly string[] {
-    const names: readonly unknown[] = extensions === false ? [] : [extensions].flat();
-
-    if (names.every((name) => typeof name === 'string')) return names;
-
-    throw new InvalidAdapterOptionError('extensions', extensions, 'a list of names, or false');
   }
 
   /** The promise is for what goes wrong: the caller takes it to the exception filters. */
@@ -113,7 +98,7 @@ export class StaticAssets {
         return;
       }
 
-      file = await this.find(PathDecoder.decodeEscaped(path));
+      file = await FileFinder.find(PathDecoder.decodeEscaped(path), this.settings);
     } catch (error) {
       this.answerMissing(error, path, request, next);
 
@@ -173,34 +158,6 @@ export class StaticAssets {
         segment === '' ? index === segments.length - 1 : segment !== '.' && segment !== '..',
       )
     );
-  }
-
-  private async find(path: string): Promise<FoundFile> {
-    try {
-      return await FileFinder.find(path, this.settings);
-    } catch (error) {
-      const isMissing = error instanceof SendFileError && error.code === StaticAssets.missingCode;
-
-      const canExtend = isMissing && extname(path) === '' && !path.endsWith('/');
-
-      if (!canExtend || this.extensions.length === 0) throw error;
-
-      return this.findExtended(path, this.extensions, error);
-    }
-  }
-
-  private async findExtended(
-    path: string,
-    [extension, ...others]: readonly string[],
-    missing: unknown,
-  ): Promise<FoundFile> {
-    if (extension === undefined) throw missing;
-
-    try {
-      return await FileFinder.find(`${path}.${extension}`, this.settings);
-    } catch (error) {
-      return this.findExtended(path, others, error);
-    }
   }
 
   private answerMissing(

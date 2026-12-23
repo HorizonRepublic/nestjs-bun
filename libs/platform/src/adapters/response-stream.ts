@@ -34,6 +34,9 @@ export abstract class ResponseStream extends WatchedEmitter {
   private isTimed = false;
   private hasFile = false;
 
+  // Destroyed before anything was sent: as in Node, what comes later is no error, and lost
+  protected isCut = false;
+
   public constructor(public readonly req: BunHttpRequest) {
     super();
   }
@@ -124,9 +127,16 @@ export abstract class ResponseStream extends WatchedEmitter {
   /** Cuts the connection, so that nobody takes half an answer for a whole one. */
   public destroy(error?: Error): this {
     if (this.parts !== null) this.parts.destroy(error);
-    else if (this.result === null) this.openWith({}, !this.isHead()).destroy(error);
+    else if (this.result === null) this.cut(error);
 
     return this;
+  }
+
+  private cut(error: Error | undefined): void {
+    const parts = this.openWith({}, !this.isHead());
+
+    this.isCut = true;
+    parts.destroy(error);
   }
 
   public cork(): void {
@@ -317,6 +327,7 @@ export abstract class ResponseStream extends WatchedEmitter {
 
   /** Sends the one answer; a second is an error. */
   protected finish(response: Response, hasFile = false): void {
+    if (this.isCut) return;
     if (this.result !== null) throw new ResponseAlreadySentError();
 
     this.hasFile = hasFile;

@@ -179,8 +179,8 @@ describe('BunHttpResponse', () => {
     expect(response.headers.get('content-type')).toStartWith('application/json');
   });
 
-  it.each([new ReadableStream(), Bun.file('a.txt'), new Response('a')])(
-    'refuses a web stream or a file instead of sending its fields',
+  it.each([new Response('a'), { pipe: (): undefined => undefined }])(
+    'refuses %p instead of sending its fields',
     (stream) => {
       expect(() => sut.send(stream)).toThrow(UnsupportedFeatureError);
     },

@@ -30,6 +30,15 @@ export interface SendFileOptions {
 
   /** What a path that ends with a slash gives; "index.html" by default. */
   index?: string | readonly string[] | false;
+
+  /** Tried in turn when a file is missing: ["html"] finds "about.html" for "about". */
+  extensions?: string | readonly string[] | false;
+
+  /** The first byte to send; 0 by default. */
+  start?: number;
+
+  /** The last byte to send, itself included; that of the file by default. */
+  end?: number;
 }
 
 /** Called once the file was handed over, or with what went wrong. */
@@ -47,6 +56,10 @@ export interface SendFileSettings {
   readonly hasEtag: boolean;
   readonly acceptsRanges: boolean;
   readonly index: readonly string[];
+  readonly extensions: readonly string[];
+
+  /** The bytes that count as the file; `end` may lie behind it. */
+  readonly part: ByteRange;
 }
 
 /** Bytes of a file, the last one included. */

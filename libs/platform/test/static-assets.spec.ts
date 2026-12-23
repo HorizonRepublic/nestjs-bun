@@ -466,8 +466,6 @@ describe('app.useStaticAssets()', () => {
   it.each([
     ['', {}],
     ['public', { setHeaders: 'x' }],
-    ['public', { extensions: null }],
-    ['public', { extensions: [1] }],
   ])('refuses the folder %j with %j', (path, options: object) => {
     expect(() => bun.useStaticAssets(path, options)).toThrow(InvalidAdapterOptionError);
   });

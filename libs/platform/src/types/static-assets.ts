@@ -8,9 +8,6 @@ export interface StaticAssetsOptions extends Omit<SendFileOptions, 'root' | 'hea
   /** The path the files are served below; "/" by default. */
   prefix?: string;
 
-  /** Tried in turn when a file is missing: ["html"] serves "/about" from "about.html". */
-  extensions?: readonly string[] | false;
-
   /** Whether a request without a file goes on to the routes, true by default. */
   fallthrough?: boolean;
 

@@ -1,5 +1,9 @@
 import { STATUS_CODES } from 'node:http';
+import { Readable } from 'node:stream';
 
+import { StreamableFile } from '@nestjs/common';
+
+import { UnsupportedFeatureError } from '../../errors/unsupported-feature.error.ts';
 import type { BinaryBody } from '../../types/response.ts';
 import { MediaType } from './media-type.ts';
 
@@ -42,6 +46,25 @@ export abstract class Reply {
       body instanceof Blob ||
       body instanceof Response
     );
+  }
+
+  /** What a stream or a file is sent as; throws for what has no stream of its own to give. */
+  public static openStream(body: unknown): StreamableFile {
+    if (body instanceof Readable) return new StreamableFile(body);
+    if (body instanceof ReadableStream) return new StreamableFile(Readable.fromWeb(body));
+
+    if (body instanceof Blob) {
+      const { type, size } = body;
+
+      return new StreamableFile(Readable.fromWeb(body.stream()), {
+        ...(type === '' ? {} : { type }),
+
+        // Bun knows no size of a pipe
+        ...(Number.isFinite(size) ? { length: size } : {}),
+      });
+    }
+
+    throw new UnsupportedFeatureError('A Response, or an object with pipe(), in response.send()');
   }
 
   /** The type of a body that came without one; encoded text is not in UTF-8. */

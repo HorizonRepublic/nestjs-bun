@@ -64,6 +64,15 @@ describe('response.send() with a stream on BunAdapter', () => {
     expect(typed.headers.get('content-type')).toBe('text/plain; charset=utf-8');
   });
 
+  it('sends a web stream', async () => {
+    // When
+    const response = await ask((answer) => answer.send(new Blob(['web']).stream()));
+
+    // Then
+    expect(response.headers.get('content-type')).toBe('application/octet-stream');
+    expect(await response.text()).toBe('web');
+  });
+
   it('sends a file with its length', async () => {
     // When
     const response = await ask((answer) => answer.send(createReadStream(ownFile)));
@@ -71,6 +80,44 @@ describe('response.send() with a stream on BunAdapter', () => {
     // Then
     expect(await response.text()).toBe(await Bun.file(ownFile).text());
     expect(response.headers.get('content-length')).toBe(String(Bun.file(ownFile).size));
+  });
+
+  it.each<[string, () => unknown, string, string, string]>([
+    ['a Blob', (): unknown => new Blob(['blob']), 'blob', 'application/octet-stream', '4'],
+    [
+      'a Blob with a type',
+      (): unknown => new Blob(['<p>'], { type: 'text/html' }),
+      '<p>',
+      'text/html',
+      '3',
+    ],
+    ['an empty Blob', (): unknown => new Blob([]), '', 'application/octet-stream', '0'],
+    [
+      'a part of Bun.file()',
+      (): unknown => Bun.file(ownFile).slice(0, 6),
+      'import',
+      'text/javascript;charset=utf-8',
+      '6',
+    ],
+  ])('sends %s', async (_name, build, body, type, length) => {
+    // When
+    const response = await ask((answer) => answer.send(build()));
+    const head = await ask((answer) => answer.send(build()), { method: 'HEAD' });
+
+    // Then
+    expect([response.status, await response.text()]).toEqual([200, body]);
+    expect(response.headers.get('content-type')).toBe(type);
+    expect(response.headers.get('content-length')).toBe(length);
+    expect(response.headers.has('content-disposition')).toBe(false);
+    expect([head.status, head.headers.get('content-length')]).toEqual([200, length]);
+  });
+
+  it('answers 500 for a Bun.file() that is missing', async () => {
+    // When
+    const response = await ask((answer) => answer.send(Bun.file('/none/at/all')));
+
+    // Then
+    expect([response.status, await response.text()]).toEqual([500, 'Internal Server Error']);
   });
 
   it.each<[string, () => Readable, number, string]>([
