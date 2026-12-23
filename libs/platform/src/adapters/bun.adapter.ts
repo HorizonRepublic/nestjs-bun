@@ -26,7 +26,6 @@ import { LegacyRouteConverter } from '@nestjs/core/internal';
 
 import { BodyParsers } from '../body-parser/body-parsers.ts';
 import { BodyReader } from '../body-parser/body-reader.ts';
-import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.error.ts';
 import { MalformedPathError } from '../errors/malformed-path.error.ts';
 import { RequestBodyError } from '../errors/request-body.error.ts';
 import { SendFileError } from '../errors/send-file.error.ts';
@@ -38,7 +37,6 @@ import { RequestRouter } from '../router/request-router.ts';
 import { RequestTarget } from '../router/request-target.ts';
 import { RouteLadder } from '../router/route-ladder.ts';
 import { RoutePath } from '../router/route-path.ts';
-import { RouteTable } from '../router/route-table.ts';
 import { VersionFilter } from '../router/version-filter.ts';
 import type {
   BunBodyParserOptionsMap,
@@ -49,7 +47,7 @@ import type { Callback } from '../types/callback.ts';
 import type { GatewayHandler, ListenCallback } from '../types/http-server.ts';
 import type { InjectOptions } from '../types/inject.ts';
 import type { BunListenOptions } from '../types/listen.ts';
-import type { BunAdapterOptions, PlatformType, QueryParser } from '../types/options.ts';
+import type { BunAdapterOptions, PlatformType } from '../types/options.ts';
 import type { RequestServer, RequestSettings } from '../types/request.ts';
 import type { HeaderValue } from '../types/response.ts';
 import type {
@@ -72,14 +70,13 @@ import { BunHttpResponse } from './bun-http-response.ts';
 import { BunHttpServer } from './bun-http-server.ts';
 import { FileReply } from './file-reply.ts';
 import { NotFoundScope } from './not-found-scope.ts';
-import { ProxyTrust } from './proxy-trust.ts';
 import { RequestHooks } from './request-hooks.ts';
 import { StaticAssets } from './static-assets.ts';
+import { AdapterSettings } from './utils/adapter-settings.ts';
 import { CallbackOnce } from './utils/callback-once.ts';
 import { HttpErrors } from './utils/http-errors.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { MediaType } from './utils/media-type.ts';
-import { QueryString } from './utils/query.ts';
 import { Reply } from './utils/reply.ts';
 import { TimeLimits } from './utils/time-limits.ts';
 import { TlsServer } from './utils/tls-server.ts';
@@ -97,21 +94,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   BunHttpRequest,
   BunHttpResponse
 > {
-  // What integrations read through getType() to branch on the platform
-  private static readonly platformTypes: readonly PlatformType[] = ['bun', 'node', 'express'];
-
   private static readonly lowestErrorStatus: number = HttpStatus.BAD_REQUEST;
-
-  private static readonly knownOptions: Readonly<Record<keyof BunAdapterOptions, true>> = {
-    querystringParser: true,
-    maxParamLength: true,
-    maxPathSegments: true,
-    shutdownTimeout: true,
-    idleTimeout: true,
-    bodyTimeout: true,
-    trustProxy: true,
-    platformType: true,
-  };
 
   // Where a handler registered without a path is mounted, as in Express
   private static readonly rootPath = '/';
@@ -143,16 +126,17 @@ export class BunAdapter extends AbstractHttpAdapter<
 
   public constructor(options: BunAdapterOptions = {}) {
     super();
-    BunAdapter.assertKnownOptions(options);
+
+    const { parseQuery, limits, proxies, ...own } = new AdapterSettings(options);
 
     // Integrations call use() and get() of what getInstance() returns
     this.setInstance(this);
 
     // Chosen once, so the request path never branches on options
     this.settings = {
-      parseQuery: BunAdapter.readQueryParser(options.querystringParser),
-      limits: new TimeLimits(options),
-      proxies: ProxyTrust.fromOption(options.trustProxy),
+      parseQuery,
+      limits,
+      proxies,
       reportError: (error, request): void => {
         void this.handleError(this.mapDirectory(error, request), request, request.res);
       },
@@ -172,21 +156,12 @@ export class BunAdapter extends AbstractHttpAdapter<
           this.logger.error(error);
         },
       },
-      BunAdapter.readMaxParamLength(options.maxParamLength),
+      own.maxParamLength,
     );
 
-    this.platformType = BunAdapter.readPlatformType(options.platformType);
-    this.maxPathSegments = BunAdapter.readMaxPathSegments(options.maxPathSegments);
-    this.shutdownTimeout = BunAdapter.readShutdownTimeout(options.shutdownTimeout);
-  }
-
-  // Without types, or from NodeAdapter: a limit that does nothing would be a security hole
-  private static assertKnownOptions(options: BunAdapterOptions): void {
-    for (const [name, value] of Object.entries(options)) {
-      if (value === undefined || Object.hasOwn(BunAdapter.knownOptions, name)) continue;
-
-      throw new UnsupportedFeatureError(`The option "${name}"`);
-    }
+    this.platformType = own.platformType;
+    this.maxPathSegments = own.maxPathSegments;
+    this.shutdownTimeout = own.shutdownTimeout;
   }
 
   public override initHttpServer(options: NestApplicationOptions): void {
@@ -645,73 +620,6 @@ export class BunAdapter extends AbstractHttpAdapter<
 
       return handler(request, response, next);
     };
-  }
-
-  private static readQueryParser(parser: unknown): QueryParser {
-    if (parser === undefined) return (query) => QueryString.parseRequestQuery(query);
-
-    if (typeof parser !== 'function') {
-      throw new InvalidAdapterOptionError(
-        'querystringParser',
-        parser,
-        'a function that takes the query string',
-      );
-    }
-
-    return (query) => parser(query);
-  }
-
-  private static readPlatformType(type: PlatformType = 'bun'): PlatformType {
-    if (!BunAdapter.platformTypes.includes(type)) {
-      throw new InvalidAdapterOptionError('platformType', type, '"bun", "node" or "express"');
-    }
-
-    return type;
-  }
-
-  private static readMaxParamLength(length: unknown): number {
-    if (length === undefined) return RouteTable.defaultMaxParamLength;
-
-    // As NodeAdapter checks it: NaN and anything below 1 would reject every parameter
-    if (typeof length !== 'number' || !(length >= 1)) {
-      throw new InvalidAdapterOptionError('maxParamLength', length, 'a number greater than 0');
-    }
-
-    return length;
-  }
-
-  private static readShutdownTimeout(timeout: unknown): number {
-    if (timeout === undefined) return BunHttpServer.defaultShutdownTimeout;
-
-    if (typeof timeout !== 'number' || !(timeout >= 0)) {
-      throw new InvalidAdapterOptionError(
-        'shutdownTimeout',
-        timeout,
-        'milliseconds from 0, or Infinity',
-      );
-    }
-
-    return timeout;
-  }
-
-  private static readMaxPathSegments(count: unknown): number {
-    if (count === undefined) return RouteLadder.defaultMaxPathSegments;
-
-    const isCount =
-      typeof count === 'number' &&
-      Number.isInteger(count) &&
-      count >= 1 &&
-      count <= RouteLadder.highestMaxPathSegments;
-
-    if (!isCount) {
-      throw new InvalidAdapterOptionError(
-        'maxPathSegments',
-        count,
-        `an integer from 1 to ${RouteLadder.highestMaxPathSegments}`,
-      );
-    }
-
-    return count;
   }
 
   // Every request reaches the table; Bun.serve matches the rungs only for raw segments
