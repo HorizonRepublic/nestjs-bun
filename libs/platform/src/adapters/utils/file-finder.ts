@@ -1,0 +1,75 @@
+import type { Stats } from 'node:fs';
+import { sep } from 'node:path';
+
+import { HttpStatus } from '@nestjs/common';
+
+import { SendFileError } from '../../errors/send-file.error.ts';
+import type { FoundFile } from '../../types/found-file.ts';
+import type { SendFileSettings } from '../../types/send-file.ts';
+import { FileAccess } from './file-access.ts';
+import { FilePath } from './file-path.ts';
+
+/** Finds the plain file a path stands for, or tells why there is none. */
+export abstract class FileFinder {
+  private static readonly missing: ReadonlySet<unknown> = new Set([
+    'ENOENT',
+    'ENOTDIR',
+    'ENAMETOOLONG',
+  ]);
+
+  public static async find(path: string, settings: SendFileSettings): Promise<FoundFile> {
+    const resolved = FilePath.resolve(path, settings);
+
+    if (!path.endsWith(sep) || settings.index.length === 0) return FileFinder.inspect(resolved);
+
+    return FileFinder.findFirst(
+      settings.index.map((name) => FilePath.resolve(`${path}${name}`, settings)),
+    );
+  }
+
+  private static async findFirst([path = '', ...others]: readonly string[]): Promise<FoundFile> {
+    try {
+      return await FileFinder.inspect(path);
+    } catch (error) {
+      if (others.length === 0) throw error;
+
+      return FileFinder.findFirst(others);
+    }
+  }
+
+  private static async inspect(path: string): Promise<FoundFile> {
+    const stats = await FileFinder.readStats(path);
+
+    if (stats.isDirectory()) {
+      throw new SendFileError(HttpStatus.NOT_FOUND, 'The file to send is a directory', 'EISDIR');
+    }
+
+    // A pipe or a device may never end
+    if (!stats.isFile()) {
+      throw new SendFileError(HttpStatus.NOT_FOUND, 'The file to send is no plain file');
+    }
+
+    return { path, stats };
+  }
+
+  private static async readStats(path: string): Promise<Stats> {
+    try {
+      const stats = await Bun.file(path).stat();
+
+      await FileAccess.assertReadable(path, stats);
+
+      return stats;
+    } catch (error) {
+      const code = error instanceof Error && 'code' in error ? String(error.code) : undefined;
+
+      throw FileFinder.missing.has(code)
+        ? new SendFileError(HttpStatus.NOT_FOUND, 'The file to send does not exist', code, error)
+        : new SendFileError(
+            HttpStatus.INTERNAL_SERVER_ERROR,
+            'The file to send cannot be read',
+            code,
+            error,
+          );
+    }
+  }
+}

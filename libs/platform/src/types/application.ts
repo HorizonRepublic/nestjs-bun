@@ -10,6 +10,7 @@ import type {
 } from './body-parser.ts';
 import type { InjectOptions } from './inject.ts';
 import type { BunListenOptions } from './listen.ts';
+import type { StaticAssetsOptions } from './static-assets.ts';
 import type { ViewOptions } from './views.ts';
 
 /**
@@ -26,6 +27,9 @@ export interface NestBunApplication extends INestApplication {
 
   /** Answers a request without a server, for tests; needs `app.init()` before. */
   inject(options?: string | InjectOptions): InjectChain;
+
+  /** Serves the files of a folder: `app.useStaticAssets('public', { prefix: '/assets' })`. */
+  useStaticAssets(folder: string, options?: StaticAssetsOptions): this;
 
   /** Chooses the engine of `@Render()`: `'ejs'`, or `{ engine: { ejs }, root: 'views' }`. */
   setViewEngine(engine: string | ViewOptions): this;

@@ -418,12 +418,6 @@ describe('BunAdapter', () => {
       },
     ],
     [
-      'static assets',
-      (adapter: BunAdapter): void => {
-        adapter.useStaticAssets();
-      },
-    ],
-    [
       'nunjucks',
       (adapter: BunAdapter): void => {
         adapter.setViewEngine({ engine: { nunjucks: { Environment: jest.fn() } } });

@@ -30,6 +30,8 @@ export type {
   InjectUrl,
 } from './types/inject.ts';
 
+export type { StaticAssetsOptions } from './types/static-assets.ts';
+
 export type { ViewOptions } from './types/views.ts';
 
 export type { BunListenOptions } from './types/listen.ts';
