@@ -18,6 +18,7 @@ export class MiddlewareStack {
   private readonly layers: MiddlewareLayer[] = [];
   private readonly layersByRoute = new Map<Route, readonly MiddlewareLayer[]>();
   private hasMiddleware = false;
+  private hasBodyReader = false;
 
   public constructor(readBody: RouteHandler) {
     this.bodyReader = { matcher: null, handler: readBody };
@@ -26,6 +27,11 @@ export class MiddlewareStack {
   /** Then the adapter reads the body and calls the route itself, which is faster. */
   public get isEmpty(): boolean {
     return !this.hasMiddleware;
+  }
+
+  /** Whether requests get their parsed body here. */
+  public get readsBody(): boolean {
+    return this.hasBodyReader;
   }
 
   /** Adds middleware for the paths of a matcher, or for every path without one. */
@@ -42,8 +48,7 @@ export class MiddlewareStack {
 
   /** Bodies are read where the first parser was added: middleware before it sees none. */
   public addBodyReader(): void {
-    if (this.layers.includes(this.bodyReader)) return;
-
+    this.hasBodyReader = true;
     this.layers.push(this.bodyReader);
     this.layersByRoute.clear();
   }

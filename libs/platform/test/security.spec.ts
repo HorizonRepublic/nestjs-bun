@@ -1,4 +1,5 @@
 import { Controller, Get, HttpStatus, Module, Post } from '@nestjs/common';
+import type { RequestHandler } from '@nestjs/common/internal';
 import { NestFactory } from '@nestjs/core';
 
 import request from 'supertest';
@@ -33,6 +34,11 @@ class OrdersController {
 
 @Module({ controllers: [OrdersController] })
 class OrdersModule {}
+
+const turnIntoPost: RequestHandler<BunHttpRequest> = (incoming, _response, next) => {
+  incoming.method = 'POST';
+  next?.();
+};
 
 describe('Security features of Nest on BunAdapter', () => {
   let app: NestBunApplication;
@@ -150,6 +156,24 @@ describe('Security features of Nest on BunAdapter', () => {
       });
 
       app.enableCsrfProtection();
+      await app.init();
+
+      // When
+      const { status } = await request(app.getHttpServer())
+        .get('/orders')
+        .set('sec-fetch-site', 'cross-site');
+
+      // Then
+      expect(status).toBe(HttpStatus.FORBIDDEN);
+      expect(handled).not.toHaveBeenCalled();
+    });
+
+    it('checks a request again when a route changes its method and calls next()', async () => {
+      // Given
+      app.enableCsrfProtection();
+
+      app.getHttpAdapter().get('/orders', turnIntoPost);
+
       await app.init();
 
       // When

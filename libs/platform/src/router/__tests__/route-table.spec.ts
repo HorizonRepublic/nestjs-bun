@@ -433,7 +433,7 @@ const describeChain = (routes: [string, string][], method: string, path: string)
 
   if (match === null || match === RouteTable.paramTooLong) return [];
 
-  return [match, ...table.listRest(method, path, match.entry)].map(({ handler, params }) => [
+  return [match, ...table.listRest({ method }, path, match.entry)].map(({ handler, params }) => [
     handlers.indexOf(handler) + 1,
     { ...params },
   ]);
@@ -964,7 +964,7 @@ describe('RouteTable parity with platform-node', () => {
     // Then
     assert(match !== null && match !== RouteTable.paramTooLong);
     expect({ ...match.params }).toEqual({ id: 'at@admin' });
-    expect([...table.listRest('GET', '/at%40admin', match.entry)]).toEqual([]);
+    expect([...table.listRest({ method: 'GET' }, '/at%40admin', match.entry)]).toEqual([]);
   });
 
   // "%40" is a value of the client, not the "@" of the route, or middleware of "/at@admin" is passed
@@ -1122,7 +1122,7 @@ describe('RouteTable with a wildcard before the end of a path', () => {
     if (first === null || typeof first === 'string') throw new TypeError('no route');
 
     // When
-    const rest = [...table.listRest('GET', '/a/edit', first.entry)];
+    const rest = [...table.listRest({ method: 'GET' }, '/a/edit', first.entry)];
 
     // Then
     expect(rest.map(({ params }) => params)).toMatchObject([{ path: ['a'] }]);

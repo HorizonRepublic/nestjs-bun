@@ -108,6 +108,10 @@ export class RouteTable {
     private readonly use: TableUse = TableUse.Routes,
   ) {}
 
+  public get isEmpty(): boolean {
+    return this.routes.length === 0;
+  }
+
   /** Adds a route by its expanded paths; one that shares a path runs once the first calls next(). */
   public add(
     methods: readonly string[],
@@ -234,17 +238,29 @@ export class RouteTable {
   }
 
   /** The other routes that match, in the order next() reaches them, as on NodeAdapter. */
-  public *listRest(method: string, path: string, entry: RouteEntry): Generator<RouteMatch> {
+  public *listRest(
+    request: { readonly method: string },
+    path: string,
+    entry: RouteEntry,
+    foundMethod: string = request.method,
+  ): Generator<RouteMatch> {
     // First those behind the same slot, then every other one as registered
-    const sharing = RouteTable.selectActive(this.entriesBySlots.get(entry.slots) ?? [], method);
+    const sharing = RouteTable.selectActive(
+      this.entriesBySlots.get(entry.slots) ?? [],
+      foundMethod,
+    );
+
     const passed = new Set([entry.route]);
 
     for (const { route } of sharing) {
       if (passed.has(route)) continue;
 
       passed.add(route);
-      yield* this.matchSolo(route, method, path);
+      yield* this.matchSolo(route, foundMethod, path);
     }
+
+    // Read only now, as the handlers before may have changed it
+    const { method } = request;
 
     for (const route of this.collectCandidates(path)) {
       if (!passed.has(route)) yield* this.matchSolo(route, method, path);

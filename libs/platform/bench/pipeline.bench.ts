@@ -199,7 +199,9 @@ MicroBench.add('await + new Request (stands in for Bun)', () =>
 MicroBench.add('await + new Request + route lookup', () => {
   const { request, params } = nextBare();
 
-  return Promise.resolve(bare['lookUp'](request, RequestTarget.parse(request.url), rung, params));
+  return Promise.resolve(
+    bare['router'].lookUp(request, RequestTarget.parse(request.url), rung, params),
+  );
 });
 
 await addRequest('adapter without Nest: lookup, wrappers, JSON reply', bare, 'bare');

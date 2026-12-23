@@ -51,6 +51,18 @@ describe.each(TestApp.adapters)('Swagger on %s', (_name, createAdapter) => {
     expect(parts.filter(({ status }) => status !== 200).map(({ url }) => url)).toEqual([]);
   });
 
+  it('shows the page by the name of its file too', async () => {
+    // Given
+    const url = `${await app.getUrl()}/docs`;
+
+    // When
+    const [page, named] = [await fetch(`${url}/`), await fetch(`${url}/index.html`)];
+
+    // Then
+    expect(named.status).toBe(HttpStatus.OK);
+    expect(await named.text()).toBe(await page.text());
+  });
+
   it('describes the routes', async () => {
     // Given
     const origin = await app.getUrl();

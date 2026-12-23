@@ -33,9 +33,8 @@ import { SendFileError } from '../errors/send-file.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import { InjectChain } from '../inject/inject-chain.ts';
 import { CorsPolicy } from '../middleware/cors-policy.ts';
-import { MiddlewareRun } from '../middleware/middleware-run.ts';
-import { MiddlewareStack } from '../middleware/middleware-stack.ts';
 import { PathMatcher } from '../router/path-matcher.ts';
+import { RequestRouter } from '../router/request-router.ts';
 import { RequestTarget } from '../router/request-target.ts';
 import { RouteLadder } from '../router/route-ladder.ts';
 import { RoutePath } from '../router/route-path.ts';
@@ -64,7 +63,7 @@ import type {
   RouteHandlers,
   VersionedHandler,
 } from '../types/route.ts';
-import type { FirstHandler, LadderRung, RouteMatch, RungParams } from '../types/router.ts';
+import type { FirstHandler, LadderRung, RungParams } from '../types/router.ts';
 import type { StaticAssetsOptions } from '../types/static-assets.ts';
 import type { ViewData, ViewOptions } from '../types/views.ts';
 import { ViewRenderer } from '../views/view-renderer.ts';
@@ -117,16 +116,8 @@ export class BunAdapter extends AbstractHttpAdapter<
   // Where a handler registered without a path is mounted, as in Express
   private static readonly rootPath = '/';
 
-  // Its target is a host, whatever it looks like; Node closes such a connection
-  private static readonly connectMethod = 'CONNECT';
-
   // Nest marks a path without its sub-paths with it: "/api$"
   private static readonly exactPathEnd = '$';
-  private static readonly paramTooLongMessage = 'Route parameter too long';
-
-  // next('router') skips the other routes, as in Express; next('route') is a plain next()
-  private static readonly skipRouter = 'router';
-  private static readonly skipRoute = 'route';
 
   // What all() registers: whatever Bun passes on, as NodeAdapter takes any method
   private static readonly everyMethod: readonly string[] = METHODS;
@@ -136,12 +127,9 @@ export class BunAdapter extends AbstractHttpAdapter<
 
   private readonly logger = new Logger(BunAdapter.name);
   private readonly settings: RequestSettings;
-  private readonly table: RouteTable;
+  private readonly router: RequestRouter;
   private readonly bodyParsers = new BodyParsers();
   private readonly views = new ViewRenderer();
-  private readonly middleware = new MiddlewareStack((request, _response, next) =>
-    this.readBody(request, next),
-  );
   private readonly platformType: PlatformType;
   private readonly maxPathSegments: number;
   private readonly shutdownTimeout: number;
@@ -151,9 +139,6 @@ export class BunAdapter extends AbstractHttpAdapter<
   private securityHook: SecurityRequestHook<BunHttpRequest> | null = null;
   private notFoundHandler: RouteHandler | null = null;
   private notFoundScope: NotFoundScope | null = null;
-  private readonly answerNotFound: RouteHandler = (request, response) =>
-    this.handleNotFound(request, response);
-
   private errorHandler: ErrorHandler | null = null;
 
   public constructor(options: BunAdapterOptions = {}) {
@@ -173,7 +158,23 @@ export class BunAdapter extends AbstractHttpAdapter<
       },
     };
 
-    this.table = new RouteTable(BunAdapter.readMaxParamLength(options.maxParamLength));
+    this.router = new RequestRouter(
+      {
+        answerNotFound: (request, response): Promise<void> =>
+          this.handleNotFound(request, response),
+        checkSecurity: (request, response): void => {
+          this.runSecurityHook(request, response);
+        },
+        readBody: (request): Promise<unknown> | null => this.bodyParsers.read(request),
+        handleError: (error, request, response): Promise<void> =>
+          this.handleError(error, request, response),
+        logError: (error): void => {
+          this.logger.error(error);
+        },
+      },
+      BunAdapter.readMaxParamLength(options.maxParamLength),
+    );
+
     this.platformType = BunAdapter.readPlatformType(options.platformType);
     this.maxPathSegments = BunAdapter.readMaxPathSegments(options.maxPathSegments);
     this.shutdownTimeout = BunAdapter.readShutdownTimeout(options.shutdownTimeout);
@@ -323,7 +324,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     return {
       caseSensitive: true,
       ignoreTrailingSlash: true,
-      maxParamLength: this.table.maxParamLength,
+      maxParamLength: this.router.maxParamLength,
     };
   }
 
@@ -357,7 +358,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     parseForm?: FormParser,
   ): this {
     this.bodyParsers.add(type, options, rawBody, parseForm);
-    this.middleware.addBodyReader();
+    this.router.addBodyReader();
 
     return this;
   }
@@ -474,9 +475,9 @@ export class BunAdapter extends AbstractHttpAdapter<
     if (paths.length > 0 && paths.every((path) => typeof path === 'string')) {
       const isRoot = first === '' || first === BunAdapter.rootPath;
 
-      this.middleware.add(handlers.flat(), isRoot ? null : new PathMatcher(paths, true));
+      this.router.use(handlers.flat(), isRoot ? null : new PathMatcher(paths, true));
     } else {
-      this.middleware.add(args.flat());
+      this.router.use(args.flat());
     }
   }
 
@@ -497,7 +498,7 @@ export class BunAdapter extends AbstractHttpAdapter<
       const matcher =
         isMount && plainPath === BunAdapter.rootPath ? null : new PathMatcher([plainPath], isMount);
 
-      this.middleware.add([handler], matcher);
+      this.router.use([handler], matcher);
     };
   }
 
@@ -629,7 +630,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     // Frozen, as all requests of the route get the same one
     const description = Object.freeze({ path, methods: Object.freeze(Object.fromEntries(names)) });
 
-    this.table.add(
+    this.router.addRoute(
       methods,
       variants,
       wildcard === null ? handler : BunAdapter.keepFirstSlash(wildcard, handler),
@@ -739,7 +740,7 @@ export class BunAdapter extends AbstractHttpAdapter<
       return this.handOver(gateways, webRequest, server, target);
     }
 
-    const first = this.lookUp(webRequest, target, rung, params);
+    const first = this.router.lookUp(webRequest, target, rung, params);
 
     return this.handleRequest(first, webRequest, server, target.text);
   }
@@ -754,7 +755,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     return new InjectChain(options, (webRequest, server) => {
       const target = RequestTarget.parse(webRequest.url);
       const { rung, params } = RouteLadder.matchPath(target.path, this.maxPathSegments);
-      const first = this.lookUp(webRequest, target, rung, params);
+      const first = this.router.lookUp(webRequest, target, rung, params);
 
       return this.handleRequest(first, webRequest, server, target.text);
     });
@@ -781,79 +782,6 @@ export class BunAdapter extends AbstractHttpAdapter<
     }
   }
 
-  // A path the table cannot decode or route still goes through Nest's exception layer
-  private lookUp(
-    { method }: Request,
-    target: RequestTarget,
-    rung: LadderRung | null,
-    params: RungParams,
-  ): FirstHandler {
-    try {
-      const { path } = target;
-
-      // NodeAdapter answers 400 before it looks for a route
-      target.assertDecodable();
-
-      // NodeAdapter routes the raw target, which a normalized URL may no longer be
-      const isPath = method !== BunAdapter.connectMethod;
-
-      if (!isPath || rung === null || RouteLadder.wasNormalized(path, rung, params)) {
-        return { ...this.buildNotFound(), skipsMiddleware: true };
-      }
-
-      return this.findRoute(method, path);
-    } catch (error) {
-      return {
-        handler: () => Promise.reject(error),
-        params: {},
-        entry: null,
-        skipsMiddleware: true,
-      };
-    }
-  }
-
-  private static answerParamTooLong(this: void): never {
-    throw new HttpException(BunAdapter.paramTooLongMessage, HttpStatus.URI_TOO_LONG);
-  }
-
-  private findRoute(method: string, path: string): FirstHandler {
-    const match = this.table.lookup(method, path);
-
-    if (match === RouteTable.paramTooLong) {
-      return { handler: BunAdapter.answerParamTooLong, params: {}, entry: null };
-    }
-
-    return match ?? this.buildNotFound();
-  }
-
-  // A new one each time: middleware may write to the params
-  private buildNotFound(): FirstHandler {
-    return {
-      handler: this.answerNotFound,
-      params: {},
-      entry: null,
-    };
-  }
-
-  // A hook may have changed the URL; the middleware has to be that of the new route
-  private runAfterHook(first: FirstHandler, request: BunHttpRequest): void {
-    const path = BunHttpRequest.cutQuery(request.url);
-
-    // What Bun normalized stays a 404, whatever its URL is now
-    const chosen =
-      first.skipsMiddleware === true ? first : this.followRequest(first, request, path);
-
-    request.params = chosen.params;
-    this.run(chosen, request, request.res, path);
-  }
-
-  // The route of the URL and method that middleware left on the request
-  private followRequest(first: FirstHandler, request: BunHttpRequest, path: string): FirstHandler {
-    const isSame = request.url === request.target && request.method === request.originalMethod;
-
-    return isSame ? first : this.findRoute(request.method, path);
-  }
-
   // The answer goes out once it is sent, even when the handler still has work to do
   private handleRequest(
     first: FirstHandler,
@@ -870,126 +798,15 @@ export class BunAdapter extends AbstractHttpAdapter<
     this.httpServer.announce(request);
 
     if (this.hooks === null) {
-      this.run(first, request, request.res);
+      this.router.run(first, request);
     } else {
       this.hooks.start(request, request.res, (error) => {
         if (error) void this.handleError(error, request, request.res);
-        else this.runAfterHook(first, request);
+        else this.router.runChanged(first, request);
       });
     }
 
     return result;
-  }
-
-  // Not async, like callHandler(): every request would pay for one more promise
-  private run(
-    first: FirstHandler,
-    request: BunHttpRequest,
-    response: BunHttpResponse,
-    changedPath: string | null = null,
-  ): void {
-    let rest: Iterator<RouteMatch, void> | null = null;
-    let current = first;
-    let currentPath = changedPath;
-
-    // An error ends routing for good: a next() after it must not reach another route
-    let isOver = false;
-
-    const fail = (error: unknown): void => {
-      isOver = true;
-      void this.handleError(error, request, response);
-    };
-
-    const next = (error?: unknown): void => {
-      if (isOver) return;
-
-      isOver = BunAdapter.endsRouting(error);
-      rest ??= this.listRest(current, request, currentPath);
-      this.continueAfter(error, request, response, rest, next, fail);
-    };
-
-    try {
-      this.runSecurityHook(request, response);
-
-      if (!this.middleware.isEmpty && first.skipsMiddleware !== true) {
-        new MiddlewareRun(this.middleware, first.entry?.route ?? null, request, response, {
-          pass: (path): void => {
-            // One that failed after its next() has already been answered
-            if (isOver) return;
-
-            // As method-override does: a GET that became a POST has not been checked as one
-            if (request.method !== request.originalMethod) this.runSecurityHook(request, response);
-
-            // Middleware saw the parameters of its own path
-            current = this.followRequest(first, request, path);
-            currentPath = path;
-            request.params = current.params;
-            request.route = current.entry?.route.description;
-            this.callHandler(current.handler, request, response, next, fail);
-          },
-          stop: next,
-          fail: (error): void => {
-            if (!isOver) fail(error);
-          },
-        }).start();
-
-        return;
-      }
-
-      request.route = first.entry?.route.description;
-
-      const body = this.bodyParsers.read(request);
-
-      if (body === null) this.callHandler(first.handler, request, response, next, fail);
-      else void this.callWithBody(body, first.handler, request, response, next, fail);
-    } catch (error) {
-      fail(error);
-    }
-  }
-
-  private async callWithBody(
-    body: Promise<unknown>,
-    handler: RouteHandler,
-    request: BunHttpRequest,
-    response: BunHttpResponse,
-    next: NextFunction,
-    fail: (error: unknown) => void,
-  ): Promise<void> {
-    try {
-      request.body = await body;
-    } catch (error) {
-      fail(error);
-
-      return;
-    }
-
-    this.callHandler(handler, request, response, next, fail);
-  }
-
-  private callHandler(
-    handler: RouteHandler,
-    request: BunHttpRequest,
-    response: BunHttpResponse,
-    next: NextFunction,
-    fail: (error: unknown) => void,
-  ): void {
-    try {
-      const returned = handler(request, response, next);
-
-      if (returned instanceof Promise) returned.then(undefined, fail);
-      else if (returned !== undefined) void BunAdapter.watch(returned, fail);
-    } catch (error) {
-      fail(error);
-    }
-  }
-
-  // A handler may give a promise of another library
-  private static async watch(returned: unknown, fail: (error: unknown) => void): Promise<void> {
-    try {
-      await returned;
-    } catch (error) {
-      fail(error);
-    }
   }
 
   // Bun lifts the limit itself once a body is in; before that a silent client must not stay
@@ -1003,75 +820,6 @@ export class BunAdapter extends AbstractHttpAdapter<
     const rejection = this.securityHook?.(request, response);
 
     if (rejection !== undefined) throw rejection;
-  }
-
-  // The body as a step of the middleware; no promise for a request without one
-  private readBody(request: BunHttpRequest, next: NextFunction): Promise<void> | undefined {
-    const body = this.bodyParsers.read(request);
-
-    if (body !== null) return BunAdapter.passBody(body, request, next);
-
-    next();
-
-    return undefined;
-  }
-
-  private static async passBody(
-    body: Promise<unknown>,
-    request: BunHttpRequest,
-    next: NextFunction,
-  ): Promise<void> {
-    request.body = await body;
-    next();
-  }
-
-  private listRest(
-    { entry }: FirstHandler,
-    request: BunHttpRequest,
-    path: string | null,
-  ): Iterator<RouteMatch, void> {
-    if (entry === null) return [].values();
-
-    return this.table.listRest(
-      request.method,
-      path ?? BunHttpRequest.cutQuery(request.target),
-      entry,
-    );
-  }
-
-  private continueAfter(
-    error: unknown,
-    request: BunHttpRequest,
-    response: BunHttpResponse,
-    rest: Iterator<RouteMatch, void>,
-    next: NextFunction,
-    fail: (error: unknown) => void,
-  ): void {
-    try {
-      const isOver = BunAdapter.endsRouting(error);
-
-      if (isOver && error !== BunAdapter.skipRouter) {
-        fail(error);
-
-        return;
-      }
-
-      const match = isOver ? undefined : rest.next().value;
-
-      if (match !== undefined) {
-        request.params = match.params;
-        request.route = match.entry.route.description;
-      }
-
-      this.callHandler(match?.handler ?? this.answerNotFound, request, response, next, fail);
-    } catch (failure) {
-      this.failRequest(failure, response);
-    }
-  }
-
-  // As in Express, a falsy value is no error: callbacks pass on their null
-  private static endsRouting(error: unknown): boolean {
-    return Boolean(error) && error !== BunAdapter.skipRoute;
   }
 
   private async handleNotFound(request: BunHttpRequest, response: BunHttpResponse): Promise<void> {

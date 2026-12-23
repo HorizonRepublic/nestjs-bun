@@ -203,6 +203,8 @@ describe('Middleware that changes the request on BunAdapter', () => {
 
   it('goes on to the next route of the new path', async () => {
     // Given
+    app.use(rewrite('/missing', '/first'));
+
     adapter.get('/first/:id', (_incoming: unknown, _response: unknown, next: NextFunction) => {
       next();
     });
@@ -211,8 +213,6 @@ describe('Middleware that changes the request on BunAdapter', () => {
       response.statusCode = HttpStatus.ACCEPTED;
       response.end();
     });
-
-    app.use(rewrite('/missing', '/first'));
 
     // When / Then
     expect((await visit('/missing/1')).status).toBe(HttpStatus.ACCEPTED);

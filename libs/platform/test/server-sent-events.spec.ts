@@ -1,11 +1,13 @@
 import { connect } from 'node:net';
 
 import type { INestApplication, MessageEvent } from '@nestjs/common';
-import { Controller, HttpException, HttpStatus, Sse } from '@nestjs/common';
+import { Controller, HttpException, HttpStatus, Module, Sse } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
 
 import { concat, interval, map, mergeMap, NEVER, Observable, of, throwError, timer } from 'rxjs';
 
 import type { BunHttpRequest, BunHttpResponse } from '../src/index.ts';
+import { BunAdapter } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 import { TestingApp } from '../src/testing/testing-app.ts';
 import type { NextFunction } from '../src/types/route.ts';
@@ -59,6 +61,9 @@ class EventsController {
     return concat(of({ data: 'first' }), timer(5).pipe(mergeMap(() => failure)));
   }
 }
+
+@Module({ controllers: [EventsController] })
+class EventsModule {}
 
 describe('@Sse() on BunAdapter', () => {
   let app: INestApplication;
@@ -144,7 +149,10 @@ describe('@Sse() on BunAdapter', () => {
     const seen: string[] = [];
     const isClosed = Promise.withResolvers<void>();
 
-    app.use((incoming: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
+    // Middleware runs only for routes that come after it
+    const watched = await NestFactory.create(EventsModule, new BunAdapter(), { logger: false });
+
+    watched.use((incoming: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
       incoming.on('aborted', () => seen.push('aborted'));
 
       response
@@ -159,12 +167,14 @@ describe('@Sse() on BunAdapter', () => {
 
     const client = new AbortController();
 
-    await fetch(buildUrl('/quiet'), { signal: client.signal });
+    await watched.listen(0, Loopback.host);
+    await fetch(`${await watched.getUrl()}/quiet`, { signal: client.signal });
 
     // When
     client.abort();
     await isClosed.promise;
     await Bun.sleep(5);
+    await watched.close();
 
     // Then
     expect(seen.toSorted()).toEqual(['aborted', 'close false']);
