@@ -154,7 +154,15 @@ describe('Servers of BunIoAdapter', () => {
     await http.close();
   });
 
-  it('lets go of a polling client that has not got everything', async () => {
+  it.each<[string, (server: Server) => void]>([
+    ['has not got everything', (): void => {}],
+    [
+      'was disconnected before',
+      (server): void => {
+        server.disconnectSockets(true);
+      },
+    ],
+  ])('lets go of a polling client that %s', async (_name, prepare) => {
     // Given
     @WebSocketGateway({ pingInterval: 60_000 })
     class NewsGateway {
@@ -172,10 +180,78 @@ describe('Servers of BunIoAdapter', () => {
 
     // When: it does not poll, so all of this waits
     server.emit('news');
+    prepare(server);
     await sut.close();
 
     // Then
     expect(server.engine).toMatchObject({ clientsCount: 0 });
+  });
+
+  it.each<[string, (wait: () => Promise<void>) => Partial<IoServerOptions>]>([
+    [
+      'allowRequest',
+      (wait): Partial<IoServerOptions> => ({
+        cors: { origin: '*' },
+
+        // oxlint-disable-next-line typescript/no-misused-promises -- async functions are passed too
+        allowRequest: async (_request, callback): Promise<void> => {
+          await wait();
+          callback(null, true);
+        },
+      }),
+    ],
+    [
+      'cors.origin',
+      (wait): Partial<IoServerOptions> => ({
+        cors: {
+          // oxlint-disable-next-line typescript/no-misused-promises -- async functions are passed too
+          origin: async (_origin, callback): Promise<void> => {
+            await wait();
+            callback(null, true);
+          },
+        },
+      }),
+    ],
+  ])('takes no client that %s lets in after the server closed', async (_name, build) => {
+    // Given
+    const isAsked = Promise.withResolvers<void>();
+    const verdict = Promise.withResolvers<void>();
+
+    const options = build(async () => {
+      isAsked.resolve();
+      await verdict.promise;
+    });
+
+    const http = new BunAdapter();
+
+    http.initHttpServer({});
+
+    const httpServer = http.getHttpServer();
+    const sut = new BunIoAdapter(httpServer);
+
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Nest passes on what a gateway sets
+    const server = sut.createIOServer(0, options as IoServerOptions);
+
+    await new Promise<void>((resolve) => {
+      httpServer.listen(0, '127.0.0.1', resolve);
+    });
+
+    const port = httpServer.address()?.port ?? 0;
+
+    const answer = fetch(`http://127.0.0.1:${port}/socket.io/?EIO=4&transport=polling`, {
+      headers: { origin: 'https://app.test' },
+    });
+
+    // When
+    await isAsked.promise;
+    await sut.close(server);
+    verdict.resolve();
+
+    // Then
+    expect((await answer).status).toBe(403);
+    expect(server.engine).toMatchObject({ clientsCount: 0 });
+
+    await http.close();
   });
 
   it('takes messages above the 16 MiB that Bun allows by default', async () => {

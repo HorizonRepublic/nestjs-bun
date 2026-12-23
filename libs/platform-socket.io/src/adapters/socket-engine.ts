@@ -154,7 +154,7 @@ export class SocketEngine {
         upgraded: Request,
         { headers, data }: { headers: Headers; data: WebSocketData },
       ): boolean => {
-        const socketData: SocketData = { ...data, engine: this };
+        const socketData: SocketData = { ...data, engine: this, isProbed: false };
 
         outcome.isUpgraded = bunServer.upgrade(upgraded, { headers, data: socketData });
 
@@ -175,24 +175,31 @@ export class SocketEngine {
 
   // The engine asks for every request, engine.io only for the one that opens a connection
   private async askApplication(webRequest: Request): Promise<void> {
+    if (SocketEngine.readQuery(webRequest).get('sid')) return;
+
+    const refusal = await this.findRefusal(webRequest);
+
+    // It may have closed while the client was checked, and would not close this one
+    if (refusal === null && !this.isClosed) return;
+
+    // oxlint-disable-next-line typescript/only-throw-error -- the engine sends it to the client
+    throw refusal ?? SocketEngine.forbidden.message;
+  }
+
+  private async findRefusal(webRequest: Request): Promise<string | null> {
     const { allowRequest } = this.settings;
     const request = this.requests.get(webRequest);
 
-    if (allowRequest === undefined || SocketEngine.readQuery(webRequest).get('sid')) return;
-
-    let refusal: string | null = null;
+    if (allowRequest === undefined) return null;
+    if (request === undefined) return SocketEngine.forbidden.message;
 
     try {
-      if (request === undefined) throw new TypeError('A request the adapter does not know');
-
-      refusal = await SocketEngine.ask(allowRequest, request);
+      return await SocketEngine.ask(allowRequest, request);
     } catch (error) {
       this.logger.error(error);
-      refusal = SocketEngine.forbidden.message;
-    }
 
-    // oxlint-disable-next-line typescript/only-throw-error -- the engine sends it to the client
-    if (refusal !== null) throw refusal;
+      return SocketEngine.forbidden.message;
+    }
   }
 
   /** Null for a client that may connect. */

@@ -7,6 +7,9 @@ import type { SocketEngine } from '../adapters/socket-engine.ts';
 /** What Bun keeps for each socket. */
 export interface SocketData extends WebSocketData {
   readonly engine: SocketEngine;
+
+  /** It has asked whether it may take over from polling. */
+  isProbed: boolean;
 }
 
 /** The two ways a client reaches the server. */

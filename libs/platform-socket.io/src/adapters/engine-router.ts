@@ -9,6 +9,8 @@ import type { SocketEngine } from './socket-engine.ts';
 /** The Socket.IO servers on one port: brings each request to the server of its path. */
 export class EngineRouter implements GatewayHandler {
   private static readonly messageTooBig = 1009;
+  private static readonly policyViolation = 1008;
+  private static readonly probe = '2probe';
 
   private readonly logger = new Logger(EngineRouter.name);
   private readonly engines = new Map<string, SocketEngine>();
@@ -36,13 +38,7 @@ export class EngineRouter implements GatewayHandler {
         socket.data.engine.engine.onWebSocketOpen(socket);
       },
       message: (socket, message): void => {
-        const { engine } = socket.data;
-
-        if (Buffer.byteLength(message) > engine.maxPayload) {
-          socket.close(EngineRouter.messageTooBig);
-        } else {
-          engine.engine.onWebSocketMessage(socket, message);
-        }
+        EngineRouter.receive(socket, message);
       },
       close: (socket, code, reason): void => {
         socket.data.engine.engine.onWebSocketClose(socket, code, reason);
@@ -53,6 +49,26 @@ export class EngineRouter implements GatewayHandler {
         this.logger.error(error);
       },
     };
+  }
+
+  private static receive(socket: Bun.ServerWebSocket<SocketData>, message: string | Buffer): void {
+    const { data } = socket;
+    const isProbe = message === EngineRouter.probe;
+
+    // The engine starts a timer for each and stops only the last one
+    if (isProbe && data.isProbed) {
+      socket.close(EngineRouter.policyViolation);
+
+      return;
+    }
+
+    data.isProbed ||= isProbe;
+
+    if (Buffer.byteLength(message) > data.engine.maxPayload) {
+      socket.close(EngineRouter.messageTooBig);
+    } else {
+      data.engine.engine.onWebSocketMessage(socket, message);
+    }
   }
 
   public add(engine: SocketEngine): void {

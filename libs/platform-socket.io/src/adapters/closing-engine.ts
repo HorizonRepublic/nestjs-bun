@@ -23,9 +23,10 @@ export class ClosingEngine extends Engine {
   }
 
   public override close(): void {
-    // It would wait for a poll that cannot come any more, and keep the process alive
-    for (const socket of this.sockets) Object.assign(socket, { writeBuffer: [] });
-
     super.close();
+
+    // The rest waits for a poll that cannot come any more, and would keep the process alive
+    // oxlint-disable-next-line typescript/unbound-method -- applied to the socket, whose own is protected
+    for (const socket of this.sockets) Reflect.apply(super.emit, socket, ['drain']);
   }
 }

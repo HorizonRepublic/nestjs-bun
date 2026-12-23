@@ -308,6 +308,37 @@ describe('Handshake of BunIoAdapter', () => {
     // Then
     expect(client.io.engine.transport.name).toBe('polling');
     expect(await client.emitWithAck('echo')).toBe(1);
+
+    expect((await sut.ask('transport=websocket&sid=', { headers: upgradeHeaders })).status).toBe(
+      101,
+    );
+  });
+
+  it('drops a client that asks twice to move to WebSocket', async () => {
+    // Given
+    await start({});
+
+    const query = `EIO=4&transport=websocket&sid=${await openPolling()}`;
+    const client = new WebSocket(`ws://127.0.0.1:${sut.port}/socket.io/?${query}`);
+    const answers: unknown[] = [];
+
+    client.addEventListener('message', ({ data }) => answers.push(data));
+
+    client.addEventListener('open', () => {
+      client.send('2probe');
+      client.send('2probe');
+    });
+
+    // When
+    const code = await new Promise((resolve) => {
+      client.addEventListener('close', (event) => {
+        resolve(event.code);
+      });
+    });
+
+    // Then
+    expect(code).toBe(1008);
+    expect(answers).toEqual(['3probe']);
   });
 
   it('takes no body larger than maxHttpBufferSize, nor one of unknown size', async () => {
