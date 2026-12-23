@@ -44,5 +44,5 @@ It works as in Express: the type comes from the extension, `ETag` and `Last-Modi
 - Conditions and ranges count for `GET` and `HEAD` only.
 - Several ranges at once get the whole file, unless they touch, as in Express.
 - A whole file sent instead of a range, as its `If-Range` is old or `acceptRanges` is off, may come without a length.
-- `response.send(stream)` sends the stream, where Express would send its fields as JSON. It takes the type and length of a `Blob`; `sendFile()` is faster for a file on the disk.
+- `response.send(stream)` sends the stream, where Express would send its fields as JSON. It takes the type of a `Blob`, but Bun sends all but small ones without a length; `sendFile()` keeps it and is faster for a file on the disk.
 - `response.send()` refuses a `Response`: set its status and headers, then send its `body`.

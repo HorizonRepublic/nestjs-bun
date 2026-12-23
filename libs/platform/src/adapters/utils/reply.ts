@@ -79,9 +79,11 @@ export abstract class Reply {
     return STATUS_CODES[statusCode] ?? String(statusCode);
   }
 
-  /** The status an error body names; Nest's own bodies always do. */
-  public static readStatus(body: object): number {
-    return 'statusCode' in body && typeof body.statusCode === 'number' ? body.statusCode : 0;
+  /** The status an error body names; Nest's own do, and a web stream may fail with any value. */
+  public static readStatus(body: unknown): number {
+    const status: unknown = Object(body).statusCode;
+
+    return typeof status === 'number' ? status : 0;
   }
 
   /** What replaces an Error: its fields may hold secrets, such as a failed call's config. */

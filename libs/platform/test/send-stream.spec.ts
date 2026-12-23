@@ -64,6 +64,32 @@ describe('response.send() with a stream on BunAdapter', () => {
     expect(typed.headers.get('content-type')).toBe('text/plain; charset=utf-8');
   });
 
+  it('sends a Blob that is larger than one part', async () => {
+    // Given
+    const text = 'blob'.repeat(100_000);
+
+    // When
+    const response = await ask((answer) => answer.send(new Blob([text])));
+
+    // Then
+    expect(await response.text()).toBe(text);
+  });
+
+  it('answers 500 for a web stream that fails with a text', async () => {
+    // Given
+    const source = new ReadableStream({
+      start: (controller): void => {
+        controller.error('secret');
+      },
+    });
+
+    // When
+    const response = await ask((answer) => answer.send(source));
+
+    // Then
+    expect([response.status, await response.text()]).toEqual([500, 'Internal Server Error']);
+  });
+
   it('sends a web stream', async () => {
     // When
     const response = await ask((answer) => answer.send(new Blob(['web']).stream()));

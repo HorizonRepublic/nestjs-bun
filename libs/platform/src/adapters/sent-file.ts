@@ -142,7 +142,7 @@ export class SentFile {
     }
 
     this.setFields(fields);
-    this.sendContent(path, stats.size, part, range);
+    this.sendContent(path, part, range);
   }
 
   // The file may be shorter than what "start" and "end" ask for
@@ -216,12 +216,7 @@ export class SentFile {
     response.status(HttpStatus.NOT_MODIFIED).end();
   }
 
-  private sendContent(
-    path: string,
-    fileSize: number,
-    part: ByteRange,
-    range: ByteRange | undefined,
-  ): void {
+  private sendContent(path: string, part: ByteRange, range: ByteRange | undefined): void {
     const { response } = this;
     const { start, end } = range === undefined ? part : this.pickRange(part, range);
 
@@ -232,8 +227,15 @@ export class SentFile {
     } else {
       const file = Bun.file(path);
 
-      response.sendBlob(end - start + 1 === fileSize ? file : file.slice(start, end + 1));
+      response.sendBlob(this.isWhole(range) ? file : file.slice(start, end + 1));
     }
+  }
+
+  // Not by the size: the file may have grown since, and Bun would send what came
+  private isWhole(range: ByteRange | undefined): boolean {
+    const { start, end } = this.settings.part;
+
+    return range === undefined && start === 0 && end === Infinity;
   }
 
   private pickRange(part: ByteRange, { start, end }: ByteRange): ByteRange {
