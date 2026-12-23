@@ -19,8 +19,8 @@ class PagesController {
   }
 
   @Get('items/:id')
-  public find(@Param('id') id: string): string {
-    return id;
+  public find(@Param('id') id: string): object {
+    return { isSeven: id === '7' };
   }
 
   @Post('page')
