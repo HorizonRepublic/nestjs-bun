@@ -29,6 +29,7 @@ export abstract class ResponseStream extends WatchedEmitter {
   private parts: ResponseBody | null = null;
   private timer: NodeJS.Timeout | null = null;
   private isWatched = false;
+  private isFollowed = false;
   private isFinished = false;
   private isClosed = false;
   private isTimed = false;
@@ -217,20 +218,22 @@ export abstract class ResponseStream extends WatchedEmitter {
     return this.isClosed || (this.result === null && this.req.webRequest.signal.aborted);
   }
 
-  protected override watch(): void {
+  protected override watch(event: string | symbol): void {
+    // For "finish" alone it is enough to ask with the answer whether the client has left
+    if (event !== ResponseStream.events.finish) this.followClient();
     if (this.isWatched) return;
 
     this.isWatched = true;
 
-    if (this.result === null) {
-      this.req.rememberClient();
-      this.followClient();
-    } else if (this.parts === null) {
-      this.announceEnd();
-    }
+    if (this.result === null) this.req.rememberClient();
+    else if (this.parts === null) this.announceEnd();
   }
 
   private followClient(): void {
+    if (this.isFollowed || this.result !== null) return;
+
+    this.isFollowed = true;
+
     const { signal } = this.req.webRequest;
 
     // Once the body is open, its stream tells
@@ -240,6 +243,13 @@ export abstract class ResponseStream extends WatchedEmitter {
 
     if (signal.aborted) queueMicrotask(leave);
     else signal.addEventListener(ClientConnection.abortEvent, leave, { once: true });
+  }
+
+  private announceAnswer(): void {
+    // Also with a listener that follows the client: it may have come after the client left
+    if (this.req.webRequest.signal.aborted) this.close();
+
+    this.announceEnd();
   }
 
   // Bun does not tell when the bytes are out, so "finish" means the answer is complete
@@ -344,7 +354,7 @@ export abstract class ResponseStream extends WatchedEmitter {
       // Express replaced its prototype; the answer is out
     }
 
-    if (this.isWatched && this.parts === null) this.announceEnd();
+    if (this.isWatched && this.parts === null) this.announceAnswer();
   }
 
   // Bun forgets a request it has answered, so we would not learn that the client left

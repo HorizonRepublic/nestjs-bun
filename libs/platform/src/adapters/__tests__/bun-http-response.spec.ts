@@ -43,6 +43,25 @@ describe('BunHttpResponse', () => {
     expect(sut.getHeader('x-one')).toBeUndefined();
   });
 
+  it('removes a header that was never set, and one that many answers have', () => {
+    // Given
+    for (let time = 0; time < 200; time++) {
+      TestingRequest.create().res.setHeader('x-frame-options', 'DENY');
+    }
+
+    sut.setHeader('x-frame-options', 'DENY');
+
+    // When
+    sut.removeHeader('X-Powered-By');
+    sut.removeHeader('X-Frame-Options');
+
+    const other = TestingRequest.create().res.setHeader('x-frame-options', 'DENY');
+
+    // Then
+    expect(sut.getHeaderNames()).toEqual([]);
+    expect(other.getHeader('x-frame-options')).toBe('DENY');
+  });
+
   it('brings back the headers it had when they were saved', () => {
     // Given
     sut.setHeader('x-one', '1').setHeader('vary', 'Origin');
