@@ -116,6 +116,9 @@ export interface LadderRung {
 
   /** Matches only a path that ends with "/". */
   readonly endsWithSlash: boolean;
+
+  /** How many segments come before the empty one ("/a//b"); null without one. */
+  readonly gap: number | null;
 }
 
 /** The segments a rung matched, as Bun.serve decoded them from the raw target. */

@@ -164,7 +164,7 @@ export class RouteTable {
     path: string,
     missed: typeof RouteTable.paramTooLong | null,
   ): RouteMatch | typeof RouteTable.paramTooLong | null {
-    // Bun never shows an empty segment, so no route may take one
+    // Such routes are not compared with NodeAdapter for an empty segment, so none takes one
     if (path.includes(RouteTable.emptySegment)) return missed;
 
     let result = missed;

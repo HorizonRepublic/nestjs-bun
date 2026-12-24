@@ -20,7 +20,7 @@ Most packages of the Nest ecosystem need nothing special: Passport, the throttle
 
 `app.getHttpAdapter().getInstance()` is a function for `createServer()` of `node:http`, so wrappers for serverless platforms and `supertest` can take the application without `listen()`; call `app.init()` first. The other server then decides about timeouts and connections, answers go out in chunks without a length, and WebSocket gateways do not run.
 
-Several applications may share one adapter, each with its own global prefix. An unknown path or an error in middleware goes to the exception filters of the application whose prefix the path has.
+Several applications may share one adapter, each with its own global prefix: `init()` all of them, and call `listen()` on the one created last. An unknown path or an error in middleware goes to the exception filters of the application whose prefix the path has.
 
 ## GraphQL subscriptions
 

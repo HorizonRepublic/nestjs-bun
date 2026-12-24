@@ -874,7 +874,10 @@ describe('BunAdapter routing parity with NodeAdapter', () => {
     ['GET /a/b/ HTTP/1.1', HttpStatus.OK],
     ['GET /files/x HTTP/1.1', HttpStatus.OK],
     ['GET /files/x/y HTTP/1.1', HttpStatus.NOT_FOUND],
-    ['GET /files//x HTTP/1.1', HttpStatus.NOT_FOUND],
+    ['GET /files//x HTTP/1.1', HttpStatus.OK],
+    ['GET /files//x/y HTTP/1.1', HttpStatus.NOT_FOUND],
+    ['GET /a//b HTTP/1.1', HttpStatus.NOT_FOUND],
+    ['GET //files/x HTTP/1.1', HttpStatus.NOT_FOUND],
     ['GET // HTTP/1.1', HttpStatus.NOT_FOUND],
   ])('answers %s past maxPathSegments or with an empty segment', async (line, expected) => {
     // Given: Bun.serve may have normalized such a target unseen, so it is a 404

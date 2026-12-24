@@ -830,6 +830,7 @@
     "http-adapters/e2e/wildcard-routes.spec.ts > optional groups and wildcards > Wildcard and optional routes (node) > should split a wildcard before decoding it, keeping an encoded \"/\" in its segment",
     "http-adapters/e2e/wildcard-routes.spec.ts > with middleware applied to their controllers > Wildcard and optional routes (node) > should not match a \"{*path}\" route on the bare path, nor run its middleware",
     "http-adapters/e2e/wildcard-routes.spec.ts > with middleware applied to their controllers > Wildcard and optional routes (node) > should not match a \"{:id}\" route on the bare path, nor run its middleware",
+    "http-adapters/e2e/wildcard-routes.spec.ts > with middleware applied to their controllers > Wildcard and optional routes (node) > should route the bare path to the index route, and below it to the legacy \"*\" catch-all",
     "http-adapters/e2e/wildcard-routes.spec.ts > with middleware applied to their controllers > Wildcard and optional routes (node) > should run the middleware for HEAD requests to a catch-all",
     "http-adapters/e2e/wrapped-send.spec.ts > Replies through a res.send() or res.json() a middleware wrapped (node) > should hand a text body to the wrapped res.send()",
     "http-adapters/e2e/wrapped-send.spec.ts > Replies through a res.send() or res.json() a middleware wrapped (node) > should hand an empty reply to the wrapped res.send()",

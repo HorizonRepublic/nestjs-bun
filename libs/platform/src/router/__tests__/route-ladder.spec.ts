@@ -7,9 +7,12 @@ import type { LadderRung, RungParams } from '../../types/router.ts';
 import { RequestTarget } from '../request-target.ts';
 import { RouteLadder } from '../route-ladder.ts';
 
-const findRung = (depth: number, endsWithSlash = false): LadderRung => {
+const findRung = (depth: number, endsWithSlash = false, gap: number | null = null): LadderRung => {
   const rung = RouteLadder.listRungs(depth).find(
-    (candidate) => candidate.names.length === depth && candidate.endsWithSlash === endsWithSlash,
+    (candidate) =>
+      candidate.names.length === depth &&
+      candidate.endsWithSlash === endsWithSlash &&
+      candidate.gap === gap,
   );
 
   if (rung === undefined) throw new RangeError(`No rung of depth ${depth}`);
@@ -18,12 +21,22 @@ const findRung = (depth: number, endsWithSlash = false): LadderRung => {
 };
 
 describe('RouteLadder.listRungs', () => {
-  it('lists the root and a rung with its "/" twin per depth', () => {
+  it('lists the root, and per depth a rung with its "/" twin, also around an empty segment', () => {
     // When
     const paths = RouteLadder.listRungs(2).map((rung) => rung.path);
 
     // Then
-    expect(paths).toEqual(['/', '/:p1', '/:p1/', '/:p1/:p2', '/:p1/:p2/']);
+    expect(paths).toEqual([
+      '/',
+      '/:p1',
+      '/:p1/',
+      '/:p1//',
+      '/:p1/:p2',
+      '/:p1/:p2/',
+      '/:p1//:p2',
+      '/:p1//:p2/',
+      '/:p1/:p2//',
+    ]);
   });
 });
 
@@ -69,6 +82,36 @@ describe('RouteLadder.wasNormalized', () => {
 
     // Then
     expect(wasNormalized).toBe(true);
+  });
+});
+
+describe('RouteLadder with an empty segment', () => {
+  it.each<[path: string, gap: number, endsWithSlash: boolean, params: RungParams, was: boolean]>([
+    ['/a//b', 1, false, { p1: 'a', p2: 'b' }, false],
+    ['/a//b/', 1, true, { p1: 'a', p2: 'b' }, false],
+    ['/a/b//', 2, true, { p1: 'a', p2: 'b' }, false],
+    ['/a/b', 1, false, { p1: 'a', p2: 'b' }, true],
+    ['/a/b/', 2, true, { p1: 'a', p2: 'b' }, true],
+    ['/a//b', 1, false, { p1: 'a', p2: '..' }, true],
+    ['/a/', 1, false, { p1: 'a', p2: '..' }, true],
+    ['//b', 1, false, { p1: '..', p2: 'b' }, true],
+  ])('tells for %s whether it was normalized', (path, gap, endsWithSlash, params, was) => {
+    expect(RouteLadder.wasNormalized(path, findRung(2, endsWithSlash, gap), params)).toBe(was);
+  });
+
+  it.each<[path: string, gap: number | null | undefined]>([
+    ['/a/b', null],
+    ['/a//b', 1],
+    ['/a/b//', 2],
+    ['/a//', 1],
+    ['//a', undefined],
+    ['//', undefined],
+    ['/a///b', undefined],
+    ['/a//b//c', undefined],
+    [`/a/${'/b'.repeat(15)}`, 1],
+    [`/a/${'/b'.repeat(16)}`, undefined],
+  ])('picks for %s the rung Bun.serve would', (path, gap) => {
+    expect(RouteLadder.matchPath(path, 32).rung?.gap).toBe(gap);
   });
 });
 
@@ -122,7 +165,13 @@ describe('RouteLadder on Bun.serve', () => {
     ['/{', '/:p1', { p1: '{' }, '/%7B'],
     ['/a/', '/:p1/', { p1: 'a' }, '/a/'],
     ['/', '/', {}, '/'],
-    ['/a//b', 'fetch', {}, '/a//b'],
+    ['/a//b', '/:p1//:p2', { p1: 'a', p2: 'b' }, '/a//b'],
+    ['/a//b/', '/:p1//:p2/', { p1: 'a', p2: 'b' }, '/a//b/'],
+    ['/a/b//', '/:p1/:p2//', { p1: 'a', p2: 'b' }, '/a/b//'],
+    ['/a//..', '/:p1//:p2', { p1: 'a', p2: '..' }, '/a/'],
+    ['/a/../..//b', 'fetch', {}, '//b'],
+    ['//b', 'fetch', {}, '//b'],
+    ['/a///b', 'fetch', {}, '/a///b'],
     ['/a/b/c/d', 'fetch', {}, '/a/b/c/d'],
     ['/a/b/../../../c', 'fetch', {}, '/c'],
   ])(
