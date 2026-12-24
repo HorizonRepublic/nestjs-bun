@@ -29,7 +29,7 @@
       }
     },
     "libs/platform": {
-      "entry": ["bench/*.bench.ts"],
+      "entry": ["bench/*.bench.ts", "test/fixtures/*.ts"],
       "bun": {
         "entry": ["**/*.spec.ts"]
       }

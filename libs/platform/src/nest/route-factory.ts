@@ -1,0 +1,147 @@
+import { Logger } from '@nestjs/common';
+import { STATIC_CONTEXT } from '@nestjs/core/internal';
+
+import type {
+  CreateRouteArguments,
+  NestExplorer,
+  NestRouterContext,
+  RouteCallback,
+  RoutePlan,
+} from '../types/nest-route.ts';
+import type { RouteHandler } from '../types/route.ts';
+import { NestParts } from './nest-parts.ts';
+import { RouteCall } from './route-call.ts';
+import { RouteParams } from './route-params.ts';
+
+/** Makes the handlers of routes for the adapters that asked for it. */
+export class RouteFactory {
+  private static readonly contextType = 'http';
+  private static readonly logger = new Logger(RouteFactory.name);
+  private static readonly adapters = new WeakSet<object>();
+  private static readonly warned = new WeakSet<object>();
+  private static installed: Promise<boolean> | null = null;
+
+  private constructor(private readonly parts: NestParts) {}
+
+  /** Has to be done before Nest registers the routes. */
+  public static async serve(adapter: object): Promise<void> {
+    RouteFactory.adapters.add(adapter);
+    RouteFactory.installed ??= RouteFactory.install();
+
+    if (!(await RouteFactory.installed)) RouteFactory.warn(adapter);
+  }
+
+  private static async install(): Promise<boolean> {
+    const parts = await NestParts.load();
+
+    if (parts === null) return false;
+
+    const factory = new RouteFactory(parts);
+    const { explorer } = parts;
+    // oxlint-disable-next-line typescript/unbound-method -- applied to the explorer each time
+    const { createCallbackProxy } = explorer;
+
+    Object.assign(explorer, {
+      createCallbackProxy(this: NestExplorer, ...args: CreateRouteArguments): RouteHandler {
+        return factory.create(this, args) ?? Reflect.apply(createCallbackProxy, this, args);
+      },
+    });
+
+    return true;
+  }
+
+  private static warn(adapter: object): void {
+    if (RouteFactory.warned.has(adapter)) return;
+
+    RouteFactory.warned.add(adapter);
+
+    RouteFactory.logger.log(
+      '"fastRoutes" is off: not for this version of Nest, or a tool changed it',
+    );
+  }
+
+  /** Null for a route that Nest has to run itself. */
+  private create(explorer: NestExplorer, args: CreateRouteArguments): RouteHandler | null {
+    const [instance, callback, , moduleKey, , contextId = STATIC_CONTEXT, inquirerId] = args;
+
+    if (contextId !== STATIC_CONTEXT || !this.isServed(explorer)) return null;
+
+    const plan = this.plan(explorer.executionContextCreator, args);
+
+    if (plan === null) return null;
+
+    const errors = explorer.exceptionsFilter.create(
+      instance,
+      callback,
+      moduleKey,
+      contextId,
+      inquirerId,
+    );
+
+    return new RouteCall(plan, instance, callback, errors).createHandler();
+  }
+
+  private isServed({ executionContextCreator, routerProxy }: NestExplorer): boolean {
+    const { applicationRef } = executionContextCreator;
+
+    if (!RouteFactory.adapters.has(applicationRef)) return false;
+    if (this.parts.isKnown(executionContextCreator, routerProxy)) return true;
+
+    RouteFactory.warn(applicationRef);
+
+    return false;
+  }
+
+  /** Nest itself finds what belongs to a route, in its own order. */
+  private plan(router: NestRouterContext, args: CreateRouteArguments): RoutePlan | null {
+    const [instance, callback, methodName, moduleKey, requestMethod] = args;
+    const { 5: contextId = STATIC_CONTEXT, 6: inquirerId } = args;
+
+    const metadata = router.getMetadata(
+      instance,
+      callback,
+      methodName,
+      moduleKey,
+      requestMethod,
+      RouteFactory.contextType,
+    );
+
+    if (metadata.isSseHandler || RouteFactory.isRendered(router, callback)) return null;
+
+    const params = router.contextUtils.mergeParamsMetatypes(
+      metadata.getParamsMetadata(moduleKey, contextId, inquirerId),
+      metadata.paramtypes,
+    );
+
+    const target = [instance, callback, moduleKey, contextId, inquirerId] as const;
+
+    if (router.interceptorsContextCreator.create(...target).length > 0) return null;
+
+    const pipes = router.pipesContextCreator.create(...target);
+
+    router.contextUtils.warnOnMissingParamtypes(
+      instance,
+      methodName,
+      metadata.paramtypes,
+      pipes,
+      params.filter(({ type }) => router.isPipeable(type)),
+    );
+
+    const { getClassRef, isStreamingBody } = this.parts;
+
+    return {
+      router,
+      metadata,
+      classRef: getClassRef(instance),
+      guards: router.guardsContextCreator.create(...target),
+      handlesResponse: router.isResponseHandled(instance, methodName, params),
+      params:
+        params.length === 0 ? null : new RouteParams(params, pipes, metadata.argsLength, router),
+      isStreamingBody,
+    };
+  }
+
+  private static isRendered(router: NestRouterContext, callback: RouteCallback): boolean {
+    return Boolean(router.reflectRenderTemplate(callback) ?? router.reflectRedirect(callback));
+  }
+}
