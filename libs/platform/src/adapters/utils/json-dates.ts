@@ -19,6 +19,10 @@ export abstract class JsonDates {
   // Properties that may lead to a date; a client may have sent thousands
   private static readonly maxNames = 64;
 
+  // The same for a whole answer: objects may lead to each other in many ways
+  private static readonly maxLooks = 1024;
+  private static looks = 0;
+
   /** All that JSON asks a date for. */
   private static readonly methods = ['toJSON', 'toISOString', 'valueOf', Symbol.toPrimitive];
 
@@ -33,19 +37,21 @@ export abstract class JsonDates {
     if (!JsonDates.isNative || !JsonDates.isObject(value)) return value;
     if (JsonDates.hasOwnJson(Object.prototype)) return value;
 
+    JsonDates.looks = 0;
+
     const plan = JsonDates.plan(value, 0);
 
     return plan === null ? value : JsonDates.apply(value, plan);
   }
 
   private static plan(value: object, depth: number): DatePlan | null {
-    if (JsonDates.hasOwnJson(value)) return null;
+    if (JsonDates.isClosed(value)) return null;
     if (!Array.isArray(value)) return JsonDates.planObject(value, depth);
 
     const first: unknown = value[0];
 
     // A list of lists, or of plain values, is left as it is
-    return JsonDates.isObject(first) && !Array.isArray(first) && !JsonDates.hasOwnJson(first)
+    return JsonDates.isObject(first) && !Array.isArray(first) && !JsonDates.isClosed(first)
       ? JsonDates.planObject(first, depth)
       : null;
   }
@@ -60,7 +66,7 @@ export abstract class JsonDates {
       const item: unknown = Reflect.get(value, name);
 
       if (!JsonDates.mayLead(item)) continue;
-      if (++count > JsonDates.maxNames) break;
+      if (JsonDates.isEnough(++count)) break;
 
       const inner = JsonDates.planItem(item, depth);
 
@@ -74,6 +80,12 @@ export abstract class JsonDates {
     }
 
     return isNeeded ? found : null;
+  }
+
+  private static isEnough(count: number): boolean {
+    JsonDates.looks += 1;
+
+    return count > JsonDates.maxNames || JsonDates.looks > JsonDates.maxLooks;
   }
 
   // Nothing may be a date in another object of the list
@@ -161,9 +173,18 @@ export abstract class JsonDates {
     return isChanged;
   }
 
-  // JSON writes a boxed value as what it holds, whatever properties it has
+  // JSON does not read the properties of these
+  private static isClosed(value: object): boolean {
+    return JsonDates.hasOwnJson(value) || isBoxedPrimitive(value);
+  }
+
+  // A copy would read the getters of symbols
   private static canCopy(value: object): boolean {
-    return !Array.isArray(value) && !JsonDates.hasOwnJson(value) && !isBoxedPrimitive(value);
+    return (
+      !Array.isArray(value) &&
+      !JsonDates.isClosed(value) &&
+      Object.getOwnPropertySymbols(value).length === 0
+    );
   }
 
   // An invalid date is null in JSON

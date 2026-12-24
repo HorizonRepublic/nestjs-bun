@@ -209,6 +209,24 @@ describe('JsonDates', () => {
     expect(checks).toBeWithin(1, 100);
   });
 
+  it('gives up soon on objects that lead to each other in many ways', () => {
+    // Given
+    const isArray = jest.spyOn(Array, 'isArray');
+    const value: Record<string, unknown> = { at };
+
+    for (let index = 0; index < 60; index++) value[`self${index}`] = value;
+
+    // When
+    JsonDates.write(value);
+
+    const checks = isArray.mock.calls.length;
+
+    isArray.mockRestore();
+
+    // Then
+    expect(checks).toBeWithin(1, 10_000);
+  });
+
   it('does not touch the rows of a list whose first one has no date', () => {
     // Given
     const second = Object.defineProperty({}, 'name', {
@@ -233,11 +251,17 @@ describe('JsonDates', () => {
     };
 
     const list = [
-      { at, inner: { at } },
+      {
+        at,
+        inner: { at },
+        boxed: Object.defineProperty(new Number(5), 'lazy', { ...lazy, enumerable: true }),
+      },
       Object.defineProperty({ id: 2 }, 'at', lazy),
       Object.defineProperty({ id: 3 }, 'inner', lazy),
       { inner: Object.defineProperty({ id: 4 }, 'at', lazy) },
       { at: Object.defineProperty(new Date(0), 'getTime', lazy) },
+      Object.defineProperty({ at }, Symbol('loaded'), { ...lazy, enumerable: true }),
+      { at, count: Object.defineProperty(new Number(5), 'lazy', { ...lazy, enumerable: true }) },
     ];
 
     // Then
