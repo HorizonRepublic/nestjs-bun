@@ -12,6 +12,7 @@ import {
   HttpCode,
   HttpStatus,
   Module,
+  Param,
   Post,
   Req,
   Res,
@@ -83,6 +84,11 @@ class ItemsController {
   @Post('unread')
   public skip(): string {
     return 'answered';
+  }
+
+  @Get('named/:name')
+  public name(@Param('name') name: string): string {
+    return name;
   }
 
   @Get('internal')
@@ -254,6 +260,8 @@ describe('BunAdapter mounted on a server of node:http', () => {
 
   it.each([
     ['/internal', HttpStatus.OK],
+    ['/named/a%20b{c}', HttpStatus.OK],
+    ['/named/a%2Fb^', HttpStatus.OK],
     ['http://shop.example/internal', HttpStatus.OK],
     ['/public/../internal', HttpStatus.NOT_FOUND],
     ['/public/%2e%2e/internal', HttpStatus.NOT_FOUND],

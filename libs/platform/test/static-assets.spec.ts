@@ -207,6 +207,8 @@ describe('app.useStaticAssets()', () => {
     'docs%2findex.html',
     'docs%5cindex.html',
     'docs//index.html',
+    '/docs/index.html',
+    './/docs/index.html',
     '.%2fdocs/index.html',
     'empty/..%2fdocs/index.html',
     'docs/%2e/index.html',

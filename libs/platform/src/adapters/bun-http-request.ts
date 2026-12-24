@@ -24,6 +24,8 @@ import { TypeMatch } from './utils/type-match.ts';
 export class BunHttpRequest extends RequestStream {
   // Separators of a URL and of a Host header
   private static readonly pathStart = '/';
+  private static readonly hostStart = '//';
+  private static readonly sameFolder = '/.';
   private static readonly queryStart = '?';
   private static readonly ipv6HostStart = '[';
   private static readonly ipv6HostEnd = ']';
@@ -145,6 +147,14 @@ export class BunHttpRequest extends RequestStream {
     if (end === 0) return;
 
     const rest = this.url.slice(end);
+
+    // A redirect to "//evil.example" would leave the site; cut to one "/" it would pass guards
+    if (rest.startsWith(BunHttpRequest.hostStart)) {
+      this.hasAddedSlash = false;
+      this.mountedUrl = `${BunHttpRequest.sameFolder}${rest}`;
+
+      return;
+    }
 
     this.hasAddedSlash = !rest.startsWith(BunHttpRequest.pathStart);
     this.mountedUrl = this.hasAddedSlash ? `${BunHttpRequest.pathStart}${rest}` : rest;

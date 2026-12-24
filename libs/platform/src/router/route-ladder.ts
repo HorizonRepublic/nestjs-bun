@@ -12,7 +12,7 @@ import type { LadderRung, RungParams } from '../types/router.ts';
  * - fetch: other empty segments, or more segments than the deepest rung
  */
 export abstract class RouteLadder {
-  /** Deepest path served by default; each depth costs two Bun.serve routes. */
+  /** Deepest path served by default; each depth costs at least two Bun.serve routes. */
   public static readonly defaultMaxPathSegments = 32;
 
   /** Bun 1.5.0 mismatches a route of more params: a deeper path lands on the last rung. */
@@ -26,7 +26,7 @@ export abstract class RouteLadder {
   private static readonly paramStart = ':';
   private static readonly namePrefix = 'p';
 
-  /** "/" and, for each depth up to maxSegments, a rung and its "/" twin. */
+  /** "/" and, for each depth up to maxSegments, a rung and its "/" twin, also around an empty segment. */
   public static listRungs(maxSegments: number): LadderRung[] {
     const all = Array.from(
       { length: maxSegments },
@@ -91,8 +91,19 @@ export abstract class RouteLadder {
 
     return {
       rung: { path, names, endsWithSlash, gap },
-      params: Object.fromEntries(names.map((name, index) => [name, segments[index] ?? ''])),
+      params: Object.fromEntries(
+        names.map((name, index) => [name, RouteLadder.decode(segments[index] ?? '')]),
+      ),
     };
+  }
+
+  // As Bun.serve does; what cannot be decoded is refused later
+  private static decode(segment: string): string {
+    try {
+      return decodeURIComponent(segment);
+    } catch {
+      return segment;
+    }
   }
 
   /** Whether the URL path, without its query, lost or changed a raw segment of the rung. */

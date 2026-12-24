@@ -67,6 +67,8 @@ describe('Mounted middleware on BunAdapter', () => {
     ['/users/', '/users/7/', ['/users', '/7/']],
     ['/users', '/%75sers/a%2Fb', ['/%75sers', '/a%2Fb']],
     [['/cats', '/users', '/users/:id'], '/users/7', ['/users', '/7']],
+    ['/users', '/users//evil.example', ['/users', '/.//evil.example']],
+    ['/users', '/users/7//evil.example', ['/users', '/7//evil.example']],
     ['/', '/users/7', ['', '/users/7']],
     [[], '/users/7', ['', '/users/7']],
     ['//', '/users/7', ['', '/users/7']],
