@@ -1,9 +1,12 @@
 import { Logger } from '@nestjs/common';
+import type { PipeTransform } from '@nestjs/common';
 import { STATIC_CONTEXT } from '@nestjs/core/internal';
 
 import type {
   CreateRouteArguments,
+  CreateScopedRouteArguments,
   NestExplorer,
+  NestParam,
   NestRouterContext,
   RouteCallback,
   RoutePlan,
@@ -12,6 +15,7 @@ import type { RouteHandler } from '../types/route.ts';
 import { NestParts } from './nest-parts.ts';
 import { RouteCall } from './route-call.ts';
 import { RouteParams } from './route-params.ts';
+import { ScopedRoute } from './scoped-route.ts';
 
 /** Makes the handlers of routes for the adapters that asked for it. */
 export class RouteFactory {
@@ -39,11 +43,19 @@ export class RouteFactory {
     const factory = new RouteFactory(parts);
     const { explorer } = parts;
     // oxlint-disable-next-line typescript/unbound-method -- applied to the explorer each time
-    const { createCallbackProxy } = explorer;
+    const { createCallbackProxy, createRequestScopedHandler } = explorer;
 
     Object.assign(explorer, {
       createCallbackProxy(this: NestExplorer, ...args: CreateRouteArguments): RouteHandler {
         return factory.create(this, args) ?? Reflect.apply(createCallbackProxy, this, args);
+      },
+      createRequestScopedHandler(
+        this: NestExplorer,
+        ...args: CreateScopedRouteArguments
+      ): RouteHandler {
+        return (
+          factory.createScoped(this, args) ?? Reflect.apply(createRequestScopedHandler, this, args)
+        );
       },
     });
 
@@ -79,6 +91,20 @@ export class RouteFactory {
     );
 
     return new RouteCall(plan, instance, callback, errors).createHandler();
+  }
+
+  private createScoped(
+    explorer: NestExplorer,
+    args: CreateScopedRouteArguments,
+  ): RouteHandler | null {
+    if (!this.isServed(explorer)) return null;
+
+    const router = explorer.executionContextCreator;
+
+    return new ScopedRoute(explorer, args, {
+      make: (route) => this.plan(router, route),
+      isCurrent: (plan, route) => RouteFactory.isCurrent(plan, router, route),
+    }).createHandler();
   }
 
   private isServed({ executionContextCreator, routerProxy }: NestExplorer): boolean {
@@ -132,6 +158,7 @@ export class RouteFactory {
       classRef: getClassRef(instance),
       guards: router.guardsContextCreator.create(...target),
       interceptors: router.interceptorsContextCreator.create(...target),
+      pipes: RouteFactory.listPipes(pipes, params),
       handlesResponse: router.isResponseHandled(instance, methodName, params),
       params:
         params.length === 0 ? null : new RouteParams(params, pipes, metadata.argsLength, router),
@@ -143,5 +170,46 @@ export class RouteFactory {
 
   private static isRendered(router: NestRouterContext, callback: RouteCallback): boolean {
     return Boolean(router.reflectRenderTemplate(callback) ?? router.reflectRedirect(callback));
+  }
+
+  /** Whether Nest would run the same guards, interceptors and pipes for this request. */
+  private static isCurrent(
+    plan: RoutePlan,
+    router: NestRouterContext,
+    [
+      instance,
+      callback,
+      ,
+      moduleKey,
+      ,
+      contextId = STATIC_CONTEXT,
+      inquirerId,
+    ]: CreateRouteArguments,
+  ): boolean {
+    const target = [instance, callback, moduleKey, contextId, inquirerId] as const;
+    const params = plan.metadata.getParamsMetadata(moduleKey, contextId, inquirerId);
+
+    return (
+      RouteFactory.isEqual(plan.guards, router.guardsContextCreator.create(...target)) &&
+      RouteFactory.isEqual(
+        plan.interceptors,
+        router.interceptorsContextCreator.create(...target),
+      ) &&
+      RouteFactory.isEqual(
+        plan.pipes,
+        RouteFactory.listPipes(router.pipesContextCreator.create(...target), params),
+      )
+    );
+  }
+
+  private static listPipes(
+    pipes: readonly PipeTransform[],
+    params: readonly NestParam[],
+  ): readonly PipeTransform[] {
+    return [...pipes, ...params.flatMap((param) => param.pipes)];
+  }
+
+  private static isEqual(left: readonly unknown[], right: readonly unknown[]): boolean {
+    return left.length === right.length && left.every((item, index) => item === right[index]);
   }
 }
