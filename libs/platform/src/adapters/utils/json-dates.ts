@@ -2,7 +2,7 @@ import { isBoxedPrimitive, isDate } from 'node:util/types';
 
 /** Which properties of an object, or of the objects of a list, lead to dates. */
 interface DatePlan {
-  /** Those with a date, or with nothing where another object of the list may have one. */
+  /** Those with a date, and those with nothing, where another object of the list may have one. */
   readonly names: readonly string[];
   readonly nested: readonly (readonly [name: string, plan: DatePlan])[];
 }
@@ -16,16 +16,22 @@ interface FoundDates extends DatePlan {
 export abstract class JsonDates {
   private static readonly maxDepth = 4;
 
-  // Each is looked for in every object of a list, which a client may have sent
-  private static readonly maxNames = 32;
+  // Properties that may lead to a date; a client may have sent thousands
+  private static readonly maxNames = 64;
+
+  /** All that JSON asks a date for. */
+  private static readonly methods = ['toJSON', 'toISOString', 'valueOf', Symbol.toPrimitive];
 
   // An application may have its own, set before or after this file is loaded
   private static readonly native = JsonDates.readMethods(new Date(0));
-  private static readonly isNative = JsonDates.isBuiltIn(JsonDates.native[0], 'toJSON');
+  private static readonly isNative = JsonDates.native.every((method, index) =>
+    JsonDates.isBuiltIn(method, JsonDates.methods[index]),
+  );
 
   /** The value itself where there is nothing to do; what is given is never changed. */
   public static write(value: unknown): unknown {
-    if (!JsonDates.isNative || typeof value !== 'object' || value === null) return value;
+    if (!JsonDates.isNative || !JsonDates.isObject(value)) return value;
+    if (JsonDates.hasOwnJson(Object.prototype)) return value;
 
     const plan = JsonDates.plan(value, 0);
 
@@ -34,24 +40,27 @@ export abstract class JsonDates {
 
   private static plan(value: object, depth: number): DatePlan | null {
     if (JsonDates.hasOwnJson(value)) return null;
-    if (!Array.isArray(value)) return JsonDates.planObject(value, depth, false);
+    if (!Array.isArray(value)) return JsonDates.planObject(value, depth);
 
     const first: unknown = value[0];
 
     // A list of lists, or of plain values, is left as it is
     return JsonDates.isObject(first) && !Array.isArray(first) && !JsonDates.hasOwnJson(first)
-      ? JsonDates.planObject(first, depth, value.length > 1)
+      ? JsonDates.planObject(first, depth)
       : null;
   }
 
-  private static planObject(value: object, depth: number, isList: boolean): DatePlan | null {
+  // Only for a real date: what a client sent holds none, and must not cost more than JSON
+  private static planObject(value: object, depth: number): DatePlan | null {
     let found: FoundDates | null = null;
-    let isNeeded = isList;
+    let isNeeded = false;
+    let count = 0;
 
     for (const name of Object.keys(value)) {
       const item: unknown = Reflect.get(value, name);
 
-      if (typeof item !== 'object' && item !== undefined) continue;
+      if (!JsonDates.mayLead(item)) continue;
+      if (++count > JsonDates.maxNames) break;
 
       const inner = JsonDates.planItem(item, depth);
 
@@ -60,21 +69,16 @@ export abstract class JsonDates {
       found ??= { names: [], nested: [] };
       isNeeded ||= inner !== undefined || item instanceof Date;
 
-      if (JsonDates.addFound(found, name, inner) >= JsonDates.maxNames) break;
+      if (inner === undefined) found.names.push(name);
+      else found.nested.push([name, inner]);
     }
 
     return isNeeded ? found : null;
   }
 
-  private static addFound(
-    { names, nested }: FoundDates,
-    name: string,
-    inner: DatePlan | undefined,
-  ): number {
-    if (inner === undefined) names.push(name);
-    else nested.push([name, inner]);
-
-    return names.length + nested.length;
+  // Nothing may be a date in another object of the list
+  private static mayLead(item: unknown): item is object | null | undefined {
+    return typeof item === 'object' || item === undefined;
   }
 
   /** Undefined for a date, or for nothing where others may have one; null for all without dates. */
@@ -118,109 +122,81 @@ export abstract class JsonDates {
     return start;
   }
 
+  // Looks in a copy, which has only what JSON shows and has asked each getter once
   private static applyToObject(value: unknown, { names, nested }: DatePlan): unknown {
     if (!JsonDates.isObject(value) || !JsonDates.canCopy(value)) return value;
 
-    const written = JsonDates.applyNames(value, names);
-
-    return JsonDates.applyNested(value, written, nested) ?? value;
-  }
-
-  private static applyNames(
-    value: Record<string, unknown>,
-    names: DatePlan['names'],
-  ): Record<string, unknown> | null {
-    let written: Record<string, unknown> | null = null;
+    const copy = { ...value };
+    let isChanged = false;
 
     for (const name of names) {
-      if (!Object.hasOwn(value, name)) continue;
+      if (!Object.hasOwn(copy, name)) continue;
 
-      const item = value[name];
+      const item = copy[name];
 
       if (item instanceof Date && JsonDates.isPlain(item)) {
-        written = JsonDates.replace(value, written, name, JsonDates.format(item));
+        copy[name] = JsonDates.format(item);
+        isChanged = true;
       }
     }
 
-    return written;
+    return JsonDates.applyNested(copy, nested) || isChanged ? copy : value;
   }
 
-  private static applyNested(
-    value: Record<string, unknown>,
-    before: Record<string, unknown> | null,
-    nested: DatePlan['nested'],
-  ): Record<string, unknown> | null {
-    let written = before;
+  private static applyNested(copy: Record<string, unknown>, nested: DatePlan['nested']): boolean {
+    let isChanged = false;
 
     for (const [name, plan] of nested) {
-      if (!Object.hasOwn(value, name)) continue;
+      if (!Object.hasOwn(copy, name)) continue;
 
-      const item = value[name];
+      const item = copy[name];
       const next = JsonDates.apply(item, plan);
 
-      if (next !== item) written = JsonDates.replace(value, written, name, next);
+      if (next === item) continue;
+
+      copy[name] = next;
+      isChanged = true;
     }
 
-    return written;
+    return isChanged;
   }
 
   // JSON writes a boxed value as what it holds, whatever properties it has
-  private static isBoxed(value: object): boolean {
-    return Object.getPrototypeOf(value) !== Object.prototype && isBoxedPrimitive(value);
-  }
-
   private static canCopy(value: object): boolean {
-    return !Array.isArray(value) && !JsonDates.hasOwnJson(value) && !JsonDates.isBoxed(value);
-  }
-
-  private static replace(
-    value: Record<string, unknown>,
-    written: Record<string, unknown> | null,
-    name: string,
-    next: unknown,
-  ): Record<string, unknown> | null {
-    const copy = written ?? { ...value };
-
-    // A copy has only what JSON shows, without hidden properties
-    if (Object.hasOwn(copy, name)) copy[name] = next;
-
-    return copy;
+    return !Array.isArray(value) && !JsonDates.hasOwnJson(value) && !isBoxedPrimitive(value);
   }
 
   // An invalid date is null in JSON
   private static format(date: Date): string | null {
-    return Number.isNaN(date.getTime()) ? null : date.toISOString();
+    return Number.isNaN(date.valueOf()) ? null : date.toISOString();
   }
 
   private static isPlain(date: Date): boolean {
     if (Object.getPrototypeOf(date) !== Date.prototype || !isDate(date)) return false;
 
-    const [toJson, toIsoString, getTime, valueOf, toPrimitive] = JsonDates.native;
+    const [toJson, toIsoString, valueOf, toPrimitive] = JsonDates.native;
 
     return (
       Reflect.get(date, 'toJSON') === toJson &&
       Reflect.get(date, 'toISOString') === toIsoString &&
-      Reflect.get(date, 'getTime') === getTime &&
       Reflect.get(date, 'valueOf') === valueOf &&
       Reflect.get(date, Symbol.toPrimitive) === toPrimitive
     );
   }
 
-  /** All that JSON asks a date for. */
   private static readMethods(date: Date): readonly unknown[] {
-    return ['toJSON', 'toISOString', 'getTime', 'valueOf', Symbol.toPrimitive].map(
-      (name): unknown => Reflect.get(date, name),
-    );
+    return JsonDates.methods.map((name): unknown => Reflect.get(date, name));
   }
 
-  private static isBuiltIn(method: unknown, name: string): boolean {
+  private static isBuiltIn(method: unknown, name: string | symbol | undefined): boolean {
+    const label = typeof name === 'symbol' ? `[${name.description}]` : name;
     const text = Function.prototype.toString.call(method).replaceAll(/\s+/g, ' ');
 
-    return text === `function ${name}() { [native code] }`;
+    return text === `function ${label}() { [native code] }`;
   }
 
   private static hasOwnJson(value: object): boolean {
-    return 'toJSON' in value && typeof value.toJSON === 'function';
+    return typeof Reflect.get(value, 'toJSON') === 'function';
   }
 
   private static isObject(value: unknown): value is Record<string, unknown> {

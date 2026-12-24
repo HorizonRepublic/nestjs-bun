@@ -62,6 +62,7 @@ const values: readonly unknown[] = [
   Array.from({ length: 1 }),
   Object.assign(new Number(5), { at }),
   Object.assign(new String('text'), { at }),
+  Object.assign(Object.setPrototypeOf(new String('text'), Object.prototype), { at }),
   Object.defineProperty({}, '__proto__', { value: at, enumerable: true }),
   Object.assign(new Date(0), { at }),
 ];
@@ -106,14 +107,14 @@ describe('JsonDates', () => {
   it('writes the dates of a list, also those the first object does not have', () => {
     // Given
     const list = [
-      { id: 1, deletedAt: null },
-      { id: 2, deletedAt: at },
+      { id: 1, at, deletedAt: null },
+      { id: 2, at, deletedAt: at },
     ];
 
     // Then
     expect(JsonDates.write(list)).toEqual([
-      { id: 1, deletedAt: null },
-      { id: 2, deletedAt: at.toISOString() },
+      { id: 1, at: at.toISOString(), deletedAt: null },
+      { id: 2, at: at.toISOString(), deletedAt: at.toISOString() },
     ]);
   });
 
@@ -137,7 +138,7 @@ describe('JsonDates', () => {
     // Given
     const list = [{ id: 1 }, { id: 2, at }];
 
-    Object.assign(list[0] ?? {}, { at: null });
+    Object.assign(list[0] ?? {}, { at });
     Object.setPrototypeOf(list, null);
 
     // Then
@@ -173,7 +174,7 @@ describe('JsonDates', () => {
   it('looks for few names in a long list, however many the first object has', () => {
     // Given
     const first = Object.fromEntries(
-      Array.from({ length: 5000 }, (_value, index) => [`k${index}`, null]),
+      Array.from({ length: 5000 }, (_value, index) => [`k${index}`, index === 0 ? at : null]),
     );
 
     const rest = Array.from({ length: 100 }, (_value, index) => ({ id: index }));
@@ -189,7 +190,73 @@ describe('JsonDates', () => {
     hasOwn.mockRestore();
 
     // Then
-    expect(checks).toBeWithin(1, 100 * 100);
+    expect(checks).toBeWithin(1, 200 * 70);
+  });
+
+  it('looks into few properties of an object a client sent', () => {
+    // Given
+    const isArray = jest.spyOn(Array, 'isArray');
+    const value = Object.fromEntries(Array.from({ length: 5000 }, (_value, index) => [index, {}]));
+
+    // When
+    JsonDates.write(value);
+
+    const checks = isArray.mock.calls.length;
+
+    isArray.mockRestore();
+
+    // Then
+    expect(checks).toBeWithin(1, 100);
+  });
+
+  it('does not touch the rows of a list whose first one has no date', () => {
+    // Given
+    const second = Object.defineProperty({}, 'name', {
+      enumerable: true,
+      get: (): never => {
+        throw new TypeError('read');
+      },
+    });
+
+    const list = [{ id: 1, name: null }, second];
+
+    // Then
+    expect(JsonDates.write(list)).toBe(list);
+  });
+
+  it('asks no getter that an object hides, as of a relation that is not loaded', () => {
+    // Given
+    const lazy = {
+      get: (): never => {
+        throw new TypeError('not loaded');
+      },
+    };
+
+    const list = [
+      { at, inner: { at } },
+      Object.defineProperty({ id: 2 }, 'at', lazy),
+      Object.defineProperty({ id: 3 }, 'inner', lazy),
+      { inner: Object.defineProperty({ id: 4 }, 'at', lazy) },
+      { at: Object.defineProperty(new Date(0), 'getTime', lazy) },
+    ];
+
+    // Then
+    expect(JSON.stringify(JsonDates.write(list))).toBe(JSON.stringify(list));
+  });
+
+  it('uses a toJSON() an application gives to all objects', () => {
+    // Given
+    const value = Object.assign(Object.create(null), { at });
+
+    Reflect.defineProperty(Object.prototype, 'toJSON', { value: () => 'all', configurable: true });
+
+    // When
+    const texts = [JSON.stringify(JsonDates.write(value)), JSON.stringify(value)];
+
+    Reflect.deleteProperty(Object.prototype, 'toJSON');
+
+    // Then
+    expect(texts[0]).toBe(texts[1] ?? '');
   });
 
   it('reads nothing that JSON does not read', () => {
@@ -233,26 +300,30 @@ describe('JsonDates', () => {
     expect(text).toBe('[{"at":"everywhere"}]');
   });
 
-  it('uses the toJSON() that was there before the adapter', async () => {
-    // Given
-    const native = Object.getOwnPropertyDescriptor(Date.prototype, 'toJSON') ?? {};
+  it.each(['toJSON', 'toISOString', 'valueOf', Symbol.toPrimitive])(
+    'uses the %p() that was there before the adapter',
+    async (name) => {
+      // Given
+      const native = Object.getOwnPropertyDescriptor(Date.prototype, name) ?? {};
 
-    // A mock would look like a method of the engine
-    Reflect.defineProperty(Date.prototype, 'toJSON', { ...native, value: () => 'early' });
+      // A mock would look like a method of the engine
+      Reflect.defineProperty(Date.prototype, name, { ...native, value: () => Number.NaN });
 
-    const path = '../json-dates.ts?early';
+      const path = `../json-dates.ts?early-${String(name)}`;
 
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a second copy of the module
-    const early = (await import(path)) as { JsonDates: typeof JsonDates };
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a second copy of the module
+      const early = (await import(path)) as { JsonDates: typeof JsonDates };
 
-    // When
-    const text = JSON.stringify(early.JsonDates.write([{ at }]));
+      // When
+      const texts = [JSON.stringify(early.JsonDates.write([{ at }])), JSON.stringify([{ at }])];
 
-    Reflect.defineProperty(Date.prototype, 'toJSON', native);
+      Reflect.defineProperty(Date.prototype, name, native);
 
-    // Then
-    expect([early.JsonDates === JsonDates, text]).toEqual([false, '[{"at":"early"}]']);
-  });
+      // Then
+      expect(early.JsonDates === JsonDates).toBe(false);
+      expect(texts[0]).toBe(texts[1] ?? '');
+    },
+  );
 
   it('fails for a value that contains itself, as JSON does', () => {
     // Given
