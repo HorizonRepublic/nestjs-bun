@@ -266,7 +266,7 @@ describe('Handshake of BunIoAdapter', () => {
 
   it('pings once, however many pongs a client makes up', async () => {
     // Given
-    await start({ pingInterval: 50 });
+    await start({ pingInterval: 200 });
 
     const client = await sut.open('/', { transports: ['websocket'] });
     let pings = 0;
@@ -278,7 +278,10 @@ describe('Handshake of BunIoAdapter', () => {
     // When
     client.io.engine.transport.send(Array.from({ length: 100 }, () => ({ type: 'pong' })));
 
-    await Bun.sleep(80);
+    await TestingSockets.until(() => pings > 0);
+
+    // Others would have come before this answer
+    await client.emitWithAck('echo');
 
     // Then
     expect(pings).toBe(1);

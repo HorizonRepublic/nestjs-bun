@@ -498,7 +498,7 @@ describe('Servers of BunIoAdapter', () => {
 
     // When
     expect(await good.emitWithAck('flood')).toBe(1);
-    await Bun.sleep(50);
+    await TestingSockets.until(() => reasons.length > 0);
 
     // Then
     expect(reasons).toEqual(['transport close']);
