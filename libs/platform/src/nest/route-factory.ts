@@ -114,9 +114,6 @@ export class RouteFactory {
     );
 
     const target = [instance, callback, moduleKey, contextId, inquirerId] as const;
-
-    if (router.interceptorsContextCreator.create(...target).length > 0) return null;
-
     const pipes = router.pipesContextCreator.create(...target);
 
     router.contextUtils.warnOnMissingParamtypes(
@@ -127,17 +124,20 @@ export class RouteFactory {
       params.filter(({ type }) => router.isPipeable(type)),
     );
 
-    const { getClassRef, isStreamingBody } = this.parts;
+    const { destroyUnsentBody, getClassRef, isStreamingBody, listenForStreamError } = this.parts;
 
     return {
       router,
       metadata,
       classRef: getClassRef(instance),
       guards: router.guardsContextCreator.create(...target),
+      interceptors: router.interceptorsContextCreator.create(...target),
       handlesResponse: router.isResponseHandled(instance, methodName, params),
       params:
         params.length === 0 ? null : new RouteParams(params, pipes, metadata.argsLength, router),
       isStreamingBody,
+      listenForStreamError,
+      destroyUnsentBody,
     };
   }
 
