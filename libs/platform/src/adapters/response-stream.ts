@@ -246,7 +246,8 @@ export abstract class ResponseStream extends WatchedEmitter {
   }
 
   private announceAnswer(): void {
-    if (!this.isFollowed && this.req.webRequest.signal.aborted) this.close();
+    // Also with a listener that follows the client: it may have come after the client left
+    if (this.req.webRequest.signal.aborted) this.close();
 
     this.announceEnd();
   }

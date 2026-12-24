@@ -481,39 +481,49 @@ describe('BunHttpResponse as a stream', () => {
       expect(onFinish).not.toHaveBeenCalled();
     });
 
-    it('emits no "finish" for a client that left before the answer', async () => {
-      // Given
-      const started = Promise.withResolvers<void>();
-      const answered = Promise.withResolvers<BunHttpResponse>();
-      const onFinish = jest.fn();
+    it.each([
+      ['no other listener', (): unknown => undefined],
+      [
+        'one for "close" that came late',
+        (response: BunHttpResponse): unknown => response.on('close', () => undefined),
+      ],
+    ])(
+      'emits no "finish" for a client that left before the answer, with %s',
+      async (_case, add) => {
+        // Given
+        const started = Promise.withResolvers<void>();
+        const answered = Promise.withResolvers<BunHttpResponse>();
+        const onFinish = jest.fn();
 
-      await answerWith((response, request) => {
-        response.on('finish', onFinish);
+        await answerWith((response, request) => {
+          response.on('finish', onFinish);
 
-        request.webRequest.signal.addEventListener('abort', () => {
-          response.send('nobody reads it');
-          answered.resolve(response);
+          request.webRequest.signal.addEventListener('abort', () => {
+            add(response);
+            response.send('nobody reads it');
+            answered.resolve(response);
+          });
+
+          started.resolve();
         });
 
-        started.resolve();
-      });
+        const client = connect(readPort(), Loopback.host);
 
-      const client = connect(readPort(), Loopback.host);
+        client.write('GET /stream HTTP/1.1\r\nHost: x\r\n\r\n');
+        await started.promise;
 
-      client.write('GET /stream HTTP/1.1\r\nHost: x\r\n\r\n');
-      await started.promise;
+        // When
+        client.destroy();
 
-      // When
-      client.destroy();
+        const response = await answered.promise;
 
-      const response = await answered.promise;
+        await Bun.sleep(1);
 
-      await Bun.sleep(1);
-
-      // Then
-      expect(response.destroyed).toBe(true);
-      expect(onFinish).not.toHaveBeenCalled();
-    });
+        // Then
+        expect(response.destroyed).toBe(true);
+        expect(onFinish).not.toHaveBeenCalled();
+      },
+    );
 
     it('closes a stream that begins after the client has left', async () => {
       // Given
