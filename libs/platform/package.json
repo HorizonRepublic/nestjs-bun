@@ -29,8 +29,8 @@
     "access": "public"
   },
   "peerDependencies": {
-    "@nestjs/common": "^12.5.0",
-    "@nestjs/core": "^12.5.0",
+    "@nestjs/common": "^12.7.0",
+    "@nestjs/core": "^12.7.0",
     "rxjs": "^7.1.0"
   },
   "devDependencies": {

@@ -33,9 +33,9 @@
     "@socket.io/bun-engine": "^0.1.2"
   },
   "peerDependencies": {
-    "@nestjs/common": "^12.5.0",
-    "@nestjs/platform-socket.io": "^12.5.0",
-    "@nestjs/websockets": "^12.5.0",
+    "@nestjs/common": "^12.7.0",
+    "@nestjs/platform-socket.io": "^12.7.0",
+    "@nestjs/websockets": "^12.7.0",
     "@nestjs-bun/platform": "^0.0.0"
   },
   "devDependencies": {

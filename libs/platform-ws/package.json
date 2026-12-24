@@ -30,8 +30,8 @@
     "access": "public"
   },
   "peerDependencies": {
-    "@nestjs/common": "^12.5.0",
-    "@nestjs/websockets": "^12.5.0",
+    "@nestjs/common": "^12.7.0",
+    "@nestjs/websockets": "^12.7.0",
     "@nestjs-bun/platform": "^0.0.0",
     "rxjs": "^7.1.0"
   },
