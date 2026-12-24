@@ -357,6 +357,32 @@ describe('BunAdapter mounted on a server of node:http', () => {
     expect(text.match(/HTTP\/1.1 \d+/g)).toEqual(['HTTP/1.1 201', 'HTTP/1.1 200']);
   });
 
+  it('serves the next request of a connection after a body that broke the limit half-way', async () => {
+    // Given
+    const port = await start();
+    const chunk = `10000\r\n${'x'.repeat(2 ** 16)}\r\n`;
+    const client = connect(port, Loopback.host);
+    const isDone = Promise.withResolvers<void>();
+    let text = '';
+
+    client.setEncoding('utf8').on('data', (part: string) => {
+      text += part;
+      if (text.endsWith('internal\r\n0\r\n\r\n')) isDone.resolve();
+    });
+
+    // When
+    client.write(
+      `POST /items HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n${chunk.repeat(16)}0\r\n\r\n`,
+    );
+
+    client.write('GET /internal HTTP/1.1\r\nHost: x\r\n\r\n');
+    await isDone.promise;
+    client.destroy();
+
+    // Then
+    expect(text.match(/HTTP\/1.1 \d+/g)).toEqual(['HTTP/1.1 413', 'HTTP/1.1 200']);
+  });
+
   it('answers 503 once the application closes, if it is told to', async () => {
     // Given
     const adapter = new BunAdapter();
