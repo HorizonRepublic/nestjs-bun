@@ -576,16 +576,17 @@ describe('The engine of BunIoAdapter', () => {
         (engine) => {
           engine.on('connection', (socket: { write(data: string): void }) => {
             socket.write('a'.repeat(5000));
+            socket.write('end');
           });
         },
         { perMessageDeflate: option },
       );
 
       const socket = connect(sut.port, '127.0.0.1');
-      let received = 0;
+      let received = '';
 
-      socket.on('data', (chunk) => {
-        received += chunk.length;
+      socket.setEncoding('latin1').on('data', (chunk: string) => {
+        received += chunk;
       });
 
       // When
@@ -595,12 +596,13 @@ describe('The engine of BunIoAdapter', () => {
           'Sec-WebSocket-Extensions: permessage-deflate\r\n\r\n',
       );
 
-      await Bun.sleep(50);
+      // Too short to be compressed
+      await TestingSockets.until(() => received.includes('4end'));
       socket.destroy();
 
       // Then
-      expect(received).toBeGreaterThan(Math.max(least, 100));
-      expect(received > 5000).toBe(least === 5000);
+      expect(received.length).toBeGreaterThan(Math.max(least, 100));
+      expect(received.length > 5000).toBe(least === 5000);
     },
   );
 });

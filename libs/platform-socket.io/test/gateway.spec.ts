@@ -209,7 +209,7 @@ describe.each([[['polling']], [['websocket']], [['polling', 'websocket']]])(
 
       // When
       client.disconnect();
-      await Bun.sleep(30);
+      await TestingSockets.until(() => events.includes('disconnect'));
 
       // Then
       expect(events).toEqual(['connect 127.0.0.1', 'disconnect']);
@@ -269,8 +269,7 @@ describe('BunIoAdapter', () => {
     const client = await sut.open();
 
     // When: it may have moved before the test could listen
-    // oxlint-disable-next-line no-await-in-loop -- looks again after a pause
-    while (client.io.engine.transport.name === 'polling') await Bun.sleep(1);
+    await TestingSockets.until(() => client.io.engine.transport.name !== 'polling');
 
     // Then
     expect(await client.emitWithAck('echo', 1)).toBe(1);

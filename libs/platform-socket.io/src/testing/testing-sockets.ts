@@ -75,6 +75,12 @@ export class TestingSockets {
     });
   }
 
+  /** For what no event tells; the timeout of the test ends it. */
+  public static async until(isDone: () => boolean): Promise<void> {
+    // oxlint-disable-next-line no-await-in-loop -- looks again after a pause
+    while (!isDone()) await Bun.sleep(1);
+  }
+
   public async open(
     namespace?: string,
     options?: Partial<ManagerOptions & SocketOptions>,
