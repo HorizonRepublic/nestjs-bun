@@ -123,6 +123,24 @@ export type CreateRouteArguments = [
   inquirerId?: string,
 ];
 
+interface ControllerWrapper {
+  readonly id: string;
+  readonly instance: object;
+  isDependencyTreeDurable(): boolean;
+}
+
+interface ControllerModule {
+  readonly controllers: unknown;
+}
+
+export type CreateScopedRouteArguments = [
+  wrapper: ControllerWrapper,
+  requestMethod: number,
+  module: ControllerModule,
+  moduleKey: string,
+  methodName: string,
+];
+
 export interface NestExplorer {
   readonly executionContextCreator: NestRouterContext;
   readonly routerProxy: object;
@@ -135,12 +153,28 @@ export interface NestExplorer {
       inquirerId?: string,
     ): RouteErrors;
   };
+  readonly injector: {
+    loadPerContext(
+      instance: object,
+      module: ControllerModule,
+      collection: unknown,
+      contextId: object,
+    ): Promise<object>;
+  };
   createCallbackProxy(...args: CreateRouteArguments): RouteHandler;
+  createRequestScopedHandler(...args: CreateScopedRouteArguments): RouteHandler;
+  getContextId(request: BunHttpRequest, isDurable: boolean): object;
 }
 
 /** Reads the arguments of a handler; a promise when a pipe takes its time. */
 export interface ParamReader {
   read(...args: RouteArguments): unknown[] | Promise<unknown[]>;
+}
+
+/** Makes the plan of a route, and tells whether it still holds for a request. */
+export interface RoutePlanner {
+  make(this: void, args: CreateRouteArguments): RoutePlan | null;
+  isCurrent(this: void, plan: RoutePlan, args: CreateRouteArguments): boolean;
 }
 
 /** What is known of a route at startup. */
@@ -152,6 +186,9 @@ export interface RoutePlan {
   readonly classRef: Type;
   readonly guards: readonly Guard[];
   readonly interceptors: readonly NestInterceptor[];
+
+  /** Those of the route, then those of each parameter. */
+  readonly pipes: readonly PipeTransform[];
   readonly handlesResponse: boolean;
 
   /** Null for a handler without parameters. */

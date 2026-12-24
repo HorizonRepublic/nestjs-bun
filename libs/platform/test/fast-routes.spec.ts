@@ -12,6 +12,7 @@ import {
   Module,
   Param,
   Req,
+  Scope,
   StreamableFile,
   UseFilters,
   UseGuards,
@@ -124,6 +125,9 @@ class Racing implements NestInterceptor {
   }
 }
 
+@Injectable({ scope: Scope.REQUEST })
+class RequestState {}
+
 @Controller()
 class StackController {
   @Get('stack')
@@ -200,7 +204,17 @@ class StackController {
   }
 }
 
-@Module({ controllers: [StackController] })
+@Controller('scoped')
+class ScopedController {
+  public constructor(public readonly state: RequestState) {}
+
+  @Get('stack')
+  public stack(): string {
+    return new Error('stack').stack ?? '';
+  }
+}
+
+@Module({ controllers: [StackController, ScopedController], providers: [RequestState] })
 class StackModule {}
 
 const buildRouter = (guardsConsumer: object): NestRouterContext =>
@@ -232,18 +246,21 @@ describe('fastRoutes', () => {
     await app.close();
   });
 
-  it.each(['stack'])('takes the short way to %s, unless turned off', async (path) => {
-    // Given
-    await start();
+  it.each(['stack', 'scoped/stack'])(
+    'takes the short way to %s, unless turned off',
+    async (path) => {
+      // Given
+      await start();
 
-    const isOn = await isFast(path);
+      const isOn = await isFast(path);
 
-    await app.close();
-    await start(new BunAdapter({ fastRoutes: false }));
+      await app.close();
+      await start(new BunAdapter({ fastRoutes: false }));
 
-    // Then
-    expect([isOn, await isFast(path)]).toEqual([true, false]);
-  });
+      // Then
+      expect([isOn, await isFast(path)]).toEqual([true, false]);
+    },
+  );
 
   it('knows the installed version of Nest', async () => {
     // Given
@@ -354,6 +371,21 @@ describe('fastRoutes', () => {
     } finally {
       Object.assign(GuardsConsumer.prototype, { tryActivate });
     }
+  });
+
+  it('asks a guard that was added after the first request to a scoped route', async () => {
+    // Given
+    await start();
+
+    const before = await ask('scoped/stack');
+
+    // When
+    app.useGlobalGuards(new Refusing());
+
+    const after = await ask('scoped/stack');
+
+    // Then
+    expect([before.status, after.status]).toEqual([200, 403]);
   });
 
   it.each(['finalize/fails', 'finalize/forever'])(
