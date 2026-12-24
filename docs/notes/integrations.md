@@ -16,6 +16,12 @@ Most packages of the Nest ecosystem need nothing special: Passport, the throttle
 
   The server cannot tell of connections: a listener of `connection` is accepted and never called. A listener of `upgrade` is refused, unless `BunWsAdapter` or `BunSubscriptionServer.attach()` is there to serve GraphQL subscriptions.
 
+## Another server in front
+
+`app.getHttpAdapter().getInstance()` is a function for `createServer()` of `node:http`, so wrappers for serverless platforms and `supertest` can take the application without `listen()`; call `app.init()` first. The other server then decides about timeouts and connections, answers go out in chunks, and WebSocket gateways do not run.
+
+Several applications may share one adapter, each with its own global prefix. An unknown path or an error in middleware goes to the exception filters of the application whose prefix the path has.
+
 ## GraphQL subscriptions
 
 `Bun.serve` gives nobody a raw socket, which the "ws" package needs. Use our server in its place, and `BunWsAdapter`, which shares the port with it:

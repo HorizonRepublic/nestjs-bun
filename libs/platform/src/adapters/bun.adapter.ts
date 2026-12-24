@@ -49,6 +49,7 @@ import type { Callback } from '../types/callback.ts';
 import type { GatewayHandler, ListenCallback } from '../types/http-server.ts';
 import type { InjectOptions } from '../types/inject.ts';
 import type { BunListenOptions } from '../types/listen.ts';
+import type { NodeListener } from '../types/node-listener.ts';
 import type { BunAdapterOptions, PlatformType } from '../types/options.ts';
 import type { RequestServer, RequestSettings } from '../types/request.ts';
 import type { HeaderValue } from '../types/response.ts';
@@ -71,7 +72,9 @@ import { BunHttpRequest } from './bun-http-request.ts';
 import { BunHttpResponse } from './bun-http-response.ts';
 import { BunHttpServer } from './bun-http-server.ts';
 import { FileReply } from './file-reply.ts';
+import { NodeBridge } from './node-bridge.ts';
 import { NotFoundScope } from './not-found-scope.ts';
+import { PrefixedHandlers } from './prefixed-handlers.ts';
 import { RequestHooks } from './request-hooks.ts';
 import { StaticAssets } from './static-assets.ts';
 import { AdapterSettings } from './utils/adapter-settings.ts';
@@ -126,17 +129,16 @@ export class BunAdapter extends AbstractHttpAdapter<
   private shownServer: BunHttpServer | null = null;
   private hooks: RequestHooks | null = null;
   private securityHook: SecurityRequestHook<BunHttpRequest> | null = null;
-  private notFoundHandler: RouteHandler | null = null;
-  private notFoundScope: NotFoundScope | null = null;
-  private errorHandler: ErrorHandler | null = null;
+  private readonly notFoundHandlers = new PrefixedHandlers<RouteHandler>();
+  private readonly errorHandlers = new PrefixedHandlers<ErrorHandler>();
 
   public constructor(options: BunAdapterOptions = {}) {
     super();
 
     const { parseQuery, limits, proxies, ...own } = new AdapterSettings(options);
 
-    // Integrations call use() and get() of what getInstance() returns
-    this.setInstance(this);
+    // Integrations call use() and get() of what getInstance() returns, or mount it as it is
+    this.setInstance(Object.assign(this.createListener(), AdapterMethods.bind(this)));
 
     // Chosen once, so the request path never branches on options
     this.settings = {
@@ -315,8 +317,8 @@ export class BunAdapter extends AbstractHttpAdapter<
     };
   }
 
-  public override setErrorHandler(handler: ErrorHandler): void {
-    this.errorHandler = handler;
+  public override setErrorHandler(handler: ErrorHandler, prefix?: string): void {
+    this.errorHandlers.add(handler, NotFoundScope.create(prefix, []));
   }
 
   public override setNotFoundHandler(
@@ -324,12 +326,9 @@ export class BunAdapter extends AbstractHttpAdapter<
     prefix?: string,
     excludedRoutes: readonly RouteInfo[] = [],
   ): void {
-    this.notFoundHandler = handler;
+    const excludedPaths = excludedRoutes.map(({ path }) => this.normalizePath(path));
 
-    this.notFoundScope = NotFoundScope.create(
-      prefix,
-      excludedRoutes.map(({ path }) => this.normalizePath(path)),
-    );
+    this.notFoundHandlers.add(handler, NotFoundScope.create(prefix, excludedPaths));
   }
 
   public override registerParserMiddleware(_prefix?: string, rawBody = false): void {
@@ -672,13 +671,25 @@ export class BunAdapter extends AbstractHttpAdapter<
    * const response = await app.inject({ method: 'POST', url: '/cats', payload: { name: 'Tom' } });
    */
   public inject(options: string | InjectOptions = {}): InjectChain {
-    return new InjectChain(options, (webRequest, server) => {
-      const target = RequestTarget.parse(webRequest.url);
-      const { rung, params } = RouteLadder.matchPath(target.path, this.maxPathSegments);
-      const first = this.router.lookUp(webRequest, target, rung, params);
+    return new InjectChain(options, (webRequest, server) =>
+      this.dispatch(webRequest, server, RequestTarget.parse(webRequest.url).path),
+    );
+  }
 
-      return this.handleRequest(first, webRequest, server, target.text);
-    });
+  // For a server of node:http
+  private createListener(): NodeListener {
+    return NodeBridge.createListener((webRequest, server, path) =>
+      this.dispatch(webRequest, server, path),
+    );
+  }
+
+  // Without Bun.serve; the path as sent shows what the URL of a Request has lost
+  private dispatch(webRequest: Request, server: RequestServer, path: string): Promise<Response> {
+    const target = RequestTarget.parse(webRequest.url);
+    const { rung, params } = RouteLadder.matchPath(path, this.maxPathSegments);
+    const first = this.router.lookUp(webRequest, target, rung, params);
+
+    return this.handleRequest(first, webRequest, server, target.text);
   }
 
   // As on Node, neither middleware nor routes see such a request
@@ -749,7 +760,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   private async handleNotFound(request: BunHttpRequest, response: BunHttpResponse): Promise<void> {
-    if (this.notFoundHandler === null) {
+    if (this.notFoundHandlers.isEmpty) {
       response.statusCode = HttpStatus.NOT_FOUND;
       response.end();
 
@@ -759,13 +770,15 @@ export class BunAdapter extends AbstractHttpAdapter<
     // Middleware answers it, and still called next()
     if (response.headersSent) return;
 
-    if (this.notFoundScope?.covers(RequestTarget.cutQuery(request.url)) === false) {
+    const handler = this.notFoundHandlers.find(RequestTarget.cutQuery(request.url));
+
+    if (handler === null) {
       NotFoundScope.answerOutside(request);
 
       return;
     }
 
-    await this.notFoundHandler(request, response, () => {
+    await handler(request, response, () => {
       response.end();
     });
   }
@@ -789,19 +802,26 @@ export class BunAdapter extends AbstractHttpAdapter<
       return;
     }
 
-    if (this.errorHandler === null) {
+    const handler = this.errorHandlers.findAny(BunAdapter.readSentPath(request));
+
+    if (handler === null) {
       BunHttpResponse.abandon(response);
 
       return;
     }
 
     try {
-      await this.errorHandler(error, request, response, () => {
+      await handler(error, request, response, () => {
         response.end();
       });
     } catch (failure) {
       this.failRequest(failure, response);
     }
+  }
+
+  // Middleware may have broken its url, or Express replaced its prototype
+  private static readSentPath(request: BunHttpRequest): string {
+    return request instanceof BunHttpRequest ? RequestTarget.cutQuery(request.target) : '';
   }
 
   // Without this, a failing filter would leave the request unanswered and the log empty
