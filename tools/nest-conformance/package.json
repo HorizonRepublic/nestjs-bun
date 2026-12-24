@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "devDependencies": {
-    "@nestjs/common": "^12.7.3",
-    "@nestjs/core": "^12.7.3",
+    "@nestjs/common": "^12.7.4",
+    "@nestjs/core": "^12.7.4",
     "bun-types": "^1.5.0"
   }
 }
