@@ -63,8 +63,12 @@ describe('Request targets on BunAdapter', () => {
     '/public/%2e%2e/internal',
     '/public/./../internal',
     String.raw`/public\..\internal`,
-    '/internal//',
     '//internal',
+    '//',
+    '/public//../internal',
+    '/public//%2e%2e/internal',
+    '/public///internal',
+    '/a//internal//b',
   ])('shows no middleware the target %s, which is not what it matches', async (target) => {
     expect(await send('GET', target)).toBe(HttpStatus.NOT_FOUND);
     expect(seen).toEqual([]);
@@ -80,6 +84,8 @@ describe('Request targets on BunAdapter', () => {
     ['/at@%61dmin', HttpStatus.UNAUTHORIZED],
     ['/at%40admin', HttpStatus.UNAUTHORIZED],
     ['/at@guest', HttpStatus.OK],
+    ['/internal//', HttpStatus.UNAUTHORIZED],
+    ['/internal//x', HttpStatus.UNAUTHORIZED],
   ])('leads no spelling of a path past its middleware: %s', async (target, status) => {
     expect(await send('GET', target)).toBe(status);
   });

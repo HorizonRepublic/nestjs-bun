@@ -142,12 +142,18 @@ MicroBench.add('find-my-way: trailing slash /users/:id/', () => {
 });
 
 // The check every request runs before the table: the rung's raw segments against the URL
-const twoSegments: LadderRung = { path: '/:p1/:p2', names: ['p1', 'p2'], endsWithSlash: false };
+const twoSegments: LadderRung = {
+  path: '/:p1/:p2',
+  names: ['p1', 'p2'],
+  endsWithSlash: false,
+  gap: null,
+};
 
 const sixSegments: LadderRung = {
   path: '/:p1/:p2/:p3/:p4/:p5/:p6',
   names: ['p1', 'p2', 'p3', 'p4', 'p5', 'p6'],
   endsWithSlash: false,
+  gap: null,
 };
 
 const userParams = ids.map((id) => ({ p1: 'users', p2: id }));
