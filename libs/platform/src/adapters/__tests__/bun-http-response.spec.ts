@@ -168,6 +168,7 @@ describe('BunHttpResponse', () => {
     [null, 'null'],
     ['text', '"text"'],
     [undefined, ''],
+    [[{ at: new Date(0) }], '[{"at":"1970-01-01T00:00:00.000Z"}]'],
   ])('sends %p through json() as the body %j', async (value, text) => {
     // When
     sut.json(value);
