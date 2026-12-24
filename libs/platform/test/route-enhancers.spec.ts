@@ -334,16 +334,16 @@ class PipedController {
     @Param('a', new StepPipe('2')) a: string,
     @Param('b', new StepPipe('3')) b: string,
     @Query('c') c: string,
-  ): string[] {
-    return [a, b, c];
+  ): object {
+    return { order: [a, b, c] };
   }
 
   @Get('pipes/late/:a/:b')
   public late(
     @Param('a', new StepPipe('1', 4), new StepPipe('2')) a: string,
     @Param('b', new StepPipe('3')) b: string,
-  ): string[] {
-    return [a, b];
+  ): object {
+    return { order: [a, b] };
   }
 
   @Get('pipes/second-fails/:a/:b')
@@ -761,7 +761,9 @@ class AnsweringController {
       },
     };
 
-    return new Map(Object.entries(kinds)).get(kind)?.();
+    const [, make] = Object.entries(kinds).find(([name]) => name === kind) ?? [];
+
+    return make?.();
   }
 
   @Get('redirect')
