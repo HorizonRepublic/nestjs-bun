@@ -16,4 +16,6 @@ What the adapter refuses with its default options. All of it can be changed, exc
 
 Bun looks at the time every few seconds, so a connection may live a little longer. Behind a load balancer, set `idleTimeout` higher than the idle timeout there.
 
+A path may have one empty segment inside or at its end, as in `/proxy/https://example.com`, up to 16 segments; a wildcard then gets an empty item for it. A path that begins with `//`, or has more of them, is a 404.
+
 Requests that two servers could read in two ways are refused: two `Host` headers, a length together with chunks, two different lengths. Several `Authorization` headers are the exception: Bun joins them with a comma, while Node takes the first. The joined value is no valid Basic or Bearer credential; let a proxy refuse those requests if it reads the header too.
