@@ -242,7 +242,10 @@ export class BunHttpResponse extends ResponseStream {
   }
 
   public removeHeader(name: string): void {
-    this.openHeaders().delete(name);
+    const isMissing = this.headers === null && !this.headersSent && !this.common.shared.has(name);
+
+    // Else an answer that has only what others have too would get headers of its own
+    if (!isMissing) this.openHeaders().delete(name);
   }
 
   /** Objects, numbers and booleans go out as JSON, bytes and streams as binary, the rest as text. */

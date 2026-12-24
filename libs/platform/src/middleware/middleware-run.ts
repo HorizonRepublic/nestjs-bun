@@ -60,7 +60,11 @@ export class MiddlewareRun {
       const result = layer.handler(this.request, this.response, this.createNext(index));
 
       // Not through next(): a rejection without a reason would let the request pass
-      if (result !== undefined) void this.watch(result);
+      if (result instanceof Promise) {
+        result.then(undefined, (error) => {
+          this.fail(error);
+        });
+      } else if (result !== undefined) void this.watch(result);
     } catch (error) {
       this.fail(error);
     }
