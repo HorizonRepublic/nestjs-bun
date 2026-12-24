@@ -330,7 +330,7 @@ export class BunHttpResponse extends ResponseStream {
   }
 
   public json(value?: unknown): this {
-    if (typeof value === 'object' && !this.isSendReplaced() && this.isUntouched()) {
+    if (BunHttpResponse.isPlainJson(value) && !this.isSendReplaced() && this.isUntouched()) {
       this.assertStatus();
 
       // Bun's own type has no space before the charset, unlike all of Node's
@@ -345,6 +345,13 @@ export class BunHttpResponse extends ResponseStream {
     }
 
     return this;
+  }
+
+  // Its own toJSON() may give nothing, for which Response.json() throws
+  private static isPlainJson(value: unknown): value is object | null {
+    if (typeof value !== 'object') return false;
+
+    return value === null || typeof Reflect.get(value, 'toJSON') !== 'function';
   }
 
   // Nothing was set that other answers do not have too
