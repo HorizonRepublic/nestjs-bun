@@ -32,7 +32,13 @@ export abstract class JsonDates {
     JsonDates.isBuiltIn(method, JsonDates.methods[index]),
   );
 
-  /** The value itself where there is nothing to do; what is given is never changed. */
+  // Several times as fast as a descriptor, which is an object of its own
+  private static readonly findGetter: (this: object, name: string) => unknown = Reflect.get(
+    Object.prototype,
+    '__lookupGetter__',
+  );
+
+  /** What JSON gives the same text for; what is given is never changed. */
   public static write(value: unknown): unknown {
     if (!JsonDates.isNative || !JsonDates.isObject(value)) return value;
 
@@ -41,19 +47,48 @@ export abstract class JsonDates {
 
     JsonDates.looks = 0;
 
-    const plan = JsonDates.plan(value, 0);
+    return JsonDates.writeItem(value, 0);
+  }
+
+  private static writeItem(value: object, depth: number): unknown {
+    if (!Array.isArray(value)) return JsonDates.writeObject(value, depth);
+
+    const plan = JsonDates.plan(value, depth);
 
     return plan === null ? value : JsonDates.apply(value, plan);
   }
 
+  // The copy goes to JSON even without dates: reading the value again would run its getters twice
+  private static writeObject(value: object, depth: number): object {
+    if (!JsonDates.canCopy(value)) return value;
+
+    const names = Object.keys(value);
+
+    if (names.length > JsonDates.maxNames) return value;
+
+    const copy: Record<string, unknown> = { ...value };
+
+    for (const name of names) {
+      const item = copy[name];
+
+      if (!JsonDates.isObject(item)) continue;
+      if (JsonDates.isEnough()) break;
+
+      if (item instanceof Date) copy[name] = JsonDates.writeDate(item);
+      else if (depth < JsonDates.maxDepth) copy[name] = JsonDates.writeItem(item, depth + 1);
+    }
+
+    return copy;
+  }
+
   private static plan(value: object, depth: number): DatePlan | null {
-    if (JsonDates.isClosed(value)) return null;
+    if (!JsonDates.canLook(value)) return null;
     if (!Array.isArray(value)) return JsonDates.planObject(value, depth);
 
     const first: unknown = value[0];
 
     // A list of lists, or of plain values, is left as it is
-    return JsonDates.isObject(first) && !Array.isArray(first) && !JsonDates.isClosed(first)
+    return JsonDates.isObject(first) && !Array.isArray(first) && JsonDates.canLook(first)
       ? JsonDates.planObject(first, depth)
       : null;
   }
@@ -84,10 +119,22 @@ export abstract class JsonDates {
     return isNeeded ? found : null;
   }
 
-  private static isEnough(count: number): boolean {
+  private static isEnough(count = 0): boolean {
     JsonDates.looks += 1;
 
     return count > JsonDates.maxNames || JsonDates.looks > JsonDates.maxLooks;
+  }
+
+  // Asks for the getters without running them; those of a list are none anybody has
+  private static canLook(value: object): boolean {
+    if (JsonDates.isClosed(value)) return false;
+    if (Array.isArray(value)) return true;
+
+    for (const name of Object.keys(value)) {
+      if (JsonDates.findGetter.call(value, name) !== undefined) return false;
+    }
+
+    return true;
   }
 
   // Nothing may be a date in another object of the list
@@ -108,32 +155,17 @@ export abstract class JsonDates {
   private static apply(value: unknown, plan: DatePlan): unknown {
     if (!Array.isArray(value)) return JsonDates.applyToObject(value, plan);
 
-    let written: unknown[] | null = null;
+    // Its own toJSON() has to see its own dates
+    if (JsonDates.hasOwnJson(value)) return value;
 
+    const written: unknown[] = [];
+
+    // By index, as JSON reads it, whatever iterator it has
     for (let index = 0; index < value.length; index++) {
-      const item: unknown = value[index];
-      const next = JsonDates.applyToObject(item, plan);
-
-      if (written !== null) written.push(next);
-      else if (next !== item) {
-        // Its own toJSON() has to see its own dates
-        if (JsonDates.hasOwnJson(value)) return value;
-
-        written = JsonDates.copyStart(value, index);
-        written.push(next);
-      }
+      written.push(JsonDates.applyToObject(value[index], plan));
     }
 
-    return written ?? value;
-  }
-
-  // By index, as JSON reads it, whatever iterator it has
-  private static copyStart(value: readonly unknown[], end: number): unknown[] {
-    const start: unknown[] = [];
-
-    for (let index = 0; index < end; index++) start.push(value[index]);
-
-    return start;
+    return written;
   }
 
   // Looks in a copy, which has only what JSON shows and has asked each getter once
@@ -141,43 +173,27 @@ export abstract class JsonDates {
     if (!JsonDates.isObject(value) || !JsonDates.canCopy(value)) return value;
 
     const copy = { ...value };
-    let isChanged = false;
 
     for (const name of names) {
-      if (!Object.hasOwn(copy, name)) continue;
+      const item = Object.hasOwn(copy, name) ? copy[name] : null;
 
-      const item = copy[name];
-
-      if (item instanceof Date && JsonDates.isPlain(item)) {
-        copy[name] = JsonDates.format(item);
-        isChanged = true;
-      }
+      if (item instanceof Date) copy[name] = JsonDates.writeDate(item);
     }
-
-    return JsonDates.applyNested(copy, nested) || isChanged ? copy : value;
-  }
-
-  private static applyNested(copy: Record<string, unknown>, nested: DatePlan['nested']): boolean {
-    let isChanged = false;
 
     for (const [name, plan] of nested) {
-      if (!Object.hasOwn(copy, name)) continue;
-
-      const item = copy[name];
-      const next = JsonDates.apply(item, plan);
-
-      if (next === item) continue;
-
-      copy[name] = next;
-      isChanged = true;
+      if (Object.hasOwn(copy, name)) copy[name] = JsonDates.apply(copy[name], plan);
     }
 
-    return isChanged;
+    return copy;
   }
 
   // JSON does not read the properties of these
   private static isClosed(value: object): boolean {
-    return JsonDates.hasOwnJson(value) || isBoxedPrimitive(value);
+    return (
+      JsonDates.hasOwnJson(value) ||
+      isBoxedPrimitive(value) ||
+      ('rawJSON' in value && JSON.isRawJSON(value))
+    );
   }
 
   // A copy would read the getters of symbols
@@ -189,8 +205,10 @@ export abstract class JsonDates {
     );
   }
 
-  // An invalid date is null in JSON
-  private static format(date: Date): string | null {
+  // An invalid date is null in JSON; one that was changed is left to JSON
+  private static writeDate(date: Date): Date | string | null {
+    if (!JsonDates.isPlain(date)) return date;
+
     return Number.isNaN(date.valueOf()) ? null : date.toISOString();
   }
 

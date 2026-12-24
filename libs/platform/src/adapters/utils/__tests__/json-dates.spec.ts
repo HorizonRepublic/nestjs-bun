@@ -65,6 +65,7 @@ const values: readonly unknown[] = [
   Object.assign(Object.setPrototypeOf(new String('text'), Object.prototype), { at }),
   Object.defineProperty({}, '__proto__', { value: at, enumerable: true }),
   Object.assign(new Date(0), { at }),
+  JSON.rawJSON('12345678901234567890'),
 ];
 
 describe('JsonDates', () => {
@@ -118,14 +119,12 @@ describe('JsonDates', () => {
     ]);
   });
 
-  it('hands back a value itself that has no date', () => {
+  it('hands back a list itself whose first object has no date', () => {
     // Given
     const plain: readonly unknown[] = [
-      { a: 1 },
       [{ a: null }, { a: 1 }],
-      { a: { b: [1] } },
+      [{ a: { b: [1] } }],
       [],
-      {},
       [1, 2],
       null,
     ];
@@ -281,6 +280,37 @@ describe('JsonDates', () => {
 
     // Then
     expect(texts[0]).toBe(texts[1] ?? '');
+  });
+
+  it.each([
+    ['an object without dates', (item: object): unknown => item],
+    ['an object with a date', (item: object): unknown => Object.assign(item, { at })],
+    ['an object inside another', (item: object): unknown => ({ inner: item, at })],
+    [
+      'the first object of a list',
+      (item: object): unknown => [Object.assign(item, { at }), { at }],
+    ],
+    ['a later object of a list', (item: object): unknown => [{ at }, item]],
+    ['an object inside those of a list', (item: object): unknown => [{ inner: item, at }]],
+  ])('asks each getter once in %s', (_case, wrap) => {
+    // Given
+    let reads = 0;
+
+    const item = Object.defineProperty({}, 'id', {
+      enumerable: true,
+      get: () => {
+        reads += 1;
+
+        return reads;
+      },
+    });
+
+    // When
+    const text = JSON.stringify(JsonDates.write(wrap(item)));
+
+    // Then
+    expect(reads).toBe(1);
+    expect(text).toContain('"id":1');
   });
 
   it('reads nothing that JSON does not read', () => {
