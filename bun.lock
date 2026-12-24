@@ -107,8 +107,8 @@
         "supertest": "^7.3.2",
       },
       "peerDependencies": {
-        "@nestjs/common": "^12.5.0",
-        "@nestjs/core": "^12.5.0",
+        "@nestjs/common": "^12.7.0",
+        "@nestjs/core": "^12.7.0",
         "rxjs": "^7.1.0",
       },
     },
@@ -131,9 +131,9 @@
       },
       "peerDependencies": {
         "@nestjs-bun/platform": "^0.0.0",
-        "@nestjs/common": "^12.5.0",
-        "@nestjs/platform-socket.io": "^12.5.0",
-        "@nestjs/websockets": "^12.5.0",
+        "@nestjs/common": "^12.7.0",
+        "@nestjs/platform-socket.io": "^12.7.0",
+        "@nestjs/websockets": "^12.7.0",
       },
     },
     "libs/platform-ws": {
@@ -151,8 +151,8 @@
       },
       "peerDependencies": {
         "@nestjs-bun/platform": "^0.0.0",
-        "@nestjs/common": "^12.5.0",
-        "@nestjs/websockets": "^12.5.0",
+        "@nestjs/common": "^12.7.0",
+        "@nestjs/websockets": "^12.7.0",
         "rxjs": "^7.1.0",
       },
     },
