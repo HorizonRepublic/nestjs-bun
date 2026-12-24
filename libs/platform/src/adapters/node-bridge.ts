@@ -82,7 +82,8 @@ export abstract class NodeBridge {
       const headers = NodeBridge.readHeaders(incoming);
       const host = headers.get(HttpHeader.host) ?? NodeBridge.defaultHost;
       const url = `http://${host}${RequestTarget.parse(target).text}`;
-      const body = BodyReader.isAnnounced(method, headers) ? NodeBridge.openBody(incoming) : null;
+      const hasBody = !BodyReader.isForbidden(method) && BodyReader.isAnnounced(headers);
+      const body = hasBody ? NodeBridge.openBody(incoming) : null;
 
       return new Request(url, { method, headers, signal, body });
     } catch {
