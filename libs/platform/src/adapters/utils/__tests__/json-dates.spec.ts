@@ -173,7 +173,7 @@ describe('JsonDates', () => {
   it('looks for few names in a long list, however many the first object has', () => {
     // Given
     const first = Object.fromEntries(
-      Array.from({ length: 5000 }, (_value, index) => [`k${index}`, index === 0 ? at : null]),
+      Array.from({ length: 500 }, (_value, index) => [`k${index}`, index === 0 ? at : null]),
     );
 
     const rest = Array.from({ length: 100 }, (_value, index) => ({ id: index }));
@@ -192,6 +192,18 @@ describe('JsonDates', () => {
     expect(checks).toBeWithin(1, 200 * 70);
   });
 
+  it('asks a list for no more names than a row has', () => {
+    // Given
+    const wide = Object.fromEntries(
+      Array.from({ length: 5000 }, (_value, index) => [`k${index}`, at]),
+    );
+
+    const list = [wide];
+
+    // Then
+    expect(JsonDates.write(list)).toBe(list);
+  });
+
   it('looks into few properties of an object a client sent', () => {
     // Given
     const isArray = jest.spyOn(Array, 'isArray');
@@ -206,6 +218,16 @@ describe('JsonDates', () => {
 
     // Then
     expect(checks).toBeWithin(1, 100);
+  });
+
+  it('leaves alone what lies deep, as a client may nest without an end', () => {
+    // Given
+    const deep = { at };
+    const value = { a: { a: { a: { a: { a: deep } } } } };
+
+    // Then
+    expect(JsonDates.write(value)).toHaveProperty('a.a.a.a.a', deep);
+    expect(JsonDates.write(value)).not.toHaveProperty('a.a.a.a.a.at', at.toISOString());
   });
 
   it('gives up soon on objects that lead to each other in many ways', () => {

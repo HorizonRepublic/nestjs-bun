@@ -19,6 +19,9 @@ export abstract class JsonDates {
   // Properties that may lead to a date; a client may have sent thousands
   private static readonly maxNames = 64;
 
+  // A client may send a list whose first object has far more than any row
+  private static readonly maxColumns = 512;
+
   // The same for a whole answer: objects may lead to each other in many ways
   private static readonly maxLooks = 1024;
   private static looks = 0;
@@ -32,7 +35,7 @@ export abstract class JsonDates {
     JsonDates.isBuiltIn(method, JsonDates.methods[index]),
   );
 
-  // Several times as fast as a descriptor, which is an object of its own
+  // Faster than a descriptor, which is an object of its own
   private static readonly findGetter: (this: object, name: string) => unknown = Reflect.get(
     Object.prototype,
     '__lookupGetter__',
@@ -130,7 +133,11 @@ export abstract class JsonDates {
     if (JsonDates.isClosed(value)) return false;
     if (Array.isArray(value)) return true;
 
-    for (const name of Object.keys(value)) {
+    const names = Object.keys(value);
+
+    if (names.length > JsonDates.maxColumns) return false;
+
+    for (const name of names) {
       if (JsonDates.findGetter.call(value, name) !== undefined) return false;
     }
 
