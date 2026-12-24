@@ -1,4 +1,7 @@
+import { once } from 'node:events';
+import { connect } from 'node:net';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 
 import {
   Catch,
@@ -7,10 +10,20 @@ import {
   Injectable,
   Logger,
   Module,
+  Param,
+  Req,
+  StreamableFile,
   UseFilters,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
-import type { CanActivate, ExceptionFilter, INestApplication } from '@nestjs/common';
+import type {
+  CallHandler,
+  CanActivate,
+  ExceptionFilter,
+  INestApplication,
+  NestInterceptor,
+} from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { GuardsConsumer, InterceptorsConsumer, PipesConsumer } from '@nestjs/core/internal';
 import { RouteParamsFactory } from '@nestjs/core/router/route-params-factory.js';
@@ -20,17 +33,75 @@ import { RouterResponseController } from '@nestjs/core/router/router-response-co
 import { NodeAdapter } from '@nestjs/platform-node';
 import { Test } from '@nestjs/testing';
 
+import { catchError, finalize, lastValueFrom, map, NEVER, Observable, of, timeout } from 'rxjs';
+
+import { BunHttpRequest } from '../src/adapters/bun-http-request.ts';
 import { BunAdapter } from '../src/index.ts';
 import { NestParts } from '../src/nest/nest-parts.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 import type { NestRouterContext } from '../src/types/nest-route.ts';
 
+let source: Readable;
+let running = 0;
 let filtered = 0;
+let socket: BunHttpRequest['socket'] | null = null;
+
+const openSource = (): Readable => {
+  source = new Readable({ read: (): undefined => undefined });
+
+  return source;
+};
 
 @Injectable()
 class Refusing implements CanActivate {
   public canActivate(): boolean {
     return false;
+  }
+}
+
+@Injectable()
+class Passing implements NestInterceptor {
+  public intercept(_context: unknown, next: CallHandler): Observable<unknown> {
+    return next.handle();
+  }
+}
+
+@Injectable()
+class Replacing implements NestInterceptor {
+  public intercept(_context: unknown, next: CallHandler): Observable<unknown> {
+    return next.handle().pipe(map(() => 'replaced'));
+  }
+}
+
+@Injectable()
+class Failing implements NestInterceptor {
+  public intercept(_context: unknown, next: CallHandler): Observable<unknown> {
+    return next.handle().pipe(
+      map(() => {
+        throw new TypeError('after the handler');
+      }),
+    );
+  }
+}
+
+@Injectable()
+class Impatient implements NestInterceptor {
+  public intercept(_context: unknown, next: CallHandler): Observable<unknown> {
+    return next.handle().pipe(
+      timeout(5),
+      catchError(() => of('too late')),
+    );
+  }
+}
+
+@Injectable()
+class Finalizing implements NestInterceptor {
+  public intercept(_context: unknown, next: CallHandler): Observable<unknown> {
+    return next.handle().pipe(
+      finalize(() => {
+        throw new TypeError('in finalize()');
+      }),
+    );
   }
 }
 
@@ -40,6 +111,16 @@ class BrokenFilter implements ExceptionFilter {
     filtered++;
 
     throw new TypeError('in the filter');
+  }
+}
+
+/** Goes on without the handler, but does not stop it. */
+@Injectable()
+class Racing implements NestInterceptor {
+  public async intercept(_context: unknown, next: CallHandler): Promise<Observable<unknown>> {
+    const handled = lastValueFrom(next.handle()).then(() => 'handled');
+
+    return of(await Promise.race([handled, Bun.sleep(5).then(() => 'too late')]));
   }
 }
 
@@ -56,10 +137,66 @@ class StackController {
     return 'in';
   }
 
+  @Get('replaced')
+  @UseInterceptors(Replacing)
+  public replaced(): StreamableFile {
+    return new StreamableFile(openSource());
+  }
+
+  @Get('failed')
+  @UseInterceptors(Failing)
+  public failed(): Readable {
+    return openSource();
+  }
+
+  @Get('late')
+  @UseInterceptors(Impatient)
+  public async late(): Promise<Readable> {
+    await Bun.sleep(15);
+
+    return openSource();
+  }
+
+  @Get('raced')
+  @UseInterceptors(Racing)
+  public async raced(): Promise<Readable> {
+    await Bun.sleep(15);
+
+    return openSource();
+  }
+
+  @Get('finalize/:how')
+  @UseInterceptors(Finalizing)
+  public finalize(@Param('how') how: string): Observable<unknown> {
+    if (how === 'fails') throw new TypeError('in the handler');
+
+    return NEVER;
+  }
+
   @Get('filter')
   @UseFilters(BrokenFilter)
   public filter(): never {
     throw new TypeError('in the handler');
+  }
+
+  @Get('waits/:how')
+  @UseInterceptors(Passing)
+  public async waits(
+    @Param('how') how: string,
+    @Req() request: BunHttpRequest,
+  ): Promise<Observable<unknown>> {
+    ({ socket } = request);
+
+    if (how === 'later') await Bun.sleep(30);
+    if (how === 'short') return of('done');
+
+    return new Observable((): (() => void) => {
+      running++;
+
+      return () => {
+        running--;
+      };
+    });
   }
 }
 
@@ -219,6 +356,32 @@ describe('fastRoutes', () => {
     }
   });
 
+  it.each(['finalize/fails', 'finalize/forever'])(
+    'survives a finalize() that throws: %s',
+    async (path) => {
+      // Given
+      const failures: unknown[] = [];
+
+      const note = (error: unknown): void => {
+        failures.push(error);
+      };
+
+      process.on('unhandledRejection', note).on('uncaughtException', note);
+      await start();
+
+      // When
+      await fetch(`${await app.getUrl()}/${path}`, { signal: AbortSignal.timeout(30) }).catch(
+        () => undefined,
+      );
+
+      await Bun.sleep(30);
+      process.off('unhandledRejection', note).off('uncaughtException', note);
+
+      // Then
+      expect(failures).toEqual([]);
+    },
+  );
+
   it('asks an exception filter that fails only once', async () => {
     // Given
     await start();
@@ -286,5 +449,60 @@ describe('fastRoutes', () => {
 
     // Then
     expect((await ask('refused')).status).toBe(200);
+  });
+
+  it.each([
+    ['replaced', 200],
+    ['failed', 500],
+    ['late', 200],
+    ['raced', 200],
+  ])('closes the stream of a handler that is not sent: %s', async (path, status) => {
+    // Given
+    await start();
+
+    // When
+    const response = await ask(path);
+
+    await response.text();
+    await Bun.sleep(30);
+
+    // Then
+    expect(response.status).toBe(status);
+    expect(source.destroyed).toBe(true);
+  });
+
+  it.each([
+    ['still waits for', 'forever', 20],
+    ['only then begins', 'later', 5],
+  ])('stops what a handler %s once its client has left', async (_when, how, wait) => {
+    // Given
+    await start();
+    running = 0;
+
+    const { port } = new URL(await app.getUrl());
+    const client = connect(Number(port), Loopback.host);
+
+    client.write(`GET /waits/${how} HTTP/1.1\r\nHost: x\r\n\r\n`);
+    await once(client, 'connect');
+    await Bun.sleep(wait);
+
+    // When
+    client.destroy();
+    await Bun.sleep(60);
+
+    // Then
+    expect(running).toBe(0);
+  });
+
+  it('watches no client after its answer', async () => {
+    // Given
+    await start();
+
+    // When
+    const answer = await (await ask('waits/short')).text();
+
+    // Then
+    expect(answer).toBe('done');
+    expect(socket?.listenerCount('close')).toBe(0);
   });
 });

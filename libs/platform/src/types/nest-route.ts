@@ -92,6 +92,18 @@ export interface NestRouterContext {
   isResponseHandled(instance: object, methodName: string, params: readonly NestParam[]): boolean;
   reflectRedirect(callback: RouteCallback): unknown;
   reflectRenderTemplate(callback: RouteCallback): unknown;
+  trackHandlerStream(value: unknown, streams: unknown[]): void;
+  settleHandlerStreams(streams: unknown[], release: (stream: unknown) => void): void;
+  releaseOnceResponseIsOver(
+    streams: unknown[],
+    request: BunHttpRequest,
+    response: BunHttpResponse,
+  ): void;
+  fromClientDisconnect(
+    request: BunHttpRequest,
+    response: BunHttpResponse,
+    onDisconnect: () => void,
+  ): { subscribe(listener: () => void): { unsubscribe(): void } };
 }
 
 export type RouteCallback = (...args: unknown[]) => unknown;
@@ -139,9 +151,12 @@ export interface RoutePlan {
   /** The class guards and interceptors get from `context.getClass()`. */
   readonly classRef: Type;
   readonly guards: readonly Guard[];
+  readonly interceptors: readonly NestInterceptor[];
   readonly handlesResponse: boolean;
 
   /** Null for a handler without parameters. */
   readonly params: ParamReader | null;
   isStreamingBody(this: void, value: unknown): boolean;
+  listenForStreamError(this: void, value: unknown): void;
+  destroyUnsentBody(this: void, value: unknown): void;
 }

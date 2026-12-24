@@ -7,10 +7,11 @@ import type { BunHttpResponse } from '../adapters/bun-http-response.ts';
 import type { RouteCallback, RouteErrors, RoutePlan } from '../types/nest-route.ts';
 import type { NextFunction, RouteHandler } from '../types/route.ts';
 import { HttpContext } from './http-context.ts';
+import { InterceptedCall } from './intercepted-call.ts';
 import { RouteGuards } from './route-guards.ts';
 import { RouteResult } from './route-result.ts';
 
-/** Runs the guards, pipes and handler of one route, and answers. */
+/** Runs the guards, interceptors, pipes and handler of one route, and answers. */
 export class RouteCall {
   private static readonly scopeName = 'nest-route';
 
@@ -74,6 +75,10 @@ export class RouteCall {
         router.responseController.setHeaders(response, metadata.responseHeaders);
       }
 
+      if (plan.interceptors.length > 0) {
+        return this.intercept(request, response, next);
+      }
+
       result = this.callController(request, response, next);
     } catch (error) {
       this.failAnswer(error, request, response, next);
@@ -87,6 +92,24 @@ export class RouteCall {
         this.failAnswer(error, request, response, next);
       },
     );
+  }
+
+  private intercept(
+    request: BunHttpRequest,
+    response: BunHttpResponse,
+    next: NextFunction,
+  ): Promise<unknown> {
+    const call = new InterceptedCall(
+      this.plan,
+      this.createContext(request, response, next),
+      request,
+      response,
+      () => this.callController(request, response, next),
+    );
+
+    return call.run().then(undefined, (error: unknown) => {
+      this.failAnswer(error, request, response, next);
+    });
   }
 
   /** Pipes first, then the method of the controller. */
