@@ -29,6 +29,7 @@ export class MiddlewareRun {
     private readonly response: BunHttpResponse,
     private readonly exits: MiddlewareExits,
   ) {
+    request.show();
     this.layers = stack.listFor(route);
     this.url = request.url;
     this.path = RequestTarget.cutQuery(this.url);

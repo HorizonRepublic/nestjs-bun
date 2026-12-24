@@ -68,7 +68,11 @@ export abstract class VersionFilter {
             options.key,
           );
       case VersioningType.CUSTOM:
-        return options.extractor;
+        return (request) => {
+          request.show();
+
+          return options.extractor(request);
+        };
       case VersioningType.URI:
       default:
         throw new UnsupportedFeatureError('This type of versioning');

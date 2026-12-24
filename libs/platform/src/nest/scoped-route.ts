@@ -41,6 +41,9 @@ export class ScopedRoute {
     const { explorer } = this;
     const [{ id, instance }, requestMethod, module, moduleKey, methodName] = this.route;
 
+    // A provider may take it
+    request.show();
+
     try {
       const contextId = explorer.getContextId(request, this.isDurable);
 

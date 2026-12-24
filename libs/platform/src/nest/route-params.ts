@@ -3,6 +3,7 @@ import { RouteParamtypes } from '@nestjs/common/internal';
 
 import type { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import type { BunHttpResponse } from '../adapters/bun-http-response.ts';
+import { HttpHeader } from '../adapters/utils/http-header.ts';
 import type { NestParam, NestRouterContext, ParamReader } from '../types/nest-route.ts';
 import type { NextFunction } from '../types/route.ts';
 
@@ -43,6 +44,14 @@ interface Failure {
 
 /** Reads the parameters of a handler and runs their pipes. */
 export class RouteParams implements ParamReader {
+  private static readonly headerName = /^[\w!#$%&'*+.^`|~-]+$/;
+
+  // These give more than a value of the request
+  private static readonly showing: ReadonlySet<ParamKind> = new Set([
+    'request',
+    'response',
+    'other',
+  ]);
   private static readonly rejectedByPipes = Symbol.for('nestjs:rejected-by-pipes');
 
   private static readonly places: ReadonlyMap<unknown, ArgumentMetadata['type']> = new Map<
@@ -96,8 +105,19 @@ export class RouteParams implements ParamReader {
     const kind = RouteParams.named.get(type);
 
     if (typeof data !== 'string' || kind === undefined) return { kind: 'other', key: '' };
+    if (kind !== 'header') return { kind, key: data };
 
-    return { kind, key: kind === 'header' ? data.toLowerCase() : data };
+    const name = data.toLowerCase();
+
+    // A list, or a name that no header can have
+    const isPlain = name !== HttpHeader.setCookie && RouteParams.headerName.test(name);
+
+    return isPlain ? { kind, key: name } : { kind: 'other', key: '' };
+  }
+
+  /** Whether a handler may get the request, or something that leads to it. */
+  public get showsRequest(): boolean {
+    return this.params.some(({ kind }) => RouteParams.showing.has(kind));
   }
 
   /** The arguments of the handler, or a promise of them; throws what a pipe throws. */
@@ -178,7 +198,7 @@ export class RouteParams implements ParamReader {
       case 'queries':
         return request.query;
       case 'header':
-        return request.headers[key];
+        return request.readRawHeader(key);
       case 'body':
         return request.body;
       case 'request':

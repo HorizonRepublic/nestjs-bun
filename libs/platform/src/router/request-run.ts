@@ -196,6 +196,8 @@ export class RequestRun implements MiddlewareExits {
   private goOn(error: unknown): void {
     if (this.isOver) return;
 
+    this.request.show();
+
     this.isOver = RequestRun.endsRouting(error);
 
     if (this.isOver) {

@@ -53,6 +53,10 @@ export class BunHttpRequest extends RequestStream {
 
   /** The route now running, as registered, for code that reports by route; none before it. */
   public route: RequestRoute | undefined;
+
+  // Whether any code of the application has got it, which may read it after the answer
+  private isShown: boolean;
+  private isForgotten: boolean;
   private cachedTarget: string | undefined;
   private changedUrl: string | null;
   private mountedUrl: string | undefined;
@@ -79,6 +83,8 @@ export class BunHttpRequest extends RequestStream {
     this.hosts = undefined;
     this.baseUrl = '';
     this.route = undefined;
+    this.isShown = false;
+    this.isForgotten = false;
     this.cachedTarget = target;
     this.changedUrl = null;
     this.mountedUrl = undefined;
@@ -328,11 +334,23 @@ export class BunHttpRequest extends RequestStream {
     this.server.timeout(this.webRequest, TimeLimits.none);
   }
 
+  /** Has to be called before code of the application gets the request in any way. */
+  public show(): void {
+    this.isShown = true;
+    this.isForgotten = false;
+  }
+
+  /** For a route that did not get it either: nobody can ask for its headers any more. */
+  public forget(): void {
+    this.isForgotten = !this.isShown;
+  }
+
   /** Runs right before the answer leaves; the handler may still want the headers after it. */
   public settle(isFile = false): void {
     const { idle, download } = this.settings.limits;
 
-    this.readHeaders();
+    if (!this.isForgotten) this.readHeaders();
+
     this.server.timeout(this.webRequest, isFile ? download : idle);
   }
 }

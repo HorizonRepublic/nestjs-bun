@@ -139,7 +139,13 @@ export class RouteCall {
 
     try {
       if (!RouteResult.isStream(value, plan)) {
-        if (!plan.handlesResponse) plan.router.applicationRef.reply(response, value);
+        if (plan.handlesResponse) return undefined;
+
+        const { applicationRef } = plan.router;
+
+        if (plan.adapterMethods?.isReplyOriginal(applicationRef)) request.forget();
+
+        applicationRef.reply(response, value);
 
         return undefined;
       }
@@ -184,6 +190,7 @@ export class RouteCall {
     response: BunHttpResponse,
     next: NextFunction,
   ): void {
+    request.show();
     this.errors.next(error, new ExecutionContextHost([request, response, next]));
   }
 }
