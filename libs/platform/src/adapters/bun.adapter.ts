@@ -32,6 +32,7 @@ import { SendFileError } from '../errors/send-file.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import { InjectChain } from '../inject/inject-chain.ts';
 import { CorsPolicy } from '../middleware/cors-policy.ts';
+import { AdapterMethods } from '../nest/adapter-methods.ts';
 import { RouteFactory } from '../nest/route-factory.ts';
 import { PathMatcher } from '../router/path-matcher.ts';
 import { RequestRouter } from '../router/request-router.ts';
@@ -109,6 +110,9 @@ export class BunAdapter extends AbstractHttpAdapter<
   // The fetch fallback has no rung, so nothing shows its raw segments
   private static readonly noParams: RungParams = {};
 
+  // Read before a tool can replace one
+  private static readonly methods = new AdapterMethods(BunAdapter.prototype);
+
   private readonly logger = new Logger(BunAdapter.name);
   private readonly settings: RequestSettings;
   private readonly router: RequestRouter;
@@ -169,7 +173,7 @@ export class BunAdapter extends AbstractHttpAdapter<
 
   /** Nest waits for it before it registers the routes. */
   public override async init(): Promise<void> {
-    if (this.hasFastRoutes) await RouteFactory.serve(this, BunAdapter.prototype);
+    if (this.hasFastRoutes) await RouteFactory.serve(this, BunAdapter.methods);
   }
 
   public override initHttpServer(options: NestApplicationOptions): void {

@@ -14,6 +14,7 @@ import type {
   RoutePlan,
 } from '../types/nest-route.ts';
 import type { RouteHandler } from '../types/route.ts';
+import type { AdapterMethods } from './adapter-methods.ts';
 import { NestParts } from './nest-parts.ts';
 import { RouteCall } from './route-call.ts';
 import { RouteParams } from './route-params.ts';
@@ -22,17 +23,16 @@ import { ScopedRoute } from './scoped-route.ts';
 /** Makes the handlers of routes for the adapters that asked for it. */
 export class RouteFactory {
   private static readonly contextType = 'http';
-  private static readonly replying = ['reply', 'setHeader', 'status'] as const;
   private static readonly logger = new Logger(RouteFactory.name);
-  private static readonly adapters = new WeakMap<object, object>();
+  private static readonly adapters = new WeakMap<object, AdapterMethods>();
   private static readonly warned = new WeakSet<object>();
   private static installed: Promise<boolean> | null = null;
 
   private constructor(private readonly parts: NestParts) {}
 
   /** Has to be done before Nest registers the routes. */
-  public static async serve(adapter: object, base: object): Promise<void> {
-    RouteFactory.adapters.set(adapter, base);
+  public static async serve(adapter: object, methods: AdapterMethods): Promise<void> {
+    RouteFactory.adapters.set(adapter, methods);
     RouteFactory.installed ??= RouteFactory.install();
 
     if (!(await RouteFactory.installed)) RouteFactory.warn(adapter);
@@ -166,11 +166,10 @@ export class RouteFactory {
       classRef: getClassRef(instance),
       guards,
       interceptors,
-      showsRequest:
-        guards.length > 0 ||
-        interceptors.length > 0 ||
-        reader.showsRequest ||
-        RouteFactory.isExtended(router.applicationRef),
+      adapterMethods:
+        guards.length > 0 || interceptors.length > 0 || reader.showsRequest
+          ? null
+          : RouteFactory.findMethods(router.applicationRef),
       pipes: RouteFactory.listPipes(pipes, params),
       handlesResponse: router.isResponseHandled(instance, methodName, params),
       params: params.length === 0 ? null : reader,
@@ -187,13 +186,10 @@ export class RouteFactory {
   }
 
   // Methods of its own get the response, and with it the request
-  private static isExtended(adapter: object): boolean {
-    const base = RouteFactory.adapters.get(adapter);
+  private static findMethods(adapter: object): AdapterMethods | null {
+    const methods = RouteFactory.adapters.get(adapter);
 
-    return (
-      Object.getPrototypeOf(adapter) !== base ||
-      RouteFactory.replying.some((method) => Object.hasOwn(adapter, method))
-    );
+    return methods?.isOriginal(adapter) ? methods : null;
   }
 
   private static isRendered(router: NestRouterContext, callback: RouteCallback): boolean {

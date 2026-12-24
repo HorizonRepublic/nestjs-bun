@@ -32,7 +32,7 @@ import { BunHttpResponse } from '../src/adapters/bun-http-response.ts';
 import { BunAdapter } from '../src/index.ts';
 import type { NestBunApplication } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
-import type { NextFunction } from '../src/types/route.ts';
+import type { NextFunction, RouteHandler } from '../src/types/route.ts';
 
 type Prepare = (created: NestBunApplication, adapter: BunAdapter) => void;
 
@@ -284,6 +284,58 @@ describe('The headers of a request after its answer', () => {
   it('are there for an adapter with a reply of its own', async () => {
     // Given
     await start(() => undefined, new KeepingAdapter());
+
+    // Then
+    expect(await readLate('plain')).toBe('late');
+  });
+
+  it.each<[string, (adapter: BunAdapter) => object]>([
+    ['one adapter', (adapter): object => adapter],
+    ['all adapters', (): object => BunAdapter.prototype],
+  ])('are there for a tool that replaced get() of %s', async (_whose, pick) => {
+    // Given
+    const adapter = new BunAdapter();
+    const owner = pick(adapter);
+    const before = Object.getOwnPropertyDescriptor(owner, 'get');
+    const get: (path: string, handler: RouteHandler) => unknown = Reflect.get(owner, 'get');
+
+    Object.assign(owner, {
+      get(path: string, handler: RouteHandler): unknown {
+        const watched: RouteHandler = (request, response, next) => {
+          keep(request);
+
+          return handler(request, response, next);
+        };
+
+        return Reflect.apply(get, this, [path, watched]);
+      },
+    });
+
+    try {
+      await start(() => undefined, adapter);
+
+      // Then
+      expect(await readLate('plain')).toBe('late');
+    } finally {
+      if (before === undefined) Reflect.deleteProperty(owner, 'get');
+      else Object.defineProperty(owner, 'get', before);
+    }
+  });
+
+  it.each(['reply', 'status'])('are there for a tool that replaced %s() late', async (name) => {
+    // Given
+    const adapter = new BunAdapter();
+    const owner: object = adapter;
+    const original: (...args: unknown[]) => unknown = Reflect.get(owner, name);
+
+    await start(() => undefined, adapter);
+
+    Object.assign(adapter, {
+      [name](response: BunHttpResponse, value: unknown): void {
+        keep(response.req);
+        Reflect.apply(original, this, [response, value]);
+      },
+    });
 
     // Then
     expect(await readLate('plain')).toBe('late');

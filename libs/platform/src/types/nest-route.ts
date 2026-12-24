@@ -2,6 +2,7 @@ import type { ExecutionContext, NestInterceptor, PipeTransform, Type } from '@ne
 
 import type { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import type { BunHttpResponse } from '../adapters/bun-http-response.ts';
+import type { AdapterMethods } from '../nest/adapter-methods.ts';
 import type { NextFunction, RouteHandler } from './route.ts';
 
 // Nest gives no types for these
@@ -58,13 +59,15 @@ interface EnhancerCreator<Enhancer> {
   ): Enhancer[];
 }
 
-interface NestAdapter {
+/** What an answer goes through. */
+export interface AnsweringAdapter {
   status(response: BunHttpResponse, statusCode: number): void;
   reply(response: BunHttpResponse, body: unknown, statusCode?: number): void;
+  setHeader(response: BunHttpResponse, name: string, value: string): void;
 }
 
 export interface NestRouterContext {
-  readonly applicationRef: NestAdapter;
+  readonly applicationRef: AnsweringAdapter;
   readonly paramsFactory: object;
   readonly guardsConsumer: object;
   readonly pipesConsumer: object;
@@ -197,8 +200,8 @@ export interface RoutePlan {
   readonly pipes: readonly PipeTransform[];
   readonly handlesResponse: boolean;
 
-  /** Whether a guard, an interceptor or a parameter gets the request itself. */
-  readonly showsRequest: boolean;
+  /** Null when a guard, an interceptor, a parameter or the adapter shows the request to others. */
+  readonly adapterMethods: AdapterMethods | null;
 
   /** Null for a handler without parameters. */
   readonly params: ParamReader | null;

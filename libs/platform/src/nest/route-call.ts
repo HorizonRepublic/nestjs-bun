@@ -140,9 +140,12 @@ export class RouteCall {
     try {
       if (!RouteResult.isStream(value, plan)) {
         if (plan.handlesResponse) return undefined;
-        if (!plan.showsRequest) request.forget();
 
-        plan.router.applicationRef.reply(response, value);
+        const { applicationRef } = plan.router;
+
+        if (plan.adapterMethods?.isReplyOriginal(applicationRef)) request.forget();
+
+        applicationRef.reply(response, value);
 
         return undefined;
       }
