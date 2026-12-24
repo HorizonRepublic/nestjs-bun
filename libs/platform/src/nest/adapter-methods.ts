@@ -33,7 +33,22 @@ export class AdapterMethods {
     );
   }
 
-  private static list(base: object): ReadonlyMap<PropertyKey, unknown> {
+  /** Its methods as functions of their own, for code that takes them from another object. */
+  public static bind(adapter: object): Record<string, unknown> {
+    const methods = AdapterMethods.list(Object.getPrototypeOf(adapter) ?? {});
+
+    // Looked up at the call, as a tool may replace it
+    const call =
+      (name: PropertyKey) =>
+      (...args: unknown[]): unknown =>
+        Reflect.apply(Reflect.get(adapter, name), adapter, args);
+
+    methods.delete('constructor');
+
+    return Object.fromEntries([...methods.keys()].map((name) => [String(name), call(name)]));
+  }
+
+  private static list(base: object): Map<PropertyKey, unknown> {
     const methods = new Map<PropertyKey, unknown>();
     let owner: object | null = base;
 

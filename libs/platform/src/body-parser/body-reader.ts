@@ -21,12 +21,16 @@ export abstract class BodyReader {
 
   /** Whether the client has a body to send, which may still be on its way. */
   public static isExpected(request: Request): boolean {
-    if (BodyReader.isForbidden(request.method)) return false;
+    // Not the headers of a GET: Bun builds them once they are asked for
+    return !BodyReader.isForbidden(request.method) && BodyReader.isAnnounced(request.headers);
+  }
 
-    const length = request.headers.get(HttpHeader.contentLength);
+  /** The same by the headers alone, for a method that may have a body. */
+  public static isAnnounced(headers: Headers): boolean {
+    const length = headers.get(HttpHeader.contentLength);
 
     return length === null
-      ? request.headers.has(HttpHeader.transferEncoding)
+      ? headers.has(HttpHeader.transferEncoding)
       : length !== BodyReader.emptyLength;
   }
 
