@@ -98,6 +98,11 @@ const app = await NestFactory.create(PipelineModule, nest, { logger: false });
 
 await app.init();
 
+const ordinary = new BunAdapter({ fastRoutes: false });
+const ordinaryApp = await NestFactory.create(PipelineModule, ordinary, { logger: false });
+
+await ordinaryApp.init();
+
 const withMiddleware = new BunAdapter();
 
 const appWithMiddleware = await NestFactory.create(PipelineModule, withMiddleware, {
@@ -215,5 +220,8 @@ await addRequest('Nest: @Param + @Query + guard', nest, 'guard');
 await addRequest('Nest: @Param + @Query + pipe', nest, 'pipe');
 await addRequest('Nest: @Param + @Query + interceptor', nest, 'interceptor');
 await addRequest('Nest: @Param + @Query + all three', nest, 'all');
+await addRequest('Nest: @Param + @Query + guard, without fastRoutes', ordinary, 'guard');
+await addRequest('Nest: @Param + @Query + pipe, without fastRoutes', ordinary, 'pipe');
+await addRequest('Nest: @Param + @Query + all three, without fastRoutes', ordinary, 'all');
 
 await MicroBench.emit();

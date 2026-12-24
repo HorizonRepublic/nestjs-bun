@@ -59,4 +59,10 @@ export interface BunAdapterOptions extends TimeLimitOptions {
    * "node" makes `@nestjs/apollo` work, "express" is for older ones that go by that name.
    */
   platformType?: PlatformType;
+
+  /**
+   * Whether routes run in the fast way, true by default. It needs a version of Nest this package
+   * knows, and is left out otherwise. Turn it off to find out whether it is behind a problem.
+   */
+  fastRoutes?: boolean;
 }

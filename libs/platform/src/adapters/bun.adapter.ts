@@ -32,6 +32,7 @@ import { SendFileError } from '../errors/send-file.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import { InjectChain } from '../inject/inject-chain.ts';
 import { CorsPolicy } from '../middleware/cors-policy.ts';
+import { RouteFactory } from '../nest/route-factory.ts';
 import { PathMatcher } from '../router/path-matcher.ts';
 import { RequestRouter } from '../router/request-router.ts';
 import { RequestTarget } from '../router/request-target.ts';
@@ -116,6 +117,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   private readonly platformType: PlatformType;
   private readonly maxPathSegments: number;
   private readonly shutdownTimeout: number;
+  private readonly hasFastRoutes: boolean;
   private refusesOnClosing = false;
   private shownServer: BunHttpServer | null = null;
   private hooks: RequestHooks | null = null;
@@ -162,6 +164,12 @@ export class BunAdapter extends AbstractHttpAdapter<
     this.platformType = own.platformType;
     this.maxPathSegments = own.maxPathSegments;
     this.shutdownTimeout = own.shutdownTimeout;
+    this.hasFastRoutes = own.fastRoutes;
+  }
+
+  /** Nest waits for it before it registers the routes. */
+  public override async init(): Promise<void> {
+    if (this.hasFastRoutes) await RouteFactory.serve(this);
   }
 
   public override initHttpServer(options: NestApplicationOptions): void {

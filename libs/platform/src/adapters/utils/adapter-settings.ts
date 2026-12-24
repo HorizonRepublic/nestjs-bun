@@ -21,6 +21,7 @@ export class AdapterSettings {
     bodyTimeout: true,
     trustProxy: true,
     platformType: true,
+    fastRoutes: true,
   };
 
   public readonly parseQuery: QueryParser;
@@ -30,6 +31,7 @@ export class AdapterSettings {
   public readonly maxParamLength: number;
   public readonly maxPathSegments: number;
   public readonly shutdownTimeout: number;
+  public readonly fastRoutes: boolean;
 
   public constructor(options: BunAdapterOptions) {
     AdapterSettings.assertKnown(options);
@@ -86,6 +88,14 @@ export class AdapterSettings {
       typeof shutdownTimeout === 'number' && shutdownTimeout >= 0,
       'milliseconds from 0, or Infinity',
     );
+
+    this.fastRoutes = AdapterSettings.readFastRoutes(options);
+  }
+
+  private static readFastRoutes({ fastRoutes = true }: BunAdapterOptions): boolean {
+    const isSwitch = typeof fastRoutes === 'boolean';
+
+    return AdapterSettings.check('fastRoutes', fastRoutes, isSwitch, 'true or false');
   }
 
   // Without types, or from NodeAdapter: a limit that does nothing would be a security hole
