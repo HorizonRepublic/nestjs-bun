@@ -351,7 +351,7 @@ export class BunHttpResponse extends ResponseStream {
   private static isPlainJson(value: unknown): value is object | null {
     if (typeof value !== 'object') return false;
 
-    return value === null || typeof Reflect.get(value, 'toJSON') !== 'function';
+    return value === null || !('toJSON' in value);
   }
 
   // Nothing was set that other answers do not have too

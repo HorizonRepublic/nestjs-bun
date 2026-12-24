@@ -244,6 +244,25 @@ describe('BunHttpResponse', () => {
     expect(new Set(answers)).toEqual(new Set(['200:']));
   });
 
+  it('asks a getter for toJSON() once, as JSON does', async () => {
+    // Given
+    let reads = 0;
+
+    const value = Object.defineProperty({}, 'toJSON', {
+      get: () => {
+        reads += 1;
+
+        return (): string => 'own';
+      },
+    });
+
+    // When
+    const response = await sut.json(value).takeResult();
+
+    // Then
+    expect([await response.text(), reads]).toEqual(['"own"', 1]);
+  });
+
   it('sends the name of a status', async () => {
     // Given
     sut.type('html');
