@@ -1,4 +1,3 @@
-import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 import { HttpStatus } from '@nestjs/common';
@@ -22,8 +21,17 @@ import { HttpMethod } from './utils/http-method.ts';
  */
 export abstract class NodeBridge {
   private static readonly defaultHost = 'localhost';
-  private static readonly originEnd = '://';
   private static readonly pathStart = '/';
+  private static readonly absoluteTarget = /^https?:\/\/[^/?#]+(.*)$/i;
+
+  // Anything else would change how the URL is read
+  private static readonly host = /^[\w.:[\]-]+$/;
+
+  // The other server frames the answer itself: a wrong length would run into the next one
+  private static readonly framing: ReadonlySet<string> = new Set([
+    HttpHeader.contentLength,
+    HttpHeader.transferEncoding,
+  ]);
 
   public static createListener(dispatch: NodeDispatch): NodeListener {
     return (incoming, outgoing) => {
@@ -37,55 +45,75 @@ export abstract class NodeBridge {
     dispatch: NodeDispatch,
   ): Promise<void> {
     const left = new AbortController();
+    const parts: AsyncIterator<Uint8Array> = incoming[Symbol.asyncIterator]();
 
     outgoing.once('close', () => {
       if (!outgoing.writableFinished) left.abort();
     });
 
-    const path = NodeBridge.readPath(incoming.url ?? '');
-    const request = path === null ? null : NodeBridge.buildRequest(incoming, left.signal);
-
-    if (path === null || request === null) {
-      NodeBridge.refuse(outgoing);
-
-      return;
-    }
+    const target = NodeBridge.readTarget(incoming.url ?? '');
+    const request = NodeBridge.buildRequest(incoming, target, parts, left.signal);
 
     try {
-      await NodeBridge.send(
-        await dispatch(request, NodeBridge.buildServer(incoming), path),
-        outgoing,
-        request.method,
-      );
+      const response =
+        request === null
+          ? new Response(null, { status: HttpStatus.BAD_REQUEST })
+          : await dispatch(
+              request,
+              NodeBridge.buildServer(incoming),
+              RequestTarget.cutQuery(target),
+            );
+
+      await NodeBridge.send(response, outgoing, incoming.method);
+
+      // Left unread, a body would hold back the next request of the connection
+      await NodeBridge.drain(parts);
     } catch {
       // The client has left, or half an answer must not look complete
       outgoing.destroy();
     }
   }
 
-  // The path as sent; null for a target that names none
-  private static readPath(target: string): string | null {
-    const isPath = target.startsWith(NodeBridge.pathStart) || target.includes(NodeBridge.originEnd);
-
-    if (!isPath) return null;
-
-    const path = RequestTarget.parse(target).path;
-
-    return path.startsWith(NodeBridge.pathStart) ? path : null;
+  private static async drain(parts: AsyncIterator<Uint8Array>): Promise<void> {
+    // oxlint-disable-next-line no-await-in-loop -- one part after the other, none is kept
+    while ((await parts.next()).done !== true);
   }
 
-  // Null for what no Request can hold, such as TRACE or a Host that is none
-  private static buildRequest(incoming: NodeIncoming, signal: AbortSignal): Request | null {
-    const { method = HttpMethod.get, url: target = '' } = incoming;
+  /** Path and query as sent; empty for a target that names no path. */
+  private static readTarget(target: string): string {
+    if (target.startsWith(NodeBridge.pathStart)) return target;
+
+    // Absolute, as for a proxy: the path begins after the host, or a query at once
+    const path = NodeBridge.absoluteTarget.exec(target)?.[1];
+
+    if (path === undefined) return '';
+
+    return path.startsWith(NodeBridge.pathStart) ? path : `${NodeBridge.pathStart}${path}`;
+  }
+
+  // Null for what no Request can hold, such as TRACE, or without a path
+  private static buildRequest(
+    incoming: NodeIncoming,
+    target: string,
+    parts: AsyncIterator<Uint8Array>,
+    signal: AbortSignal,
+  ): Request | null {
+    const { method = HttpMethod.get } = incoming;
 
     try {
       const headers = NodeBridge.readHeaders(incoming);
-      const host = headers.get(HttpHeader.host) ?? NodeBridge.defaultHost;
-      const url = `http://${host}${RequestTarget.parse(target).text}`;
+      const sentHost = headers.get(HttpHeader.host) ?? '';
+      const host = sentHost === '' ? NodeBridge.defaultHost : sentHost;
       const hasBody = !BodyReader.isForbidden(method) && BodyReader.isAnnounced(headers);
-      const body = hasBody ? NodeBridge.openBody(incoming) : null;
 
-      return new Request(url, { method, headers, signal, body });
+      if (target === '' || !NodeBridge.host.test(host)) return null;
+
+      return new Request(`http://${host}${target}`, {
+        method,
+        headers,
+        signal,
+        body: hasBody ? NodeBridge.openBody(parts) : null,
+      });
     } catch {
       return null;
     }
@@ -102,8 +130,19 @@ export abstract class NodeBridge {
     return headers;
   }
 
-  private static openBody(incoming: NodeIncoming): ReadableStream<Uint8Array> {
-    return Readable.toWeb(incoming);
+  // Read only once somebody asks for it
+  private static openBody(parts: AsyncIterator<Uint8Array>): ReadableStream<Uint8Array> {
+    return new ReadableStream(
+      {
+        pull: async (controller): Promise<void> => {
+          const { done, value } = await parts.next();
+
+          if (done === true) controller.close();
+          else controller.enqueue(value);
+        },
+      },
+      { highWaterMark: 0 },
+    );
   }
 
   private static buildServer({ socket }: NodeIncoming): RequestServer {
@@ -124,29 +163,26 @@ export abstract class NodeBridge {
   private static async send(
     response: Response,
     outgoing: NodeOutgoing,
-    method: string,
+    method: string | undefined,
   ): Promise<void> {
+    const isHead = method === HttpMethod.head;
+
     outgoing.statusCode = response.status;
 
-    for (const [name, value] of response.headers) outgoing.setHeader(name, value);
+    for (const [name, value] of response.headers) {
+      if (isHead || !NodeBridge.framing.has(name)) outgoing.setHeader(name, value);
+    }
 
     // Each on a line of its own
     const cookies = response.headers.getSetCookie();
 
     if (cookies.length > 0) outgoing.setHeader(HttpHeader.setCookie, cookies);
 
-    if (response.body === null || method === HttpMethod.head) {
+    if (response.body === null || isHead) {
       await response.body?.cancel();
       outgoing.end();
-
-      return;
+    } else {
+      await pipeline(response.body, outgoing);
     }
-
-    await pipeline(response.body, outgoing);
-  }
-
-  private static refuse(outgoing: NodeOutgoing): void {
-    outgoing.statusCode = HttpStatus.BAD_REQUEST;
-    outgoing.end();
   }
 }

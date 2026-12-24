@@ -1,5 +1,6 @@
 // oxlint-disable-next-line no-restricted-imports -- the server of others that the adapter is mounted on
 import { createServer } from 'node:http';
+import { connect } from 'node:net';
 import { Readable } from 'node:stream';
 
 import type { ArgumentsHost, ExceptionFilter } from '@nestjs/common';
@@ -71,6 +72,19 @@ class ItemsController {
     response.write('part');
   }
 
+  @Get('mismeasured')
+  public copy(@Res({ passthrough: true }) response: BunHttpResponse): string {
+    // As after unpacking what another server sent
+    response.setHeader('content-length', '3');
+
+    return 'longer than that';
+  }
+
+  @Post('unread')
+  public skip(): string {
+    return 'answered';
+  }
+
   @Get('internal')
   public hide(): string {
     return 'internal';
@@ -118,10 +132,10 @@ describe('BunAdapter mounted on a server of node:http', () => {
     return typeof address === 'object' ? (address?.port ?? 0) : 0;
   };
 
-  const start = async (): Promise<number> => {
+  const start = async (prefix?: string): Promise<number> => {
     const adapter = new BunAdapter();
 
-    await (await createApp(adapter)).init();
+    await (await createApp(adapter, prefix)).init();
 
     return serve(adapter);
   };
@@ -247,6 +261,10 @@ describe('BunAdapter mounted on a server of node:http', () => {
     ['/public\\..\\internal', HttpStatus.NOT_FOUND],
     ['//internal', HttpStatus.NOT_FOUND],
     ['/%zz', HttpStatus.BAD_REQUEST],
+    ['http://shop.example', HttpStatus.NOT_FOUND],
+    ['http://shop.example?/internal', HttpStatus.NOT_FOUND],
+    ['http:///x/internal', HttpStatus.BAD_REQUEST],
+    ['ftp://shop.example/internal', HttpStatus.BAD_REQUEST],
     ['/internal#/public', HttpStatus.BAD_REQUEST],
     ['/internal?a=1#/public', HttpStatus.BAD_REQUEST],
     ['*', HttpStatus.BAD_REQUEST],
@@ -262,19 +280,104 @@ describe('BunAdapter mounted on a server of node:http', () => {
     expect(RawHttp.readStatus(answer)).toBe(status);
   });
 
-  it.each(['a b', 'x/internal?', 'x/internal#', 'user@x', '[::1', ''])(
-    'reads the path from the target, whatever the Host %p is',
-    async (host) => {
-      // Given
-      const port = await start();
+  it.each([
+    ['', HttpStatus.OK],
+    ['shop.example:8080', HttpStatus.OK],
+    ['[::1]:80', HttpStatus.OK],
+    ['a b', HttpStatus.BAD_REQUEST],
+    ['x/internal?', HttpStatus.BAD_REQUEST],
+    ['x?a=', HttpStatus.BAD_REQUEST],
+    ['user@x', HttpStatus.BAD_REQUEST],
+  ])('reads the URL of a request with the Host %p with %i', async (host, status) => {
+    // Given
+    const port = await start();
 
-      // When
-      const answer = await RawHttp.send(port, `GET /missing HTTP/1.1\r\nHost: ${host}`);
+    // When
+    const answer = await RawHttp.send(port, `GET /internal HTTP/1.1\r\nHost: ${host}`);
 
-      // Then
-      expect(RawHttp.readStatus(answer)).toBeWithin(HttpStatus.BAD_REQUEST, 405);
-    },
-  );
+    // Then
+    expect(RawHttp.readStatus(answer)).toBe(status);
+  });
+
+  it('answers a path that cannot be decoded below any prefix, and goes on', async () => {
+    // Given
+    const port = await start('api');
+
+    // When
+    const answers = [
+      await RawHttp.send(port, 'GET /%zz HTTP/1.1\r\nHost: x'),
+      await RawHttp.send(port, 'GET /api/%zz HTTP/1.1\r\nHost: x'),
+      await RawHttp.send(port, 'GET /api/internal HTTP/1.1\r\nHost: x'),
+    ];
+
+    // Then
+    expect(answers.map((answer) => RawHttp.readStatus(answer))).toEqual([
+      HttpStatus.BAD_REQUEST,
+      HttpStatus.BAD_REQUEST,
+      HttpStatus.OK,
+    ]);
+  });
+
+  it('lets no wrong length of a handler run into the next answer', async () => {
+    // Given
+    const origin = `http://${Loopback.host}:${await start()}`;
+
+    // When
+    const first = await fetch(`${origin}/mismeasured`);
+    const text = await first.text();
+    const next = await fetch(`${origin}/internal`);
+
+    // Then
+    expect([text, await next.text()]).toEqual(['longer than that', 'internal']);
+  });
+
+  it('serves the next request of a connection after a body nobody read', async () => {
+    // Given
+    const port = await start();
+    const body = 'x'.repeat(2 ** 20);
+    const client = connect(port, Loopback.host);
+    const isDone = Promise.withResolvers<void>();
+    let text = '';
+
+    client.setEncoding('utf8').on('data', (part: string) => {
+      text += part;
+      if (text.includes('internal')) isDone.resolve();
+    });
+
+    // When
+    client.write(
+      `POST /unread HTTP/1.1\r\nHost: x\r\nContent-Type: a/b\r\nContent-Length: ${body.length}\r\n\r\n${body}`,
+    );
+
+    client.write('GET /internal HTTP/1.1\r\nHost: x\r\n\r\n');
+    await isDone.promise;
+    client.destroy();
+
+    // Then
+    expect(text.match(/HTTP\/1.1 \d+/g)).toEqual(['HTTP/1.1 201', 'HTTP/1.1 200']);
+  });
+
+  it('answers 503 once the application closes, if it is told to', async () => {
+    // Given
+    const adapter = new BunAdapter();
+
+    const app = await NestFactory.create<NestBunApplication>(ItemsModule, adapter, {
+      logger: false,
+      return503OnClosing: true,
+    });
+
+    await app.init();
+
+    const port = await serve(adapter);
+
+    // When
+    await app.close();
+
+    const answer = await RawHttp.send(port, 'GET /internal HTTP/1.1\r\nHost: x');
+
+    // Then
+    expect(RawHttp.readStatus(answer)).toBe(HttpStatus.SERVICE_UNAVAILABLE);
+  });
 
   it('gives integrations methods that are those of the adapter', async () => {
     // Given
@@ -342,5 +445,32 @@ describe('BunAdapter mounted on a server of node:http', () => {
 
     // Then
     expect(bodies).toEqual(['root', 'shop', 'root', 'root', 'shop']);
+  });
+
+  it.each([
+    ['the outer one first', ['shop', 'shop/admin']],
+    ['the inner one first', ['shop/admin', 'shop']],
+  ])('tells a prefix inside another apart, with %s', async (_case, prefixes) => {
+    // Given
+    const adapter = new BunAdapter();
+
+    for (const prefix of prefixes) {
+      // oxlint-disable-next-line no-await-in-loop -- the order is what is tested
+      const app = await createApp(adapter, prefix);
+
+      app.useGlobalFilters(nameFilter(prefix));
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await app.init();
+    }
+
+    // When
+    const bodies = await Promise.all(
+      ['/shop/missing', '/shop/admin/missing'].map(
+        async (path) => (await adapter.inject(path)).json<{ name: string }>().name,
+      ),
+    );
+
+    // Then
+    expect(bodies).toEqual(['shop', 'shop/admin']);
   });
 });

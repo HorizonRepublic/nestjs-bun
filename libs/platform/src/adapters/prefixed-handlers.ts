@@ -11,14 +11,20 @@ interface ScopedHandler<Handler> {
  * Why: several applications may share an adapter, and each has its own exception filters.
  */
 export class PrefixedHandlers<Handler> {
-  // The latest first: what an application sets again replaces what it had
+  // The longest prefix first, then the latest: what is set again replaces what was there
   private readonly scoped: ScopedHandler<Handler>[] = [];
   private open: Handler | null = null;
 
   /** Without a scope it takes every path that no other has. */
   public add(handler: Handler, scope: NotFoundScope | null): void {
-    if (scope === null) this.open = handler;
-    else this.scoped.unshift({ handler, scope });
+    if (scope === null) {
+      this.open = handler;
+
+      return;
+    }
+
+    this.scoped.unshift({ handler, scope });
+    this.scoped.sort((one, other) => other.scope.prefix.length - one.scope.prefix.length);
   }
 
   public get isEmpty(): boolean {

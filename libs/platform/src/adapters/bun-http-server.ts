@@ -54,7 +54,7 @@ export class BunHttpServer extends EventEmitter {
 
   // A field, as every request asks for it; stays true after the last listener has left
   private hasWatcher = false;
-  private isRefusing = false;
+  private refusesRequests = false;
 
   private readonly logger = new Logger(BunHttpServer.name);
   private server: BunServer | null = null;
@@ -195,9 +195,14 @@ export class BunHttpServer extends EventEmitter {
     return this;
   }
 
+  /** For requests that do not come through this server. */
+  public get isRefusing(): boolean {
+    return this.refusesRequests;
+  }
+
   /** Answers every new request with a 503; those running and open WebSockets go on. */
   public refuseRequests(): void {
-    this.isRefusing = true;
+    this.refusesRequests = true;
 
     this.server?.reload({
       websocket: this.gatewayHandler?.websocket ?? {},
@@ -207,7 +212,7 @@ export class BunHttpServer extends EventEmitter {
   }
 
   // As NodeAdapter answers; a balancer that sees the closed connection goes elsewhere
-  private static buildUnavailable(): Response {
+  public static buildUnavailable(): Response {
     return new Response('Service Unavailable', {
       status: HttpStatus.SERVICE_UNAVAILABLE,
       headers: {
@@ -263,7 +268,7 @@ export class BunHttpServer extends EventEmitter {
     const deadline = performance.now() + this.handlers.shutdownTimeout;
 
     // stop() closes each connection after its answer, so nobody would get the 503
-    if (this.isRefusing && server.pendingRequests > 0) {
+    if (this.refusesRequests && server.pendingRequests > 0) {
       await BunHttpServer.waitForAnswers(server, deadline);
       await Bun.sleep(BunHttpServer.lastRequestMs);
     }

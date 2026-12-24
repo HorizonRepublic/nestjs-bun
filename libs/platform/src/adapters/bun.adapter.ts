@@ -678,8 +678,10 @@ export class BunAdapter extends AbstractHttpAdapter<
 
   // For a server of node:http
   private createListener(): NodeListener {
-    return NodeBridge.createListener((webRequest, server, path) =>
-      this.dispatch(webRequest, server, path),
+    return NodeBridge.createListener(async (webRequest, server, path) =>
+      this.httpServer.isRefusing
+        ? BunHttpServer.buildUnavailable()
+        : this.dispatch(webRequest, server, path),
     );
   }
 
@@ -802,15 +804,16 @@ export class BunAdapter extends AbstractHttpAdapter<
       return;
     }
 
-    const handler = this.errorHandlers.findAny(BunAdapter.readSentPath(request));
-
-    if (handler === null) {
-      BunHttpResponse.abandon(response);
-
-      return;
-    }
-
+    // Inside too: nobody catches what fails here, which would end the process
     try {
+      const handler = this.errorHandlers.findAny(BunAdapter.readSentPath(request));
+
+      if (handler === null) {
+        BunHttpResponse.abandon(response);
+
+        return;
+      }
+
       await handler(error, request, response, () => {
         response.end();
       });
@@ -819,9 +822,13 @@ export class BunAdapter extends AbstractHttpAdapter<
     }
   }
 
-  // Middleware may have broken its url, or Express replaced its prototype
+  // Empty where no prefix can be told: the path cannot be decoded, or Express replaced the prototype
   private static readSentPath(request: BunHttpRequest): string {
-    return request instanceof BunHttpRequest ? RequestTarget.cutQuery(request.target) : '';
+    if (!(request instanceof BunHttpRequest)) return '';
+
+    const path = RequestTarget.cutQuery(request.target);
+
+    return RequestTarget.isDecodable(path) ? path : '';
   }
 
   // Without this, a failing filter would leave the request unanswered and the log empty

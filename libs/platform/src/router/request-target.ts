@@ -72,6 +72,17 @@ export class RequestTarget {
     }
   }
 
+  /** Whether a path can be compared with others at all. */
+  public static isDecodable(path: string): boolean {
+    try {
+      decodeURI(path);
+
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   public assertDecodable(): void {
     if (!this.isPlain) RequestTarget.refuseMalformed(this.text, this.path);
   }

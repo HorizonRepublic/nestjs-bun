@@ -17,7 +17,10 @@ import { RedirectUrl } from './utils/redirect-url.ts';
 export class NotFoundScope {
   private readonly matchers: readonly PathMatcher[];
 
-  private constructor(prefix: string, excludedPaths: readonly string[]) {
+  private constructor(
+    public readonly prefix: string,
+    excludedPaths: readonly string[],
+  ) {
     this.matchers = [
       ...NotFoundScope.compile(prefix, true),
       ...excludedPaths.flatMap((path) => NotFoundScope.compile(path, false)),
