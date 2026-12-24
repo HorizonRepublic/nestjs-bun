@@ -2,10 +2,12 @@ import { Logger } from '@nestjs/common';
 import type { PipeTransform } from '@nestjs/common';
 import { STATIC_CONTEXT } from '@nestjs/core/internal';
 
+import { HeaderSet } from '../adapters/utils/header-set.ts';
 import type {
   CreateRouteArguments,
   CreateScopedRouteArguments,
   NestExplorer,
+  NestHeader,
   NestParam,
   NestRouterContext,
   RouteCallback,
@@ -150,6 +152,8 @@ export class RouteFactory {
       params.filter(({ type }) => router.isPipeable(type)),
     );
 
+    RouteFactory.fixHeaders(metadata.responseHeaders);
+
     const { destroyUnsentBody, getClassRef, isStreamingBody, listenForStreamError } = this.parts;
 
     return {
@@ -166,6 +170,12 @@ export class RouteFactory {
       listenForStreamError,
       destroyUnsentBody,
     };
+  }
+
+  private static fixHeaders(headers: readonly NestHeader[]): void {
+    for (const { name, value } of headers) {
+      if (typeof value === 'string') HeaderSet.fix(name, value);
+    }
   }
 
   private static isRendered(router: NestRouterContext, callback: RouteCallback): boolean {

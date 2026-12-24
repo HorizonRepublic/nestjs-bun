@@ -223,6 +223,46 @@ describe('BunHttpResponse', () => {
     expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
   });
 
+  it('sends nothing for a value whose toJSON() gives nothing, however often', async () => {
+    // Given
+    const value = { toJSON: (): undefined => undefined };
+
+    // When
+    const answers = await Promise.all(
+      Array.from({ length: 100 }, async (_value, index) => {
+        const { res } = TestingRequest.create();
+
+        if (index > 0) res.setHeader('referrer-policy', 'no-referrer');
+
+        const response = await res.json(value).takeResult();
+
+        return `${response.status}:${await response.text()}`;
+      }),
+    );
+
+    // Then
+    expect(new Set(answers)).toEqual(new Set(['200:']));
+  });
+
+  it('asks a getter for toJSON() once, as JSON does', async () => {
+    // Given
+    let reads = 0;
+
+    const value = Object.defineProperty({}, 'toJSON', {
+      get: () => {
+        reads += 1;
+
+        return (): string => 'own';
+      },
+    });
+
+    // When
+    const response = await sut.json(value).takeResult();
+
+    // Then
+    expect([await response.text(), reads]).toEqual(['"own"', 1]);
+  });
+
   it('sends the name of a status', async () => {
     // Given
     sut.type('html');

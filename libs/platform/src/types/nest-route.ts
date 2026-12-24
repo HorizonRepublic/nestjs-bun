@@ -23,12 +23,18 @@ export interface NestParam {
   extractValue(...args: RouteArguments): unknown;
 }
 
+/** One of `@Header()`; a function gives a value for each answer. */
+export interface NestHeader {
+  readonly name: string;
+  readonly value: unknown;
+}
+
 interface NestRouteMetadata {
   readonly argsLength: number;
   readonly isSseHandler: boolean;
   readonly paramtypes: readonly unknown[];
   readonly httpStatusCode: number;
-  readonly responseHeaders: readonly unknown[];
+  readonly responseHeaders: readonly NestHeader[];
   readonly hasCustomHeaders: boolean;
   readonly hasCustomContentType: boolean;
   getParamsMetadata(moduleKey: string, contextId: object, inquirerId?: string): NestParam[];
@@ -77,7 +83,7 @@ export interface NestRouterContext {
     ): void;
   };
   readonly responseController: {
-    setHeaders(response: BunHttpResponse, headers: readonly unknown[]): void;
+    setHeaders(response: BunHttpResponse, headers: readonly NestHeader[]): void;
     removeContentHeaders(response: BunHttpResponse): void;
   };
   getMetadata(

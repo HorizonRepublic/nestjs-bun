@@ -23,6 +23,40 @@ MicroBench.add('new response + content type + JSON', () => {
   MicroBench.keep(response);
 });
 
+// What helmet sets, the same for every answer
+const security: readonly (readonly [name: string, value: string])[] = [
+  ['Content-Security-Policy', "default-src 'self'"],
+  ['Cross-Origin-Opener-Policy', 'same-origin'],
+  ['Cross-Origin-Resource-Policy', 'same-origin'],
+  ['Origin-Agent-Cluster', '?1'],
+  ['Referrer-Policy', 'no-referrer'],
+  ['Strict-Transport-Security', 'max-age=31536000; includeSubDomains'],
+  ['X-Content-Type-Options', 'nosniff'],
+  ['X-Frame-Options', 'SAMEORIGIN'],
+];
+
+MicroBench.add('new response + security headers + JSON', () => {
+  const response = new BunHttpResponse(request);
+
+  for (const [name, value] of security) response.setHeader(name, value);
+
+  response.json(json);
+  MicroBench.keep(response);
+});
+
+let count = 0;
+
+MicroBench.add('new response + security headers + one of its own + JSON', () => {
+  const response = new BunHttpResponse(request);
+
+  for (const [name, value] of security) response.setHeader(name, value);
+
+  count += 1;
+  response.setHeader('X-Request-Id', count);
+  response.json(json);
+  MicroBench.keep(response);
+});
+
 MicroBench.add('new response + text', () => {
   const response = new BunHttpResponse(request);
 
