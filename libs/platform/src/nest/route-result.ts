@@ -13,7 +13,8 @@ export abstract class RouteResult {
 
     return (
       (prototype === Object.prototype || prototype === Array.prototype) &&
-      !(Symbol.asyncIterator in value)
+      !(Symbol.asyncIterator in value) &&
+      !('subscribe' in value)
     );
   }
 

@@ -240,6 +240,23 @@ class GuardedController {
     return 'in';
   }
 
+  @Get('guards/reset-context')
+  @UseGuards(
+    guardWith((context) => {
+      Object.assign(context.switchToHttp(), { getRequest: () => 'a', getNext: () => 'c' });
+
+      return true;
+    }),
+    guardWith((context) => {
+      const http = context.switchToHttp();
+
+      return http.getRequest() === context.getArgByIndex(0) && http.getNext() !== 'c';
+    }),
+  )
+  public resetContext(): string {
+    return 'in';
+  }
+
   @Get('guards/passes-and-refuses')
   @UseGuards(
     guardWith((context) => {
@@ -317,16 +334,16 @@ class PipedController {
     @Param('a', new StepPipe('2')) a: string,
     @Param('b', new StepPipe('3')) b: string,
     @Query('c') c: string,
-  ): string {
-    return [a, b, c].join();
+  ): string[] {
+    return [a, b, c];
   }
 
   @Get('pipes/late/:a/:b')
   public late(
     @Param('a', new StepPipe('1', 4), new StepPipe('2')) a: string,
     @Param('b', new StepPipe('3')) b: string,
-  ): string {
-    return [a, b].join();
+  ): string[] {
+    return [a, b];
   }
 
   @Get('pipes/second-fails/:a/:b')
@@ -709,6 +726,15 @@ class AnsweringController {
   @Get('answers/:kind')
   public kind(@Param('kind') kind: string): unknown {
     const kinds: Readonly<Record<string, () => unknown>> = {
+      'like-observable': () => {
+        const source = from([1, 2, 3]);
+
+        return {
+          lift: source.lift.bind(source),
+          subscribe: source.subscribe.bind(source),
+          pipe: source.pipe.bind(source),
+        };
+      },
       null: () => null,
       undefined: () => undefined,
       number: () => 5,
@@ -735,7 +761,7 @@ class AnsweringController {
       },
     };
 
-    return kinds[kind]?.();
+    return new Map(Object.entries(kinds)).get(kind)?.();
   }
 
   @Get('redirect')
@@ -844,6 +870,7 @@ const paths: readonly string[] = [
   'guards/second-no',
   'guards/context',
   'guards/own-context',
+  'guards/reset-context',
   'guards/passes-and-refuses',
   'guards/empty',
   'guards/nothing',
@@ -914,6 +941,7 @@ const paths: readonly string[] = [
   'answers/bytes',
   'answers/observable',
   'answers/empty-observable',
+  'answers/like-observable',
   'answers/stream',
   'answers/web',
   'answers/file',
@@ -997,28 +1025,28 @@ describe.each<[string, Type]>([
     expect(expected).toMatchObject({ status: 201 });
   });
 
-  it.each(['intercept/store', 'scoped/plain?id='])(
-    'keep what belongs to one of many requests apart: %s',
-    async (path) => {
-      // Given
-      const origin = await fast.getUrl();
-      const separator = path.endsWith('=') ? '' : '/';
+  it.each([
+    ['guards/store?id=', 1],
+    ['intercept/store/', 2],
+    ['scoped/plain?id=', 2],
+  ])('keep what belongs to one of many requests apart: %s', async (path, times) => {
+    // Given
+    const origin = await fast.getUrl();
 
-      // When
-      const answers = await Promise.all(
-        Array.from({ length: 500 }, async (_value, id) => {
-          const response = await fetch(`${origin}/${path}${separator}${id}`);
+    // When
+    const answers = await Promise.all(
+      Array.from({ length: 500 }, async (_value, id) => {
+        const response = await fetch(`${origin}/${path}${id}`);
 
-          return { id: String(id), text: await response.text() };
-        }),
-      );
+        return { id: String(id), text: await response.text() };
+      }),
+    );
 
-      // Then
-      const mixed = answers.filter(({ id, text }) => text.split(`:"${id}"`).length !== 3);
+    // Then
+    const mixed = answers.filter(({ id, text }) => text.split(`:"${id}"`).length !== times + 1);
 
-      expect(mixed).toEqual([]);
-    },
-  );
+    expect(mixed).toEqual([]);
+  });
 
   it('see a guard that was changed after the start', async () => {
     // Given
