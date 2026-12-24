@@ -49,8 +49,12 @@ export class BunHttpServer extends EventEmitter {
   // How often close() looks whether the last answers are out
   private static readonly drainCheckMs = 10;
 
+  // A client that waited for its connection sends the next request right after the answer
+  private static readonly lastRequestMs = 50;
+
   // A field, as every request asks for it; stays true after the last listener has left
   private hasWatcher = false;
+  private isRefusing = false;
 
   private readonly logger = new Logger(BunHttpServer.name);
   private server: BunServer | null = null;
@@ -193,6 +197,8 @@ export class BunHttpServer extends EventEmitter {
 
   /** Answers every new request with a 503; those running and open WebSockets go on. */
   public refuseRequests(): void {
+    this.isRefusing = true;
+
     this.server?.reload({
       websocket: this.gatewayHandler?.websocket ?? {},
       routes: {},
@@ -245,16 +251,25 @@ export class BunHttpServer extends EventEmitter {
     this.emit(BunHttpServer.events.close);
   }
 
-  // stop() alone would also wait for connections that never sent a request
-  private async drain(server: BunServer): Promise<void> {
-    const deadline = performance.now() + this.handlers.shutdownTimeout;
-
-    void server.stop();
-
+  private static async waitForAnswers(server: BunServer, deadline: number): Promise<void> {
     while (server.pendingRequests > 0 && performance.now() < deadline) {
       // oxlint-disable-next-line no-await-in-loop -- Bun has no event for the last answer
       await Bun.sleep(BunHttpServer.drainCheckMs);
     }
+  }
+
+  // stop() alone would also wait for connections that never sent a request
+  private async drain(server: BunServer): Promise<void> {
+    const deadline = performance.now() + this.handlers.shutdownTimeout;
+
+    // stop() closes each connection after its answer, so nobody would get the 503
+    if (this.isRefusing && server.pendingRequests > 0) {
+      await BunHttpServer.waitForAnswers(server, deadline);
+      await Bun.sleep(BunHttpServer.lastRequestMs);
+    }
+
+    void server.stop();
+    await BunHttpServer.waitForAnswers(server, deadline);
 
     if (server.pendingRequests > 0) {
       this.logger.warn(`Requests dropped after shutdownTimeout: ${server.pendingRequests}`);
