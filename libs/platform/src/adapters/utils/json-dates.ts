@@ -35,7 +35,9 @@ export abstract class JsonDates {
   /** The value itself where there is nothing to do; what is given is never changed. */
   public static write(value: unknown): unknown {
     if (!JsonDates.isNative || !JsonDates.isObject(value)) return value;
-    if (JsonDates.hasOwnJson(Object.prototype)) return value;
+
+    // Not read, as it may be a getter
+    if ('toJSON' in value || JsonDates.hasOwnJson(Object.prototype)) return value;
 
     JsonDates.looks = 0;
 
