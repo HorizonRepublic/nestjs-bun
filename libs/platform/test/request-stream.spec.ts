@@ -1,7 +1,8 @@
 import { once } from 'node:events';
 import { connect } from 'node:net';
 import type { Socket } from 'node:net';
-import { pipeline, Readable, Writable } from 'node:stream';
+import { finished, pipeline, Readable, Writable } from 'node:stream';
+import { finished as finishStream } from 'node:stream/promises';
 import { setTimeout as wait } from 'node:timers/promises';
 
 import type { INestApplication } from '@nestjs/common';
@@ -50,6 +51,9 @@ const createSlowParts = async function* createSlowParts(): AsyncGenerator<string
   }
 };
 
+// Resolved by the handler that never answers
+let isWaiting = Promise.withResolvers<void>();
+
 @Controller()
 class UploadsController {
   @Get('health')
@@ -68,6 +72,20 @@ class UploadsController {
     const { readable, complete } = incoming;
 
     return { body, readable, complete, rest: (await incoming.toArray()).length };
+  }
+
+  @Post('late')
+  public late(): Promise<void> {
+    isWaiting.resolve();
+
+    return Promise.withResolvers<void>().promise;
+  }
+
+  @Post('finished')
+  public async finish(@Req() incoming: BunHttpRequest, @Body() body: unknown): Promise<object> {
+    await finishStream(incoming);
+
+    return { body, readableEnded: incoming.readableEnded };
   }
 }
 
@@ -90,6 +108,7 @@ describe('BunHttpRequest as a stream', () => {
 
   beforeEach(async () => {
     app = await TestingApp.create(UploadsController);
+    isWaiting = Promise.withResolvers<void>();
   });
 
   afterEach(async () => {
@@ -101,6 +120,21 @@ describe('BunHttpRequest as a stream', () => {
     await app.listen(0, Loopback.host);
 
     return Number(new URL(await app.getUrl()).port);
+  };
+
+  // Middleware that comes before the parsers and the routes
+  const startBehind = async (listen: (incoming: BunHttpRequest) => void): Promise<string> => {
+    await app.close();
+    app = await NestFactory.create(UploadsModule, new BunAdapter(), { logger: false });
+
+    app.use((incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+      listen(incoming);
+      next();
+    });
+
+    await app.listen(0, Loopback.host);
+
+    return app.getUrl();
   };
 
   describe('an upload through multer', () => {
@@ -435,6 +469,44 @@ describe('BunHttpRequest as a stream', () => {
       ]);
     });
 
+    it.each<[string, string[]]>([
+      ['nothing', []],
+      ['a listener for "close"', ['close']],
+      ['a listener for "end"', ['end']],
+    ])('is finished in a handler, after %s in middleware', async (_name, names) => {
+      // Given
+      const url = await startBehind((incoming) => {
+        for (const name of names) incoming.on(name, () => undefined);
+      });
+
+      // When
+      const { body } = await request(url).post('/finished').send({ a: 1 });
+
+      // Then
+      expect(body).toEqual({ body: { a: 1 }, readableEnded: true });
+    });
+
+    it('tells middleware once a parser has read the body', async () => {
+      // Given
+      const events: string[] = [];
+
+      const url = await startBehind((incoming) => {
+        incoming.on('end', () => {
+          events.push('end');
+        });
+
+        finished(incoming, (error) => {
+          events.push(`finished ${error?.message ?? 'well'}`);
+        });
+      });
+
+      // When
+      await request(url).post('/finished').send({ a: 1 });
+
+      // Then
+      expect(events).toEqual(['end', 'finished well']);
+    });
+
     it('goes on after an empty body that middleware has read', async () => {
       // Given
       await app.close();
@@ -639,6 +711,41 @@ describe('BunHttpRequest as a stream', () => {
     expect(await replied.promise).toBe(HttpStatus.BAD_REQUEST);
   });
 
+  it('still tells of a client that leaves once a parser has read the body', async () => {
+    // Given
+    const events: string[] = [];
+    const isOver = Promise.withResolvers<void>();
+
+    const url = await startBehind((incoming) => {
+      incoming.on('aborted', () => {
+        events.push('aborted');
+      });
+
+      incoming.on('close', () => {
+        events.push('close');
+        isOver.resolve();
+      });
+    });
+
+    const leaving = new AbortController();
+
+    const answer = fetch(`${url}/late`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+      signal: leaving.signal,
+    }).catch(() => null);
+
+    // When
+    await isWaiting.promise;
+    leaving.abort();
+    await answer;
+    await isOver.promise;
+
+    // Then
+    expect(events).toEqual(['aborted', 'close']);
+  });
+
   it('emits only "close" once an answer is out and nobody read the body', async () => {
     // Given
     const onAborted = jest.fn();
@@ -681,6 +788,37 @@ describe('BunHttpRequest as a stream', () => {
     expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
     client.destroy();
+  });
+
+  it('says nothing of a reply once the client has left', async () => {
+    // Given
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const hasBegun = Promise.withResolvers<void>();
+    const isClosed = Promise.withResolvers<void>();
+
+    const port = await answerWith((incoming, response) => {
+      incoming.once('data', () => {
+        hasBegun.resolve();
+      });
+
+      incoming.on('close', () => {
+        response.send('late');
+        isClosed.resolve();
+      });
+    });
+
+    const client = beginUpload(port);
+
+    await hasBegun.promise;
+
+    // When
+    client.destroy();
+    await isClosed.promise;
+    await wait(20);
+
+    // Then
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it('cuts the connection with destroy(), whatever the status', async () => {

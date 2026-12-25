@@ -29,7 +29,10 @@ export abstract class RequestStream extends LazyReadable {
   private static readonly errorEvent = 'error';
   private static readonly stateProperty = '_readableState';
 
+  private static readonly endEvent = 'end';
+
   private parts: AsyncIterator<Uint8Array> | null = null;
+  private isParsed = false;
   private isFollowed = false;
   private isCut = false;
 
@@ -73,8 +76,7 @@ export abstract class RequestStream extends LazyReadable {
   public get _readableState(): unknown {
     Reflect.apply(Readable, this, []);
 
-    // A parser has read the body: libraries see a stream at its end
-    if (this.webRequest.bodyUsed) this.readable = false;
+    if (this.webRequest.bodyUsed) this.markRead();
 
     // Our own property by now, no longer this getter
     return Reflect.get(this, RequestStream.stateProperty);
@@ -142,8 +144,20 @@ export abstract class RequestStream extends LazyReadable {
     return (
       this.isStreamed ||
       (Object.hasOwn(this, RequestStream.stateProperty) &&
-        (this.readableFlowing !== null || this.listenerCount('readable') > 0))
+        (this.readableFlowing !== null ||
+          this.listenerCount('readable') > 0 ||
+          this.listenerCount(RequestStream.endEvent) > 0))
     );
+  }
+
+  /**
+   * For a body that a parser has read by itself: libraries see a stream at its end.
+   *
+   * @internal
+   */
+  public finish(): void {
+    // One that nobody has used yet sees to it at its first use
+    if (Object.hasOwn(this, RequestStream.stateProperty) && !this.isStreamed) this.markRead();
   }
 
   public override on(event: string | symbol, listener: AnyListener): this {
@@ -176,7 +190,8 @@ export abstract class RequestStream extends LazyReadable {
   }
 
   public override _destroy(error: Error | null, callback: (error?: Error | null) => void): void {
-    this.isCut = !this.readableEnded && !this.res.writableFinished;
+    // What a parser has read ends with the answer, not with the body
+    this.isCut = (this.isParsed || !this.readableEnded) && !this.res.writableFinished;
 
     if (this.isCut) {
       this.emit(RequestStream.abortedEvent);
@@ -187,6 +202,16 @@ export abstract class RequestStream extends LazyReadable {
 
     // As in Node: an error nobody listens for must not end the process
     callback(this.listenerCount(RequestStream.errorEvent) > 0 ? error : null);
+  }
+
+  private markRead(): void {
+    this.isParsed = true;
+    this.readable = false;
+
+    const state = Object(Reflect.get(this, RequestStream.stateProperty));
+
+    // Or finished() would wait for a "close", which comes with the answer
+    Object.assign(state, { autoDestroy: false, ended: true, endEmitted: true });
   }
 
   // A request that nobody reads ends with its answer
@@ -234,7 +259,7 @@ export abstract class RequestStream extends LazyReadable {
       return part;
     } catch {
       // Bun drops the rest of a body once its request is answered; one left early wants none of it
-      if (this.res.writableEnded && !this.isDetached) {
+      if (this.res.writableEnded && !this.isDetached && !this.webRequest.signal.aborted) {
         RequestStream.logger.warn(RequestStream.lostBody);
       }
 

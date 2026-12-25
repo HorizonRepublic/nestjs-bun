@@ -187,6 +187,8 @@ export class BodyParsers {
       });
     }
 
+    request.finish();
+
     if (parser.keepsRawBody && typeof body !== 'string') {
       request.rawBody = BodyReader.viewAsBuffer(body);
     }
