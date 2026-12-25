@@ -1,18 +1,21 @@
 # Limits and timeouts
 
-What the adapter refuses with its default options. All of it can be changed, except what Bun decides.
+What the adapter refuses with its default options. All of it can be changed, except what the last column says is fixed.
 
 | What                                                 | Default                                       | Where to change it                                    |
 | ---------------------------------------------------- | --------------------------------------------- | ----------------------------------------------------- |
 | JSON or form body                                    | 100 KB, counted after decompression; then 413 | `app.useBodyParser(type, { limit })`                  |
 | Body a handler reads by itself                       | 128 MB; then 413                              | a higher `limit` of a body parser raises it           |
+| Levels of JSON, also in messages of gateways         | 5000; then 400, for gateways see below        | fixed                                                 |
 | Fields of a form                                     | 1000; then 413                                | `app.useBodyParser('urlencoded', { parameterLimit })` |
 | Time for a parsed body, or for each part of a stream | 60 s                                          | `bodyTimeout`                                         |
 | Silent connection, or headers that do not end        | 10 s                                          | `idleTimeout`                                         |
 | Route parameter                                      | 100 characters; then 414                      | `maxParamLength`                                      |
 | Segments of a path                                   | 32; then 404                                  | `maxPathSegments`                                     |
 | Requests still running after `app.close()`           | 10 s                                          | `shutdownTimeout`                                     |
-| Request line and headers                             | about 16 KB, or about 200 headers; then 431   | decided by Bun                                        |
+| Request line and headers                             | about 16 KB, or about 200 headers; then 431   | fixed by Bun                                          |
+
+JSON of more than 5000 levels is refused, as Bun needs seconds to write it again, which many handlers and exception filters do, and no other client is answered meanwhile. A WebSocket gateway ignores such a message, as it does one that is no JSON, unless a `messageParser` of your own reads it, which then has to look at the levels itself; Socket.IO closes the connection of the client, with all its namespaces.
 
 Read a body to its end before you reply: Bun drops what is left of it with the answer. The stream then fails with a `RequestAbortedError`, where Node would go on.
 

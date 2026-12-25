@@ -1,4 +1,4 @@
-import { OptionNames } from '@nestjs-bun/platform/internal';
+import { JsonDepth, OptionNames } from '@nestjs-bun/platform/internal';
 
 import { InvalidWsOptionError } from '../../errors/invalid-ws-option.error.ts';
 import type { WsMessage, WsMessageParser } from '../../types/message.ts';
@@ -168,8 +168,12 @@ export class WsLimits {
 
   // Anyone can send something else, so it is no error worth a log line
   private static parseJson(this: void, message: WsMessage): ReturnType<WsMessageParser> {
+    const text = String(message);
+
+    if (JsonDepth.isExceeded(text)) return null;
+
     try {
-      return JSON.parse(String(message));
+      return JSON.parse(text);
     } catch {
       return null;
     }

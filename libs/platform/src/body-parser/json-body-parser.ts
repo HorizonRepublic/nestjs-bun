@@ -7,6 +7,7 @@ import type { BunJsonParserOptions } from '../types/body-parser.ts';
 import { BodyParser } from './body-parser.ts';
 import { Charset } from './charset.ts';
 import { ContentType } from './content-type.ts';
+import { JsonDepth } from './json-depth.ts';
 import { JsonGuard } from './json-guard.ts';
 
 /** Parses application/json bodies as NodeAdapter does. */
@@ -50,6 +51,7 @@ export class JsonBodyParser extends BodyParser {
     if (text === '') return {};
 
     if (this.isStrict) JsonBodyParser.assertObjectOrArray(text);
+    if (JsonDepth.isExceeded(text)) throw JsonBodyParser.buildInvalidError(JsonDepth.refusal);
 
     const value = JsonBodyParser.parseJson(text);
 
