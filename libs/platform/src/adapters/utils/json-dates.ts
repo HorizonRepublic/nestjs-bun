@@ -12,7 +12,10 @@ interface FoundDates extends DatePlan {
   readonly nested: [name: string, plan: DatePlan][];
 }
 
-/** Prepares the value of an answer for JSON; the text stays the same to the byte. */
+/**
+ * Prepares the value of an answer for JSON; the text stays the same to the byte,
+ * unless a toJSON() changes what stands beside it.
+ */
 export abstract class JsonDates {
   private static readonly maxDepth = 4;
 
