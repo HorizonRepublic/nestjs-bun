@@ -100,7 +100,7 @@ export abstract class RequestStream extends LazyReadable {
   public get _readableState(): unknown {
     Reflect.apply(Readable, this, []);
 
-    if (this.isParsed || (this.webRequest.bodyUsed && this.parsing === null)) this.markRead();
+    if (this.isParsed || (this.webRequest.bodyUsed && this.parsing === null)) this.endStream();
 
     // Whoever asks "destroyed" or reads has to learn of a client that leaves, also without a listener
     if (this.webRequest.signal.aborted && !this.res.writableFinished) this.leave();
@@ -157,13 +157,22 @@ export abstract class RequestStream extends LazyReadable {
     else void whenRead.then((isSent) => setImmediate(announce, isSent));
   }
 
+  /**
+   * Whether middleware, or a server in front, has set a body that no parser may replace.
+   *
+   * @internal
+   */
+  public isSet(body: unknown): boolean {
+    return body !== undefined && body !== this.bunServer.unreadBody;
+  }
+
   /** Whether the whole body is in. */
   public get complete(): boolean {
     const { webRequest } = this;
 
     return this.isStreamed
       ? this.readableEnded
-      : webRequest.bodyUsed || !BodyReader.isExpected(webRequest);
+      : this.isTaken || !BodyReader.isExpected(webRequest);
   }
 
   /**
@@ -281,7 +290,19 @@ export abstract class RequestStream extends LazyReadable {
     this.isParsed = true;
 
     // One that nobody has used yet sees to it at its first use
-    if (this.isSetUp) this.markRead();
+    if (this.isSetUp) this.endStream();
+  }
+
+  /**
+   * Somebody has read the body before the request came to us.
+   *
+   * @internal
+   */
+  public markRead(): void {
+    this.isParsed = true;
+
+    // Sets the stream up, by which parsers see that nothing is left
+    Reflect.get(this, RequestStream.stateProperty);
   }
 
   public override on(event: string | symbol, listener: AnyListener): this {
@@ -341,7 +362,7 @@ export abstract class RequestStream extends LazyReadable {
     callback(this.listenerCount(RequestStream.errorEvent) > 0 ? error : null);
   }
 
-  private markRead(): void {
+  private endStream(): void {
     this.isParsed = true;
     this.readable = false;
 

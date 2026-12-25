@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Writable } from 'node:stream';
 
 import { StreamClosedError } from '../errors/stream-closed.error.ts';
@@ -14,11 +15,18 @@ import { TimeLimits } from './utils/time-limits.ts';
 export class ResponseBody extends Writable {
   private static readonly lastPartMs = 1;
 
+  private static readonly runHere = (act: () => void): void => {
+    act();
+  };
+
   /** Null when the client gets no body, as for HEAD: the parts are then dropped. */
   public readonly stream: ReadableStream<Uint8Array> | null;
   private controller: ReadableStreamDefaultController<Uint8Array> | null = null;
   private takeNext: ((error?: Error) => void) | null = null;
   private size = 0;
+
+  // Of the last write() or end(): Bun asks for more in the context that opened the stream
+  private runInScope: (act: () => void) => void = ResponseBody.runHere;
 
   public constructor(isSent: boolean) {
     super();
@@ -28,6 +36,15 @@ export class ResponseBody extends Writable {
   /** Whether a client may take long for what has been written so far. */
   public get isLarge(): boolean {
     return TimeLimits.isLargeSize(this.size + this.writableLength);
+  }
+
+  /** What follows from this call, such as "drain" and "finish", sees the store of its caller. */
+  public keepScope(): ReturnType<typeof AsyncLocalStorage.snapshot> {
+    const scope = AsyncLocalStorage.snapshot();
+
+    this.runInScope = scope;
+
+    return scope;
   }
 
   public override _write(
@@ -92,7 +109,9 @@ export class ResponseBody extends Writable {
         },
         pull: (): void => {
           try {
-            this.releaseNext();
+            this.runInScope(() => {
+              this.releaseNext();
+            });
           } catch (error) {
             // An error of the application: here it would end this stream without a trace
             queueMicrotask(() => {

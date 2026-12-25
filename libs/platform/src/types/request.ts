@@ -38,6 +38,9 @@ export interface RequestApp {
 export type RequestServer = Pick<BunServer, 'requestIP' | 'timeout' | 'protocol'> & {
   /** For one that opens the file of an answer only while it reads the body: tells whether it got to the end. */
   readonly whenRead?: Promise<boolean>;
+
+  /** For one that has set the bytes as `body` and still gives them as a stream: a parser may read that. */
+  readonly unreadBody?: Uint8Array | undefined;
 };
 
 /**

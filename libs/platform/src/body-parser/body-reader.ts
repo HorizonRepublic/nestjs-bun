@@ -3,6 +3,7 @@ import type { Readable } from 'node:stream';
 import { HttpStatus, RequestMethod } from '@nestjs/common';
 
 import { HttpHeader } from '../adapters/utils/http-header.ts';
+import { RequestAbortedError } from '../errors/request-aborted.error.ts';
 import { RequestBodyError } from '../errors/request-body.error.ts';
 import type { BodyErrorDetails } from '../types/body-error.ts';
 import type { SharedBody } from '../types/body-parser.ts';
@@ -98,6 +99,17 @@ export abstract class BodyReader {
 
   private static readRest(source: Readable, limit: number): Promise<Uint8Array> {
     return new Promise((resolve, reject) => {
+      const abort = (): void => {
+        reject(new RequestAbortedError());
+      };
+
+      // The client has left before the parser came: no event is still to come
+      if (source.destroyed) {
+        abort();
+
+        return;
+      }
+
       const sink = BodyReader.openSink();
       let size = 0;
 
@@ -116,6 +128,7 @@ export abstract class BodyReader {
       });
 
       source.once('error', reject);
+      source.once('close', abort);
 
       // Middleware may have paused it, and nobody else would go on
       source.resume();

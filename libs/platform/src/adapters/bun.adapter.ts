@@ -712,28 +712,42 @@ export class BunAdapter extends AbstractHttpAdapter<
 
   // For a server of node:http
   private createListener(): NodeListener {
-    return NodeBridge.createListener((webRequest, server, path) =>
-      this.receive(webRequest, server, path),
-    );
+    return NodeBridge.createListener((...args) => this.receive(...args));
   }
 
   private async receive(
     webRequest: Request,
     server: RequestServer,
     path: string,
+    prepare?: (request: BunHttpRequest) => void,
   ): Promise<Response> {
     if (this.httpServer.isRefusing) return BunHttpServer.buildUnavailable();
 
-    return this.dispatch(webRequest, server, path);
+    return this.dispatch(webRequest, server, path, prepare);
   }
 
   // Without Bun.serve; the path as sent shows what the URL of a Request has lost
-  private dispatch(webRequest: Request, server: RequestServer, path: string): Promise<Response> {
+  private dispatch(
+    webRequest: Request,
+    server: RequestServer,
+    path: string,
+    prepare?: (request: BunHttpRequest) => void,
+  ): Promise<Response> {
     const target = RequestTarget.parse(webRequest.url);
     const { rung, params } = RouteLadder.matchPath(path, this.maxPathSegments);
     const first = this.router.lookUp(webRequest, target, rung, params);
 
-    return this.handleRequest(first, webRequest, server, target.text);
+    const request = new BunHttpRequest(
+      webRequest,
+      first.params,
+      server,
+      this.settings,
+      target.text,
+    );
+
+    prepare?.(request);
+
+    return this.start(first, request, server);
   }
 
   // As on Node, neither middleware nor routes see such a request
@@ -768,14 +782,25 @@ export class BunAdapter extends AbstractHttpAdapter<
     }
   }
 
-  // The answer goes out once it is sent, even when the handler still has work to do
   private handleRequest(
     first: FirstHandler,
     webRequest: Request,
     server: RequestServer,
     target: string,
   ): Promise<Response> {
-    const request = new BunHttpRequest(webRequest, first.params, server, this.settings, target);
+    return this.start(
+      first,
+      new BunHttpRequest(webRequest, first.params, server, this.settings, target),
+      server,
+    );
+  }
+
+  // The answer goes out once it is sent, even when the handler still has work to do
+  private start(
+    first: FirstHandler,
+    request: BunHttpRequest,
+    server: RequestServer,
+  ): Promise<Response> {
     const result = request.res.takeResult();
 
     // Before the hooks, which take their time too and may answer by themselves
