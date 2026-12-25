@@ -478,6 +478,7 @@ describe('BunHttpRequest as a stream', () => {
       ['nothing', []],
       ['a listener for "close"', ['close']],
       ['a listener for "end"', ['end']],
+      ['a listener for "data"', ['data']],
     ])('is finished in a handler, after %s in middleware', async (_name, names) => {
       // Given
       const url = await startBehind((incoming) => {
@@ -590,6 +591,20 @@ describe('BunHttpRequest as a stream', () => {
 
       // Then
       expect(await isRead.promise.then(() => 'read')).toBe('read');
+    });
+
+    it('is finished in a handler for a body of no bytes', async () => {
+      // Given
+      const url = await startBehind(() => undefined);
+
+      // When
+      const sut = await fetch(`${url}/finished`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'content-length': '0' },
+      });
+
+      // Then
+      expect(sut.status).toBe(HttpStatus.CREATED);
     });
 
     it('answers 413 for a body in chunks, also to one who listens late', async () => {
@@ -850,40 +865,45 @@ describe('BunHttpRequest as a stream', () => {
     expect(await replied.promise).toBe(HttpStatus.BAD_REQUEST);
   });
 
-  it('still tells of a client that leaves once a parser has read the body', async () => {
-    // Given
-    const events: string[] = [];
-    const isOver = Promise.withResolvers<void>();
+  it.each(['none', 'end', 'data'])(
+    'tells of a client that leaves after the parser, with a listener for "%s"',
+    async (early) => {
+      // Given
+      const events: string[] = [];
+      const isOver = Promise.withResolvers<void>();
 
-    const url = await startBehind((incoming) => {
-      incoming.on('aborted', () => {
-        events.push('aborted');
+      const url = await startBehind((incoming) => {
+        incoming.on(early, () => undefined);
+
+        incoming.on('aborted', () => {
+          events.push('aborted');
+        });
+
+        incoming.on('close', () => {
+          events.push('close');
+          isOver.resolve();
+        });
       });
 
-      incoming.on('close', () => {
-        events.push('close');
-        isOver.resolve();
-      });
-    });
+      const leaving = new AbortController();
 
-    const leaving = new AbortController();
+      const answer = fetch(`${url}/late`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+        signal: leaving.signal,
+      }).catch(() => null);
 
-    const answer = fetch(`${url}/late`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: '{}',
-      signal: leaving.signal,
-    }).catch(() => null);
+      // When
+      await isWaiting.promise;
+      leaving.abort();
+      await answer;
+      await isOver.promise;
 
-    // When
-    await isWaiting.promise;
-    leaving.abort();
-    await answer;
-    await isOver.promise;
-
-    // Then
-    expect(events).toEqual(['aborted', 'close']);
-  });
+      // Then
+      expect(events).toEqual(['aborted', 'close']);
+    },
+  );
 
   it('emits only "close" once an answer is out and nobody read the body', async () => {
     // Given

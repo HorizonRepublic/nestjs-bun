@@ -38,6 +38,7 @@ export abstract class RequestStream extends LazyReadable {
 
   private parts: AsyncIterator<Uint8Array> | null = null;
   private isParsed = false;
+  private isKeptOpen = false;
 
   // By a parser, whose error still has to go out as the answer
   private isRefused = false;
@@ -85,9 +86,9 @@ export abstract class RequestStream extends LazyReadable {
 
   /** Every method of a Readable asks for it first, which is when we become one. */
   public get _readableState(): unknown {
-    Reflect.apply(Readable, this, []);
+    Reflect.apply(Readable, this, [{ autoDestroy: !this.isKeptOpen }]);
 
-    if (this.webRequest.bodyUsed && this.parsing === null) this.markRead();
+    if (this.isParsed || (this.webRequest.bodyUsed && this.parsing === null)) this.markRead();
 
     // Our own property by now, no longer this getter
     return Reflect.get(this, RequestStream.stateProperty);
@@ -168,6 +169,21 @@ export abstract class RequestStream extends LazyReadable {
    */
   public lend(parsing: Promise<Uint8Array | string>): void {
     this.parsing = parsing;
+    this.keepOpen();
+  }
+
+  /**
+   * For a parser: the end of the body must not close the request, as "close" tells the handler,
+   * which begins only then, that the client has left.
+   *
+   * @internal
+   */
+  public keepOpen(): void {
+    this.isKeptOpen = true;
+
+    if (!Object.hasOwn(this, RequestStream.stateProperty)) return;
+
+    Object.assign(Object(Reflect.get(this, RequestStream.stateProperty)), { autoDestroy: false });
   }
 
   /**
@@ -176,6 +192,8 @@ export abstract class RequestStream extends LazyReadable {
    * @internal
    */
   public finish(): void {
+    this.isParsed = true;
+
     if (this.isShared) {
       // Whoever only waits for the end starts nothing
       if (this.readableFlowing === null && this.listenerCount('readable') === 0) this.resume();
@@ -253,7 +271,11 @@ export abstract class RequestStream extends LazyReadable {
 
     this.res.once('close', () => {
       // A parser has it whole, and it is still on its way to who listens
-      if (this.parsing !== null && this.res.writableFinished) return;
+      if (this.parsing !== null && this.res.writableFinished) {
+        this.closeAtEnd();
+
+        return;
+      }
 
       const isLost = this.isStreamed && !this.readableEnded;
 
@@ -264,8 +286,14 @@ export abstract class RequestStream extends LazyReadable {
     });
   }
 
+  private closeAtEnd(): void {
+    if (this.readableEnded) this.destroy();
+    else this.once(RequestStream.endEvent, () => this.destroy());
+  }
+
   // As Node does with a body that nobody has read: it ends with the answer
   private dump(): void {
+    this.closeAtEnd();
     this.push(null);
     this.resume();
   }
@@ -292,6 +320,9 @@ export abstract class RequestStream extends LazyReadable {
   private async waitForPart(
     parts: AsyncIterator<Uint8Array>,
   ): Promise<IteratorResult<Uint8Array> | undefined> {
+    // It comes from the parser, which waits for the client itself
+    if (this.parsing !== null) return this.waitForParser(parts);
+
     // A limit for each part: a large upload may take long, a silent client may not
     this.limitTime(this.settings.limits.body);
 
@@ -308,7 +339,19 @@ export abstract class RequestStream extends LazyReadable {
         RequestStream.logger.warn(RequestStream.lostBody);
       }
 
-      this.isRefused = this.parsing !== null && !this.webRequest.signal.aborted;
+      this.destroy(new RequestAbortedError());
+
+      return undefined;
+    }
+  }
+
+  private async waitForParser(
+    parts: AsyncIterator<Uint8Array>,
+  ): Promise<IteratorResult<Uint8Array> | undefined> {
+    try {
+      return await parts.next();
+    } catch {
+      this.isRefused = !this.webRequest.signal.aborted;
       this.destroy(new RequestAbortedError());
 
       return undefined;

@@ -125,7 +125,11 @@ export class BodyParsers {
     length: string | null,
     limit: number,
   ): Promise<Uint8Array> {
-    if (request.isShared) return BodyReader.readShared(request, length, limit);
+    if (request.isShared) {
+      request.keepOpen();
+
+      return BodyReader.readShared(request, length, limit);
+    }
 
     const bytes = BodyReader.read(request.webRequest, length, limit);
 
