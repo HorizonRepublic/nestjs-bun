@@ -455,12 +455,12 @@ export class BunHttpRequest extends RequestStream {
   }
 
   /**
-   * For a file, which a closing server has to wait for.
+   * For a large file or stream, which a closing server has to wait for.
    *
    * @internal
    */
-  public noteFile(): void {
-    this.adapterSettings.getServer()?.noteFile();
+  public noteLargeAnswer(): void {
+    this.adapterSettings.getServer()?.noteLargeAnswer();
   }
 
   /**

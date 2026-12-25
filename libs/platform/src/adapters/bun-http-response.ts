@@ -269,6 +269,16 @@ export class BunHttpResponse extends ResponseStream {
     if (callback !== undefined) queueMicrotask(callback);
   }
 
+  /** Bun has told a client that waits for it already. */
+  public writeContinue(callback?: () => void): void {
+    this.writeEarlyHints(undefined, callback);
+  }
+
+  /** Sends nothing either. */
+  public writeProcessing(callback?: () => void): void {
+    this.writeEarlyHints(undefined, callback);
+  }
+
   public addTrailers(_headers: unknown): never {
     throw new UnsupportedFeatureError('response.addTrailers()');
   }
@@ -465,7 +475,7 @@ export class BunHttpResponse extends ResponseStream {
     }
 
     // A small one leaves at once
-    if (TimeLimits.isLargeSize(file.size)) this.req.noteFile();
+    if (TimeLimits.isLargeSize(file.size)) this.req.noteLargeAnswer();
 
     this.answerWith(new Response(file, this.prepareHead()), true, true);
   }

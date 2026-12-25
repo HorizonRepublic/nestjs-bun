@@ -66,7 +66,7 @@ export class BunHttpServer extends EventEmitter {
   private server: BunServer | null = null;
   private gatewayHandler: GatewayHandler | null = null;
   private stopped: Promise<void> = Promise.resolve();
-  private hasSentFile = false;
+  private hasSentLarge = false;
 
   /** @internal */
   public constructor(private readonly handlers: BunServeHandlers) {
@@ -309,12 +309,12 @@ export class BunHttpServer extends EventEmitter {
   }
 
   /**
-   * A large file goes out: Bun counts its request as answered long before the last byte.
+   * A large file or stream goes out: Bun counts its request as answered before the last byte.
    *
    * @internal
    */
-  public noteFile(): void {
-    this.hasSentFile = true;
+  public noteLargeAnswer(): void {
+    this.hasSentLarge = true;
   }
 
   // Not Bun.sleep(), which would keep the process for the rest of the time
@@ -330,7 +330,7 @@ export class BunHttpServer extends EventEmitter {
     clearTimeout(timer);
   }
 
-  // stop() alone would also wait for connections that never sent a request, so it does only for files
+  // stop() alone would also wait for connections that never sent a request, so it does only after large answers
   private async drain(server: BunServer): Promise<void> {
     const deadline = performance.now() + this.handlers.shutdownTimeout;
 
@@ -344,7 +344,7 @@ export class BunHttpServer extends EventEmitter {
 
     await BunHttpServer.waitForAnswers(server, deadline);
 
-    if (this.hasSentFile) await BunHttpServer.waitUntil(stopped, deadline);
+    if (this.hasSentLarge) await BunHttpServer.waitUntil(stopped, deadline);
 
     if (server.pendingRequests > 0) {
       this.logger.warn(`Requests dropped after shutdownTimeout: ${server.pendingRequests}`);

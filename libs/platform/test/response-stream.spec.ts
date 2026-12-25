@@ -489,6 +489,27 @@ describe('BunHttpResponse as a stream', () => {
       client.destroy();
     }, 20_000);
 
+    it('tells of its close also when a listener of "finish" throws', () => {
+      // Given: a process of its own, as the test runner takes such an error for its own
+      const script = `
+        import { TestingRequest } from '${import.meta.dir}/../src/testing/testing-request.ts';
+
+        process.on('uncaughtException', ({ message }) => console.log(message));
+
+        const { res } = TestingRequest.create();
+
+        res.on('finish', () => { throw new RangeError('uncaught'); });
+        res.on('close', () => console.log('closed'));
+        res.send('ok');
+      `;
+
+      // When
+      const { stdout } = Bun.spawnSync([process.execPath, '-e', script]);
+
+      // Then
+      expect(stdout.toString().trim().split('\n').toSorted()).toEqual(['closed', 'uncaught']);
+    });
+
     it('goes on after a callback of write() that throws', () => {
       // Given: a process of its own, as the test runner takes such an error for its own
       const script = `

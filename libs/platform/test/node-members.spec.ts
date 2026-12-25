@@ -431,6 +431,19 @@ describe('What code for Node reads from a request and a response', () => {
     expect(sut.getHeader('location')).toBe('http://h.test/a%20b');
   });
 
+  it.each(['writeContinue', 'writeProcessing'] as const)(
+    'calls back from %s(), which Bun sends by itself or not at all',
+    async (name) => {
+      // Given
+      const url = await start((_request, response) => {
+        response[name](() => response.send(name));
+      });
+
+      // When / Then
+      expect(await (await fetch(url)).text()).toBe(name);
+    },
+  );
+
   it('leaves early hints out, and says that it has no trailers', async () => {
     // Given
     const { res: sut } = TestingRequest.create();

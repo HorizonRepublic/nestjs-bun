@@ -304,12 +304,14 @@ export abstract class ResponseStream extends WatchedEmitter {
     const announce = (isSent: boolean): void => {
       if (this.isClosed) return;
 
-      if (isSent) {
-        this.isFinished = true;
-        this.emit(ResponseStream.events.finish);
-      }
+      this.isFinished = isSent;
 
-      this.close();
+      // Also when a listener throws: others release by "close" what they hold
+      try {
+        if (isSent) this.emit(ResponseStream.events.finish);
+      } finally {
+        this.close();
+      }
     };
 
     // Later for a file: a listener may delete it, and Bun opens it only now
@@ -362,7 +364,12 @@ export abstract class ResponseStream extends WatchedEmitter {
     const { signal } = this.req.webRequest;
 
     parts.on(drain, () => this.emit(drain));
-    parts.on(finish, () => this.emit(finish));
+
+    parts.on(finish, () => {
+      if (parts.isLarge) this.req.noteLargeAnswer();
+
+      this.emit(finish);
+    });
 
     parts.on(close, () => {
       // Bun cuts no client that has stopped reading, so the idle limit has to

@@ -4,6 +4,7 @@ import { connect } from 'node:net';
 import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 
 import type { BeforeApplicationShutdown } from '@nestjs/common';
 import { Controller, Get, HttpStatus, Module, StreamableFile } from '@nestjs/common';
@@ -26,15 +27,20 @@ const gates: Record<'arrival' | 'request' | 'shutdown', Gate> = {
 
 const largeFile = join(tmpdir(), `closing-${process.pid}.bin`);
 const largeSize = 2 ** 20;
+const partSize = 10_000;
+const partCount = 300;
+const clientCount = 3;
+let arrivals = 0;
+const streamSize = partCount * partSize;
 
 // Its size, as a slow client gets it
-const readSlowly = async (client: Socket): Promise<number> => {
+const readSlowly = async (client: Socket, pauseMs = 5): Promise<number> => {
   let size = 0;
 
   client.on('data', (part: Buffer) => {
     size += part.length;
     client.pause();
-    setTimeout(() => client.resume(), 5);
+    setTimeout(() => client.resume(), pauseMs);
   });
 
   client.resume();
@@ -51,6 +57,17 @@ class SlowController implements BeforeApplicationShutdown {
     await gates.request.promise;
 
     return 'done';
+  }
+
+  @Get('stream')
+  public async sendStream(): Promise<StreamableFile> {
+    if (++arrivals === clientCount) gates.arrival.resolve();
+
+    await gates.request.promise;
+
+    const parts = Array.from({ length: partCount }, () => new Uint8Array(partSize));
+
+    return new StreamableFile(Readable.from(parts, { objectMode: false }));
   }
 
   @Get('fast')
@@ -152,6 +169,49 @@ describe('A BunAdapter application that closes', () => {
     // Then
     expect(size).toBeGreaterThan(largeSize);
   });
+
+  // Many times, as the end of an answer is late now and then, and only for its last client
+  it.each(Array.from({ length: 12 }, (_, round) => round))(
+    'sends answers in parts to their end to slow clients, %d',
+    async () => {
+      gates.shutdown.resolve();
+
+      // Given
+      arrivals = 0;
+      gates.arrival = Promise.withResolvers<void>();
+      gates.request = Promise.withResolvers<void>();
+
+      const sut = await NestFactory.create<NestBunApplication>(SlowModule, new BunAdapter(), {
+        logger: false,
+      });
+
+      await sut.listen(0, Loopback.host);
+
+      const port = Loopback.readPort(sut.getHttpServer());
+
+      const clients = Array.from({ length: clientCount }, () => {
+        const client = connect(port, Loopback.host);
+
+        client.write('GET /stream HTTP/1.1\r\nHost: x\r\n\r\n');
+
+        return readSlowly(client, 10);
+      });
+
+      await gates.arrival.promise;
+
+      // When
+      const closed = sut.close();
+
+      await Bun.sleep(5);
+      gates.request.resolve();
+      await closed;
+
+      // Then
+      const sizes = await Promise.all(clients);
+
+      expect(sizes.filter((size) => size <= streamSize)).toEqual([]);
+    },
+  );
 
   it('answers 503 to a request that waited for the connection of a running one', async () => {
     // Given
