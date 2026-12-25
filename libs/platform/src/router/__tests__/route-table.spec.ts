@@ -92,6 +92,7 @@ describe('RouteTable.lookup', () => {
     ['/files{/:dir}{/:name.:ext}', '/files/b/a.json', [1, { dir: 'b', name: 'a', ext: 'json' }]],
     ['{/:one}{/a:two}', '/a%2db', [1, { one: 'a-b' }]],
     ['/:name{.:ext}', '/a.json', [1, { name: 'a', ext: 'json' }]],
+    ['{/:lang}{/admin}{/:page{.:format}}', '/admin', [1, {}]],
   ])('gives the params of %s to the first group that takes %s', (route, path, expected) => {
     expect(describeLookup([['GET', route]], 'GET', path)).toEqual(expected);
 

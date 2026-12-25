@@ -572,7 +572,9 @@ export class RouteTable {
 
     // The fullest path comes first, as RoutePath.expand() lists them
     for (const [index, pattern] of patterns.entries()) {
-      this.insertPattern(route, pattern, index > 0 && pattern.hasMixedSegment, ownPattern);
+      const isShortened = index > 0 && pattern.hasMixedSegment;
+
+      this.insertPattern(route, pattern, isShortened, isShortened ? ownPattern : null);
     }
   }
 
