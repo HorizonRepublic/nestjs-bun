@@ -86,6 +86,12 @@ const showMark = function showMark(
   return `${this.mark}${filepath}`;
 };
 
+interface Helpers {
+  up(text: string): string;
+}
+
+const greet = (_data: object, { helpers }: { helpers: Helpers }): string => helpers.up('tom');
+
 const renderView = async (app: NestBunApplication, view: string): Promise<void> => {
   await app.getHttpAdapter().render(TestingRequest.create().res, view, {});
 };
@@ -174,6 +180,75 @@ describe('@Render() on BunAdapter', () => {
     // Then
     expect(response.statusCode).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
     expect(response.json()).toEqual({ statusCode: 500, message: 'Internal server error' });
+  });
+
+  it.each<[string, unknown, string]>([
+    ['bytes', (): Buffer => Buffer.from('<p>'), '<p>'],
+    ['a promise of bytes', (): Promise<Uint8Array> => Promise.resolve(Buffer.from('<p>')), '<p>'],
+    [
+      'a promise of an object',
+      (): Promise<URL> => Promise.resolve(new URL('http://h/')),
+      'http://h/',
+    ],
+    [
+      'bytes to the callback',
+      (_file: string, _data: object, callback: (error: null, html: Buffer) => void): void => {
+        callback(null, Buffer.from('<p>'));
+      },
+      '<p>',
+    ],
+    [
+      'something else before it calls back',
+      (_file: string, _data: object, callback: (error: null, html: string) => void): object => {
+        setTimeout(() => {
+          callback(null, 'later');
+        }, 1);
+
+        return {};
+      },
+      'later',
+    ],
+  ])('sends what an engine gives as %s', async (_what, engine, expected) => {
+    // Given
+    await useEngine({ engine: { tpl: engine } });
+
+    // When / Then
+    expect((await app.inject('/page')).body).toBe(expected);
+  });
+
+  it('answers 500 for an engine that gives nothing and takes no callback', async () => {
+    // Given
+    await useEngine({ engine: { tpl: (_file: string): void => undefined } });
+
+    // When / Then
+    expect((await app.inject('/page')).statusCode).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+  });
+
+  it('opens a package that gives a class, as eta does, on the folder of the views', async () => {
+    // Given
+    class Eta {
+      public constructor(private readonly config: { views: string; tags: string }) {}
+
+      public compile(text: string): () => string {
+        return () => [text, this.config.views === views, this.config.tags].join(' ');
+      }
+    }
+
+    await useEngine({ engine: { tpl: { Eta } }, options: { tags: 'own' } });
+
+    // When / Then
+    expect((await app.inject('/page')).body).toBe('template true own');
+  });
+
+  it('gives the options to the template too, where Handlebars reads its helpers', async () => {
+    // Given
+    await useEngine({
+      engine: { tpl: { compile: () => greet } },
+      options: { helpers: { up: (text: string): string => text.toUpperCase() } },
+    });
+
+    // When / Then
+    expect((await app.inject('/page')).body).toBe('TOM');
   });
 
   it('answers 500 without an engine', async () => {

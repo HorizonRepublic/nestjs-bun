@@ -1,4 +1,5 @@
 import { dirname } from 'node:path';
+import { isStringObject } from 'node:util/types';
 
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import { ViewError } from '../errors/view.error.ts';
@@ -7,6 +8,9 @@ import type { RenderView, ViewData, ViewFunction, ViewSettings } from '../types/
 /** Calls the template engines, each in the way it knows. */
 export abstract class ViewEngine {
   private static readonly nunjucks = 'nunjucks';
+
+  // (file, data, callback); one with fewer has no callback to wait for
+  private static readonly callbackLength = 3;
 
   /** Loads an engine from where the application is, as this package does not depend on it. */
   public static async load(name: string): Promise<unknown> {
@@ -30,7 +34,20 @@ export abstract class ViewEngine {
     }
   }
 
-  public static async compile(
+  public static compile(given: unknown, file: string, settings: ViewSettings): Promise<RenderView> {
+    return ViewEngine.compileWith(ViewEngine.open(given, settings), file, settings);
+  }
+
+  // The "eta" package gives a class, not an engine
+  private static open(engine: unknown, { roots, options, isProduction }: ViewSettings): unknown {
+    const { Eta: eta } = ViewEngine.readMembers(engine);
+
+    return ViewEngine.isFunction(eta)
+      ? Reflect.construct(eta, [{ views: roots[0], cache: isProduction, ...options }])
+      : engine;
+  }
+
+  private static async compileWith(
     engine: unknown,
     file: string,
     settings: ViewSettings,
@@ -56,7 +73,8 @@ export abstract class ViewEngine {
       // An Eta template runs with its instance as "this"
       if (ViewEngine.isFunction(template)) {
         return async (data) => {
-          const html = await template.call(engine, data, { filepath: file });
+          // Handlebars reads its helpers and partials here, not in compile()
+          const html = await template.call(engine, data, { ...settings.options, filepath: file });
 
           return ViewEngine.toText(html);
         };
@@ -86,9 +104,12 @@ export abstract class ViewEngine {
     file: string,
     settings: ViewSettings,
   ): RenderView {
+    const callsBack = render.length >= ViewEngine.callbackLength || render.length === 0;
+
     return (data) =>
-      ViewEngine.call((callback) =>
-        render(file, ViewEngine.mergeOptions(data, settings), callback),
+      ViewEngine.call(
+        (callback) => render(file, ViewEngine.mergeOptions(data, settings), callback),
+        callsBack,
       );
   }
 
@@ -125,17 +146,25 @@ export abstract class ViewEngine {
 
   // An engine calls back, gives the text, or a promise of it
   private static call(
-    render: (callback: (error: unknown, html?: string) => void) => unknown,
+    render: (callback: (error: unknown, html?: unknown) => void) => unknown,
+    callsBack = true,
   ): Promise<string> {
     const { promise, resolve, reject } = Promise.withResolvers<string>();
 
     const wait = async (): Promise<void> => {
-      const html = await render((error, text) => {
+      const returned = render((error, text) => {
         if (error) reject(error);
-        else resolve(text ?? '');
+        else resolve(ViewEngine.toText(text));
       });
 
-      if (typeof html === 'string') resolve(html);
+      const html = await returned;
+      const isPromised = returned instanceof Promise && html !== undefined;
+
+      // Whatever else an engine returns says nothing, as long as it may still call back
+      if (isPromised || ViewEngine.isText(html)) resolve(ViewEngine.toText(html));
+      else if (!callsBack) {
+        throw new ViewError('The view engine gave no text and takes no callback');
+      }
     };
 
     wait().catch(reject);
@@ -143,8 +172,16 @@ export abstract class ViewEngine {
     return promise;
   }
 
+  private static isText(html: unknown): boolean {
+    return typeof html === 'string' || isStringObject(html) || ArrayBuffer.isView(html);
+  }
+
   // Some engines give an object that stands for a text
   private static toText(html: unknown): string {
+    if (ArrayBuffer.isView(html)) {
+      return Buffer.from(html.buffer, html.byteOffset, html.byteLength).toString();
+    }
+
     // oxlint-disable-next-line typescript/no-base-to-string -- the engine means it as a text
     return html === undefined || html === null ? '' : String(html);
   }
