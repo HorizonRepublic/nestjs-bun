@@ -148,7 +148,9 @@ export class UrlencodedBodyParser extends BodyParser {
 
     for (let at = text.indexOf(separator); at !== -1; at = text.indexOf(separator, at + 1)) {
       if (++count > this.parameterLimit) {
-        throw new RequestBodyError(HttpStatus.PAYLOAD_TOO_LARGE, 'too many parameters');
+        throw new RequestBodyError(HttpStatus.PAYLOAD_TOO_LARGE, 'too many parameters', {
+          type: RequestBodyError.types.parameters,
+        });
       }
     }
   }

@@ -61,7 +61,9 @@ export abstract class BodyReader {
 
     // Bun lets a repeated length through as "7, 7"
     if (Number.isNaN(size)) {
-      throw new RequestBodyError(HttpStatus.BAD_REQUEST, 'invalid content length');
+      throw new RequestBodyError(HttpStatus.BAD_REQUEST, 'invalid content length', {
+        type: RequestBodyError.types.length,
+      });
     }
 
     if (size > limit) throw BodyReader.buildTooLargeError();
@@ -83,7 +85,9 @@ export abstract class BodyReader {
 
     // Not by the header, which a body in chunks does not have
     if (isBegun && bytes.length !== source.receivedSize) {
-      throw new RequestBodyError(HttpStatus.BAD_REQUEST, 'a part of the body was read before');
+      throw new RequestBodyError(HttpStatus.BAD_REQUEST, 'a part of the body was read before', {
+        type: RequestBodyError.types.length,
+      });
     }
 
     return bytes;
@@ -139,6 +143,8 @@ export abstract class BodyReader {
   }
 
   public static buildTooLargeError(): RequestBodyError {
-    return new RequestBodyError(HttpStatus.PAYLOAD_TOO_LARGE, 'request entity too large');
+    return new RequestBodyError(HttpStatus.PAYLOAD_TOO_LARGE, 'request entity too large', {
+      type: RequestBodyError.types.tooLarge,
+    });
   }
 }

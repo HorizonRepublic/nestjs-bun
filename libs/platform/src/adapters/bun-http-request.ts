@@ -305,12 +305,44 @@ export class BunHttpRequest extends RequestStream {
     return portStart === -1 ? host : host.slice(0, portStart);
   }
 
+  /** Always 1.1: Bun does not tell. */
+  public get httpVersion(): string {
+    return `${this.httpVersionMajor}.${this.httpVersionMinor}`;
+  }
+
+  public get httpVersionMajor(): number {
+    return 1;
+  }
+
+  public get httpVersionMinor(): number {
+    return 1;
+  }
+
+  /** Names and values in turn; the names in lower case, as Bun gives them. */
+  public get rawHeaders(): string[] {
+    return Object.entries(this.headers).flatMap(([name, value]) =>
+      [value].flat().flatMap((line) => [name, line]),
+    );
+  }
+
+  public get headersDistinct(): Record<string, string[]> {
+    return Object.fromEntries(
+      Object.entries(this.headers).map(([name, value]) => [name, [value].flat()]),
+    );
+  }
+
+  /** Always empty: Bun drops them. */
+  public get trailers(): Record<string, string> {
+    return {};
+  }
+
   /** One object per request, as Nest keeps its listeners by it. */
   public get socket(): ClientConnection {
     this.cachedSocket ??= new ClientConnection(
       this.webRequest,
       this.server,
       this.settings.getServer(),
+      this.res,
     );
 
     return this.cachedSocket;

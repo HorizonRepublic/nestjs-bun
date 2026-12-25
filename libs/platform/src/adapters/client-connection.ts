@@ -3,6 +3,12 @@ import type { RequestServer } from '../types/request.ts';
 import type { BunHttpServer } from './bun-http-server.ts';
 import { WatchedEmitter } from './utils/watched-emitter.ts';
 
+/** The answer that a connection carries now. */
+interface ConnectionOwner {
+  setTimeout(milliseconds: number, callback?: () => void): unknown;
+  destroy(error?: Error): unknown;
+}
+
 /**
  * The part of a socket that Nest and libraries read, and watch to stop work once the client has left.
  *
@@ -28,15 +34,18 @@ export class ClientConnection extends WatchedEmitter {
 
   // Out of sight of JSON and logs, which would print the whole application with a request
   readonly #server: BunHttpServer | null;
+  readonly #owner: ConnectionOwner;
 
   /** @internal */
   public constructor(
     private readonly request: Request,
     private readonly bunServer: RequestServer,
     server: BunHttpServer | null,
+    owner: ConnectionOwner,
   ) {
     super();
     this.#server = server;
+    this.#owner = owner;
   }
 
   /** That of the adapter which took the request: libraries tell applications apart by it. */
@@ -79,6 +88,30 @@ export class ClientConnection extends WatchedEmitter {
 
   public get destroyed(): boolean {
     return this.request.signal.aborted;
+  }
+
+  /** The time limit of the answer under way: Bun counts none for the whole connection. */
+  public setTimeout(milliseconds: number, callback?: () => void): this {
+    this.#owner.setTimeout(milliseconds, callback);
+
+    return this;
+  }
+
+  /** Bun sends small parts at once anyway. */
+  public setNoDelay(_isOn?: boolean): this {
+    return this;
+  }
+
+  /** Bun decides about it for the whole server. */
+  public setKeepAlive(_isOn?: boolean, _delay?: number): this {
+    return this;
+  }
+
+  /** Cuts the answer under way, and the connection with it. */
+  public destroy(error?: Error): this {
+    this.#owner.destroy(error);
+
+    return this;
   }
 
   public get readable(): boolean {

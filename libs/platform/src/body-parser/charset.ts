@@ -54,6 +54,7 @@ export abstract class Charset {
     return new RequestBodyError(
       HttpStatus.UNSUPPORTED_MEDIA_TYPE,
       `unsupported charset "${charset.toUpperCase()}"`,
+      { type: RequestBodyError.types.charset },
     );
   }
 

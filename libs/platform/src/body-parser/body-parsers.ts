@@ -181,7 +181,10 @@ export class BodyParsers {
     } catch (error) {
       if (error instanceof RequestBodyError) throw error;
 
-      throw new RequestBodyError(HttpStatus.BAD_REQUEST, 'request aborted', { cause: error });
+      throw new RequestBodyError(HttpStatus.BAD_REQUEST, 'request aborted', {
+        cause: error,
+        type: RequestBodyError.types.aborted,
+      });
     }
 
     if (parser.keepsRawBody && typeof body !== 'string') {
