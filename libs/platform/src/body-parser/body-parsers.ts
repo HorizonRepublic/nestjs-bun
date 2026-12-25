@@ -83,7 +83,12 @@ export class BodyParsers {
 
   // Middleware has set a body, or has read it as a raw or multipart reader does
   private static isDone(request: BunHttpRequest): boolean {
-    return request.body !== undefined || request.isTaken;
+    if (request.body !== undefined) return true;
+
+    // Half of a body must not pass for none
+    if (request.isLost) throw BodyParsers.buildAbortedError();
+
+    return request.isTaken;
   }
 
   private static readMatch(
@@ -134,6 +139,13 @@ export class BodyParsers {
     request.lend(bytes);
 
     return bytes;
+  }
+
+  private static buildAbortedError(cause?: unknown): RequestBodyError {
+    return new RequestBodyError(HttpStatus.BAD_REQUEST, 'request aborted', {
+      cause,
+      type: RequestBodyError.types.aborted,
+    });
   }
 
   private static create(
@@ -187,12 +199,11 @@ export class BodyParsers {
     try {
       body = await reading;
     } catch (error) {
+      request.giveUp();
+
       if (error instanceof RequestBodyError) throw error;
 
-      throw new RequestBodyError(HttpStatus.BAD_REQUEST, 'request aborted', {
-        cause: error,
-        type: RequestBodyError.types.aborted,
-      });
+      throw BodyParsers.buildAbortedError(error);
     }
 
     request.finish();

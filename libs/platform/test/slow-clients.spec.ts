@@ -1,5 +1,6 @@
 import { once } from 'node:events';
 
+import { BodyParsers } from '../src/body-parser/body-parsers.ts';
 import type { BunHttpResponse } from '../src/index.ts';
 import { TestingRequest } from '../src/testing/testing-request.ts';
 
@@ -108,5 +109,35 @@ describe('The seconds a client has to take an answer', () => {
 
     // Then
     expect(limits.at(-1)).toBe(seconds);
+  });
+
+  it('are lifted for an answer in parts again once a parser has refused the body', async () => {
+    // Given
+    const limits: number[] = [];
+
+    const sut = TestingRequest.wrap(
+      new Request('http://localhost/', {
+        method: 'POST',
+        body: 'no gzip',
+        headers: {
+          'content-type': 'application/json',
+          'content-encoding': 'gzip',
+          'content-length': '7',
+        },
+      }),
+      { timeout: (_request, limit) => limits.push(limit) },
+    );
+
+    const parsers = new BodyParsers();
+
+    parsers.add('json', {}, false);
+    sut.show();
+    await expect(parsers.read(sut)).rejects.toThrow('invalid compressed body');
+
+    // When
+    sut.res.write('part');
+
+    // Then
+    expect(limits.at(-1)).toBe(0);
   });
 });

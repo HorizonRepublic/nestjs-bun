@@ -102,7 +102,8 @@ export abstract class RequestStream extends LazyReadable {
     if (this.isParsed || (this.webRequest.bodyUsed && this.parsing === null)) this.markRead();
 
     // Whoever asks "destroyed" or reads has to learn of a client that leaves, also without a listener
-    this.follow(RequestStream.closeEvent);
+    if (this.webRequest.signal.aborted && !this.res.writableFinished) this.leave();
+    else this.follow(RequestStream.closeEvent);
 
     // Our own property by now, no longer this getter
     return Reflect.get(this, RequestStream.stateProperty);
@@ -119,6 +120,15 @@ export abstract class RequestStream extends LazyReadable {
    */
   public get isStreamed(): boolean {
     return this.parts !== null;
+  }
+
+  /**
+   * Whether the client left before the end of a body that was read in part: the rest never comes.
+   *
+   * @internal
+   */
+  public get isLost(): boolean {
+    return this.isStreamed && !this.readableEnded && this.webRequest.signal.aborted;
   }
 
   /**
@@ -202,6 +212,18 @@ export abstract class RequestStream extends LazyReadable {
   public lend(parsing: Promise<Uint8Array>): void {
     this.parsing = parsing;
     this.awaitsPart = true;
+
+    // An answer that has begun already has lifted the limit
+    if (this.res.headersSent) this.limitTime(this.settings.limits.body);
+  }
+
+  /**
+   * The parser has refused the body, or lost it: nobody waits for more of it.
+   *
+   * @internal
+   */
+  public giveUp(): void {
+    this.awaitsPart = false;
   }
 
   /**
@@ -279,6 +301,20 @@ export abstract class RequestStream extends LazyReadable {
 
     // Or finished() would wait for a "close", which comes with the answer
     Object.assign(state, { autoDestroy: false, ended: true, endEmitted: true });
+  }
+
+  // The client was gone before anybody asked for the stream
+  private leave(): void {
+    if (!this.isParsed) {
+      this.destroy(new RequestAbortedError());
+
+      return;
+    }
+
+    // As on Node, a body that was read is no failure
+    const state = Object(Reflect.get(this, RequestStream.stateProperty));
+
+    Object.assign(state, { destroyed: true, closed: true, closeEmitted: true });
   }
 
   // A request that nobody reads ends with its answer
@@ -394,11 +430,9 @@ export abstract class RequestStream extends LazyReadable {
     }
   }
 
-  // Once the answer is out, the connection only idles
+  // Once the answer is out, its own limit holds: a client may need long for a large one
   private limitTime(seconds: number): void {
-    const limit = this.res.writableEnded ? this.settings.limits.idle : seconds;
-
-    this.server.timeout(this.webRequest, limit);
+    if (!this.res.writableEnded) this.server.timeout(this.webRequest, seconds);
   }
 
   // Null without a body, or when a parser has read it

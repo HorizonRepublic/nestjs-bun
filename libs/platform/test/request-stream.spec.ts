@@ -24,7 +24,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import request from 'supertest';
 
 import { BunAdapter } from '../src/adapters/bun.adapter.ts';
-import type { BunHttpRequest, BunHttpResponse } from '../src/index.ts';
+import type { BunHttpRequest, BunHttpResponse, NestBunApplication } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 import { TestingApp } from '../src/testing/testing-app.ts';
 import { TestingRequest } from '../src/testing/testing-request.ts';
@@ -1144,6 +1144,98 @@ describe('BunHttpRequest as a stream', () => {
       expect(states).toEqual([false]);
     },
   );
+
+  it.each([
+    ['unread', {}],
+    ['parsed', { 'content-type': 'application/json' }],
+  ])('shows at the first look that the client of an %s body has left', async (_kind, headers) => {
+    // Given
+    const hasBegun = Promise.withResolvers<void>();
+    const hasLeft = Promise.withResolvers<void>();
+    const seen = Promise.withResolvers<boolean>();
+
+    await app.close();
+
+    const parsing = await NestFactory.create<NestBunApplication>(UploadsModule, new BunAdapter(), {
+      logger: false,
+    });
+
+    app = parsing.useBodyParser('json');
+
+    app.use(async (incoming: BunHttpRequest) => {
+      hasBegun.resolve();
+      await hasLeft.promise;
+      await wait(20);
+      seen.resolve(incoming.destroyed);
+    });
+
+    await app.listen(0, Loopback.host);
+
+    const leaving = new AbortController();
+
+    const answer = fetch(await app.getUrl(), {
+      method: 'POST',
+      headers,
+      body: '{}',
+      signal: leaving.signal,
+    }).catch(() => null);
+
+    await hasBegun.promise;
+
+    // When
+    leaving.abort();
+    await answer;
+    hasLeft.resolve();
+
+    // Then
+    expect(await seen.promise).toBe(true);
+  });
+
+  it('refuses a body whose client left in the middle, and gives the handler no empty one', async () => {
+    // Given
+    const status = Promise.withResolvers<number>();
+    const hasPart = Promise.withResolvers<void>();
+    const handled = jest.fn();
+
+    await app.close();
+
+    const parsing = await NestFactory.create<NestBunApplication>(UploadsModule, new BunAdapter(), {
+      logger: false,
+    });
+
+    app = parsing;
+
+    app.use(async (incoming: BunHttpRequest, response: BunHttpResponse, next: () => void) => {
+      await once(incoming, 'data');
+      incoming.pause();
+      hasPart.resolve();
+      response.once('close', () => setTimeout(next, 5));
+    });
+
+    parsing.useBodyParser('json');
+
+    app.use((error: { statusCode?: number }, _q: unknown, _s: unknown, _next: unknown) => {
+      status.resolve(error.statusCode ?? 0);
+    });
+
+    app.use(handled);
+    await app.listen(0, Loopback.host);
+
+    const client = connect(Number(new URL(await app.getUrl()).port), Loopback.host);
+
+    client.write(
+      'POST /parsed HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{"a"',
+    );
+
+    await hasPart.promise;
+
+    // When
+    client.destroy();
+
+    // Then
+    expect(await status.promise).toBe(HttpStatus.BAD_REQUEST);
+    expect(handled).not.toHaveBeenCalled();
+  });
 
   it('emits only "close" once an answer is out and nobody read the body', async () => {
     // Given
