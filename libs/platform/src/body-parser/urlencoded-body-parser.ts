@@ -1,5 +1,6 @@
 import { HttpStatus } from '@nestjs/common';
 
+import { OptionNames } from '../adapters/utils/option-names.ts';
 import { QueryString } from '../adapters/utils/query.ts';
 import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.error.ts';
 import { RequestBodyError } from '../errors/request-body.error.ts';
@@ -11,6 +12,20 @@ import { JsonGuard } from './json-guard.ts';
 
 /** Parses HTML forms: flat, or with the function the application gives. */
 export class UrlencodedBodyParser extends BodyParser {
+  private static readonly names = new OptionNames<BunUrlencodedParserOptions>(
+    "useBodyParser('urlencoded')",
+    {
+      limit: true,
+      type: true,
+      inflate: true,
+      extended: true,
+      parameterLimit: true,
+      defaultCharset: true,
+      charsetSentinel: true,
+      interpretNumericEntities: true,
+    },
+  );
+
   private static readonly defaultType = 'application/x-www-form-urlencoded';
   private static readonly defaultParameterLimit = 1000;
   private static readonly separator = '&';
@@ -36,6 +51,7 @@ export class UrlencodedBodyParser extends BodyParser {
     private readonly parseForm: FormParser = UrlencodedBodyParser.parseFlat,
   ) {
     super(options, UrlencodedBodyParser.defaultType, keepsRawBody);
+    UrlencodedBodyParser.names.assertKnown(options);
     UrlencodedBodyParser.assertFlat(options.extended);
 
     const {

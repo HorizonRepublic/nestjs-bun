@@ -16,7 +16,7 @@ describe('TimeLimits', () => {
 
   it.each([
     [0, 0, 0],
-    [1, 1, 120],
+    [1000, 1, 120],
     [1500, 2, 120],
     [255_000, 255, 255],
   ])('counts %d ms of idleTimeout as %d s, and %d s for a file', (ms, idle, download) => {
@@ -25,6 +25,23 @@ describe('TimeLimits', () => {
 
     // Then
     expect([sut.idle, sut.download]).toEqual([idle, download]);
+  });
+
+  it.each([1, 30, 999])('refuses %d, most likely the seconds of Bun.serve', (value) => {
+    expect(() => new TimeLimits({ idleTimeout: value })).toThrow('not the seconds of Bun.serve');
+    expect(() => new TimeLimits({ bodyTimeout: value })).toThrow(InvalidAdapterOptionError);
+  });
+
+  it('rounds what Node code sets on the server up, as a second is the shortest', () => {
+    // Given
+    const sut = new TimeLimits();
+
+    // When
+    sut.setIdle(1);
+    sut.setBody(30);
+
+    // Then
+    expect([sut.idle, sut.body]).toEqual([1, 1]);
   });
 
   it.each([-1, 255_001, Number.NaN, Number.POSITIVE_INFINITY])(

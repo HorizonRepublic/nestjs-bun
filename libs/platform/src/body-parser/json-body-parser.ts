@@ -1,6 +1,7 @@
 import { HttpStatus } from '@nestjs/common';
 
 import { MediaType } from '../adapters/utils/media-type.ts';
+import { OptionNames } from '../adapters/utils/option-names.ts';
 import { RequestBodyError } from '../errors/request-body.error.ts';
 import type { BunJsonParserOptions } from '../types/body-parser.ts';
 import { BodyParser } from './body-parser.ts';
@@ -10,6 +11,14 @@ import { JsonGuard } from './json-guard.ts';
 
 /** Parses application/json bodies as NodeAdapter does. */
 export class JsonBodyParser extends BodyParser {
+  private static readonly names = new OptionNames<BunJsonParserOptions>("useBodyParser('json')", {
+    limit: true,
+    type: true,
+    inflate: true,
+    strict: true,
+    reviver: true,
+  });
+
   private static readonly charsetPrefix = 'utf-';
   private static readonly notSpace = /[^ \t\n\r\uFEFF]/;
 
@@ -18,6 +27,7 @@ export class JsonBodyParser extends BodyParser {
 
   public constructor(options: BunJsonParserOptions, keepsRawBody: boolean) {
     super(options, MediaType.json, keepsRawBody);
+    JsonBodyParser.names.assertKnown(options);
 
     this.isStrict = options.strict !== false;
     this.reviver = options.reviver;

@@ -23,8 +23,8 @@ export class TimeLimits {
     const { idleTimeout = TimeLimits.defaultIdleMs, bodyTimeout = TimeLimits.defaultBodyMs } =
       options;
 
-    this.idleSeconds = TimeLimits.readSeconds('idleTimeout', idleTimeout);
-    this.bodySeconds = TimeLimits.readSeconds('bodyTimeout', bodyTimeout);
+    this.idleSeconds = TimeLimits.readOption('idleTimeout', idleTimeout);
+    this.bodySeconds = TimeLimits.readOption('bodyTimeout', bodyTimeout);
   }
 
   /** Between requests, or for the client to take an answer. */
@@ -54,6 +54,21 @@ export class TimeLimits {
 
   public static toMilliseconds(seconds: number): number {
     return seconds * TimeLimits.msPerSecond;
+  }
+
+  // Bun.serve has an option of the same name in seconds, so 30 is most likely a mistake
+  private static readOption(name: string, value: unknown): number {
+    const { highestMs, msPerSecond } = TimeLimits;
+
+    if (typeof value === 'number' && value > 0 && value < msPerSecond) {
+      throw new InvalidAdapterOptionError(
+        name,
+        value,
+        `milliseconds, not the seconds of Bun.serve: 0 for no limit, or ${msPerSecond} to ${highestMs}`,
+      );
+    }
+
+    return TimeLimits.readSeconds(name, value);
   }
 
   private static readSeconds(name: string, value: unknown): number {

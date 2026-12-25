@@ -30,7 +30,9 @@ export abstract class BodyParser {
     defaultType: string,
     public readonly keepsRawBody: boolean,
   ) {
-    const unsupported = BodyParser.unsupportedOptions.find((name) => name in options);
+    const unsupported = BodyParser.unsupportedOptions.find(
+      (name) => Reflect.get(options, name) !== undefined,
+    );
 
     if (unsupported !== undefined) {
       throw new UnsupportedFeatureError(`Option "${unsupported}" of useBodyParser()`);
