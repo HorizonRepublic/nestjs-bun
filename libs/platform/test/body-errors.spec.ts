@@ -37,7 +37,9 @@ const describeError = (error: Error & { type?: string; status?: number }): objec
 
 // As error middleware for Express often begins
 const completeStatus = (error: Error & { status?: number }): void => {
-  error.status ||= 500;
+  const { status = 500 } = error;
+
+  error.status = status;
 };
 
 describe.each(['BunAdapter', 'NodeAdapter'])('What error middleware on %s reads', (name) => {
