@@ -551,14 +551,19 @@ describe('BunWsServer and its clients', () => {
     const { last } = RoomGateway;
     const [count, header] = [12, 14];
     const waiting: number[] = [];
+    const contexts = new Set<unknown>();
+    const storage = new AsyncLocalStorage<string>();
     const done = Promise.withResolvers<void>();
 
-    for (let index = 0; index < count; index++) {
-      last?.send('x'.repeat(mebibyte), () => {
-        waiting.push(last.bufferedAmount);
-        if (waiting.length === count) done.resolve();
-      });
-    }
+    storage.run('handler', () => {
+      for (let index = 0; index < count; index++) {
+        last?.send('x'.repeat(mebibyte), () => {
+          contexts.add(storage.getStore());
+          waiting.push(last.bufferedAmount);
+          if (waiting.length === count) done.resolve();
+        });
+      }
+    });
 
     // When
     slow.resume();
@@ -571,6 +576,7 @@ describe('BunWsServer and its clients', () => {
 
     expect(early).toEqual([]);
     expect(waiting.filter((bytes) => bytes > 0).length).toBeGreaterThan(count / 2);
+    expect([...contexts]).toEqual(['handler']);
     slow.destroy();
   });
 
