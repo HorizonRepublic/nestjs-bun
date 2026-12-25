@@ -579,7 +579,13 @@ export class BunHttpResponse extends ResponseStream {
     for (let index = 0; index < lines.length; index += 2) this.removeHeader(String(lines[index]));
 
     for (let index = 0; index < lines.length; index += 2) {
-      this.appendHeader(String(lines[index]), lines[index + 1] ?? '');
+      const name = String(lines[index]);
+      const value = lines[index + 1];
+
+      // As setHeader() does: a typo must not send an empty one
+      if (value === undefined) throw new InvalidHeaderValueError(name, true);
+
+      this.appendHeader(name, value);
     }
   }
 

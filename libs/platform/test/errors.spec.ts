@@ -187,8 +187,12 @@ describe('Errors an application can catch', () => {
     const set = (): unknown =>
       Reflect.apply(res.setHeader.bind(res), undefined, ['x-one', undefined]);
 
+    const writeHead = (): unknown =>
+      Reflect.apply(res.writeHead.bind(res), undefined, [200, { 'x-two': undefined }]);
+
     // Then
     expect(set).toThrow(expect.objectContaining({ code: 'ERR_HTTP_INVALID_HEADER_VALUE' }));
+    expect(writeHead).toThrow(expect.objectContaining({ code: 'ERR_HTTP_INVALID_HEADER_VALUE' }));
     res.on('error', failure.resolve).end('all');
     res.write('late');
     expect(await failure.promise).toMatchObject({ code: 'ERR_STREAM_WRITE_AFTER_END' });
