@@ -57,6 +57,8 @@ A client over `maxSendBufferSize` misses new messages, so its connection ends: a
 
 A client over `maxConcurrentMessages` is not read from, so its close is noticed only once one of its handlers has finished; `handleDisconnect()` waits as long.
 
+Bun looks for idle clients every few seconds, so a short `idleTimeout` may take about ten seconds longer.
+
 The log names a client that is dropped for `maxSendBufferSize`, but not one that `broadcast()` or `publish()` was too much for.
 
 `app.close()` closes clients with the code 1001. With `gracefulShutdown`, running handlers may finish first, for up to `gracePeriod` milliseconds.

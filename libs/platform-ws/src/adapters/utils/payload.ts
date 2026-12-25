@@ -1,3 +1,4 @@
+import { InvalidMessageError } from '../../errors/invalid-message.error.ts';
 import type { WsPayload } from '../../types/message.ts';
 
 /** Writes what an application sends the way Bun takes it. */
@@ -12,6 +13,9 @@ export abstract class Payload {
     if (message instanceof ArrayBuffer || message instanceof SharedArrayBuffer) {
       return isBinary === false ? Payload.decode(new Uint8Array(message)) : message;
     }
+
+    // As JSON it would lose its content
+    if (Object(message) instanceof Blob) throw new InvalidMessageError();
 
     return Payload.encodeJson(message, isBinary);
   }

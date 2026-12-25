@@ -67,6 +67,15 @@ class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
     client.close();
   }
 
+  @SubscribeMessage('next')
+  public waitForNext(@ConnectedSocket() client: BunWsClient): Promise<object> {
+    return new Promise((resolve) => {
+      client.once('message', (data) => {
+        resolve({ event: 'next', data: String(data) });
+      });
+    });
+  }
+
   @SubscribeMessage('wait')
   public async wait(): Promise<object> {
     RoomGateway.running++;
@@ -463,6 +472,51 @@ describe('BunWsServer and its clients', () => {
 
     // Then
     expect(received).toBe(24);
+  });
+
+  it('tells of a client that it closes only after the call', async () => {
+    // Given
+    await start();
+    await open();
+
+    const { last } = RoomGateway;
+    const isClosed = Promise.withResolvers<unknown>();
+
+    // When
+    last?.close(4000);
+    last?.once('close', isClosed.resolve);
+
+    // Then
+    expect(await isClosed.promise).toBe(4000);
+  });
+
+  it('gives a listener that a handler adds only the next message', async () => {
+    // Given
+    await start();
+
+    const client = await open();
+
+    const answer = new Promise((resolve) => {
+      client.socket.addEventListener('message', ({ data }) => {
+        resolve(JSON.parse(String(data)));
+      });
+    });
+
+    // When
+    client.socket.send('{"event":"next"}');
+    client.socket.send('second');
+
+    // Then
+    expect(await answer).toEqual({ event: 'next', data: 'second' });
+  });
+
+  it('refuses to send a Blob, which would go out as "{}"', async () => {
+    // Given
+    await start();
+    await open();
+
+    // Then
+    expect(() => RoomGateway.last?.send(Object(new Blob(['x'])))).toThrow('blob.bytes()');
   });
 
   it('refuses a reason to close that does not fit', async () => {

@@ -72,7 +72,9 @@ export class UpgradeRouter implements GatewayHandler {
         server.disconnect(client);
         client.queue.abandon();
         client.settle(new SocketClosedError());
-        client.emit(BunWsClient.events.close, code, Buffer.from(reason));
+
+        // Later, as with "ws": whoever closes a client may wait for its "close" only after that
+        process.nextTick(() => client.emit(BunWsClient.events.close, code, Buffer.from(reason)));
       },
       ping: ({ data }, payload): void => {
         data.client?.emit(BunWsClient.events.ping, payload);
@@ -209,8 +211,15 @@ export class UpgradeRouter implements GatewayHandler {
       return;
     }
 
-    client.queue.push(message);
+    // First, so that a listener may refuse it, and one that a handler adds gets only the next
+    try {
+      UpgradeRouter.announce(client, message);
+    } finally {
+      client.queue.push(message);
+    }
+  }
 
+  private static announce(client: BunWsClient, message: WsMessage): void {
     if (client.listenerCount(BunWsClient.events.message) === 0) return;
 
     // Text comes as bytes there too, as from the "ws" package

@@ -74,5 +74,7 @@ export class RedisIoAdapter extends BunIoAdapter {
 - `/socket.io/socket.io.js` is not served: bundle `socket.io-client` or load it from a CDN.
 - `handshake.address` is the client behind a trusted proxy, not the proxy.
 - A WebSocket client that falls behind is dropped by the next message once `maxSendBufferSize` bytes wait for it, 128 MiB by default; on Node there is no limit. For one that polls there is no such limit, only that of missed pings.
+- A client over `maxHttpBufferSize` leaves with the reason `transport close`, not `transport error`; one that polls gets a 413 and keeps its session.
+- A request that is refused before the handshake, as with an unknown transport, carries no CORS headers.
 - A gateway whose own port is taken stops the start with a `GatewayPortError`, which you can catch.
 - With several processes, a client that polls has to reach the same one each time, as on Node.
