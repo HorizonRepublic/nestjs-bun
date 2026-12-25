@@ -4,6 +4,7 @@ import { RouteParamtypes } from '@nestjs/common/internal';
 import type { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import type { BunHttpResponse } from '../adapters/bun-http-response.ts';
 import { HttpHeader } from '../adapters/utils/http-header.ts';
+import { Reply } from '../adapters/utils/reply.ts';
 import type { NestParam, NestRouterContext, ParamReader } from '../types/nest-route.ts';
 import type { NextFunction } from '../types/route.ts';
 
@@ -169,7 +170,7 @@ export class RouteParams implements ParamReader {
 
       const entry: PipedValue = { param, value, done: 0 };
 
-      if (!RouteParams.isThenable(value)) refused = RouteParams.tryFirst(entry, piped, refused);
+      if (!Reply.isThenable(value)) refused = RouteParams.tryFirst(entry, piped, refused);
 
       piped ??= [];
       piped.push(entry);
@@ -210,14 +211,12 @@ export class RouteParams implements ParamReader {
   }
 
   private static isWaiting(piped: readonly PipedValue[]): boolean {
-    return piped.some(({ value }) => RouteParams.isThenable(value));
+    return piped.some(({ value }) => Reply.isThenable(value));
   }
 
   private static isFinal({ isPipeable, pipes }: Param, value: unknown, response: unknown): boolean {
     // The response is no value to wait for, whichever decorator gave it
-    return (
-      !isPipeable || value === response || (pipes.length === 0 && !RouteParams.isThenable(value))
-    );
+    return !isPipeable || value === response || (pipes.length === 0 && !Reply.isThenable(value));
   }
 
   // The first pipe of each parameter, then the second of each: the order decides which error wins
@@ -292,7 +291,7 @@ export class RouteParams implements ParamReader {
   }
 
   private static isDone({ done, param, value }: PipedValue): boolean {
-    return done === param.pipes.length && !RouteParams.isThenable(value);
+    return done === param.pipes.length && !Reply.isThenable(value);
   }
 
   /** Gives the first failure so far; a parameter that failed is done. */
@@ -338,14 +337,5 @@ export class RouteParams implements ParamReader {
       value: true,
       configurable: true,
     });
-  }
-
-  private static isThenable(value: unknown): value is PromiseLike<unknown> {
-    return (
-      value !== null &&
-      (typeof value === 'object' || typeof value === 'function') &&
-      'then' in value &&
-      typeof value.then === 'function'
-    );
   }
 }

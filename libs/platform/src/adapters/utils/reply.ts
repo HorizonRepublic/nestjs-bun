@@ -14,6 +14,16 @@ export abstract class Reply {
   private static readonly pipeMethod = 'pipe';
   private static readonly encodedText = 'text/plain';
 
+  /** Also of a library such as Bluebird: what may still fail. */
+  public static isThenable(value: unknown): value is PromiseLike<unknown> {
+    return (
+      value !== null &&
+      (typeof value === 'object' || typeof value === 'function') &&
+      'then' in value &&
+      typeof value.then === 'function'
+    );
+  }
+
   /** Strings, numbers, booleans and bigints go out as plain text. */
   public static isScalar(body: unknown): body is string | number | boolean | bigint {
     return (

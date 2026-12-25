@@ -416,7 +416,8 @@ export class BunAdapter extends AbstractHttpAdapter<
   public override reply(response: BunHttpResponse, body: unknown, statusCode?: number): unknown {
     const outcome = this.answerWith(response, body, statusCode);
 
-    return outcome instanceof Promise ? outcome : undefined;
+    // First, as nearly every answer gives itself
+    return outcome !== response && Reply.isThenable(outcome) ? outcome : undefined;
   }
 
   private answerWith(response: BunHttpResponse, body: unknown, statusCode?: number): unknown {
@@ -603,7 +604,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     const sending: unknown = response.send(html);
 
     // Of middleware that has made it async, and may fail
-    if (sending instanceof Promise) await sending;
+    if (sending !== response) await sending;
   }
 
   public override applyVersionFilter(

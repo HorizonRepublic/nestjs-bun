@@ -178,6 +178,45 @@ describe.each(adapters)('Error middleware on %s', (_name, createAdapter) => {
     expect(await ask('/cats')).toBe(expected);
   });
 
+  it.each(['/cats/first', '/cats/intercepted', '/cats'])(
+    'leaves an answer of %s that fails by the promise of a library to the filters',
+    async (path) => {
+      // Given
+      let isFirst = true;
+
+      const failFirst = (answer: () => unknown): unknown => {
+        if (!isFirst) return answer();
+
+        isFirst = false;
+
+        // Not one of JavaScript, as those of Bluebird
+        return {
+          // oxlint-disable-next-line unicorn/no-thenable -- that is what it is about
+          then: (_resolve: unknown, reject: (error: Error) => void): void => {
+            setImmediate(reject, new ConflictException('from the library'));
+          },
+        };
+      };
+
+      const wrap: Middleware = (_request, response, next) => {
+        const json = response.json.bind(response);
+        const send = response.send.bind(response);
+
+        Object.assign(response, {
+          json: (body: object) => failFirst(() => json(body)),
+          send: (body: string) => failFirst(() => send(body)),
+        });
+
+        next();
+      };
+
+      await start(wrap);
+
+      // Then
+      expect(await ask(path)).toStartWith('409 ');
+    },
+  );
+
   it.each(['/cats/first', '/cats/intercepted', '/cats/nothing', '/cats'])(
     'leaves an answer of %s that fails late to the filters',
     async (path) => {

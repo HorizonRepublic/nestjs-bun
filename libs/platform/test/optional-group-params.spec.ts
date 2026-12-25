@@ -57,6 +57,23 @@ describe.each(adapters)('Paths that a request can match in two ways, on %s', (_n
     expect(await ask([path], url)).toEqual([path, params]);
   });
 
+  it.each<[string[], string, string, object]>([
+    [['/user-:id', '/user-:id@:host'], '/user-5@x', '/user-:id', { id: '5@x' }],
+    [['/us:id', '/user-:id@:host'], '/user-5@x', '/us:id', { id: 'er-5@x' }],
+    [
+      ['/user-:id-:tab', '/user-:id@:host'],
+      '/user-5@a-x',
+      '/user-:id-:tab',
+      { id: '5@a', tab: 'x' },
+    ],
+  ])('%p: %s goes to %s in either order', async (paths, url, path, params) => {
+    expect(await ask(paths, url)).toEqual([path, params]);
+    await app.close();
+
+    app = await NestFactory.create(EmptyModule, create(), { logger: false });
+    expect(await ask(paths.toReversed(), url)).toEqual([path, params]);
+  });
+
   it.each<[string, string, object]>([
     ['/user-5-edit', '/user-:id-:tab', { id: '5', tab: 'edit' }],
     ['/user-5.json', '/user-:id.:ext', { id: '5', ext: 'json' }],

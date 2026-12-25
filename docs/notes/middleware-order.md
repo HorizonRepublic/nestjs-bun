@@ -24,6 +24,7 @@ app.use((error: Error, req: Request, res: Response, next: NextFunction) => {
 ```
 
 - `next()` without an error means it is dealt with: the request goes on with what was added after this middleware, **the route included**. Never do that with the error of a check that keeps strangers out.
+- It gets the errors of a hook set by `setOnRequestHook()` too. With `next()` the request then goes on to its route, so a hook that refuses clients needs middleware that answers them, or passes the error on.
 - Added before the application starts, it gets no errors of controllers, guards and pipes, nor what middleware of `consumer.apply()` throws. Use an exception filter for those. Added after `app.init()`, it also gets what the filters throw again.
 - Each `app.useBodyParser()` reads bodies where it is called. The parsers for JSON and forms that you do not set yourself come last, when the application starts: middleware before that may read such a body itself.
 - Errors of the body, such as broken JSON, come here only after `app.useBodyParser('json')`, called before this middleware. Without it the body is read when the application starts, after your own middleware.

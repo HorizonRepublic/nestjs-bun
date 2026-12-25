@@ -32,8 +32,12 @@ export class MixedSegment {
     return this.texts.length === 2 && this.texts[1] === '';
   }
 
-  /** Above 0 when this one is tried first: longer leading text, more than one param, longer final text. */
+  /**
+   * Above 0 when this one is tried first. NodeAdapter asks its tree before the paths that match on
+   * their own; there it goes by longer leading text, more than one param, longer final text.
+   */
   public compareTo(other: MixedSegment): number {
+    if (this.comparesDecoded !== other.comparesDecoded) return this.comparesDecoded ? 1 : -1;
     const byLead = MixedSegment.measure(this.texts[0]) - MixedSegment.measure(other.texts[0]);
 
     if (byLead !== 0) return byLead;
