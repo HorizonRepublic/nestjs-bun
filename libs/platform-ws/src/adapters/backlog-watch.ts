@@ -3,10 +3,11 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Outbox } from './outbox.ts';
 
 /**
- * Looks at clients that somebody waits for to read, often enough to see each part leave.
+ * Looks now and then at clients that somebody waits for to read.
  *
  * Why: Bun hardly tells of it while more is sent, on Linux most of all, and `broadcast()` does not
- * pass the outbox of each client.
+ * pass the outbox of each client. What it adds between two looks hides as much of what was read,
+ * which makes the end of the waiting late, never early.
  */
 export class BacklogWatch {
   private static readonly pauseMs = 100;
