@@ -276,6 +276,46 @@ describe('The URL behind a hook of setOnRequestHook()', () => {
     },
   );
 
+  it.each<[string, Hook]>([
+    [
+      'does nothing',
+      (_incoming, done): void => {
+        done();
+      },
+    ],
+    ['names the URL if nobody has', hooks['names the URL if nobody has'] ?? rewrite],
+  ])('is that of another BunAdapter in front for one that %s', async (_what, hook) => {
+    // Given
+    const inner = new BunAdapter();
+
+    const outer = await NestFactory.create<NestBunApplication>(PagesModule, new BunAdapter(), {
+      logger: false,
+    });
+
+    const seen: string[] = [];
+
+    inner.setOnRequestHook((incoming, _response, done) => {
+      hook(incoming, done);
+    });
+
+    inner.use((incoming: BunHttpRequest, response: BunHttpResponse) => {
+      seen.push(inner.getRequestUrl(incoming), incoming.originalUrl);
+      response.end();
+    });
+
+    outer.use('/front', inner.getInstance());
+
+    const mounted = await NestFactory.create(PagesModule, inner, { logger: false });
+
+    // When
+    await Promise.all([mounted.init(), outer.init()]);
+    await outer.inject('/front/public');
+
+    // Then
+    expect(seen).toEqual(['/front/public', '/front/public']);
+    await Promise.all([mounted.close(), outer.close()]);
+  });
+
   it('is also what a listener of the server has left', async () => {
     // Given
     const app = await NestFactory.create<NestBunApplication>(PagesModule, new BunAdapter(), {

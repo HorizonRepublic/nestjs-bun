@@ -126,6 +126,11 @@ export abstract class NodeBridge {
     for (const name of Object.getOwnPropertyNames(incoming)) {
       if (NodeBridge.isGiven(name, request)) NodeBridge.share(incoming, name, request);
     }
+
+    // Of another BunAdapter it is no property of the request itself
+    if (NodeBridge.readText(incoming, 'originalUrl') !== undefined) {
+      NodeBridge.share(incoming, 'originalUrl', request);
+    }
   }
 
   private static isGiven(name: string, request: BunHttpRequest): boolean {
