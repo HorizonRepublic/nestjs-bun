@@ -224,6 +224,9 @@ export abstract class RequestStream extends LazyReadable {
    */
   public giveUp(): void {
     this.awaitsPart = false;
+
+    // Or a quiet answer in parts would be cut by the limit of a body that is in
+    if (this.res.headersSent) this.limitTime(TimeLimits.none);
   }
 
   /**
@@ -232,7 +235,7 @@ export abstract class RequestStream extends LazyReadable {
    * @internal
    */
   public finish(): void {
-    this.awaitsPart = false;
+    this.giveUp();
 
     if (this.isShared) {
       this.startIfIdle();
@@ -334,7 +337,9 @@ export abstract class RequestStream extends LazyReadable {
       const isLost = this.isStreamed && !this.readableEnded;
 
       // Bun drops what is left of a body with the answer: whoever waits for the end must learn of it
-      if (isLost || !this.res.writableFinished) this.destroy(new RequestAbortedError());
+      const isFailure = isLost || !(this.res.writableFinished || this.isParsed);
+
+      if (isFailure) this.destroy(new RequestAbortedError());
       else if (this.isParsed || this.isStreamed) this.destroy();
       else this.dump();
     });

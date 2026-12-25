@@ -83,12 +83,7 @@ export class BodyParsers {
 
   // Middleware has set a body, or has read it as a raw or multipart reader does
   private static isDone(request: BunHttpRequest): boolean {
-    if (request.body !== undefined) return true;
-
-    // Half of a body must not pass for none
-    if (request.isLost) throw BodyParsers.buildAbortedError();
-
-    return request.isTaken;
+    return request.body !== undefined || (request.isTaken && !request.isLost);
   }
 
   private static readMatch(
@@ -97,6 +92,9 @@ export class BodyParsers {
     length: string | null,
     encoding: string | null,
   ): Promise<unknown> {
+    // Half of a body must not pass for none
+    if (request.isLost) throw BodyParsers.buildAbortedError();
+
     const { limit, inflates } = match.parser;
     const decompress = BodyInflater.find(encoding, inflates);
 

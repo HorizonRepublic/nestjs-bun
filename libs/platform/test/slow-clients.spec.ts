@@ -140,4 +140,36 @@ describe('The seconds a client has to take an answer', () => {
     // Then
     expect(limits.at(-1)).toBe(0);
   });
+
+  it.each([
+    ['takes', '{}'],
+    ['refuses', '{'],
+  ])(
+    'are lifted again for an answer that began before a parser %s the body',
+    async (_kind, body) => {
+      // Given
+      const limits: number[] = [];
+
+      const sut = TestingRequest.wrap(
+        new Request('http://localhost/', {
+          method: 'POST',
+          body,
+          headers: { 'content-type': 'application/json', 'content-length': String(body.length) },
+        }),
+        { timeout: (_request, limit) => limits.push(limit) },
+      );
+
+      const parsers = new BodyParsers();
+
+      parsers.add('json', {}, false);
+      sut.show();
+      sut.res.write('part');
+
+      // When
+      await parsers.read(sut)?.catch(() => undefined);
+
+      // Then
+      expect(limits.slice(-2)).toEqual([60, 0]);
+    },
+  );
 });

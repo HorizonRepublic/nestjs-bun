@@ -1191,6 +1191,39 @@ describe('BunHttpRequest as a stream', () => {
     expect(await seen.promise).toBe(true);
   });
 
+  it('takes a parsed body for ended after its client has left, whoever has looked before', async () => {
+    // Given
+    const hasBegun = Promise.withResolvers<void>();
+    const outcome = Promise.withResolvers<string>();
+
+    const url = await startBehind((incoming) => {
+      incoming.on('close', () => {
+        outcome.resolve(finishStream(incoming).then(() => 'ended'));
+      });
+
+      hasBegun.resolve();
+    });
+
+    const leaving = new AbortController();
+
+    const answer = fetch(`${url}/late`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+      signal: leaving.signal,
+    }).catch(() => null);
+
+    await hasBegun.promise;
+    await isWaiting.promise;
+
+    // When
+    leaving.abort();
+    await answer;
+
+    // Then
+    expect(await outcome.promise).toBe('ended');
+  });
+
   it('refuses a body whose client left in the middle, and gives the handler no empty one', async () => {
     // Given
     const status = Promise.withResolvers<number>();
