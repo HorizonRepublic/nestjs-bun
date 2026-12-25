@@ -6,6 +6,8 @@
 | `response.sendFile(path, options, callback)` | a file on the disk, with caching, 304 and ranges            |
 | `response.send(stream)`                      | a stream of Node.js or the web, or a `Blob`, with `@Res()`  |
 
+A `StreamableFile` of `createReadStream()` answers a `Range` header by itself, with a 206 or a 416; on Node it is always sent whole.
+
 Bun reads a file itself, so it goes out with its length and without passing through JavaScript.
 
 ## `response.sendFile()`

@@ -55,6 +55,10 @@ Topics belong to one path of one process. For several processes, pass messages o
 
 A client over `maxSendBufferSize` misses new messages, so its connection ends: at once, when it reads again, or once `idleTimeout` has passed without a sign that it reads. The system hides small reads, so on Linux such a client has to read about 1 MB in that time to stay. This counts for a client that reads, too: send large data in steps, each from the callback of the one before.
 
+A client over `maxConcurrentMessages` is not read from, so its close is noticed only once one of its handlers has finished; `handleDisconnect()` waits as long.
+
+The log names a client that is dropped for `maxSendBufferSize`, but not one that `broadcast()` or `publish()` was too much for.
+
 `app.close()` closes clients with the code 1001. With `gracefulShutdown`, running handlers may finish first, for up to `gracePeriod` milliseconds.
 
 ## Coming from `WsAdapter`

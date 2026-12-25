@@ -23,5 +23,7 @@ Differences from `light-my-request`:
 - A header given as a list arrives joined with commas, as from a real client.
 - An answer sent in parts has a `content-length`; a server sends it chunked, without one.
 - `bodyTimeout` does not apply: a payload stream that never ends keeps the request waiting.
+- A `Range` header has no effect on a `StreamableFile`; a server answers it.
+- `content-length` is what the application has set, also when a server would correct it.
 - There is no default `user-agent`.
 - Requests of WebSocket and Socket.IO gateways are not answered: those need a server.
