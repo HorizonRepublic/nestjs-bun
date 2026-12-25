@@ -467,6 +467,11 @@ describe('BunWsServer and its clients', () => {
 
     const reading = setInterval(() => slow.read(300_000) ?? slow.read(), 20);
 
+    // On Linux Bun tells hardly anything of a client that is sent to all the time
+    const telling = setInterval(() => {
+      server.broadcast('a little more');
+    }, 10);
+
     // When
     for (let count = 0; count < 40; count++) server.broadcast('x'.repeat(mebibyte));
 
@@ -476,6 +481,7 @@ describe('BunWsServer and its clients', () => {
     expect(server.clients.size).toBe(1);
     expect(warn).toHaveBeenCalledTimes(1);
     clearInterval(reading);
+    clearInterval(telling);
     warn.mockRestore();
     stalled.destroy();
     slow.destroy();

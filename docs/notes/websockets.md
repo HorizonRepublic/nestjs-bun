@@ -46,13 +46,13 @@ Topics belong to one path of one process. For several processes, pass messages o
 
 ## Limits
 
-| Option                  | Default | What happens above it                                                        |
-| ----------------------- | ------- | ---------------------------------------------------------------------------- |
-| `maxPayload`            | 1 MiB   | the client is dropped with the code 1009                                     |
-| `maxConcurrentMessages` | 1000    | later messages of the client wait                                            |
-| `maxSendBufferSize`     | 64 MiB  | a client that falls behind is dropped                                        |
-| `stalledBufferSize`     | 8 MiB   | a client that also reads nothing for `stalledTimeout` (10,000 ms) is dropped |
-| `idleTimeout`           | 120,000 | a client that answers no ping is dropped                                     |
+| Option                  | Default | What happens above it                                                                   |
+| ----------------------- | ------- | --------------------------------------------------------------------------------------- |
+| `maxPayload`            | 1 MiB   | the client is dropped with the code 1009                                                |
+| `maxConcurrentMessages` | 1000    | later messages of the client wait                                                       |
+| `maxSendBufferSize`     | 64 MiB  | a client that falls behind is dropped                                                   |
+| `stalledBufferSize`     | 8 MiB   | a client whose backlog does not become less for `stalledTimeout` (10,000 ms) is dropped |
+| `idleTimeout`           | 120,000 | a client that answers no ping is dropped                                                |
 
 A client over `maxSendBufferSize` misses new messages, so its connection ends: at once, when it reads again, or once `idleTimeout` has passed without a sign that it reads. The system hides small reads, so on Linux such a client has to read about 1 MB in that time to stay. This counts for a client that reads, too: send large data in steps, each from the callback of the one before.
 
@@ -60,7 +60,7 @@ A client over `maxConcurrentMessages` is not read from, so its close is noticed 
 
 Bun looks for idle clients every few seconds, so a short `idleTimeout` may take about ten seconds longer.
 
-Each client may hold a little more than `maxSendBufferSize` in memory until it is dropped, so a server with many of them and large messages needs lower limits. What a slow but steady client reads shows only now and then, on Linux about once per megabyte: raise `stalledTimeout` for clients that need longer for that.
+Each client may hold a little more than `maxSendBufferSize` in memory until it is dropped, so a server with many of them and large messages needs lower limits. A client that reads as slowly as you send to it stays at the same backlog, so it may be dropped above `stalledBufferSize` too: send it less, or raise that.
 
 The log names a client that is dropped for `maxSendBufferSize`, but not one that `broadcast()` or `publish()` was too much for.
 

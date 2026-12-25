@@ -7,7 +7,7 @@ describe('StalledClients', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     drop.mockReset();
-    socket.getBufferedAmount.mockReturnValue(0);
+    socket.getBufferedAmount.mockReset().mockReturnValue(0);
   });
 
   afterEach(() => {
@@ -22,41 +22,53 @@ describe('StalledClients', () => {
     socket.getBufferedAmount.mockReturnValue(101);
 
     // When / Then
-    jest.advanceTimersByTime(12_000);
+    jest.advanceTimersByTime(10_500);
     expect(drop).not.toHaveBeenCalled();
     jest.advanceTimersByTime(1000);
     expect(drop).toHaveBeenCalledWith(socket);
     sut.remove(socket);
   });
 
-  it.each<[string, (sut: StalledClients<typeof socket>) => void]>([
+  it.each<[string, (count: number) => number]>([
     [
-      'reads a part now and then, however far behind',
-      (sut): void => {
-        sut.noteRead(socket);
-      },
+      'reads a little, however much is sent to it meanwhile',
+      (count): number => (count % 8 === 0 ? 500 : 501 + count),
     ],
-    [
-      'catches up in between',
-      (): void => {
-        socket.getBufferedAmount.mockReturnValueOnce(0);
-      },
-    ],
-  ])('keeps one that %s', (_what, act) => {
+    ['catches up in between', (count): number => (count % 8 === 0 ? 0 : 1000)],
+  ])('keeps one that %s', (_what, measure) => {
     // Given
     const sut = new StalledClients(100, 10_000, drop);
+    let count = 0;
 
+    sut.add(socket);
+    socket.getBufferedAmount.mockImplementation(() => measure(count++));
+
+    // When
+    jest.advanceTimersByTime(100_000);
+
+    // Then
+    expect(drop).not.toHaveBeenCalled();
+    sut.remove(socket);
+  });
+
+  it('gives all the whole time again after the process was busy', () => {
+    // Given
+    const sut = new StalledClients(100, 10_000, drop);
+    const now = jest.spyOn(performance, 'now');
+
+    now.mockReturnValue(0);
     sut.add(socket);
     socket.getBufferedAmount.mockReturnValue(101);
 
-    // When
-    for (let count = 0; count < 10; count++) {
-      jest.advanceTimersByTime(7500);
-      act(sut);
+    // When: the next check comes 20 seconds late, then all are in time
+    for (const time of [1000, 21_000, 22_000, 30_000]) {
+      now.mockReturnValue(time);
+      jest.advanceTimersByTime(1000);
     }
 
     // Then
     expect(drop).not.toHaveBeenCalled();
+    now.mockRestore();
     sut.remove(socket);
   });
 

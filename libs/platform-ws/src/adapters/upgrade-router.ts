@@ -38,7 +38,7 @@ export class UpgradeRouter implements GatewayHandler {
 
     this.stalled = new StalledClients(stalledBufferSize, stalledTimeout, (socket) => {
       this.logger.warn(
-        `A client was dropped, as it read nothing for ${stalledTimeout} ms, and more than ${stalledBufferSize} bytes waited for it.`,
+        `A client was dropped, as more than ${stalledBufferSize} bytes waited for it, and did not become less for ${stalledTimeout} ms.`,
       );
 
       socket.terminate();
@@ -74,12 +74,9 @@ export class UpgradeRouter implements GatewayHandler {
       message: (socket, message): void => {
         UpgradeRouter.receive(socket, message);
       },
-      drain: (socket): void => {
-        const { client } = socket.data;
-
-        this.stalled.noteRead(socket);
-        client?.queue.checkBuffer();
-        client?.settle();
+      drain: ({ data }): void => {
+        data.client?.queue.checkBuffer();
+        data.client?.settle();
       },
       close: (socket, code, reason): void => {
         const { server, client } = socket.data;

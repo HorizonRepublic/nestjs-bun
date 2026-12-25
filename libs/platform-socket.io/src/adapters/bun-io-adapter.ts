@@ -102,9 +102,7 @@ export class BunIoAdapter extends IoAdapter {
       maxSendBufferSize: EngineSettings.check('maxSendBufferSize', maxSendBufferSize),
       stalledBufferSize: EngineSettings.check('stalledBufferSize', stalledBufferSize),
 
-      // Zero switches it off
-      stalledTimeout:
-        stalledTimeout === 0 ? 0 : EngineSettings.check('stalledTimeout', stalledTimeout),
+      stalledTimeout: EngineSettings.checkTime('stalledTimeout', stalledTimeout),
     };
   }
 

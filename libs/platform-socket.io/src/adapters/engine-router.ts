@@ -24,7 +24,7 @@ export class EngineRouter implements GatewayHandler {
 
     this.stalled = new StalledClients(stalledBufferSize, stalledTimeout, (socket) => {
       this.logger.warn(
-        `A client was dropped, as it read nothing for ${stalledTimeout} ms, and more than ${stalledBufferSize} bytes waited for it.`,
+        `A client was dropped, as more than ${stalledBufferSize} bytes waited for it, and did not become less for ${stalledTimeout} ms.`,
       );
 
       socket.terminate();
@@ -52,9 +52,6 @@ export class EngineRouter implements GatewayHandler {
       open: (socket): void => {
         this.stalled.add(socket);
         socket.data.engine.open(socket);
-      },
-      drain: (socket): void => {
-        this.stalled.noteRead(socket);
       },
       message: (socket, message): void => {
         EngineRouter.receive(socket, message);
