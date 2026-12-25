@@ -209,10 +209,11 @@ describe.each([[['polling']], [['websocket']], [['polling', 'websocket']]])(
         );
 
         // When
+        // Each time to another one, as a second join of the same ends the session too
         const send = (levels: number): Promise<Response> =>
           sut.ask(`transport=polling&sid=${sid}`, {
             method: 'POST',
-            body: `4${type}/room-",{"a":${'['.repeat(levels)}${']'.repeat(levels)}}`,
+            body: `4${type}/room-${levels}",{"a":${'['.repeat(levels)}${']'.repeat(levels)}}`,
           });
 
         await send(10);
