@@ -28,6 +28,10 @@ export class BunHttpRequest extends RequestStream {
   private static readonly pathStart = '/';
   private static readonly hostStart = '//';
   private static readonly sameFolder = '/.';
+
+  // What an address in a redirect would lose or read as "/"
+  // oxlint-disable-next-line no-control-regex -- these are what it looks for
+  private static readonly unsafeCharacter = /[\\\u0000-\u001f\u007f]/g;
   private static readonly queryStart = '?';
   private static readonly ipv6HostStart = '[';
   private static readonly ipv6HostEnd = ']';
@@ -52,7 +56,7 @@ export class BunHttpRequest extends RequestStream {
   public rawBody: Buffer | undefined;
   public hosts: RouteParams | undefined;
 
-  /** The path the running middleware is mounted on, as sent; empty elsewhere. */
+  /** The path the running middleware is mounted on, decoded as `path` is; empty elsewhere. */
   public baseUrl: string;
 
   /** The route now running, as registered, for code that reports by route; none before it. */
@@ -65,7 +69,7 @@ export class BunHttpRequest extends RequestStream {
   private changedUrl: string | null;
   private mountedUrl: string | undefined;
   private mountPath: string;
-  private hasAddedSlash: boolean;
+  private addedLength: number;
   private cachedQuery: Record<string, unknown> | undefined;
   private cachedHeaders: BunHttpHeaders | undefined;
   private cachedSocket: ClientConnection | undefined;
@@ -95,7 +99,7 @@ export class BunHttpRequest extends RequestStream {
     this.changedUrl = null;
     this.mountedUrl = undefined;
     this.mountPath = '';
-    this.hasAddedSlash = false;
+    this.addedLength = 0;
     this.cachedQuery = undefined;
     this.cachedHeaders = undefined;
     this.cachedSocket = undefined;
@@ -121,11 +125,21 @@ export class BunHttpRequest extends RequestStream {
     }
 
     this.mountedUrl = value;
-    this.changedUrl = `${this.mountPath}${this.hasAddedSlash ? value.slice(1) : value}`;
+    this.changedUrl = `${this.mountPath}${this.cutAdded(value)}`;
+  }
+
+  // What mountAt() has put before the URL is not a part of it
+  private cutAdded(value: string): string {
+    const { sameFolder, hostStart } = BunHttpRequest;
+    const hasFolder = value.startsWith(`${sameFolder}${hostStart}`);
+
+    return this.addedLength === sameFolder.length && !hasFolder
+      ? value
+      : value.slice(this.addedLength);
   }
 
   /**
-   * The URL as sent, which nothing can change: routes are looked up by it.
+   * The URL as sent, or as a request hook left it; middleware cannot change it.
    *
    * @internal
    */
@@ -135,7 +149,10 @@ export class BunHttpRequest extends RequestStream {
     return this.cachedTarget;
   }
 
-  /** The URL as sent, whatever middleware did to url; Bun escapes characters such as "<" in it. */
+  /**
+   * The URL as sent, or as a request hook left it, whatever middleware did to url; Bun escapes
+   * characters such as "<" in it.
+   */
   public get originalUrl(): string {
     return this.target;
   }
@@ -159,18 +176,41 @@ export class BunHttpRequest extends RequestStream {
 
     if (end === 0) return;
 
+    this.baseUrl = BunHttpRequest.decodeMount(this.mountPath);
+
     const rest = this.url.slice(end);
 
     // A redirect to "//evil.example" would leave the site; cut to one "/" it would pass guards
     if (rest.startsWith(BunHttpRequest.hostStart)) {
-      this.hasAddedSlash = false;
+      this.addedLength = BunHttpRequest.sameFolder.length;
       this.mountedUrl = `${BunHttpRequest.sameFolder}${rest}`;
 
       return;
     }
 
-    this.hasAddedSlash = !rest.startsWith(BunHttpRequest.pathStart);
-    this.mountedUrl = this.hasAddedSlash ? `${BunHttpRequest.pathStart}${rest}` : rest;
+    const hasSlash = rest.startsWith(BunHttpRequest.pathStart);
+
+    this.addedLength = hasSlash ? 0 : 1;
+    this.mountedUrl = hasSlash ? rest : `${BunHttpRequest.pathStart}${rest}`;
+  }
+
+  // As routes are compared: who asks for "/admin" has to see it for "/%61dmin" too
+  private static decodeMount(path: string): string {
+    if (!path.includes('%')) return path;
+
+    return PathDecoder.decodeKeepingReserved(path).replace(
+      BunHttpRequest.unsafeCharacter,
+      encodeURIComponent,
+    );
+  }
+
+  /**
+   * The URL a request hook has set counts as the one sent.
+   *
+   * @internal
+   */
+  public keepUrl(): void {
+    this.cachedTarget = this.url;
   }
 
   /** The path as routes see it: decoded, but "%2F" and other reserved characters stay. */

@@ -304,6 +304,28 @@ describe('What Node code expects of BunAdapter', () => {
       expect(handled).not.toHaveBeenCalled();
     });
 
+    it('decide with the new URL what a middleware excludes', async () => {
+      // Given
+      const seen = jest.fn();
+
+      adapter.setOnRequestHook((incoming, _response, done) => {
+        incoming.url = '/items';
+        done();
+      });
+
+      app.use((incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+        incoming.url = '/items?changed';
+        seen(incoming.originalUrl, adapter.getRequestUrl(incoming));
+        next();
+      });
+
+      // When
+      await read('/seen');
+
+      // Then
+      expect(seen).toHaveBeenCalledWith('/items', '/items');
+    });
+
     it('send a request to another route also without middleware', async () => {
       // Given
       adapter.setOnRequestHook((incoming, _response, done) => {

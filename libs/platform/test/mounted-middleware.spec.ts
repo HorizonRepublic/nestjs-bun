@@ -66,7 +66,9 @@ describe('Mounted middleware on BunAdapter', () => {
     ['/users', '/users?a=1', ['/users', '/?a=1']],
     ['/users', '/users/', ['/users', '/']],
     ['/users/', '/users/7/', ['/users', '/7/']],
-    ['/users', '/%75sers/a%2Fb', ['/%75sers', '/a%2Fb']],
+    ['/users', '/%75sers/a%2Fb', ['/users', '/a%2Fb']],
+    ['/a b', '/a%20b/7', ['/a b', '/7']],
+    ['/:tenant', '/a%2Fb%5C%0A/7', ['/a%2Fb%5C%0A', '/7']],
     [['/cats', '/users', '/users/:id'], '/users/7', ['/users', '/7']],
     ['/users', '/users//evil.example', ['/users', '/.//evil.example']],
     ['/users', '/users/7//evil.example', ['/users', '/7//evil.example']],
@@ -87,6 +89,42 @@ describe('Mounted middleware on BunAdapter', () => {
 
     // When / Then
     expect(await visit(url)).toEqual([[...expected, url]]);
+  });
+
+  it('hides no part of the path from a check, however it is spelled', async () => {
+    // Given
+    await start((consumer) =>
+      consumer
+        .apply((incoming: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
+          if (incoming.baseUrl === '/users') response.status(401).end();
+          else next();
+        })
+        .forRoutes('users', 'cats'),
+    );
+
+    await app.init();
+
+    // When
+    const answer = await request(app.getHttpServer()).get('/%75sers/7');
+
+    // Then
+    expect(answer.status).toBe(401);
+    expect(handled).not.toHaveBeenCalled();
+  });
+
+  it('leaves out what it has put before the URL when middleware changes that', async () => {
+    // Given
+    await start();
+
+    app.use('/users', (incoming: BunHttpRequest, _response: unknown, next: NextFunction) => {
+      incoming.url = incoming.url.replace('?a=1', '');
+      next();
+    });
+
+    app.use(save);
+
+    // When / Then
+    expect(await visit('/users//7?a=1')).toEqual([['', '/users//7', '/users//7?a=1']]);
   });
 
   it.each([
