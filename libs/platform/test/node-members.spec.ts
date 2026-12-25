@@ -278,6 +278,37 @@ describe('What code for Node reads from a request and a response', () => {
     expect((await fetch(url)).status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
   });
 
+  it('takes false for an empty end(), as Node does', async () => {
+    // Given
+    const url = await start((_request, response) => response.end(JSON.parse('false')));
+
+    // When
+    const sut = await fetch(url);
+
+    // Then
+    expect([sut.status, await sut.text()]).toEqual([HttpStatus.OK, '']);
+  });
+
+  it('tells the length of a redirect also behind middleware that replaced end()', async () => {
+    // Given
+    const url = await start((_request, response) => {
+      const end = response.end.bind(response);
+
+      response.end = (chunk: string): BunHttpResponse => end(chunk);
+      response.redirect('/login');
+    });
+
+    // When
+    const { headers } = await fetch(url, {
+      method: 'HEAD',
+      redirect: 'manual',
+      headers: { accept: 'text/plain' },
+    });
+
+    // Then
+    expect(headers.get('content-length')).toBe('28');
+  });
+
   it('redirects past middleware that wraps what handlers send', async () => {
     // Given
     const url = await start((_request, response) => {
