@@ -302,6 +302,16 @@ export class BunHttpServer extends EventEmitter {
     this.hasSentFile = true;
   }
 
+  // Not Bun.sleep(), which would keep the process for the rest of the time
+  private static async waitUntil(stopped: Promise<void>, deadline: number): Promise<void> {
+    const isOver = Promise.withResolvers<void>();
+    const left = Math.max(0, deadline - performance.now());
+    const timer = Number.isFinite(left) ? setTimeout(isOver.resolve, left) : undefined;
+
+    await Promise.race([stopped, isOver.promise]);
+    clearTimeout(timer);
+  }
+
   // stop() alone would also wait for connections that never sent a request, so it does only for files
   private async drain(server: BunServer): Promise<void> {
     const deadline = performance.now() + this.handlers.shutdownTimeout;
@@ -316,7 +326,7 @@ export class BunHttpServer extends EventEmitter {
 
     await BunHttpServer.waitForAnswers(server, deadline);
 
-    if (this.hasSentFile) await Promise.race([stopped, Bun.sleep(deadline - performance.now())]);
+    if (this.hasSentFile) await BunHttpServer.waitUntil(stopped, deadline);
 
     if (server.pendingRequests > 0) {
       this.logger.warn(`Requests dropped after shutdownTimeout: ${server.pendingRequests}`);
