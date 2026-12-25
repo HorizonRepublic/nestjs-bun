@@ -7,6 +7,7 @@ import type {
   BunSendFileOptions,
   SendFileSettings,
 } from '../../types/send-file.ts';
+import { Time } from './time.ts';
 
 /** Checks the options of `response.sendFile()` and fills in the defaults of Express. */
 export abstract class FileOptions {
@@ -29,19 +30,19 @@ export abstract class FileOptions {
   };
 
   // A year, the most a cache should be told
-  private static readonly longestSeconds = 31_536_000;
+  private static readonly longestSeconds: number = Time.toMs({ days: 365 }) / Time.second;
 
   // The texts of the "ms" package, which Express reads them with: "1d", "7 days", "2 hrs"
   private static readonly duration =
     /^(-?(?:\d+(?:\.\d+)?|\.\d+)) *(milliseconds?|msecs?|ms|seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w|years?|yrs?|y)?$/i;
 
   private static readonly unitMs: Readonly<Record<string, number>> = {
-    s: 1000,
-    m: 60_000,
-    h: 3_600_000,
-    d: 86_400_000,
-    w: 604_800_000,
-    y: 31_557_600_000,
+    s: Time.second,
+    m: Time.toMs({ minutes: 1 }),
+    h: Time.toMs({ hours: 1 }),
+    d: Time.toMs({ days: 1 }),
+    w: Time.toMs({ days: 7 }),
+    y: Time.toMs({ days: 365, hours: 6 }),
   };
 
   public static read(options: BunSendFileOptions): SendFileSettings {
@@ -105,7 +106,7 @@ export abstract class FileOptions {
   }
 
   private static describeCache({ maxAge = 0, immutable = false }: BunSendFileOptions): string {
-    const seconds = Math.max(0, Math.floor(FileOptions.readMs(maxAge) / 1000));
+    const seconds = Math.max(0, Math.floor(FileOptions.readMs(maxAge) / Time.second));
     const text = `public, max-age=${Math.min(seconds, FileOptions.longestSeconds)}`;
 
     return immutable ? `${text}, immutable` : text;

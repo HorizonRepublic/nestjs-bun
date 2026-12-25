@@ -17,3 +17,5 @@ export { JsonDepth } from './body-parser/json-depth.ts';
 export { RequestBodyError } from './errors/request-body.error.ts';
 
 export { StalledClients } from './adapters/stalled-clients.ts';
+
+export { Time } from './adapters/utils/time.ts';
