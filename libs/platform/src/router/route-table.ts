@@ -137,6 +137,7 @@ export class RouteTable {
 
     if (isMissed && this.looseRoutes.length > 0) found = this.preferLoose(method, path, found);
     if (found === null || found === RouteTable.paramTooLong) return found;
+    if (found.entry.ownPattern !== null) return RouteTable.readWholeParams(path, found);
 
     const isFinal = !found.entry.isShortened || this.routes.length === 1;
 
@@ -223,6 +224,12 @@ export class RouteTable {
     }
 
     return missed;
+  }
+
+  private static readWholeParams(path: string, found: RouteMatch): RouteMatch {
+    const params = found.entry.ownPattern?.matchRoute(path) ?? found.params;
+
+    return { ...found, params };
   }
 
   // Another route can rank "/:name.:ext" above the fuller "/:name.:locale.:ext" of the same route
@@ -559,10 +566,30 @@ export class RouteTable {
     this.routes.push(route);
     this.chainsLinked = false;
 
+    const [whole] = variants;
+    const isAmbiguous = this.use !== TableUse.Middleware && RouteTable.isAmbiguous(patterns);
+    const ownPattern = isAmbiguous && whole ? new LoosePattern(whole, false) : null;
+
     // The fullest path comes first, as RoutePath.expand() lists them
     for (const [index, pattern] of patterns.entries()) {
-      this.insertPattern(route, pattern, index > 0 && pattern.hasMixedSegment);
+      this.insertPattern(route, pattern, index > 0 && pattern.hasMixedSegment, ownPattern);
     }
+  }
+
+  // Whether two paths of a route may take the same segments under different names
+  private static isAmbiguous(patterns: readonly RoutePattern[]): boolean {
+    if (!patterns.some(({ hasMixedSegment }) => hasMixedSegment)) return false;
+
+    return patterns.some((one, index) =>
+      patterns.slice(index + 1).some((other) => {
+        const names = new Set(one.paramNames);
+
+        return (
+          one.steps.length === other.steps.length &&
+          other.paramNames.some((name) => !names.has(name))
+        );
+      }),
+    );
   }
 
   // "/a/{:id/}" always ends with "/", so NodeAdapter tries it after the routes of its trie;
@@ -596,12 +623,18 @@ export class RouteTable {
         allowsEmpty: false,
         route,
         isShortened: false,
+        ownPattern: null,
         slots: new Map(),
       },
     });
   }
 
-  private insertPattern(route: Route, pattern: RoutePattern, isShortened: boolean): void {
+  private insertPattern(
+    route: Route,
+    pattern: RoutePattern,
+    isShortened: boolean,
+    ownPattern: LoosePattern | null,
+  ): void {
     // HEAD is answered by the GET handler unless the path has its own HEAD handler
     const methods = new Set(route.methods);
 
@@ -619,6 +652,7 @@ export class RouteTable {
       allowsEmpty: pattern.hasMixedSegment && this.use === TableUse.Routes,
       route,
       isShortened,
+      ownPattern,
       slots,
     });
 
