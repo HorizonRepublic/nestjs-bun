@@ -85,21 +85,37 @@ describe('A listener for the body that throws', () => {
     15_000,
   );
 
-  it('does not keep the connection for good', () => {
-    // Given
-    const script = `
+  it.each([
+    ['data', 'with nobody else', ''],
+    ['data', 'with a parser', 'parsers.read(sut);'],
+    ['end', 'with a parser', 'parsers.read(sut);'],
+  ])(
+    'of "%s" does not keep the connection for good, %s',
+    (event, _with, read) => {
+      // Given
+      const script = `
+      import { BodyParsers } from '${sources}/body-parser/body-parsers.ts';
       import { TestingRequest } from '${sources}/testing/testing-request.ts';
 
       const limits = [];
-      const web = new Request('http://h/', { method: 'POST', body: 'part' });
+      const parsers = new BodyParsers();
+      const web = new Request('http://h/', {
+        method: 'POST',
+        body: '{}',
+        headers: { 'content-type': 'application/json', 'content-length': '2' },
+      });
       const sut = TestingRequest.wrap(web, { timeout: (_request, limit) => limits.push(limit) });
 
       process.on('uncaughtException', () => console.log('limit ' + limits.at(-1)));
       sut.show();
-      sut.on('data', () => { throw new RangeError('uncaught'); });
+      parsers.add('json', {}, false);
+      sut.on('${event}', () => { throw new RangeError('uncaught'); });
+      ${read}
     `;
 
-    // When / Then
-    expect(run(script)).toEqual(['limit 60']);
-  }, 15_000);
+      // When / Then
+      expect(run(script)).toEqual(['limit 60']);
+    },
+    15_000,
+  );
 });

@@ -229,9 +229,11 @@ export abstract class RequestStream extends LazyReadable {
     this.awaitsPart = true;
     this.limitTime(this.adapterSettings.limits.body);
 
-    // First of all: another listener may throw, and the parser would never hear of the end
+    // First of all: another listener may throw, and the parser would never hear of the end. The limit
+    // then stays for one that nobody answers, but not for an answer under way
     this.prependOnceListener(RequestStream.endEvent, () => {
-      this.endLimit();
+      this.isLimitedWhole = false;
+      this.giveUp();
     });
 
     try {
