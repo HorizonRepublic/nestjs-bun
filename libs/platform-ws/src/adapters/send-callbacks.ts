@@ -1,3 +1,5 @@
+import { AsyncResource } from 'node:async_hooks';
+
 import { Logger } from '@nestjs/common';
 
 import type { WsSendCallback } from '../types/message.ts';
@@ -23,7 +25,9 @@ export class SendCallbacks {
   /** For a message that waits as the last one in a buffer of so many bytes. */
   public callOnceRead(callback: WsSendCallback, buffered: number): void {
     this.watch(buffered);
-    this.waiting.push({ callback, end: this.joined });
+
+    // In the context of the handler that sends, not in that of the event that tells it is out
+    this.waiting.push({ callback: AsyncResource.bind(callback), end: this.joined });
   }
 
   /** The client has read a part of the buffer. */
@@ -35,12 +39,14 @@ export class SendCallbacks {
     const left = this.joined - buffered;
     const next = this.waiting.findIndex(({ end }) => end > left);
 
-    this.callAll(this.waiting.splice(0, next === -1 ? this.waiting.length : next));
+    const read = this.waiting.splice(0, next === -1 ? this.waiting.length : next);
+
+    for (const { callback } of read) SendCallbacks.call(callback);
   }
 
-  /** The client has gone. */
+  /** The client has gone, maybe within a send() that was too much for it. */
   public fail(error: Error): void {
-    this.callAll(this.waiting.splice(0), error);
+    for (const { callback } of this.waiting.splice(0)) this.callSoon(callback, error);
   }
 
   private watch(buffered: number): void {
@@ -48,12 +54,8 @@ export class SendCallbacks {
     this.lastBuffered = buffered;
   }
 
-  private callAll(waiting: readonly WaitingCallback[], error?: Error): void {
-    for (const { callback } of waiting) SendCallbacks.call(callback, error);
-  }
-
   // One that throws must not keep the others, or the "close" event, from coming
-  private static call(callback: WsSendCallback, error: Error | undefined): void {
+  private static call(callback: WsSendCallback, error?: Error): void {
     try {
       callback(...(error === undefined ? [] : [error]));
     } catch (failure) {

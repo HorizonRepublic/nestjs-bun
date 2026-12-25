@@ -17,6 +17,51 @@ import { TestingSockets } from '../src/testing/testing-sockets.ts';
 const readPort = (address: { port: number } | string | null): number =>
   typeof address === 'object' ? (address?.port ?? 0) : 0;
 
+// A bare socket that joins the room "slow", and stops reading once it is in
+const openSlow = async (port: number): Promise<Bun.Socket> => {
+  const { promise: isJoined, resolve } = Promise.withResolvers<void>();
+
+  let received = '';
+
+  const slow = await Bun.connect({
+    hostname: '127.0.0.1',
+    port,
+    socket: {
+      data: (socket, data): void => {
+        const wasOpen = received.includes('101 Switching');
+
+        received += data.toString();
+
+        if (!wasOpen && received.includes('101 Switching')) {
+          socket.write(Loopback.maskText('40'));
+          socket.write(Loopback.maskText('420["slow"]'));
+        }
+
+        if (received.includes('430[1]')) {
+          socket.pause();
+          resolve();
+        }
+      },
+    },
+  });
+
+  slow.write(
+    [
+      'GET /socket.io/?EIO=4&transport=websocket HTTP/1.1',
+      'Host: 127.0.0.1',
+      'Connection: Upgrade',
+      'Upgrade: websocket',
+      'Sec-WebSocket-Version: 13',
+      'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',
+      '\r\n',
+    ].join('\r\n'),
+  );
+
+  await isJoined;
+
+  return slow;
+};
+
 describe('Servers of BunIoAdapter', () => {
   it('serves gateways on different paths apart', async () => {
     // Given
@@ -418,6 +463,56 @@ describe('Servers of BunIoAdapter', () => {
     await client.close();
   });
 
+  it('leaves volatile messages out for a client that does not read, and keeps it', async () => {
+    // Given
+    const reasons: string[] = [];
+
+    @WebSocketGateway()
+    class TickerGateway implements OnGatewayConnection {
+      @WebSocketServer()
+      private readonly server!: Server;
+
+      public handleConnection(client: Socket): void {
+        client.on('disconnect', (reason) => reasons.push(reason));
+      }
+
+      @SubscribeMessage('tick')
+      public tick(): number {
+        for (let sent = 0; sent < 200; sent += 1) {
+          this.server.to('slow').volatile.emit('data', Buffer.alloc(1e5), Buffer.alloc(10));
+        }
+
+        return this.server.engine.clientsCount;
+      }
+
+      @SubscribeMessage('slow')
+      public async join(client: Socket): Promise<number> {
+        await client.join('slow');
+
+        return 1;
+      }
+    }
+
+    const sut = await TestingSockets.start(
+      { providers: [TickerGateway] },
+      { maxSendBufferSize: 1e6 },
+    );
+
+    const good = await sut.open('/', { transports: ['websocket'] });
+    const slow = await openSlow(sut.port);
+
+    // When: 20 MB, of which the buffer would hold one
+    await good.emitWithAck('tick');
+    await Bun.sleep(20);
+
+    // Then
+    expect(await good.emitWithAck('tick')).toBe(2);
+    expect(reasons).toEqual([]);
+
+    slow.end();
+    await sut.close();
+  });
+
   it('drops a client that does not read, and only that one', async () => {
     // Given
     const reasons: string[] = [];
@@ -455,46 +550,7 @@ describe('Servers of BunIoAdapter', () => {
 
     const good = await sut.open('/', { transports: ['websocket'] });
 
-    // A bare socket that stops reading once it is in
-    const { promise: isJoined, resolve } = Promise.withResolvers<void>();
-
-    let received = '';
-
-    const slow = await Bun.connect({
-      hostname: '127.0.0.1',
-      port: sut.port,
-      socket: {
-        data: (socket, data): void => {
-          const wasOpen = received.includes('101 Switching');
-
-          received += data.toString();
-
-          if (!wasOpen && received.includes('101 Switching')) {
-            socket.write(Loopback.maskText('40'));
-            socket.write(Loopback.maskText('420["slow"]'));
-          }
-
-          if (received.includes('430[1]')) {
-            socket.pause();
-            resolve();
-          }
-        },
-      },
-    });
-
-    slow.write(
-      [
-        'GET /socket.io/?EIO=4&transport=websocket HTTP/1.1',
-        'Host: 127.0.0.1',
-        'Connection: Upgrade',
-        'Upgrade: websocket',
-        'Sec-WebSocket-Version: 13',
-        'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',
-        '\r\n',
-      ].join('\r\n'),
-    );
-
-    await isJoined;
+    const slow = await openSlow(sut.port);
 
     // When
     expect(await good.emitWithAck('flood')).toBe(1);
