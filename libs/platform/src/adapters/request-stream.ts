@@ -39,6 +39,9 @@ export abstract class RequestStream extends LazyReadable {
   private parts: AsyncIterator<Uint8Array> | null = null;
   private isParsed = false;
 
+  // By a parser, whose error still has to go out as the answer
+  private isRefused = false;
+
   // What a parser reads by itself right now: one who listens late gets it as well
   private parsing: Promise<Uint8Array | string> | null = null;
   private isFollowed = false;
@@ -217,7 +220,9 @@ export abstract class RequestStream extends LazyReadable {
 
   public override _destroy(error: Error | null, callback: (error?: Error | null) => void): void {
     // What a parser has read ends with the answer, not with the body
-    this.isCut = (this.isParsed || !this.readableEnded) && !this.res.writableFinished;
+    const isOver = this.readableEnded && !this.isParsed;
+
+    this.isCut = !isOver && !this.isRefused && !this.res.writableFinished;
 
     if (this.isCut) {
       this.emit(RequestStream.abortedEvent);
@@ -247,6 +252,9 @@ export abstract class RequestStream extends LazyReadable {
     this.isFollowed = true;
 
     this.res.once('close', () => {
+      // A parser has it whole, and it is still on its way to who listens
+      if (this.parsing !== null && this.res.writableFinished) return;
+
       const isLost = this.isStreamed && !this.readableEnded;
 
       // Bun drops what is left of a body with the answer: whoever waits for the end must learn of it
@@ -300,6 +308,7 @@ export abstract class RequestStream extends LazyReadable {
         RequestStream.logger.warn(RequestStream.lostBody);
       }
 
+      this.isRefused = this.parsing !== null && !this.webRequest.signal.aborted;
       this.destroy(new RequestAbortedError());
 
       return undefined;

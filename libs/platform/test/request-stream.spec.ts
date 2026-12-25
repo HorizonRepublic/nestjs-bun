@@ -558,6 +558,64 @@ describe('BunHttpRequest as a stream', () => {
       expect(await isDone.promise).toBe('{"a":1}');
     });
 
+    it.each<[string, (incoming: BunHttpRequest) => Promise<unknown>]>([
+      [
+        'events',
+        (incoming): Promise<unknown> =>
+          once(
+            incoming.on('data', () => undefined),
+            'end',
+          ),
+      ],
+      ['a loop', (incoming): Promise<unknown> => incoming.toArray()],
+      ['finished()', (incoming): Promise<unknown> => finishStream(incoming.resume())],
+    ])('ends for %s that begin after next(), though the answer is out', async (_name, read) => {
+      // Given
+      const isRead = Promise.withResolvers<unknown>();
+
+      await app.close();
+      app = await NestFactory.create(UploadsModule, new BunAdapter(), { logger: false });
+
+      app.use((incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+        next();
+        read(incoming).then(isRead.resolve, isRead.reject);
+      });
+
+      await app.listen(0, Loopback.host);
+
+      // When
+      await request(await app.getUrl())
+        .post('/unread')
+        .send({ a: 1 });
+
+      // Then
+      expect(await isRead.promise.then(() => 'read')).toBe('read');
+    });
+
+    it('answers 413 for a body in chunks, also to one who listens late', async () => {
+      // Given
+      await app.close();
+      app = await NestFactory.create(UploadsModule, new BunAdapter(), { logger: false });
+
+      app.use((incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+        next();
+        incoming.on('data', () => undefined).on('error', () => undefined);
+      });
+
+      await app.listen(0, Loopback.host);
+
+      // When
+      const sut = await fetch(`${await app.getUrl()}/unread`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: new Response(sendInParts(`["${'x'.repeat(200_000)}"]`)).body,
+      });
+
+      // Then
+      expect(sut.status).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
+      await sut.text();
+    });
+
     it.each([
       ['a GET', 'get', '/health'],
       ['a body that nobody reads', 'post', '/unread'],
