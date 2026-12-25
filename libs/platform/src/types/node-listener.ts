@@ -1,5 +1,6 @@
 import type { Readable, Writable } from 'node:stream';
 
+import type { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import type { RequestServer } from './request.ts';
 
 /** The part of Node's `IncomingMessage` that the adapter reads. */
@@ -23,9 +24,13 @@ export interface NodeOutgoing extends Writable {
 /** What `http.createServer()` takes. */
 export type NodeListener = (request: NodeIncoming, response: NodeOutgoing) => void;
 
-/** Answers a request that did not come through Bun.serve; the path is the one the client sent. */
+/**
+ * Answers a request that did not come through Bun.serve; the path is the one the client sent.
+ * `prepare` gets the request before anything of the application does.
+ */
 export type NodeDispatch = (
   request: Request,
   server: RequestServer,
   path: string,
+  prepare: (request: BunHttpRequest) => void,
 ) => Promise<Response>;

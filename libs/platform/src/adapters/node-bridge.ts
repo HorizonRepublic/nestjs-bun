@@ -11,6 +11,7 @@ import type {
   NodeOutgoing,
 } from '../types/node-listener.ts';
 import type { RequestServer } from '../types/request.ts';
+import type { BunHttpRequest } from './bun-http-request.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { HttpMethod } from './utils/http-method.ts';
 
@@ -31,6 +32,41 @@ export abstract class NodeBridge {
   private static readonly framing: ReadonlySet<string> = new Set([
     HttpHeader.contentLength,
     HttpHeader.transferEncoding,
+  ]);
+
+  // Ours too, but on Node what the server in front has set hides them. Not "params" and "baseUrl",
+  // which routes and mounted middleware write
+  private static readonly sharedNames: ReadonlySet<string> = new Set([
+    'body',
+    'hostname',
+    'ip',
+    'ips',
+    'originalUrl',
+    'path',
+    'protocol',
+    'query',
+    'rawBody',
+    'secure',
+  ]);
+
+  // What every message of Node has
+  private static readonly messageNames: ReadonlySet<string> = new Set([
+    '_closed',
+    '_consuming',
+    '_dumped',
+    '_events',
+    '_eventsCount',
+    '_maxListeners',
+    '_readableState',
+    'aborted',
+    'client',
+    'httpVersionMajor',
+    'httpVersionMinor',
+    'joinDuplicateHeaders',
+    'rawTrailers',
+    'statusCode',
+    'statusMessage',
+    'upgrade',
   ]);
 
   public static createListener(dispatch: NodeDispatch): NodeListener {
@@ -63,6 +99,9 @@ export abstract class NodeBridge {
               request,
               NodeBridge.buildServer(incoming, whenRead),
               RequestTarget.cutQuery(target),
+              (ours) => {
+                NodeBridge.handOver(incoming, ours);
+              },
             );
 
       await NodeBridge.send(response, outgoing, incoming.method);
@@ -76,6 +115,41 @@ export abstract class NodeBridge {
     } finally {
       resolve(false);
     }
+  }
+
+  /** What the server in front has set on its request, such as a parsed body or a user, is on ours too. */
+  private static handOver(incoming: NodeIncoming, request: BunHttpRequest): void {
+    if (incoming.readableEnded) request.markRead();
+
+    for (const name of Object.getOwnPropertyNames(incoming)) {
+      if (NodeBridge.isGiven(name, request)) NodeBridge.share(incoming, name, request);
+    }
+  }
+
+  private static isGiven(name: string, request: BunHttpRequest): boolean {
+    return (
+      NodeBridge.sharedNames.has(name) || !(name in request || NodeBridge.messageNames.has(name))
+    );
+  }
+
+  // Wrappers for serverless platforms set the bytes, and leave them to a parser as a stream too
+  private static findUnread(incoming: NodeIncoming): Uint8Array | undefined {
+    // Not the value of a getter, which some platforms parse the body in
+    const body: unknown = Object.getOwnPropertyDescriptor(incoming, 'body')?.value;
+
+    return body instanceof Uint8Array && !incoming.readableEnded ? body : undefined;
+  }
+
+  // One property for both: either side may replace it, or work it out only when it is asked for
+  private static share(incoming: NodeIncoming, name: string, request: BunHttpRequest): void {
+    Object.defineProperty(request, name, {
+      configurable: true,
+      enumerable: true,
+      get: (): unknown => Reflect.get(incoming, name),
+      set: (value: unknown): void => {
+        Object.assign(incoming, { [name]: value });
+      },
+    });
   }
 
   private static async drain(parts: AsyncIterator<Uint8Array>): Promise<void> {
@@ -149,8 +223,8 @@ export abstract class NodeBridge {
     );
   }
 
-  private static buildServer({ socket }: NodeIncoming, whenRead: Promise<boolean>): RequestServer {
-    const { remoteAddress: address, remotePort: port = 0, encrypted } = socket;
+  private static buildServer(incoming: NodeIncoming, whenRead: Promise<boolean>): RequestServer {
+    const { remoteAddress: address, remotePort: port = 0, encrypted } = incoming.socket;
 
     return {
       requestIP: () =>
@@ -162,6 +236,7 @@ export abstract class NodeBridge {
       timeout: () => undefined,
       protocol: encrypted === true ? 'https' : 'http',
       whenRead,
+      unreadBody: NodeBridge.findUnread(incoming),
     };
   }
 

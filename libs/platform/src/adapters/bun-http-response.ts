@@ -555,15 +555,17 @@ export class BunHttpResponse extends ResponseStream {
   /** Fixes the status and headers; they leave with the first part of the body. */
   public writeHead(
     statusCode: number,
-    reasonOrHeaders?: string | HeaderList,
-    headers?: HeaderList,
+    reasonOrHeaders?: string | HeaderList | null,
+    headers?: HeaderList | null,
   ): this {
     if (this.headersSent) throw new ResponseAlreadySentError();
 
     this.statusCode = statusCode;
 
-    // Bun has no reason phrase of our choice
-    this.writeHeaders(typeof reasonOrHeaders === 'string' ? headers : reasonOrHeaders);
+    // Bun has no reason phrase of our choice; a caller may pass on one that was never set
+    const only = typeof reasonOrHeaders === 'string' ? null : reasonOrHeaders;
+
+    this.writeHeaders(headers ?? only);
     this.assertStatus();
     this.isHeadWritten = true;
 

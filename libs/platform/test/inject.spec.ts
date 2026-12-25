@@ -33,6 +33,8 @@ import type {
 } from '../src/index.ts';
 import { BunAdapter } from '../src/index.ts';
 
+const partSize = 70_000;
+
 const failAfterFirstPart = function* failAfterFirstPart(): Generator<string> {
   yield 'first';
 
@@ -83,6 +85,23 @@ class InjectController {
   @Get('odd-cookie')
   public oddCookie(@Res() response: BunHttpResponse): void {
     response.append('Set-Cookie', 'odd=%E0%A4; __proto__; constructor=1').send('ok');
+  }
+
+  @Get('reused')
+  public async reuse(@Res() response: BunHttpResponse): Promise<void> {
+    const buffer = Buffer.alloc(partSize);
+
+    for (const letter of ['a', 'b', 'c']) {
+      buffer.fill(letter);
+
+      // oxlint-disable-next-line no-await-in-loop -- only then the buffer is free again
+      await new Promise<unknown>((resolve) => {
+        response.write(buffer, resolve);
+      });
+    }
+
+    buffer.fill('x');
+    response.end();
   }
 
   @Get('broken')
@@ -254,6 +273,14 @@ describe('app.inject()', () => {
 
     // Then
     expect(response.statusCode).toBe(400);
+  });
+
+  it('keeps the parts of a writer that fills its buffer again', async () => {
+    // When
+    const { body } = await sut.inject('/reused');
+
+    // Then
+    expect(body).toBe(['a', 'b', 'c'].map((letter) => letter.repeat(partSize)).join(''));
   });
 
   it('rejects when the body fails on its way', async () => {

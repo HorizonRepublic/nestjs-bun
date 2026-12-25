@@ -94,6 +94,15 @@ export abstract class ResponseStream extends WatchedEmitter {
   ): boolean {
     const isKnown = encoding !== undefined && Buffer.isEncoding(encoding);
     const bytes = Reply.isBinary(part) ? Reply.viewBytes(part) : part;
+    const scope = parts.keepScope();
+
+    // Cheaper than AsyncResource.bind()
+    const done =
+      typeof callback === 'function'
+        ? (...given: Parameters<WriteCallback>): void => {
+            scope(callback, ...given);
+          }
+        : undefined;
 
     this.refreshTimeout();
 
@@ -104,10 +113,10 @@ export abstract class ResponseStream extends WatchedEmitter {
       const whole =
         typeof bytes === 'string' ? Buffer.from(bytes, isKnown ? encoding : 'utf8') : bytes;
 
-      return this.writePieces(parts, whole, pieceSize, callback);
+      return this.writePieces(parts, whole, pieceSize, done);
     }
 
-    return parts.write(bytes, isKnown ? encoding : 'utf8', callback);
+    return parts.write(bytes, isKnown ? encoding : 'utf8', done);
   }
 
   // Each piece the client has taken counts for its time limit: whoever reads must not be cut
@@ -157,6 +166,7 @@ export abstract class ResponseStream extends WatchedEmitter {
 
     // Now, not once the last part is taken: a client that reads no more would never be cut
     this.req.settle(this.bodyParts.isLarge);
+    this.bodyParts.keepScope();
     this.bodyParts.end();
   }
 
