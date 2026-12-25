@@ -18,6 +18,15 @@ const upgradeHeaders = {
 
 const app = 'https://app.test';
 
+// Without a length, as nobody knows it before the end
+const cut = (text: string): ReadableStream =>
+  new ReadableStream({
+    start: (controller): void => {
+      for (const part of text) controller.enqueue(part);
+      controller.close();
+    },
+  });
+
 describe('Handshake of BunIoAdapter', () => {
   let sut: TestingSockets;
   let seen: string[];
@@ -402,23 +411,27 @@ describe('Handshake of BunIoAdapter', () => {
     expect(answers).toEqual(['3probe']);
   });
 
-  it('takes no body larger than maxHttpBufferSize, nor one of unknown size', async () => {
+  it('lets no cache keep the answers of polling', async () => {
+    // Given
+    await start({});
+
+    // When
+    const { headers } = await poll();
+
+    // Then
+    expect(headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('takes no body larger than maxHttpBufferSize, also one in chunks', async () => {
     // Given
     await start({ maxHttpBufferSize: 10 });
 
     const query = `transport=polling&sid=${await openPolling()}`;
 
-    const parts = new ReadableStream({
-      start: (controller): void => {
-        controller.enqueue('4');
-        controller.close();
-      },
-    });
-
     // Then
     expect((await sut.ask(query, { method: 'POST', body: '4'.repeat(11) })).status).toBe(413);
-    expect((await sut.ask(query, { method: 'POST', body: parts })).status).toBe(411);
-    expect((await sut.ask(query, { method: 'POST', body: '40' })).status).toBe(200);
+    expect((await sut.ask(query, { method: 'POST', body: cut('4'.repeat(11)) })).status).toBe(413);
+    expect((await sut.ask(query, { method: 'POST', body: cut('40') })).status).toBe(200);
   });
 
   it('drops a client whose WebSocket message is too large', async () => {

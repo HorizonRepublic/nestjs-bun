@@ -50,10 +50,10 @@ Topics belong to one path of one process. For several processes, pass messages o
 | ----------------------- | ------- | ---------------------------------------- |
 | `maxPayload`            | 1 MiB   | the client is dropped with the code 1009 |
 | `maxConcurrentMessages` | 1000    | later messages of the client wait        |
-| `maxSendBufferSize`     | 16 MiB  | a client that does not read is dropped   |
+| `maxSendBufferSize`     | 128 MiB | a client that falls behind is dropped    |
 | `idleTimeout`           | 120,000 | a client that answers no ping is dropped |
 
-A client over `maxSendBufferSize` misses new messages, so its connection ends: at once, when it reads again, or once `idleTimeout` has passed without a sign that it reads. The system hides small reads, so on Linux such a client has to read about 1 MB in that time to stay.
+A client over `maxSendBufferSize` misses new messages, so its connection ends: at once, when it reads again, or once `idleTimeout` has passed without a sign that it reads. The system hides small reads, so on Linux such a client has to read about 1 MB in that time to stay. This counts for a client that reads, too: send large data in steps, each from the callback of the one before.
 
 `app.close()` closes clients with the code 1001. With `gracefulShutdown`, running handlers may finish first, for up to `gracePeriod` milliseconds.
 
@@ -63,6 +63,7 @@ A client over `maxSendBufferSize` misses new messages, so its connection ends: a
 - An option that would do nothing throws at startup, `cors` among them; Nest itself only warns about those of a second gateway on the same path.
 - A gateway on a port of its own without a `path` serves `/`, not every path.
 - A gateway whose own port is taken stops the start with a `GatewayPortError`, which you can catch.
-- `client.readyState` goes from 1 to 3 at once.
+- `client.readyState` goes from 1 to 3 at once, and `close()` without a code tells the client 1000, not 1005.
+- The client has `on()` and `once()`, but not `addEventListener()`, `binaryType` or `extensions`.
 - `perMessageDeflate` is set for the whole adapter, and only messages sent with `{ compress: true }` are compressed.
 - A gateway with a port of its own shares it only with gateways of the same `host`.

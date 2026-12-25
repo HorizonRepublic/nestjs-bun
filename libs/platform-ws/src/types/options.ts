@@ -17,7 +17,7 @@ export interface BunWsAdapterOptions {
   /** Largest message a client may send, in bytes: 1 MiB by default. A gateway may set its own. */
   maxPayload?: number;
 
-  /** Bytes that may wait for a client that does not read before it is dropped: 16 MiB by default. */
+  /** Bytes that may wait for a client before the next message drops it: 128 MiB by default. */
   maxSendBufferSize?: number;
 
   /**

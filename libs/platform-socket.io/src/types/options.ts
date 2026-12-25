@@ -25,7 +25,7 @@ type NestIoAdapterOptions = NonNullable<ConstructorParameters<typeof IoAdapter>[
  * @publicApi
  */
 export interface BunIoAdapterOptions extends NestIoAdapterOptions {
-  /** Bytes that may wait for a client that does not read before it is dropped: 16 MiB by default. */
+  /** Bytes that may wait for a client before the next message drops it: 128 MiB by default. */
   maxSendBufferSize?: number;
 
   /** For gateways on a port of their own; the others follow BunAdapter. */

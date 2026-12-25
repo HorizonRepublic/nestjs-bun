@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { WebSocketGateway, WebSocketServer, SubscribeMessage } from '@nestjs/websockets';
@@ -513,6 +514,32 @@ describe('Servers of BunIoAdapter', () => {
     await sut.close();
   });
 
+  it('sends more at once than a client can read at once', async () => {
+    // Given
+    @WebSocketGateway()
+    class BurstGateway {
+      @SubscribeMessage('burst')
+      public burst(client: Socket): number {
+        for (let sent = 0; sent < 24; sent += 1) client.emit('data', 'a'.repeat(2 ** 20));
+
+        return 24;
+      }
+    }
+
+    const sut = await TestingSockets.start({ providers: [BurstGateway] });
+    const client = await sut.open('/', { transports: ['websocket'] });
+    let received = 0;
+
+    client.on('data', () => {
+      received += 1;
+    });
+
+    // When / Then
+    expect(await client.emitWithAck('burst')).toBe(24);
+    expect(received).toBe(24);
+    await sut.close();
+  });
+
   it('drops a client that does not read, and only that one', async () => {
     // Given
     const reasons: string[] = [];
@@ -552,12 +579,16 @@ describe('Servers of BunIoAdapter', () => {
 
     const slow = await openSlow(sut.port);
 
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
     // When
     expect(await good.emitWithAck('flood')).toBe(1);
     await TestingSockets.until(() => reasons.length > 0);
 
     // Then
     expect(reasons).toEqual(['transport close']);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
     expect(await good.emitWithAck('slow')).toBe(1);
 
     slow.end();

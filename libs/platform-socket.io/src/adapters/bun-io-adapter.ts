@@ -40,7 +40,7 @@ export class BunIoAdapter extends IoAdapter {
   // Nest's port for "the one of the application"
   private static readonly sharedPort = 0;
 
-  private static readonly defaultSendBufferSize = 2 ** 24;
+  private static readonly defaultSendBufferSize = 2 ** 27;
 
   private static readonly gatewayOption = 'it is an option of the gateway';
 
