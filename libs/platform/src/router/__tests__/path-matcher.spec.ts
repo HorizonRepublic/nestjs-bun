@@ -124,6 +124,21 @@ describe('PathMatcher', () => {
     expect(samples.flatMap(findMissed)).toEqual([]);
   }, 60_000);
 
+  it.each(['/files/{*path}', '/files/*path', '/{*path}', '/users/:id'])(
+    'mounts %s the same with a "/" at its end',
+    (pattern) => {
+      // Given
+      const plain = new PathMatcher([pattern], true);
+      const slashed = new PathMatcher([`${pattern}/`], true);
+      const samplePaths = ['/files', '/files/', '/files//', '/files/x', '/files/x/y', '/users/1/a'];
+
+      // Then
+      expect(samplePaths.map((path) => slashed.match(path))).toEqual(
+        samplePaths.map((path) => plain.match(path)),
+      );
+    },
+  );
+
   it('tells static paths apart, so most middleware is never tried', () => {
     const sut = new PathMatcher(['/users/:id'], true);
 

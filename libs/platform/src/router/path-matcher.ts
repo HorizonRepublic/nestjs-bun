@@ -74,9 +74,16 @@ export class PathMatcher {
   private static expandEnds(path: string, hasSlash: boolean): TokenData[] {
     if (!RoutePath.canExpand(path)) return [];
 
-    return hasSlash
-      ? [...RoutePath.expand(path), ...RoutePath.expand(`${path}/`)]
-      : RoutePath.expand(path);
+    const variants = RoutePath.expand(path);
+
+    if (!hasSlash) return variants;
+
+    // A wildcard at the end takes that "/" itself; with one after it, it would no longer be at the end
+    const slashed = RoutePath.expand(`${path}/`).filter(
+      (variant) => !LoosePattern.isNeeded(variant),
+    );
+
+    return [...variants, ...slashed];
   }
 
   private static hasEscape({ tokens }: TokenData): boolean {
