@@ -133,7 +133,7 @@ export class BunHttpRequest extends RequestStream {
     return this.cachedTarget;
   }
 
-  /** The URL as sent, whatever middleware did to url; Bun escapes "{", "}" and "'" in it. */
+  /** The URL as sent, whatever middleware did to url; Bun escapes characters such as "<" in it. */
   public get originalUrl(): string {
     return this.target;
   }

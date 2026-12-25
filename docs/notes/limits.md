@@ -24,6 +24,6 @@ An application that has sent a file above 64 KB waits longer in `app.close()`: u
 
 Bun looks at the time every few seconds, so a connection may live a little longer. Behind a load balancer, set `idleTimeout` higher than the idle timeout there.
 
-A path may have one empty segment inside or at its end, as in `/proxy/https://example.com`, up to 16 segments; a wildcard then gets an empty item for it. A path that begins with `//`, or has more of them, is a 404.
+A path may have one empty segment inside or at its end, as in `/proxy/https://example.com`, up to 16 segments; a wildcard at the end of a route then gets an empty item for it, while one before the end, as in `img/*url/raw`, does not match. A path that begins with `//`, or has more of them, is a 404.
 
 Requests that two servers could read in two ways are refused: two `Host` headers, a length together with chunks, two different lengths. Other headers that are sent twice are joined with a comma, while Node takes the first of some. A joined `Authorization` is no valid Basic or Bearer credential; let a proxy refuse those requests if it reads the header too.

@@ -489,6 +489,27 @@ describe('BunHttpResponse as a stream', () => {
       client.destroy();
     }, 20_000);
 
+    it('goes on after a callback of write() that throws', () => {
+      // Given: a process of its own, as the test runner takes such an error for its own
+      const script = `
+        import { ResponseBody } from '${import.meta.dir}/../src/adapters/response-body.ts';
+
+        process.on('uncaughtException', ({ message }) => console.log(message));
+
+        const body = new ResponseBody(true);
+
+        body.write('first', () => { throw new RangeError('uncaught'); });
+        setTimeout(() => body.end('last'), 20);
+        console.log(await new Response(body.stream).text());
+      `;
+
+      // When
+      const { stdout } = Bun.spawnSync([process.execPath, '-e', script]);
+
+      // Then
+      expect(stdout.toString().trim().split('\n').toSorted()).toEqual(['firstlast', 'uncaught']);
+    });
+
     it('fails the callback of a write() that waits when the client leaves', async () => {
       // Given
       const ended = Promise.withResolvers<unknown>();

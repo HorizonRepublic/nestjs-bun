@@ -11,7 +11,7 @@ export abstract class MediaType {
   public static readonly octetStream = 'application/octet-stream';
   private static readonly binaryExtensions: ReadonlySet<string> = new Set(['bin', '.bin']);
 
-  // Where Bun thinks of source code, or knows nothing
+  // Where Bun thinks of source code, knows nothing or has an older name than the "mime-types" package
   private static readonly otherTypes: ReadonlyMap<string, string> = new Map([
     ['ts', 'video/mp2t'],
     ['mts', 'video/mp2t'],
@@ -20,6 +20,14 @@ export abstract class MediaType {
     ['m4b', 'audio/mp4'],
     ['jxl', 'image/jxl'],
     ['jfif', 'image/jpeg'],
+    ['bmp', 'image/bmp'],
+    ['wav', 'audio/wav'],
+    ['aac', 'audio/aac'],
+    ['m4a', 'audio/mp4'],
+    ['rtf', 'application/rtf'],
+    ['sql', 'application/sql'],
+    ['rar', 'application/vnd.rar'],
+    ['ico', 'image/vnd.microsoft.icon'],
   ]);
 
   private static readonly jsonSuffix = '+json';
