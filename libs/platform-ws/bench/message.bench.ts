@@ -8,7 +8,9 @@ import type { Observable } from 'rxjs';
 
 import { MicroBench } from '@repo/micro-bench';
 
+import { BacklogWatch } from '../src/adapters/backlog-watch.ts';
 import { MessageQueue } from '../src/adapters/message-queue.ts';
+import { Outbox } from '../src/adapters/outbox.ts';
 import { WsLimits } from '../src/adapters/utils/ws-limits.ts';
 import type { QueueSocket } from '../src/types/socket.ts';
 
@@ -42,7 +44,7 @@ const socket: QueueSocket = {
   terminate: () => undefined,
 };
 
-const queue = new MessageQueue(socket, limits);
+const queue = new MessageQueue(socket, limits, new Outbox(socket, new BacklogWatch()));
 
 queue.bind(new Map(handlers.map(({ message: event, callback }) => [event, callback])));
 

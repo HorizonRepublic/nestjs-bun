@@ -20,9 +20,9 @@ export abstract class Payload {
     return Payload.encodeJson(message, isBinary);
   }
 
-  // JSON has nothing for undefined or a function; the "ws" package sends an empty message then
+  // JSON has nothing for undefined or a function; the "ws" package sends an empty message then, and for null
   private static encodeJson(message: unknown, isBinary?: boolean): string | Bun.BufferSource {
-    const text: unknown = JSON.stringify(message);
+    const text: unknown = message === null ? undefined : JSON.stringify(message);
 
     if (typeof text === 'string') return isBinary ? Buffer.from(text) : text;
 

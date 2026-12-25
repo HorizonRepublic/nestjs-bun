@@ -109,12 +109,13 @@ export abstract class InjectedRequest {
     );
   }
 
-  private static joinUrl({ pathname, protocol, hostname, port, query }: InjectUrl): URL {
+  private static joinUrl({ pathname, protocol, hostname, port, search, query }: InjectUrl): URL {
     const url = InjectedRequest.parseUrl(pathname);
 
     if (protocol !== undefined) url.protocol = protocol;
     if (hostname !== undefined) url.hostname = hostname;
     if (port !== undefined) url.port = String(port);
+    if (search !== undefined) url.search = search;
     if (query !== undefined) InjectedRequest.addQuery(url, query);
 
     return url;

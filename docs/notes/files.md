@@ -8,7 +8,7 @@
 
 A `StreamableFile` of `createReadStream()` answers a `Range` header by itself, with a 206 or a 416; on Node it is always sent whole.
 
-Bun reads a file itself, so it goes out with its length and without passing through JavaScript.
+Bun reads a file itself, so it goes out with its length and without passing through JavaScript. It has a `Content-Disposition: inline` unless you set another: without one Bun would tell the name of the file.
 
 ## `response.sendFile()`
 

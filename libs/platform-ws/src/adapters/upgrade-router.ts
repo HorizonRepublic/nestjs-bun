@@ -10,10 +10,12 @@ import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
 import { SocketClosedError } from '../errors/socket-closed.error.ts';
 import type { WsMessage } from '../types/message.ts';
 import type { BunSocket, SocketData } from '../types/socket.ts';
+import { BacklogWatch } from './backlog-watch.ts';
 import { BunWsClient } from './bun-ws-client.ts';
 import { BunWsServer } from './bun-ws-server.ts';
 import { Handshake } from './handshake.ts';
 import { MessageQueue } from './message-queue.ts';
+import { Outbox } from './outbox.ts';
 import { UpgradeSocket } from './upgrade-socket.ts';
 import type { WsLimits } from './utils/ws-limits.ts';
 
@@ -28,6 +30,7 @@ export class UpgradeRouter implements GatewayHandler {
   private readonly servers = new Map<string, BunWsServer>();
 
   private readonly stalled: StalledClients<BunSocket>;
+  private readonly watch = new BacklogWatch();
   private upgrades: EventEmitter | null = null;
 
   public constructor(
@@ -75,8 +78,8 @@ export class UpgradeRouter implements GatewayHandler {
         UpgradeRouter.receive(socket, message);
       },
       drain: ({ data }): void => {
-        data.client?.queue.checkBuffer();
         data.client?.settle();
+        data.client?.queue.catchUp();
       },
       close: (socket, code, reason): void => {
         const { server, client } = socket.data;
@@ -204,8 +207,9 @@ export class UpgradeRouter implements GatewayHandler {
 
     data.request = null;
 
-    const queue = new MessageQueue(socket, this.limits);
-    const client = new BunWsClient(socket, server.topicPrefix, queue, protocol);
+    const outbox = new Outbox(socket, this.watch);
+    const queue = new MessageQueue(socket, this.limits, outbox);
+    const client = new BunWsClient(socket, server.topicPrefix, outbox, queue, protocol);
 
     data.client = client;
     this.stalled.add(socket);

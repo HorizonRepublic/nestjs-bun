@@ -822,7 +822,8 @@ export class BunAdapter extends AbstractHttpAdapter<
     return result;
   }
 
-  // Bun lifts the limit itself once a body is in; before that a silent client must not stay
+  // Bun lifts the limit itself once a body is in, over TLS not always; before that a silent client
+  // must not stay
   private limitTime(request: BunHttpRequest, server: RequestServer): void {
     const { webRequest } = request;
 

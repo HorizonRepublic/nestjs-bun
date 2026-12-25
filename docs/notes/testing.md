@@ -19,6 +19,7 @@ Differences from `light-my-request`:
 
 - `simulate`, `signal`, `server`, `Request`, `validate` and `payloadAsStream` throw.
 - The answer has no `raw` and no `trailers`, and `end()` takes no callback.
+- A `URL` object as `url` is asked for as it stands, host and query included.
 - A GET or HEAD carries no body, as with `Bun.serve`.
 - A header given as a list arrives joined with commas, as from a real client.
 - An answer sent in parts has a `content-length`; a server sends it chunked, without one.

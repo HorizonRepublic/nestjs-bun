@@ -495,6 +495,35 @@ describe('app.useStaticAssets()', () => {
     expect(errors).toHaveBeenCalledWith(failure);
   });
 
+  it.each<[string, BunStaticAssetsOptions, string]>([
+    ['redirects to', {}, '/closed'],
+    ['gives an index of', {}, '/closed/'],
+    ['passes on', { redirect: false }, '/closed'],
+  ])('%s a folder that may be entered but not listed', async (_what, options, path) => {
+    // Given
+    const closed = join(folder, 'closed');
+
+    await Bun.write(join(closed, 'index.html'), 'index');
+    await chmod(closed, 0o311);
+    await listen(options);
+
+    // When
+    const ask = async (origin: string): Promise<unknown[]> => {
+      const { status, headers } = await fetch(`${origin}${path}`, { redirect: 'manual' });
+
+      return [status, headers.get('location')];
+    };
+
+    const [actual, expected] = await Promise.all(
+      [bun, node].map((app) => ask(Loopback.buildOrigin(app.getHttpServer()))),
+    );
+
+    // Then
+    await chmod(closed, 0o755);
+    await rm(closed, { recursive: true });
+    expect(actual).toEqual(expected);
+  });
+
   it.each([
     ['', {}],
     ['public', { setHeaders: 'x' }],

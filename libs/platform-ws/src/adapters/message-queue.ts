@@ -10,6 +10,7 @@ import { Time } from '@nestjs-bun/platform/internal';
 
 import type { WsMessage, WsMessageParser } from '../types/message.ts';
 import type { QueueSocket } from '../types/socket.ts';
+import type { Outbox } from './outbox.ts';
 import type { WsLimits } from './utils/ws-limits.ts';
 
 type QueueLimits = Pick<
@@ -25,7 +26,7 @@ type Handlers = ReadonlyMap<string, WsMessageHandler['callback']>;
  * Why it holds a client back: it could otherwise fill the memory with what it does not wait for.
  */
 export class MessageQueue {
-  // Reading from a client stops while more than this waits for it
+  // Reading from a client stops while it leaves its answers unread and more than this waits for it
   private static readonly fullBuffer = 2 ** 20;
   private static readonly open = 1;
 
@@ -49,17 +50,21 @@ export class MessageQueue {
   private nextWaiting = 0;
   private active = 0;
   private isHeld = false;
-  private isFull = false;
+
+  // Where its last answer ends among all bytes that have waited for it
+  private answersEnd = 0;
   private isStopped = false;
   private isSocketPaused = false;
   private pingTimer: Timer | undefined;
 
-  // Since the client has last read something, while more than the limit waits for it
+  // Since the client has last read something of what waits for it, while it is paused
   private stalledMs = MessageQueue.notStalled;
+  private lastLeft = 0;
 
   public constructor(
     private readonly socket: QueueSocket,
     private readonly limits: QueueLimits,
+    private readonly outbox: Outbox,
   ) {
     this.parse = limits.parse;
     this.limit = limits.maxConcurrentMessages;
@@ -67,7 +72,7 @@ export class MessageQueue {
 
   /** Nothing runs or waits, and the client has got every answer. */
   public get isIdle(): boolean {
-    return this.active === 0 && !this.hasWaiting() && this.socket.getBufferedAmount() === 0;
+    return this.active === 0 && !this.hasWaiting() && this.outbox.size === 0;
   }
 
   public get isPaused(): boolean {
@@ -116,6 +121,7 @@ export class MessageQueue {
     this.nextWaiting = 0;
 
     this.stopPinging();
+    this.outbox.follow(null);
 
     for (const stream of this.streams) this.endStream(stream);
   }
@@ -129,15 +135,30 @@ export class MessageQueue {
     }
   }
 
-  /** Something waits for the client, or it has read a part of it. */
-  public checkBuffer(): void {
+  /** The client has read a part of what waits for it. */
+  public catchUp(): void {
     this.stalledMs = MessageQueue.notStalled;
+    this.recheck();
+  }
 
-    // Without handlers nothing answers here, and GraphQL has to hear that a client has had enough
-    this.isFull =
-      this.gateways.length > 0 && this.socket.getBufferedAmount() > MessageQueue.fullBuffer;
+  private recheck(): void {
+    if (this.isSocketPaused) this.updatePause();
+  }
 
+  // Not for what the application sends by itself: the client may ask to stop just that
+  private awaitReading(): void {
+    this.outbox.look();
+    this.answersEnd = this.outbox.joinedSize;
     this.updatePause();
+  }
+
+  // Counted, not one callback for each: a stream may have a million answers
+  private hasUnread(): boolean {
+    return (
+      this.answersEnd > 0 &&
+      this.outbox.size > MessageQueue.fullBuffer &&
+      this.outbox.look() < this.answersEnd
+    );
   }
 
   /** For one that has missed a message, and must not go on; Bun drops it only while it is not paused. */
@@ -160,7 +181,7 @@ export class MessageQueue {
   }
 
   private updatePause(): void {
-    const shouldPause = this.isHeld || this.isFull || this.hasWaiting();
+    const shouldPause = this.isHeld || this.hasWaiting() || this.hasUnread();
 
     if (shouldPause === this.isSocketPaused || this.socket.readyState !== MessageQueue.open) return;
 
@@ -169,28 +190,34 @@ export class MessageQueue {
     if (shouldPause) {
       this.socket.pause();
       this.stalledMs = MessageQueue.notStalled;
+      this.lastLeft = this.outbox.look();
+
+      this.outbox.follow(() => {
+        this.recheck();
+      });
 
       this.pingTimer = setInterval(() => {
         this.watchPaused();
       }, MessageQueue.pingMs).unref();
     } else {
       this.stopPinging();
+      this.outbox.follow(null);
       this.socket.resume();
     }
   }
 
-  // Bun drops a client whose buffer is full, but only once it reads from the socket again
+  // Bun looks neither for idle clients nor, on Linux, for those that have left while it does not read
   private watchPaused(): void {
     const { idleSeconds, maxSendBufferSize } = this.limits;
-    const isOver = this.socket.getBufferedAmount() > maxSendBufferSize;
+    const left = this.outbox.look();
+    const isStalled = this.outbox.isBehind && left === this.lastLeft;
 
-    this.stalledMs = isOver ? this.stalledMs + MessageQueue.pingMs : MessageQueue.notStalled;
+    this.lastLeft = left;
+    this.stalledMs = isStalled ? this.stalledMs + MessageQueue.pingMs : MessageQueue.notStalled;
 
-    if (idleSeconds > 0 && this.stalledMs >= idleSeconds * Time.second) {
-      this.dropClient();
-    } else {
-      this.socket.ping();
-    }
+    if (idleSeconds === 0 || this.stalledMs < idleSeconds * Time.second) this.socket.ping();
+    else if (this.outbox.size > maxSendBufferSize) this.dropClient();
+    else this.socket.terminate();
   }
 
   private stopPinging(): void {
@@ -229,6 +256,8 @@ export class MessageQueue {
   ): Promise<void> {
     this.active++;
 
+    const joinedBefore = this.outbox.joinedSize;
+
     try {
       const answer: unknown = await callback(data, event);
 
@@ -238,6 +267,9 @@ export class MessageQueue {
       // A filter that throws again, or an answer that is no JSON
       this.logger.error(error);
     }
+
+    // What a filter or the handler has sent by itself is an answer too
+    if (this.outbox.joinedSize > joinedBefore) this.checkUnread();
 
     this.active--;
     this.startWaiting();
@@ -282,10 +314,14 @@ export class MessageQueue {
     // A function gives no JSON
     if (typeof text !== 'string') return;
 
-    const status = this.socket.send(text);
+    const status = this.outbox.send(text);
 
     if (status === 0) this.dropClient();
-    if (status < 0) this.checkBuffer();
+    if (status < 0) this.checkUnread();
+  }
+
+  private checkUnread(): void {
+    if (this.outbox.size > MessageQueue.fullBuffer) this.awaitReading();
   }
 
   private startWaiting(): void {
