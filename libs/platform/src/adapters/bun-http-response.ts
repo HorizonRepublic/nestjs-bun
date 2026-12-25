@@ -6,6 +6,7 @@ import { InvalidHeaderValueError } from '../errors/invalid-header-value.error.ts
 import { InvalidStatusCodeError } from '../errors/invalid-status-code.error.ts';
 import { ResponseAlreadySentError } from '../errors/response-already-sent.error.ts';
 import { SendFileError } from '../errors/send-file.error.ts';
+import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import type { BunCookieOptions } from '../types/cookie.ts';
 import type {
   BinaryBody,
@@ -237,6 +238,35 @@ export class BunHttpResponse extends ResponseStream {
       this.headers = before;
       this.common = common;
     };
+  }
+
+  /** A copy, by names in lower case. */
+  public getHeaders(): Record<string, string | string[] | undefined> {
+    return Object.fromEntries(this.getHeaderNames().map((name) => [name, this.getHeader(name)]));
+  }
+
+  /** Sets each header of `Headers` or a `Map`. */
+  public setHeaders(headers: Headers | ReadonlyMap<string, HeaderValue>): this {
+    const seen = new Set<string>();
+
+    // Headers, also those of a package, give each cookie by itself
+    for (const [name, value] of headers) {
+      if (seen.has(name)) this.appendHeader(name, value);
+      else this.setHeader(name, value);
+
+      seen.add(name);
+    }
+
+    return this;
+  }
+
+  /** Sends nothing, as Bun cannot; a client loses only some time without them. */
+  public writeEarlyHints(_hints: unknown, callback?: () => void): void {
+    if (callback !== undefined) queueMicrotask(callback);
+  }
+
+  public addTrailers(_headers: unknown): never {
+    throw new UnsupportedFeatureError('response.addTrailers()');
   }
 
   public getHeaderNames(): string[] {
@@ -671,7 +701,8 @@ export class BunHttpResponse extends ResponseStream {
       this.setHeader(HttpHeader.contentLength, Buffer.byteLength(body));
     }
 
-    this.end(body);
+    // Libraries take a view of larger items for a list of numbers
+    this.end(Reply.isBinary(body) ? Reply.viewBytes(body) : body);
   }
 
   private dropContentType(): void {

@@ -25,7 +25,18 @@ export abstract class Reply {
 
   /** Byte containers go out as `application/octet-stream`. */
   public static isBinary(body: unknown): body is BinaryBody {
-    return ArrayBuffer.isView(body) || body instanceof ArrayBuffer;
+    return (
+      ArrayBuffer.isView(body) || body instanceof ArrayBuffer || body instanceof SharedArrayBuffer
+    );
+  }
+
+  /** The same bytes, not copied. */
+  public static viewBytes(body: BinaryBody): Uint8Array {
+    if (body instanceof Uint8Array) return body;
+
+    return ArrayBuffer.isView(body)
+      ? new Uint8Array(body.buffer, body.byteOffset, body.byteLength)
+      : new Uint8Array(body);
   }
 
   /** A stream of Node, or what has its pipe(), such as the "form-data" package. */

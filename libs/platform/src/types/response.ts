@@ -11,7 +11,7 @@ import type { StreamableFile } from '@nestjs/common';
 export type HeaderValue = string | number | readonly string[];
 
 /** Bytes a response can carry as they are. */
-export type BinaryBody = NodeJS.ArrayBufferView | ArrayBuffer;
+export type BinaryBody = NodeJS.ArrayBufferView | ArrayBufferLike;
 
 /** The short text a redirect carries for clients that do not follow it. */
 export interface RedirectNoteContent {

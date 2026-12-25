@@ -3,6 +3,16 @@ import type { RequestServer } from '../types/request.ts';
 import type { BunHttpServer } from './bun-http-server.ts';
 import { WatchedEmitter } from './utils/watched-emitter.ts';
 
+/** The answer that a connection carries now. */
+interface ConnectionOwner {
+  readonly destroyed: boolean;
+  readonly writableEnded: boolean;
+  readonly writableFinished: boolean;
+  once(event: string, listener: () => void): unknown;
+  setTimeout(milliseconds: number): unknown;
+  destroy(error?: Error): unknown;
+}
+
 /**
  * The part of a socket that Nest and libraries read, and watch to stop work once the client has left.
  *
@@ -10,6 +20,8 @@ import { WatchedEmitter } from './utils/watched-emitter.ts';
  */
 export class ClientConnection extends WatchedEmitter {
   private static readonly closeEvent = 'close';
+  private static readonly timeoutEvent = 'timeout';
+  private static readonly lastPartMs = 10;
 
   // Never comes, but libraries listen for it next to "close"
   private static readonly errorEvent = 'error';
@@ -25,18 +37,23 @@ export class ClientConnection extends WatchedEmitter {
 
   private cachedAddress: Bun.SocketAddress | null = null;
   private isFollowed = false;
+  private isCut = false;
+  private isAnnounced = false;
 
   // Out of sight of JSON and logs, which would print the whole application with a request
   readonly #server: BunHttpServer | null;
+  readonly #owner: ConnectionOwner;
 
   /** @internal */
   public constructor(
     private readonly request: Request,
     private readonly bunServer: RequestServer,
     server: BunHttpServer | null,
+    owner: ConnectionOwner,
   ) {
     super();
     this.#server = server;
+    this.#owner = owner;
   }
 
   /** That of the adapter which took the request: libraries tell applications apart by it. */
@@ -78,7 +95,82 @@ export class ClientConnection extends WatchedEmitter {
   }
 
   public get destroyed(): boolean {
-    return this.request.signal.aborted;
+    return this.isCut || this.request.signal.aborted || this.hasLostAnswer;
+  }
+
+  /**
+   * The time limit of the answer under way, as Bun counts none for the whole connection:
+   * calls back, and cuts the answer if the callback has not sent it.
+   */
+  public setTimeout(milliseconds: number, callback?: () => void): this {
+    this.#owner.setTimeout(milliseconds);
+
+    // As in Node: 0 takes the callback back
+    if (callback !== undefined) {
+      this.removeListener(ClientConnection.timeoutEvent, callback);
+
+      if (milliseconds > 0) this.once(ClientConnection.timeoutEvent, callback);
+    }
+
+    return this;
+  }
+
+  /** @internal */
+  public announceTimeout(): void {
+    this.emit(ClientConnection.timeoutEvent);
+  }
+
+  /** Bun sends small parts at once anyway. */
+  public setNoDelay(_isOn?: boolean): this {
+    return this;
+  }
+
+  /** Bun decides about it for the whole server. */
+  public setKeepAlive(_isOn?: boolean, _delay?: number): this {
+    return this;
+  }
+
+  // Cut by the request, the response or a time limit
+  private get hasLostAnswer(): boolean {
+    return this.#owner.destroyed && !this.#owner.writableFinished;
+  }
+
+  /** Cuts the connection with the answer under way; after an answer Bun keeps it for the next one. */
+  public destroy(error?: Error): this {
+    if (this.destroyed) return this;
+
+    this.isCut = true;
+    this.cutAnswer(error);
+
+    // Later, as in Node: whoever destroys it may add its listener after that
+    process.nextTick(() => {
+      this.announceClose();
+    });
+
+    return this;
+  }
+
+  private cutAnswer(error?: Error): void {
+    const owner = this.#owner;
+
+    if (!owner.writableEnded) {
+      owner.destroy(error);
+
+      return;
+    }
+
+    // Its last part gets a moment to leave; a client that reads slowly would hold it for long
+    setTimeout(() => {
+      if (!owner.writableFinished) owner.destroy(error);
+    }, ClientConnection.lastPartMs);
+  }
+
+  // Once, whoever closed it
+  private announceClose(): void {
+    if (this.isAnnounced) return;
+
+    this.isAnnounced = true;
+    this.emit(ClientConnection.closeEvent);
   }
 
   public get readable(): boolean {
@@ -90,7 +182,7 @@ export class ClientConnection extends WatchedEmitter {
   }
 
   protected override watch(event: string | symbol): void {
-    if (event === ClientConnection.errorEvent) return;
+    if (event === ClientConnection.errorEvent || event === ClientConnection.timeoutEvent) return;
 
     if (event !== ClientConnection.closeEvent) {
       throw new UnsupportedFeatureError(`The "${String(event)}" event of request.socket`);
@@ -100,10 +192,14 @@ export class ClientConnection extends WatchedEmitter {
 
     this.isFollowed = true;
 
+    this.#owner.once(ClientConnection.closeEvent, () => {
+      if (this.hasLostAnswer) this.announceClose();
+    });
+
     this.request.signal.addEventListener(
       ClientConnection.abortEvent,
       () => {
-        this.emit(ClientConnection.closeEvent);
+        this.announceClose();
       },
       { once: true },
     );

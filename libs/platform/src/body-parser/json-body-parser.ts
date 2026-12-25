@@ -85,6 +85,9 @@ export class JsonBodyParser extends BodyParser {
   }
 
   private static buildInvalidError(message: string, cause?: unknown): RequestBodyError {
-    return new RequestBodyError(HttpStatus.BAD_REQUEST, message, { cause });
+    return new RequestBodyError(HttpStatus.BAD_REQUEST, message, {
+      cause,
+      type: RequestBodyError.types.invalid,
+    });
   }
 }

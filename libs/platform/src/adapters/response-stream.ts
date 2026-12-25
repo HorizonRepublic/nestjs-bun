@@ -6,6 +6,7 @@ import type { BunHttpRequest } from './bun-http-request.ts';
 import { ClientConnection } from './client-connection.ts';
 import { ResponseBody } from './response-body.ts';
 import { HttpMethod } from './utils/http-method.ts';
+import { Reply } from './utils/reply.ts';
 import { WatchedEmitter } from './utils/watched-emitter.ts';
 
 /**
@@ -15,6 +16,9 @@ import { WatchedEmitter } from './utils/watched-emitter.ts';
  */
 export abstract class ResponseStream extends WatchedEmitter {
   private static readonly logger = new Logger(ResponseStream.name);
+
+  // A timer takes a longer time for none at all
+  private static readonly longestMs = 2 ** 31 - 1;
 
   private static readonly events = {
     finish: 'finish',
@@ -83,7 +87,7 @@ export abstract class ResponseStream extends WatchedEmitter {
     callback?: WriteCallback,
   ): boolean {
     const isKnown = encoding !== undefined && Buffer.isEncoding(encoding);
-    const bytes = part instanceof ArrayBuffer ? new Uint8Array(part) : part;
+    const bytes = Reply.isBinary(part) ? Reply.viewBytes(part) : part;
 
     this.refreshTimeout();
 
@@ -173,12 +177,28 @@ export abstract class ResponseStream extends WatchedEmitter {
     this.timer = null;
 
     if (milliseconds > 0 && !this.isClosed && !this.hasFile) {
-      this.timer = setTimeout(() => {
-        if (!this.emit(timeout, this.socket)) this.destroy();
-      }, milliseconds).unref();
+      this.timer = setTimeout(
+        () => {
+          ResponseStream.expire(this);
+        },
+        Math.min(milliseconds, ResponseStream.longestMs),
+      ).unref();
     }
 
     return this;
+  }
+
+  // Not a method: Express replaces the prototype of the response, and that of the request
+  private static expire(response: ResponseStream): void {
+    const { socket, writableEnded: wasEnded } = response;
+    const isHeard = response.emit(ResponseStream.events.timeout, socket);
+
+    try {
+      if (socket instanceof ClientConnection) socket.announceTimeout();
+    } finally {
+      // What the callback has sent goes out whole
+      if (!isHeard && (wasEnded || !response.writableEnded)) response.destroy();
+    }
   }
 
   /**
