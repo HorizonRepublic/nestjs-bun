@@ -86,12 +86,14 @@ describe('A listener for the body that throws', () => {
   );
 
   it.each([
-    ['data', 'with nobody else', ''],
-    ['data', 'with a parser', 'parsers.read(sut);'],
-    ['end', 'with a parser', 'parsers.read(sut);'],
+    ['data', 'with nobody else', 'http', ''],
+    ['data', 'with a parser', 'http', 'parsers.read(sut);'],
+    ['end', 'with a parser', 'http', 'parsers.read(sut);'],
+    ['data', 'with a parser', 'https', 'parsers.read(sut);'],
+    ['end', 'with a parser', 'https', 'parsers.read(sut);'],
   ])(
-    'of "%s" does not keep the connection for good, %s',
-    (event, _with, read) => {
+    'of "%s" does not keep the connection for good, %s over %s',
+    (event, _with, protocol, read) => {
       // Given
       const script = `
       import { BodyParsers } from '${sources}/body-parser/body-parsers.ts';
@@ -104,7 +106,10 @@ describe('A listener for the body that throws', () => {
         body: '{}',
         headers: { 'content-type': 'application/json', 'content-length': '2' },
       });
-      const sut = TestingRequest.wrap(web, { timeout: (_request, limit) => limits.push(limit) });
+      const sut = TestingRequest.wrap(web, {
+        protocol: '${protocol}',
+        timeout: (_request, limit) => limits.push(limit),
+      });
 
       process.on('uncaughtException', () => console.log('limit ' + limits.at(-1)));
       sut.show();

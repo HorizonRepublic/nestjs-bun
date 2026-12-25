@@ -261,6 +261,22 @@ export abstract class RequestStream extends LazyReadable {
   }
 
   /**
+   * The parser has refused the body, or lost it. Over TLS Bun does not always lift the limit by
+   * itself once the body is in, and would cut a slow handler.
+   *
+   * @internal
+   */
+  public liftLimit(): void {
+    // Of a shared body the rest may still be on its way to who listens
+    if (!this.isShared) this.liftOverTls();
+  }
+
+  private liftOverTls(): void {
+    // By the connection, whatever a proxy says of the client
+    if (this.bunServer.protocol === 'https') this.limitTime(TimeLimits.none);
+  }
+
+  /**
    * The parser has refused the body, or lost it: nobody waits for more of it.
    *
    * @internal
@@ -279,6 +295,7 @@ export abstract class RequestStream extends LazyReadable {
    */
   public finish(): void {
     this.giveUp();
+    this.liftOverTls();
 
     if (this.isShared) {
       this.startIfIdle();

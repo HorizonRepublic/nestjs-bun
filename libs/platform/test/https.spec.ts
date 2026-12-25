@@ -1,17 +1,18 @@
 import { constants } from 'node:crypto';
+import { once } from 'node:events';
 import type { ConnectionOptions } from 'node:tls';
 import { connect, DEFAULT_CIPHERS } from 'node:tls';
 import { inspect } from 'node:util';
 
 import type { NestApplicationOptions } from '@nestjs/common';
-import { Controller, Get, Module, Req } from '@nestjs/common';
+import { Body, Controller, Get, Module, Post, Req } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
 import request from 'supertest';
 
 import { InvalidTlsOptionError } from '../src/errors/invalid-tls-option.error.ts';
 import { UnsupportedFeatureError } from '../src/errors/unsupported-feature.error.ts';
-import type { BunHttpRequest, NestBunApplication } from '../src/index.ts';
+import type { BunAdapterOptions, BunHttpRequest, NestBunApplication } from '../src/index.ts';
 import { BunAdapter } from '../src/index.ts';
 import { TestCertificates } from '../src/testing/test-certificates.ts';
 
@@ -24,6 +25,13 @@ class SeenController {
     const { protocol, secure, socket } = request;
 
     return { protocol, secure, encrypted: socket.encrypted };
+  }
+
+  @Post('slow')
+  public async work(@Body() body: unknown): Promise<object> {
+    await Bun.sleep(7000);
+
+    return { body: body ?? null };
   }
 
   @Get('large')
@@ -54,14 +62,18 @@ describe('HTTPS on BunAdapter', () => {
     app = undefined;
   });
 
-  const listen = async (httpsOptions: HttpsOptions): Promise<string> => {
-    const sut = await NestFactory.create<NestBunApplication>(SeenModule, new BunAdapter(), {
+  const listen = async (
+    httpsOptions: HttpsOptions,
+    options: BunAdapterOptions = {},
+  ): Promise<string> => {
+    const sut = await NestFactory.create<NestBunApplication>(SeenModule, new BunAdapter(options), {
       httpsOptions,
       logger: false,
       abortOnError: false,
     });
 
     app = sut;
+    sut.useBodyParser('text');
     await sut.listen(0, '127.0.0.1');
 
     return sut.getUrl();
@@ -161,6 +173,46 @@ describe('HTTPS on BunAdapter', () => {
 
     // Then
     expect(received).toBeGreaterThan(largeSize);
+  }, 20_000);
+
+  // In real time, as only Bun knows when it cuts a connection
+  it.each([
+    ['application/json', { a: 1 }],
+    ['text/plain', '{"a":1}'],
+  ])(
+    'waits for a handler that works longer than bodyTimeout with a body of %s',
+    async (type, body) => {
+      // Given
+      const origin = await listen(certificates.server, { bodyTimeout: 1000 });
+
+      // When: at once after the handshake
+      const response = await fetch(`${origin}/slow`, {
+        method: 'POST',
+        headers: { 'content-type': type },
+        body: '{"a":1}',
+        tls: { ca: certificates.ca },
+      });
+
+      // Then
+      expect(await response.json()).toEqual({ body });
+    },
+    20_000,
+  );
+
+  it('cuts a client that never sends the body a parser waits for', async () => {
+    // Given
+    const limits = { bodyTimeout: 1000, idleTimeout: 0 };
+    const { port } = new URL(await listen(certificates.server, limits));
+    const client = connect({ port: Number(port), host: '127.0.0.1', ca: certificates.ca });
+
+    // When
+    client.write(
+      'POST /slow HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 9\r\n\r\n{',
+    );
+
+    // Then
+    await once(client.resume(), 'close');
+    expect(client.bytesRead).toBe(0);
   }, 20_000);
 
   it('serves over TLS and tells the application', async () => {
