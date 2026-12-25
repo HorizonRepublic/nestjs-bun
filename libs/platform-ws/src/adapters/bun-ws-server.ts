@@ -93,27 +93,31 @@ export class BunWsServer extends EventEmitter {
 
     if (this.listenerCount(BunWsServer.headersEvent) === 0) return headers;
 
-    const written = BunWsServer.listHandshake(request, own);
-    const lines = [...written];
+    const written = BunWsServer.listHandshake(request);
+    const chosen = Object.entries(own).filter(([, value]) => value !== '');
+    const lines = [...written, ...chosen.map(([name, value]) => `${name}: ${value}`)];
 
     this.emit(BunWsServer.headersEvent, lines, request);
+
+    // An empty one stays, or Bun would choose a protocol itself
+    for (const name of Object.keys(own)) headers.set(name, '');
 
     for (const line of lines) {
       if (written.includes(line)) continue;
 
       const nameEnd = line.indexOf(':');
+      const name = line.slice(0, nameEnd);
+      const value = line.slice(nameEnd + 1).trim();
 
-      headers.append(line.slice(0, nameEnd), line.slice(nameEnd + 1).trim());
+      if (headers.get(name) === '') headers.set(name, value);
+      else headers.append(name, value);
     }
 
     return headers;
   }
 
   // What Bun writes itself, for listeners to read as with "ws"
-  private static listHandshake(
-    { headers }: BunHttpRequest,
-    own: Readonly<Record<string, string>>,
-  ): readonly string[] {
+  private static listHandshake({ headers }: BunHttpRequest): readonly string[] {
     const key = `${String(headers['sec-websocket-key'])}${BunWsServer.acceptGuid}`;
     const accept = new Bun.CryptoHasher('sha1').update(key).digest('base64');
 
@@ -122,9 +126,6 @@ export class BunWsServer extends EventEmitter {
       'Upgrade: websocket',
       'Connection: Upgrade',
       `Sec-WebSocket-Accept: ${accept}`,
-      ...Object.entries(own)
-        .filter(([, value]) => value !== '')
-        .map(([name, value]) => `${name}: ${value}`),
     ];
   }
 

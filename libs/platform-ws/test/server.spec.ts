@@ -309,6 +309,70 @@ describe('BunWsServer and its clients', () => {
     expect(seen).toContain(`Sec-WebSocket-Accept: ${headers.get('sec-websocket-accept')}`);
   });
 
+  it.each<[string, (lines: string[]) => void, string | null]>([
+    ['reads the chosen protocol', (): void => undefined, 'chat'],
+    [
+      'changes it',
+      (lines): void => {
+        lines.splice(-1, 1, 'Sec-WebSocket-Protocol: other');
+      },
+      'other',
+    ],
+  ])('lets a listener of "headers" that %s', async (_what, change, expected) => {
+    // Given
+    await start();
+
+    const seen: (string | undefined)[] = [];
+
+    sut.app.get(RoomGateway).server.on('headers', (lines: string[]) => {
+      seen.push(lines.at(-1));
+      change(lines);
+    });
+
+    // When
+    const { headers } = await fetch(sut.buildUrl().replace('ws:', 'http:'), {
+      headers: {
+        connection: 'Upgrade',
+        upgrade: 'websocket',
+        'sec-websocket-version': '13',
+        'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==',
+        'sec-websocket-protocol': 'chat',
+      },
+    });
+
+    // Then
+    expect(seen).toEqual(['Sec-WebSocket-Protocol: chat']);
+    expect(headers.get('sec-websocket-protocol')).toBe(expected);
+  });
+
+  it('calls back in the order of the messages, before the close, each in its own context', async () => {
+    // Given
+    await start();
+
+    const context = new AsyncLocalStorage<string>();
+    const client = await open();
+    const { last } = RoomGateway;
+    const seen: unknown[] = [];
+
+    const send = (name: string, text: string): void => {
+      context.run(name, () => {
+        last?.send(text, () => seen.push([name, context.getStore()]));
+      });
+    };
+
+    last?.once('close', () => seen.push('close'));
+
+    // When
+    send('first', 'small');
+    send('second', 'small');
+    send('third', 'x'.repeat(8 * mebibyte));
+    last?.close();
+    await client.closed;
+
+    // Then
+    expect(seen).toEqual([['first', 'first'], ['second', 'second'], ['third', 'third'], 'close']);
+  });
+
   it('sends with null for no options, as "ws" does', async () => {
     // Given
     await start();

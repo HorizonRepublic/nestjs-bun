@@ -11,18 +11,29 @@ export class SendCallbacks {
 
   private readonly waiting: WaitingCallback[] = [];
 
+  // Whose message has left, or is lost
+  private readonly settled: [WsSendCallback, Error | undefined][] = [];
+
   // All bytes that were seen to join the buffer. Some may be missed, which only makes a callback late
   private joined = 0;
 
-  /** While Bun takes a message, which may close the connection. */
-  public isSending = false;
   private lastBuffered = 0;
 
   /** Never within `send()`: one that sends the next message would call itself without an end. */
   public callSoon(callback: WsSendCallback, error?: Error): void {
+    // In the context of its own handler: others may have sent before it
+    this.settled.push([AsyncResource.bind(callback), error]);
+
+    if (this.settled.length > 1) return;
+
     setImmediate(() => {
-      SendCallbacks.call(callback, error);
+      this.callSettled();
     });
+  }
+
+  // In the order of the messages, whatever became of each
+  private callSettled(): void {
+    for (const [callback, error] of this.settled.splice(0)) SendCallbacks.call(callback, error);
   }
 
   /** For a message that waits as the last one in a buffer of so many bytes. */
@@ -47,22 +58,16 @@ export class SendCallbacks {
     for (const { callback } of read) SendCallbacks.call(callback);
   }
 
-  /** The connection closes after what waits, so all of it is on its way: as with "ws", no failure. */
-  public release(): void {
-    // Before the "close" event, which comes in the next tick too
-    for (const { callback } of this.waiting.splice(0)) {
-      process.nextTick(() => {
-        SendCallbacks.call(callback);
-      });
-    }
-  }
+  /**
+   * The connection is over. Without an error it closes after what waits, so all of that is on its way.
+   * Not at once, as it may be within a send(); but before "close", which comes in the next tick too.
+   */
+  public release(error?: Error): void {
+    for (const { callback } of this.waiting.splice(0)) this.settled.push([callback, error]);
 
-  /** The client has gone. At once, as "close" comes next; but not within a send() that was too much. */
-  public fail(error: Error): void {
-    for (const { callback } of this.waiting.splice(0)) {
-      if (this.isSending) this.callSoon(callback, error);
-      else SendCallbacks.call(callback, error);
-    }
+    process.nextTick(() => {
+      this.callSettled();
+    });
   }
 
   private watch(buffered: number): void {

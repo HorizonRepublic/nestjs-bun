@@ -134,19 +134,13 @@ export class BunWsClient extends EventEmitter {
 
   // Bun may close the connection within it, and tell so at once
   private handOver(payload: ReturnType<typeof Payload.encode>, compress?: boolean): number {
-    this.callbacks.isSending = true;
+    const status = this.socket.send(payload, compress);
 
-    try {
-      const status = this.socket.send(payload, compress);
+    if (status < 0) this.queue.checkBuffer();
 
-      if (status < 0) this.queue.checkBuffer();
+    if (BunWsClient.isDropped(status, payload)) this.queue.dropClient();
 
-      if (BunWsClient.isDropped(status, payload)) this.queue.dropClient();
-
-      return status;
-    } finally {
-      this.callbacks.isSending = false;
-    }
+    return status;
   }
 
   // An empty message gives 0 as well
@@ -161,7 +155,7 @@ export class BunWsClient extends EventEmitter {
    */
   public settle(error?: Error): void {
     if (error === undefined) this.callbacks.settle(this.bufferedAmount);
-    else this.callbacks.fail(error);
+    else this.callbacks.release(error);
   }
 
   /** Takes the arguments of the "ws" package: data, whether to mask, and a callback. */
