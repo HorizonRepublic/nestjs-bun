@@ -107,6 +107,30 @@ describe('Security features of Nest on BunAdapter', () => {
       expect(handled).not.toHaveBeenCalled();
     });
 
+    it('leaves the error of a hook that has answered to error middleware', async () => {
+      // Given
+      const seen: string[] = [];
+
+      adapter.setOnRequestHook((_incoming, response, done) => {
+        response.end('from the hook');
+        done(new TypeError('the hook'));
+      });
+
+      app.use(({ message }: Error, _incoming: unknown, _response: unknown, _next: NextFunction) => {
+        seen.push(message);
+      });
+
+      app.useSecurityHeaders();
+      await app.init();
+
+      // When
+      const sut = await request(app.getHttpServer()).get('/orders');
+
+      // Then
+      expect(sut.text).toBe('from the hook');
+      expect(seen).toEqual(['the hook']);
+    });
+
     it('comes before middleware also for a request whose hook has failed', async () => {
       // Given
       const onRequest = jest.fn();

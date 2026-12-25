@@ -64,8 +64,9 @@ export class RequestRun implements MiddlewareExits {
     const { current, request, stage } = this;
 
     // First as always: middleware behind the one that takes the error may answer by itself
+    // But not for a hook that has answered: nothing is left to protect, and its error would be lost
     try {
-      this.checkSecurity();
+      if (!request.res.headersSent) this.checkSecurity();
     } catch (refusal) {
       this.refuse(refusal);
 
