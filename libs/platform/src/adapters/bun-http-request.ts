@@ -73,6 +73,9 @@ export class BunHttpRequest extends RequestStream {
   private mountPath: string;
   private hasAddedSlash: boolean;
 
+  // Before the middleware there has changed its URL
+  private hadHostStart: boolean;
+
   // By a request hook, when there is one, which may also name another URL as the one sent
   private keptUrl: string | null;
   private isUrlNamed: boolean;
@@ -107,6 +110,7 @@ export class BunHttpRequest extends RequestStream {
     this.mountedUrl = undefined;
     this.mountPath = '';
     this.hasAddedSlash = false;
+    this.hadHostStart = false;
     this.keptUrl = null;
     this.isUrlNamed = false;
     this.isInHook = false;
@@ -185,6 +189,7 @@ export class BunHttpRequest extends RequestStream {
     const rest = this.url.slice(end);
 
     this.hasAddedSlash = !rest.startsWith(BunHttpRequest.pathStart);
+    this.hadHostStart = rest.startsWith(BunHttpRequest.hostStart);
     this.mountedUrl = this.hasAddedSlash ? `${BunHttpRequest.pathStart}${rest}` : rest;
   }
 
@@ -210,7 +215,7 @@ export class BunHttpRequest extends RequestStream {
   public get looksLikeHost(): boolean {
     return (
       this.mountedUrl !== undefined &&
-      RequestTarget.cutQuery(this.servedUrl).includes(BunHttpRequest.hostStart)
+      (this.hadHostStart || this.mountedUrl.startsWith(BunHttpRequest.hostStart))
     );
   }
 
@@ -271,9 +276,15 @@ export class BunHttpRequest extends RequestStream {
   public keepUrl(): void {
     const named = this.nameUrl();
 
-    this.isUrlNamed = named !== null && named !== this.bunServer.frontUrl;
+    // Also when it has taken away the one of a server in front: the URL itself counts then
+    this.isUrlNamed = (named ?? undefined) !== this.bunServer.frontUrl;
 
-    const kept: unknown = this.isUrlNamed ? named : this.url;
+    const own: unknown = this.originalUrl;
+
+    // One without a value would hide ours from who comes next
+    if (own === undefined) Reflect.deleteProperty(this, 'originalUrl');
+
+    const kept: unknown = (this.isUrlNamed ? named : null) ?? this.url;
 
     // Another value routes nowhere, and must not break the filters that tell of it
     this.keptUrl = typeof kept === 'string' ? kept : null;

@@ -38,7 +38,7 @@ class PagesModule implements NestModule {
         response.statusCode = HttpStatus.UNAUTHORIZED;
         response.end();
       })
-      .exclude('public')
+      .exclude('public', 'front/public')
       .forRoutes('{*path}');
   }
 }
@@ -63,6 +63,10 @@ const hooks: Record<string, Hook> = {
     rewrite(incoming, () => {
       done(new RangeError('no'));
     });
+  },
+  'names none': (incoming, done) => {
+    Reflect.set(incoming, 'originalUrl', undefined);
+    rewrite(incoming, done);
   },
   'leaves the URL alone': (_incoming, done) => {
     done();
@@ -182,6 +186,13 @@ describe('The URL behind a hook of setOnRequestHook()', () => {
 
   it.each<[string, Hook]>([
     ['changes the URL', rewrite],
+    [
+      'changes the URL and takes the name away',
+      (incoming, done): void => {
+        Reflect.set(incoming, 'originalUrl', undefined);
+        rewrite(incoming, done);
+      },
+    ],
     [
       'changes the URL and names it',
       (incoming, done): void => {

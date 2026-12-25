@@ -149,6 +149,7 @@ describe('Mounted middleware on BunAdapter', () => {
       '/.//evil.example',
     ],
     ['another site', '/users', (): string => '//cdn.example/new', '//cdn.example/new'],
+    ['another site', '/users/proxy/https://x', (): string => '//cdn.example/', '//cdn.example/'],
     ['another site below', '/users/7', (): string => '//cdn.example/', '//cdn.example/'],
   ])('redirects to %s for %s', async (_what, url, pick, expected) => {
     // Given
@@ -165,6 +166,28 @@ describe('Mounted middleware on BunAdapter', () => {
 
     // Then
     expect(headers['location']).toBe(expected);
+  });
+
+  it('keeps a redirect on the site also when the application has made the slashes', async () => {
+    // Given
+    await start();
+
+    app.use((incoming: BunHttpRequest, _response: unknown, next: NextFunction) => {
+      incoming.url = decodeURIComponent(incoming.url);
+      next();
+    });
+
+    app.use('/users', (incoming: BunHttpRequest, response: BunHttpResponse) => {
+      response.redirect(incoming.url);
+    });
+
+    await app.init();
+
+    // When
+    const { headers } = await request(app.getHttpServer()).get('/users/%2Fevil.example');
+
+    // Then
+    expect(headers['location']).toBe('/.//evil.example');
   });
 
   it('escapes a backslash in the path of middleware, which a browser takes for a slash', async () => {
