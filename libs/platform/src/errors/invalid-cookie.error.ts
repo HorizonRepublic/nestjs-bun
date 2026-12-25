@@ -1,4 +1,8 @@
-/** A cookie that would break its header, or bring attributes nobody set. */
+/**
+ * A cookie that would break its header, or bring attributes nobody set.
+ *
+ * @publicApi
+ */
 export class InvalidCookieError extends Error {
   public override readonly name = 'InvalidCookieError';
 

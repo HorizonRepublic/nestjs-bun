@@ -1,9 +1,17 @@
 import type { HeaderValue } from './response.ts';
 
-/** What a file that starts with a dot is answered with; "ignore" gives a 404, "deny" a 403. */
+/**
+ * What a file that starts with a dot is answered with; "ignore" gives a 404, "deny" a 403.
+ *
+ * @publicApi
+ */
 export type DotfilesRule = 'allow' | 'deny' | 'ignore';
 
-/** Options of `response.sendFile()`, by the names of Express. */
+/**
+ * Options of `response.sendFile()`, by the names of Express.
+ *
+ * @publicApi
+ */
 export interface SendFileOptions {
   /** The folder a relative path starts from, and cannot leave. */
   root?: string;
@@ -41,7 +49,11 @@ export interface SendFileOptions {
   end?: number;
 }
 
-/** Called once the file was handed over, or with what went wrong. */
+/**
+ * Called once the file was handed over, or with what went wrong.
+ *
+ * @publicApi
+ */
 export type SendFileCallback = (error?: Error) => unknown;
 
 /** The options with their defaults. */

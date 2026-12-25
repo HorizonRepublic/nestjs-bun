@@ -1,4 +1,8 @@
-/** Options of `response.cookie()`, by the names of Express. */
+/**
+ * Options of `response.cookie()`, by the names of Express.
+ *
+ * @publicApi
+ */
 export interface CookieOptions {
   /** Milliseconds the client keeps it. */
   maxAge?: number | null;

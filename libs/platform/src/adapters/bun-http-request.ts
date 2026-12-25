@@ -20,6 +20,8 @@ import { TypeMatch } from './utils/type-match.ts';
  * The request Nest handlers receive: the Web `Request` plus the fields Nest reads and writes,
  * and a readable stream for Node's libraries.
  * `body` and `hosts` are public and writable because Nest assigns them.
+ *
+ * @publicApi
  */
 export class BunHttpRequest extends RequestStream {
   // Separators of a URL and of a Host header

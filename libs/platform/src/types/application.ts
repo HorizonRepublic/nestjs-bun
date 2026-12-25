@@ -19,6 +19,8 @@ import type { ViewOptions } from './views.ts';
  * @example
  * const app = await NestFactory.create<NestBunApplication>(AppModule, new BunAdapter());
  * app.useBodyParser('json', { limit: '1mb' });
+ *
+ * @publicApi
  */
 export interface NestBunApplication extends INestApplication {
   /** Listens on a port of a host, on a Unix socket ("/run/app.sock"), or as an object says. */

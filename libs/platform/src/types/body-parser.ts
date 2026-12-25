@@ -4,7 +4,11 @@ import type { BodyParser } from '../body-parser/body-parser.ts';
 /** Decides whether a parser takes a request with a body. */
 export type BodyMatcher = (request: BunHttpRequest) => boolean;
 
-/** What every body parser takes, named after NodeAdapter's options. */
+/**
+ * What every body parser takes, named after NodeAdapter's options.
+ *
+ * @publicApi
+ */
 export interface BunBodyParserOptions {
   /** Largest body, in bytes or as "500kb" or "1mb"; `Infinity` takes any. "100kb" by default. */
   limit?: number | string;
@@ -29,6 +33,11 @@ export interface ZstdResult {
   readonly engine: { readonly bytesWritten: number };
 }
 
+/**
+ * Options of `app.useBodyParser('json')`.
+ *
+ * @publicApi
+ */
 export interface BunJsonParserOptions extends BunBodyParserOptions {
   /** Takes only objects and arrays, true by default. */
   strict?: boolean;
@@ -37,14 +46,28 @@ export interface BunJsonParserOptions extends BunBodyParserOptions {
   reviver?: Parameters<typeof JSON.parse>[1];
 }
 
+/**
+ * Options of `app.useBodyParser('text')`.
+ *
+ * @publicApi
+ */
 export interface BunTextParserOptions extends BunBodyParserOptions {
   /** Charset of a body that names none, "utf-8" by default. */
   defaultCharset?: string;
 }
 
-/** Parses the text of a form; what it returns becomes `req.body`. */
+/**
+ * Parses the text of a form; what it returns becomes `req.body`.
+ *
+ * @publicApi
+ */
 export type FormParser = (text: string) => unknown;
 
+/**
+ * Options of `app.useBodyParser('urlencoded')`.
+ *
+ * @publicApi
+ */
 export interface BunUrlencodedParserOptions extends BunBodyParserOptions {
   /** Only false: for nested forms, give `app.useBodyParser()` a parser such as `qs`. */
   extended?: boolean;
@@ -62,7 +85,11 @@ export interface BunUrlencodedParserOptions extends BunBodyParserOptions {
   interpretNumericEntities?: boolean;
 }
 
-/** The parsers of `app.useBodyParser()` and the options of each. */
+/**
+ * The parsers of `app.useBodyParser()` and the options of each.
+ *
+ * @publicApi
+ */
 export interface BunBodyParserOptionsMap {
   json: BunJsonParserOptions;
   text: BunTextParserOptions;
@@ -70,6 +97,11 @@ export interface BunBodyParserOptionsMap {
   urlencoded: BunUrlencodedParserOptions;
 }
 
+/**
+ * What `app.useBodyParser()` can be asked to read.
+ *
+ * @publicApi
+ */
 export type BunBodyParserType = keyof BunBodyParserOptionsMap;
 
 /** The parser a Content-Type leads to, with the charset it names. */

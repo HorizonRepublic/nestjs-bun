@@ -93,6 +93,8 @@ import { TlsSettings } from './utils/tls-settings.ts';
  * @example
  * const app = await NestFactory.create(AppModule, new BunAdapter());
  * await app.listen(3000);
+ *
+ * @publicApi
  */
 export class BunAdapter extends AbstractHttpAdapter<
   BunHttpServer,

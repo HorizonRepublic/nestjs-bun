@@ -22,6 +22,8 @@ import { TimeLimits } from './utils/time-limits.ts';
 /**
  * What `app.getHttpServer()` returns: starts and stops `Bun.serve` with the
  * `net.Server` calls that Nest and supertest make.
+ *
+ * @publicApi
  */
 export class BunHttpServer extends EventEmitter {
   // The net.Server events that Nest and supertest listen for
