@@ -160,11 +160,11 @@ export class BunWsClient extends EventEmitter {
   }
 
   /** Takes the arguments of the "ws" package: data, whether to mask, and a callback. */
-  public ping(data?: ProbeData | WsSendCallback, ...rest: ProbeArguments): void {
+  public ping(data?: ProbeData | number | WsSendCallback, ...rest: ProbeArguments): void {
     this.probe((bytes) => this.socket.ping(bytes), [data, ...rest]);
   }
 
-  public pong(data?: ProbeData | WsSendCallback, ...rest: ProbeArguments): void {
+  public pong(data?: ProbeData | number | WsSendCallback, ...rest: ProbeArguments): void {
     this.probe((bytes) => this.socket.pong(bytes), [data, ...rest]);
   }
 
@@ -173,7 +173,7 @@ export class BunWsClient extends EventEmitter {
     const done = given.find((value) => typeof value === 'function');
     const { isOpen } = this;
 
-    if (isOpen) send(BunWsClient.isProbeData(data) ? data : undefined);
+    if (isOpen) send(BunWsClient.readProbeData(data));
 
     if (done !== undefined) {
       this.callbacks.callSoon(() => {
@@ -182,8 +182,12 @@ export class BunWsClient extends EventEmitter {
     }
   }
 
-  private static isProbeData(data: unknown): data is ProbeData {
-    return typeof data === 'string' || ArrayBuffer.isView(data) || data instanceof ArrayBuffer;
+  private static readProbeData(data: unknown): ProbeData | undefined {
+    if (typeof data === 'string' || typeof data === 'number') return String(data);
+
+    if (ArrayBuffer.isView(data)) return Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+
+    return data instanceof ArrayBuffer ? data : undefined;
   }
 
   /** Reads no more from the client until `resume()`. */

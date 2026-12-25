@@ -9,6 +9,12 @@ import type { BunHttpRequest, BunHttpResponse } from '@nestjs-bun/platform';
 
 import { TestingSockets } from '../src/testing/testing-sockets.ts';
 
+interface Refusal {
+  readonly code: number;
+  readonly context: { readonly name?: string };
+  readonly req: BunHttpRequest;
+}
+
 type Next = (error?: unknown) => void;
 type Handler = (request: BunHttpRequest, response: BunHttpResponse, next: Next) => unknown;
 
@@ -243,8 +249,12 @@ describe('The engine of BunIoAdapter', () => {
     const refused: unknown[] = [];
 
     await start((engine) => {
-      engine.on('connection_error', ({ code, req }: { code: number; req: BunHttpRequest }) => {
-        refused.push([code, req.headers['x-from']]);
+      engine.use((request: BunHttpRequest, _response: unknown, next: Next) => {
+        next(request.headers['x-fail'] === undefined ? undefined : new TypeError('failed'));
+      });
+
+      engine.on('connection_error', ({ code, context, req }: Refusal) => {
+        refused.push([code, context.name, req.headers['x-from']]);
       });
     });
 
@@ -252,29 +262,31 @@ describe('The engine of BunIoAdapter', () => {
     const headers = { 'x-from': 'test' };
 
     await sut.ask('transport=pigeon', { headers });
+    await sut.ask('transport=websocket', { headers });
     await sut.ask('transport=polling&sid=unknown', { headers });
     await sut.ask('transport=polling', { headers: { ...headers, origin: 'https://evil.test' } });
+    await sut.ask('transport=polling', { headers: { ...headers, 'x-fail': '1' } });
 
     // Then
     expect(refused).toEqual([
-      [0, 'test'],
-      [1, 'test'],
-      [4, 'test'],
+      [0, undefined, 'test'],
+      [3, 'TRANSPORT_HANDSHAKE_ERROR', 'test'],
+      [1, undefined, 'test'],
+      [4, 'ORIGIN', 'test'],
+      [3, 'MIDDLEWARE_FAILURE', 'test'],
     ]);
   });
 
   it('takes no client once the application has closed the server', async () => {
     // Given
-    let closed: Promise<void> | undefined;
+    let opened: Server | undefined;
 
     await start((_engine, server) => {
-      setTimeout(() => {
-        closed = server.close();
-      }, 0);
+      opened = server;
     });
 
-    await Bun.sleep(5);
-    await closed;
+    // When
+    await opened?.close();
 
     // Then
     expect((await sut.ask('transport=polling')).status).toBe(503);

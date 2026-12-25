@@ -21,7 +21,11 @@ export class ClosingEngine extends Engine {
    *
    * @internal
    */
-  public isClosed = false;
+  public get isClosed(): boolean {
+    return this.wasClosed;
+  }
+
+  private wasClosed = false;
 
   /** The engine only knows the request of Bun, but listeners want that of the application. */
   public constructor(
@@ -118,7 +122,7 @@ export class ClosingEngine extends Engine {
   }
 
   public override close(): void {
-    this.isClosed = true;
+    this.wasClosed = true;
     super.close();
 
     // The rest waits for a poll that cannot come any more, and would keep the process alive

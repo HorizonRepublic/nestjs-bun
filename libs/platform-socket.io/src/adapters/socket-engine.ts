@@ -30,6 +30,10 @@ export class SocketEngine {
 
   private static readonly protocol = 4;
   private static readonly webSocket = 'websocket';
+  private static readonly foreignOrigin = 'ORIGIN';
+  private static readonly failedMiddleware = 'MIDDLEWARE_FAILURE';
+  private static readonly noHandshake = 'TRANSPORT_HANDSHAKE_ERROR';
+  private static readonly mismatch = 'TRANSPORT_MISMATCH';
   private static readonly offer = '"upgrades":["websocket"]';
   private static readonly noOffer = '"upgrades":[]';
 
@@ -158,7 +162,7 @@ export class SocketEngine {
       return this.refuseFor(
         request,
         SocketEngine.forbidden,
-        { name: 'ORIGIN' },
+        { name: SocketEngine.foreignOrigin },
         HttpStatus.FORBIDDEN,
       );
     }
@@ -203,7 +207,9 @@ export class SocketEngine {
     } catch (error) {
       this.logger.error(error);
 
-      const refusal = SocketEngine.answer(HttpStatus.BAD_REQUEST, SocketEngine.badRequest);
+      const refusal = this.refuseFor(request, SocketEngine.badRequest, {
+        name: SocketEngine.failedMiddleware,
+      });
 
       // Through the response, so that whoever waits for its end learns of it
       return request.res.headersSent ? refusal : middleware.finish(request, refusal);
@@ -227,23 +233,35 @@ export class SocketEngine {
   }
 
   private checkTransport(request: BunHttpRequest, webRequest: Request): Response | null {
-    const { transports, allowsUpgrades } = this.settings;
     const query = SocketEngine.readQuery(webRequest);
-    const transport = query.get('transport');
-    const upgrade = webRequest.headers.get('upgrade');
-    const isWebSocket = upgrade?.toLowerCase() === SocketEngine.webSocket;
-    const actual = isWebSocket ? SocketEngine.webSocket : 'polling';
+    const transport = query.get('transport') ?? undefined;
 
-    if (!transports.some((name) => name === transport)) {
+    if (!this.settings.transports.some((name) => name === transport)) {
       return this.refuseFor(request, SocketEngine.unknownTransport, { transport });
     }
 
-    const isMismatch = transport !== actual || (upgrade !== null && !isWebSocket);
-    const isRefusedUpgrade = isWebSocket && Boolean(query.get('sid')) && !allowsUpgrades;
+    const name = this.findMismatch(webRequest, transport, Boolean(query.get('sid')));
 
-    return isMismatch || isRefusedUpgrade
-      ? this.refuseFor(request, SocketEngine.badRequest, { name: 'TRANSPORT_MISMATCH', transport })
-      : null;
+    return name === null
+      ? null
+      : this.refuseFor(request, SocketEngine.badRequest, { name, transport });
+  }
+
+  // By the names of engine.io, which tell a WebSocket that asks for no upgrade apart
+  private findMismatch(
+    { headers }: Request,
+    transport: string | undefined,
+    isKnown: boolean,
+  ): string | null {
+    const upgrade = headers.get('upgrade')?.toLowerCase();
+    const isUpgrade = upgrade === SocketEngine.webSocket;
+
+    if (transport === SocketEngine.webSocket && !isUpgrade) return SocketEngine.noHandshake;
+
+    const isRefused = isUpgrade && isKnown && !this.settings.allowsUpgrades;
+    const isPolling = transport !== SocketEngine.webSocket;
+
+    return isRefused || (isPolling && upgrade !== undefined) ? SocketEngine.mismatch : null;
   }
 
   // The engine reads a body to its end before it looks at the size

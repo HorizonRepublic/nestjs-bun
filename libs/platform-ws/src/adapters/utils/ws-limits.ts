@@ -34,7 +34,7 @@ export class WsLimits {
   private static readonly defaultGracePeriod = 10_000;
   private static readonly aboveZero = 'a number above 0';
 
-  public parse: WsMessageParser;
+  private parser: WsMessageParser;
   public readonly maxConcurrentMessages: number;
   public readonly maxPayload: number;
   public readonly maxSendBufferSize: number;
@@ -58,7 +58,7 @@ export class WsLimits {
       gracePeriod,
     } = options;
 
-    this.parse = WsLimits.checkParser(messageParser ?? WsLimits.parseJson);
+    this.parser = WsLimits.checkParser(messageParser ?? WsLimits.parseJson);
     this.maxConcurrentMessages = WsLimits.checkCount(maxConcurrentMessages);
     this.maxPayload = WsLimits.checkPayload(maxPayload);
     this.maxSendBufferSize = WsLimits.checkBytes('maxSendBufferSize', maxSendBufferSize);
@@ -73,8 +73,12 @@ export class WsLimits {
       : null;
   }
 
+  public get parse(): WsMessageParser {
+    return this.parser;
+  }
+
   public setParser(parser: unknown): void {
-    this.parse = WsLimits.checkParser(parser);
+    this.parser = WsLimits.checkParser(parser);
   }
 
   private static checkParser(parser: unknown): WsMessageParser {
