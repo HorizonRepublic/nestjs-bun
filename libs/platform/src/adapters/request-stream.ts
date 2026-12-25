@@ -212,8 +212,10 @@ export abstract class RequestStream extends LazyReadable {
 
       return part;
     } catch {
-      // Bun drops the rest of a body once its request is answered
-      if (this.res.writableEnded) RequestStream.logger.warn(RequestStream.lostBody);
+      // Bun drops the rest of a body once its request is answered; one left early wants none of it
+      if (this.res.writableEnded && !this.isDetached) {
+        RequestStream.logger.warn(RequestStream.lostBody);
+      }
 
       this.destroy(new RequestAbortedError());
 

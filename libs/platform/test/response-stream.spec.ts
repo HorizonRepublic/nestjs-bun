@@ -461,6 +461,39 @@ describe('BunHttpResponse as a stream', () => {
       expect(await ended.promise).toBe('ERR_STREAM_PREMATURE_CLOSE');
     });
 
+    it('cuts a client that reads no more after the last part', async () => {
+      // Given
+      const isClosed = Promise.withResolvers<boolean>();
+
+      await app.close();
+
+      app = await NestFactory.create<NestBunApplication>(
+        RepliesModule,
+        new BunAdapter({ idleTimeout: 1000 }),
+        { logger: false },
+      );
+
+      await answerWith((response) => {
+        response.once('close', () => {
+          isClosed.resolve(response.writableFinished);
+        });
+
+        response.write('first');
+        response.end(Buffer.alloc(2 ** 25));
+      });
+
+      const client = connect(readPort(), Loopback.host);
+
+      client.write('GET /stream HTTP/1.1\r\nHost: x\r\n\r\n');
+      await once(client, 'readable');
+
+      // When: nothing is read, and Bun looks at the time every few seconds
+
+      // Then
+      expect(await isClosed.promise).toBe(false);
+      client.destroy();
+    }, 20_000);
+
     it('fails the callback of a write() that waits when the client leaves', async () => {
       // Given
       const ended = Promise.withResolvers<unknown>();

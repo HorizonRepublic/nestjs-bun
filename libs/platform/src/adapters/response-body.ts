@@ -19,10 +19,7 @@ export class ResponseBody extends Writable {
   private takeNext: ((error?: Error) => void) | null = null;
   private hasParts = false;
 
-  public constructor(
-    isSent: boolean,
-    private readonly onLast: () => void,
-  ) {
+  public constructor(isSent: boolean) {
     super();
     this.stream = isSent ? this.openStream() : null;
   }
@@ -46,7 +43,6 @@ export class ResponseBody extends Writable {
   }
 
   public override _final(callback: () => void): void {
-    this.onLast();
     this.controller?.close();
     callback();
   }

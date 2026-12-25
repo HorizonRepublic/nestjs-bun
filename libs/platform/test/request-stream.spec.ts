@@ -166,11 +166,14 @@ describe('BunHttpRequest as a stream', () => {
       [
         'a loop that is left early',
         async (incoming, response): Promise<void> => {
-          for await (const part of incoming) {
-            response.status(HttpStatus.PAYLOAD_TOO_LARGE).send(part.length > 0);
+          let size = 0;
 
-            return;
+          for await (const part of incoming) {
+            size += part.length;
+            if (size > 0) break;
           }
+
+          response.status(HttpStatus.PAYLOAD_TOO_LARGE).send(size > 0);
         },
       ],
       [
@@ -189,6 +192,7 @@ describe('BunHttpRequest as a stream', () => {
       ],
     ])('still answers after %s', async (_way, act) => {
       // Given
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
       const port = await answerWith(act);
 
       // When
@@ -200,6 +204,9 @@ describe('BunHttpRequest as a stream', () => {
       // Then
       expect(sut.status).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
       expect(await sut.json()).toBe(true);
+      await wait(20);
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
     });
 
     it('is a Readable that ends at once without a body', async () => {

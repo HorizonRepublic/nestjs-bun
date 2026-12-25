@@ -3,7 +3,7 @@ import { ResponseBody } from '../response-body.ts';
 describe('ResponseBody', () => {
   it('calls back only once its reader asks for more, so the bytes of a part may be reused', async () => {
     // Given: a reader that waits already, as Bun does for a fast client
-    const sut = new ResponseBody(true, () => undefined);
+    const sut = new ResponseBody(true);
     const reader = sut.stream?.getReader();
     const callback = jest.fn();
     const first = reader?.read();
@@ -28,7 +28,7 @@ describe('ResponseBody', () => {
 
   it('drops the parts of an answer that has no body, without waiting', async () => {
     // Given
-    const sut = new ResponseBody(false, () => undefined);
+    const sut = new ResponseBody(false);
 
     // When
     const written = new Promise((resolve) => {
