@@ -1,3 +1,5 @@
+import { connect } from 'node:net';
+
 import { HttpStatus, Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
@@ -75,6 +77,75 @@ describe('What code for Node reads from a request and a response', () => {
     // Then
     expect(outcome).toBe('cut');
     expect(onTimeout).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<[string, Act]>([
+    ['its limit', ({ socket }): unknown => socket.setTimeout(10)],
+    ['a limit of the request', (incoming): unknown => incoming.setTimeout(10, () => undefined)],
+    ['the response', (_incoming, response): unknown => response.destroy()],
+  ])('shows on the socket that %s has cut the answer', async (_name, cut) => {
+    // Given
+    const isClosed = Promise.withResolvers<boolean>();
+
+    const url = await start((incoming, response) => {
+      const { socket } = incoming;
+
+      socket.on('close', () => {
+        isClosed.resolve(socket.destroyed);
+      });
+
+      cut(incoming, response);
+    });
+
+    // When
+    const outcome = await fetch(url).catch(() => 'cut');
+
+    // Then
+    expect(outcome).toBe('cut');
+    expect(await isClosed.promise).toBe(true);
+  });
+
+  it('sends the whole answer that a callback gives in parts', async () => {
+    // Given
+    const url = await start(({ socket }, response) => {
+      socket.setTimeout(10, () => {
+        response.write('time');
+        response.end('out');
+      });
+    });
+
+    // When / Then
+    expect(await (await fetch(url)).text()).toBe('timeout');
+  });
+
+  it('sends the last part before socket.destroy(), but not what waits for a slow client', async () => {
+    // Given
+    const finished: boolean[] = [];
+    const isOver = Promise.withResolvers<void>();
+
+    const url = await start(({ socket, url: path }, response) => {
+      const isClosed = (): void => {
+        finished.push(response.writableFinished);
+
+        if (path === '/large') isOver.resolve();
+      };
+
+      response.on('close', isClosed).write('first ');
+      response.end(path === '/large' ? Buffer.alloc(2 ** 26) : 'last');
+      socket.destroy();
+    });
+
+    // When
+    const small = await (await fetch(url)).text();
+    const client = connect(Number(new URL(url).port), Loopback.host);
+
+    client.write('GET /act/large HTTP/1.1\r\nHost: x\r\n\r\n');
+    await isOver.promise;
+
+    // Then
+    expect(small).toBe('first last');
+    expect(finished).toEqual([true, false]);
+    client.destroy();
   });
 
   it('takes a callback back with 0', async () => {

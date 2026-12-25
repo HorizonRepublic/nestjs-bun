@@ -164,9 +164,9 @@ export abstract class RequestStream extends LazyReadable {
     return this;
   }
 
-  /** The time limit of the response, which the parts of the body keep alive too. */
+  /** The time limit of the answer, which the parts of the body keep alive too; see the socket. */
   public setTimeout(milliseconds: number, callback?: () => void): this {
-    this.res.setTimeout(milliseconds, callback);
+    this.res.socket.setTimeout(milliseconds, callback);
 
     return this;
   }

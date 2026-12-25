@@ -5,7 +5,10 @@ import { WatchedEmitter } from './utils/watched-emitter.ts';
 
 /** The answer that a connection carries now. */
 interface ConnectionOwner {
+  readonly destroyed: boolean;
   readonly writableEnded: boolean;
+  readonly writableFinished: boolean;
+  once(event: string, listener: () => void): unknown;
   setTimeout(milliseconds: number): unknown;
   destroy(error?: Error): unknown;
 }
@@ -18,6 +21,7 @@ interface ConnectionOwner {
 export class ClientConnection extends WatchedEmitter {
   private static readonly closeEvent = 'close';
   private static readonly timeoutEvent = 'timeout';
+  private static readonly lastPartMs = 10;
 
   // Never comes, but libraries listen for it next to "close"
   private static readonly errorEvent = 'error';
@@ -91,7 +95,7 @@ export class ClientConnection extends WatchedEmitter {
   }
 
   public get destroyed(): boolean {
-    return this.isCut || this.request.signal.aborted;
+    return this.isCut || this.request.signal.aborted || this.hasLostAnswer;
   }
 
   /**
@@ -126,13 +130,17 @@ export class ClientConnection extends WatchedEmitter {
     return this;
   }
 
+  // Cut by the request, the response or a time limit
+  private get hasLostAnswer(): boolean {
+    return this.#owner.destroyed && !this.#owner.writableFinished;
+  }
+
   /** Cuts the connection with the answer under way; after an answer Bun keeps it for the next one. */
   public destroy(error?: Error): this {
     if (this.destroyed) return this;
 
     this.isCut = true;
-
-    if (!this.#owner.writableEnded) this.#owner.destroy(error);
+    this.cutAnswer(error);
 
     // Later, as in Node: whoever destroys it may add its listener after that
     process.nextTick(() => {
@@ -140,6 +148,21 @@ export class ClientConnection extends WatchedEmitter {
     });
 
     return this;
+  }
+
+  private cutAnswer(error?: Error): void {
+    const owner = this.#owner;
+
+    if (!owner.writableEnded) {
+      owner.destroy(error);
+
+      return;
+    }
+
+    // Its last part gets a moment to leave; a client that reads slowly would hold it for long
+    setTimeout(() => {
+      if (!owner.writableFinished) owner.destroy(error);
+    }, ClientConnection.lastPartMs);
   }
 
   // Once, whoever closed it
@@ -168,6 +191,10 @@ export class ClientConnection extends WatchedEmitter {
     if (this.isFollowed) return;
 
     this.isFollowed = true;
+
+    this.#owner.once(ClientConnection.closeEvent, () => {
+      if (this.hasLostAnswer) this.announceClose();
+    });
 
     this.request.signal.addEventListener(
       ClientConnection.abortEvent,
