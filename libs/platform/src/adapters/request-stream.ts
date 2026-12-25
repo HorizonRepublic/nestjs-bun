@@ -177,8 +177,7 @@ export abstract class RequestStream extends LazyReadable {
    */
   public finish(): void {
     if (this.isShared) {
-      // Whoever only waits for the end starts nothing
-      if (this.readableFlowing === null && this.listenerCount('readable') === 0) this.resume();
+      this.startIfIdle();
 
       return;
     }
@@ -269,7 +268,12 @@ export abstract class RequestStream extends LazyReadable {
     });
   }
 
-  // A body that a parser has refused has no end
+  // Whoever only waits for the end starts nothing
+  private startIfIdle(): void {
+    if (this.readableFlowing === null && this.listenerCount('readable') === 0) this.resume();
+  }
+
+  // A body that a parser has refused may have no end
   private closeAtEnd(parsing?: Promise<unknown>): void {
     const close = (): void => {
       this.destroy();
@@ -277,6 +281,8 @@ export abstract class RequestStream extends LazyReadable {
 
     if (this.readableEnded) close();
     else this.once(RequestStream.endEvent, close);
+
+    this.startIfIdle();
 
     // Later, as whoever reads it gets the error first
     parsing?.catch(() => setImmediate(close));

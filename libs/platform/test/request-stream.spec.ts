@@ -678,6 +678,12 @@ describe('BunHttpRequest as a stream', () => {
     it.each<[string, string[], Record<string, string>, string]>([
       ['a refused body', ['close'], { 'content-encoding': 'gzip' }, 'no gzip'],
       ['a refused body that is read', ['close', 'data'], { 'content-encoding': 'gzip' }, 'no gzip'],
+      [
+        'a refused body whose end is awaited',
+        ['close', 'end'],
+        { 'content-encoding': 'gzip' },
+        'no gzip',
+      ],
       ['a body that is parsed', ['close'], {}, '{}'],
       ['a body that is parsed and read', ['close', 'data', 'end'], {}, '{}'],
     ])('closes with the answer after %s', async (_name, names, headers, body) => {
