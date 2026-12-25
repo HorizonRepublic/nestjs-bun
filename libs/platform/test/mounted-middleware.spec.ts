@@ -136,6 +136,18 @@ describe('Mounted middleware on BunAdapter', () => {
     ['its URL', '/users//evil.example', ({ url }): string => url, '/.//evil.example'],
     ['its path', '/users//evil.example?a=1', ({ path }): string => path, '/.//evil.example'],
     ['a part', '/users//evil.example/', ({ url }): string => url.slice(0, -1), '/.//evil.example'],
+    [
+      'what was its URL',
+      '/users//evil.example',
+      (incoming): string => {
+        const { url } = incoming;
+
+        incoming.url = '/ok';
+
+        return url;
+      },
+      '/.//evil.example',
+    ],
     ['another site', '/users', (): string => '//cdn.example/new', '//cdn.example/new'],
     ['another site below', '/users/7', (): string => '//cdn.example/', '//cdn.example/'],
   ])('redirects to %s for %s', async (_what, url, pick, expected) => {

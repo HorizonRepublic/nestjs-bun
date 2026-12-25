@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common';
 
 import type { Callback } from '../types/callback.ts';
 import type { RequestHook, ResponseHook } from '../types/route.ts';
-import type { BunHttpRequest } from './bun-http-request.ts';
+import { BunHttpRequest } from './bun-http-request.ts';
 import type { BunHttpResponse } from './bun-http-response.ts';
 import { CallbackOnce } from './utils/callback-once.ts';
 
@@ -29,13 +29,15 @@ export class RequestHooks {
       return;
     }
 
-    request.hideOriginalUrl();
+    request.enterHook();
 
     CallbackOnce.run(
       (_none, callback) => onRequest(request, response, callback),
       null,
       (error) => {
-        request.keepUrl();
+        // Express replaces the prototype of what it is handed
+        if (request instanceof BunHttpRequest) request.leaveHook();
+
         done(error);
       },
     );

@@ -886,6 +886,8 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     // Inside too: nobody catches what fails here, which would end the process
     try {
+      if (request instanceof BunHttpRequest) request.leaveHook();
+
       const handler = this.errorHandlers.findAny(BunAdapter.readSentPath(request));
 
       if (handler === null) {

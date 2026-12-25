@@ -76,6 +76,7 @@ export class BunHttpRequest extends RequestStream {
   // By a request hook, when there is one, which may also name another URL as the one sent
   private keptUrl: string | null;
   private isUrlNamed: boolean;
+  private isInHook: boolean;
   private cachedQuery: Record<string, unknown> | undefined;
   private cachedHeaders: BunHttpHeaders | undefined;
   private cachedSocket: ClientConnection | undefined;
@@ -108,6 +109,7 @@ export class BunHttpRequest extends RequestStream {
     this.hasAddedSlash = false;
     this.keptUrl = null;
     this.isUrlNamed = false;
+    this.isInHook = false;
     this.cachedQuery = undefined;
     this.cachedHeaders = undefined;
     this.cachedSocket = undefined;
@@ -152,7 +154,8 @@ export class BunHttpRequest extends RequestStream {
    * characters such as "<" in it.
    */
   public get originalUrl(): string {
-    return this.requestedUrl;
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as on Node, nobody has set it yet
+    return this.isInHook ? (undefined as unknown as string) : this.requestedUrl;
   }
 
   /** Routers written for Node set it to what it is. */
@@ -199,13 +202,16 @@ export class BunHttpRequest extends RequestStream {
   }
 
   /**
-   * Whether the rest of the path below a mount path looks like the address of another site: a
+   * Whether the rest of the path below a mount path may look like the address of another site: a
    * redirect made from it must not lead there.
    *
    * @internal
    */
   public get looksLikeHost(): boolean {
-    return this.mountedUrl?.startsWith(BunHttpRequest.hostStart) === true;
+    return (
+      this.mountedUrl !== undefined &&
+      RequestTarget.cutQuery(this.servedUrl).includes(BunHttpRequest.hostStart)
+    );
   }
 
   /**
@@ -214,6 +220,8 @@ export class BunHttpRequest extends RequestStream {
    * @internal
    */
   public get requestedUrl(): string {
+    if (this.isInHook) return this.nameUrl() ?? this.url;
+
     return (this.isUrlNamed ? null : this.bunServer.frontUrl) ?? this.servedUrl;
   }
 
@@ -226,26 +234,44 @@ export class BunHttpRequest extends RequestStream {
     return this.keptUrl ?? this.target;
   }
 
-  /**
-   * As on Node, where it is set only behind a request hook, which may set it first.
-   *
-   * @internal
-   */
-  public hideOriginalUrl(): void {
-    if (!Object.hasOwn(this, 'originalUrl')) Reflect.set(this, 'originalUrl', undefined);
+  // That of a hook, or of a server in front
+  private nameUrl(): string | null {
+    const named: unknown = Object.hasOwn(this, 'originalUrl') ? this.originalUrl : null;
+
+    return typeof named === 'string' ? named : null;
   }
 
   /**
-   * The URL a request hook has left counts as the one sent, unless the hook has named another.
+   * As on Node, "originalUrl" is set only behind a request hook, which may set it first.
+   *
+   * @internal
+   */
+  public enterHook(): void {
+    this.isInHook = true;
+  }
+
+  /**
+   * Also for a hook that has failed, or that answers by itself and whose answer fails.
+   *
+   * @internal
+   */
+  public leaveHook(): void {
+    if (!this.isInHook) return;
+
+    this.isInHook = false;
+    this.keepUrl();
+  }
+
+  /**
+   * The URL a hook or a listener of the server has left counts as the one sent, unless it has named
+   * another.
    *
    * @internal
    */
   public keepUrl(): void {
-    const named: unknown = Object.hasOwn(this, 'originalUrl') ? this.originalUrl : undefined;
+    const named = this.nameUrl();
 
-    if (named === undefined) Reflect.deleteProperty(this, 'originalUrl');
-
-    this.isUrlNamed = typeof named === 'string' && named !== this.bunServer.frontUrl;
+    this.isUrlNamed = named !== null && named !== this.bunServer.frontUrl;
 
     const kept: unknown = this.isUrlNamed ? named : this.url;
 

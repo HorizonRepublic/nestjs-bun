@@ -1,7 +1,13 @@
 // oxlint-disable-next-line no-restricted-imports -- the server of others that the adapter is mounted on
 import { createServer } from 'node:http';
+import { Readable } from 'node:stream';
 
-import type { INestApplication, MiddlewareConsumer, NestModule } from '@nestjs/common';
+import type {
+  ArgumentsHost,
+  INestApplication,
+  MiddlewareConsumer,
+  NestModule,
+} from '@nestjs/common';
 import { Controller, Get, HttpStatus, Module, Req } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { NodeAdapter } from '@nestjs/platform-node';
@@ -129,6 +135,34 @@ const askBehind = async (adapter: BunAdapter | NodeAdapter, hook: Hook): Promise
   return status;
 };
 
+const watchHook = async (adapter: BunAdapter | NodeAdapter): Promise<unknown[]> => {
+  const urls: unknown[] = [];
+
+  const read = (incoming: BunHttpRequest): void => {
+    urls.push(Reflect.apply(adapter.getRequestUrl.bind(adapter), undefined, [incoming]));
+  };
+
+  await ask(
+    adapter,
+    (incoming, done) => {
+      read(incoming);
+      incoming.url = '/admin';
+      read(incoming);
+      incoming.originalUrl = '/named';
+      read(incoming);
+      done();
+    },
+    '/public',
+  );
+
+  return urls;
+};
+
+// As Express does with what it is called with
+const swapPrototype = (incoming: object): void => {
+  Object.setPrototypeOf(incoming, Readable.prototype);
+};
+
 describe('The URL behind a hook of setOnRequestHook()', () => {
   it.each(
     Object.keys(hooks).flatMap((name) => [
@@ -162,6 +196,74 @@ describe('The URL behind a hook of setOnRequestHook()', () => {
     // Then
     expect(actual).toBe(await askBehind(new NodeAdapter(), hook));
   });
+
+  it('is the current one for getRequestUrl() within the hook', async () => {
+    // When
+    const actual = await watchHook(new BunAdapter());
+
+    // Then
+    expect(actual).toEqual(['/public', '/admin', '/named']);
+    expect(actual).toEqual(await watchHook(new NodeAdapter()));
+  });
+
+  it('is there for the filters when the answer of the hook itself fails', async () => {
+    // Given
+    const adapter = new BunAdapter();
+
+    const app = await NestFactory.create<NestBunApplication>(PagesModule, adapter, {
+      logger: false,
+    });
+
+    app.useGlobalFilters({
+      catch: (_error: unknown, host: ArgumentsHost): void => {
+        const http = host.switchToHttp();
+
+        http.getResponse<BunHttpResponse>().end(http.getRequest<BunHttpRequest>().originalUrl);
+      },
+    });
+
+    adapter.setOnRequestHook((_incoming, response) => {
+      response.sendFile('/nowhere/none.txt');
+    });
+
+    await app.init();
+
+    // When
+    const { body } = await app.inject('/public');
+
+    // Then
+    expect(body).toBe('/public');
+    await app.close();
+  });
+
+  it.each(['hook', 'listener'])(
+    'keeps no request open that a %s has handed to an application of Express',
+    async (kind) => {
+      // Given
+      const adapter = new BunAdapter();
+
+      const app = await NestFactory.create<NestBunApplication>(PagesModule, adapter, {
+        logger: false,
+      });
+
+      if (kind === 'listener') app.getHttpServer().on('request', swapPrototype);
+      else {
+        adapter.setOnRequestHook((incoming, _response, done) => {
+          swapPrototype(incoming);
+          done();
+        });
+      }
+
+      await app.init();
+
+      // When
+      const { statusCode } = await app.inject('/public');
+
+      // Then
+      expect(statusCode).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+      await app.close();
+    },
+  );
 
   it('is also what a listener of the server has left', async () => {
     // Given
