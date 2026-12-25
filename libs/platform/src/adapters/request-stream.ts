@@ -271,8 +271,8 @@ export abstract class RequestStream extends LazyReadable {
 
     this.res.once('close', () => {
       // A parser has it whole, and it is still on its way to who listens
-      if (this.parsing !== null && this.res.writableFinished) {
-        this.closeAtEnd();
+      if (this.parsing !== null && this.res.writableFinished && this.isShared) {
+        this.closeAtEnd(this.parsing);
 
         return;
       }
@@ -286,9 +286,16 @@ export abstract class RequestStream extends LazyReadable {
     });
   }
 
-  private closeAtEnd(): void {
-    if (this.readableEnded) this.destroy();
-    else this.once(RequestStream.endEvent, () => this.destroy());
+  // A body that a parser has refused has no end
+  private closeAtEnd(parsing?: Promise<unknown>): void {
+    const close = (): void => {
+      this.destroy();
+    };
+
+    if (this.readableEnded) close();
+    else this.once(RequestStream.endEvent, close);
+
+    parsing?.catch(close);
   }
 
   // As Node does with a body that nobody has read: it ends with the answer

@@ -593,6 +593,69 @@ describe('BunHttpRequest as a stream', () => {
       expect(await isRead.promise.then(() => 'read')).toBe('read');
     });
 
+    it.each<[string, string[], Record<string, string>, string]>([
+      ['a refused body', ['close'], { 'content-encoding': 'gzip' }, 'no gzip'],
+      ['a refused body that is read', ['close', 'data'], { 'content-encoding': 'gzip' }, 'no gzip'],
+      ['a body that is parsed', ['close'], {}, '{}'],
+      ['a body that is parsed and read', ['close', 'data', 'end'], {}, '{}'],
+    ])('closes with the answer after %s', async (_name, names, headers, body) => {
+      // Given
+      const isClosed = Promise.withResolvers<string>();
+
+      await app.close();
+      app = await NestFactory.create(UploadsModule, new BunAdapter(), { logger: false });
+
+      app.use((incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+        next();
+
+        for (const name of names) {
+          incoming.on(name, () => {
+            if (name === 'close') isClosed.resolve(name);
+          });
+        }
+      });
+
+      await app.listen(0, Loopback.host);
+
+      // When
+      const sut = await fetch(`${await app.getUrl()}/unread`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...headers },
+        body,
+      });
+
+      // Then
+      await sut.text();
+      expect(await isClosed.promise).toBe('close');
+    });
+
+    it('closes when the answer is out before the parser is done', async () => {
+      // Given
+      const isClosed = Promise.withResolvers<string>();
+
+      await app.close();
+      app = await NestFactory.create(UploadsModule, new BunAdapter(), { logger: false });
+
+      app.use((incoming: BunHttpRequest, response: BunHttpResponse, next: () => void) => {
+        incoming.on('close', () => {
+          isClosed.resolve('close');
+        });
+
+        next();
+        response.end();
+      });
+
+      await app.listen(0, Loopback.host);
+
+      // When
+      await request(await app.getUrl())
+        .post('/unread')
+        .send({ a: 1 });
+
+      // Then
+      expect(await isClosed.promise).toBe('close');
+    });
+
     it('is finished in a handler for a body of no bytes', async () => {
       // Given
       const url = await startBehind(() => undefined);
