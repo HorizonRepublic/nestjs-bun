@@ -43,6 +43,76 @@ describe('What code for Node reads from a request and a response', () => {
     expect(sut.rawHeaders.toSorted()).toEqual(['1', 'a/b', 'accept', 'x-one']);
     expect(sut.headersDistinct).toEqual({ accept: ['a/b'], 'x-one': ['1'] });
     expect(sut.trailers).toEqual({});
+    expect(sut.trailersDistinct).toEqual({});
+  });
+
+  it('has a signal that tells when the client has left', async () => {
+    // Given
+    const arrived = Promise.withResolvers<AbortSignal>();
+
+    const url = await start(({ signal }) => {
+      arrived.resolve(signal);
+    });
+
+    const leaving = new AbortController();
+    const answer = fetch(url, { signal: leaving.signal }).catch(() => 'left');
+    const signal = await arrived.promise;
+    const wasAborted = signal.aborted;
+
+    const hasLeft = new Promise((resolve) => {
+      signal.addEventListener('abort', resolve);
+    });
+
+    // When
+    leaving.abort();
+
+    // Then
+    expect(await answer).toBe('left');
+    expect(await hasLeft).toBeInstanceOf(Event);
+    expect(wasAborted).toBe(false);
+  });
+
+  it.each<[string, Act]>([
+    ['response.destroy()', (_request, response): unknown => response.destroy()],
+    ['request.destroy()', (request): unknown => request.destroy()],
+    ['request.socket.destroy()', ({ socket }): unknown => socket.destroy()],
+    ['a time limit', (_request, response): unknown => response.setTimeout(20)],
+  ])('has a signal that tells of an answer cut by %s', async (_what, cut) => {
+    // Given
+    const cutOff = Promise.withResolvers<boolean>();
+
+    const url = await start((request, response) => {
+      const { signal } = request;
+
+      signal.addEventListener('abort', () => {
+        cutOff.resolve(signal.aborted);
+      });
+
+      cut(request, response);
+    });
+
+    // When
+    await fetch(url).catch(() => undefined);
+
+    // Then
+    expect(await cutOff.promise).toBe(true);
+  });
+
+  it('has a signal that stays quiet once the answer is out', async () => {
+    // Given
+    const kept: AbortSignal[] = [];
+
+    const url = await start((request, response) => {
+      kept.push(request.signal);
+      response.send('ok');
+    });
+
+    // When
+    await (await fetch(url)).text();
+    await new Promise(setImmediate);
+
+    // Then
+    expect(kept.map(({ aborted }) => aborted)).toEqual([false]);
   });
 
   it('takes the calls of long answers on the socket', async () => {
@@ -218,9 +288,15 @@ describe('What code for Node reads from a request and a response', () => {
     const sut = TestingRequest.create();
 
     // When
+    const { signal } = new AbortController();
+
     Object.assign(sut, { httpVersion: '2.0', rawHeaders: ['a', 'b'], trailers: { c: 'd' } });
+    Object.assign(sut, { signal, trailersDistinct: { c: ['d'] } });
 
     // Then
+    expect(sut.signal).toBe(signal);
+    expect(sut.trailersDistinct).toEqual({ c: ['d'] });
+
     expect([sut.httpVersion, sut.rawHeaders, sut.trailers]).toEqual([
       '2.0',
       ['a', 'b'],

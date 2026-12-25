@@ -173,6 +173,50 @@ describe('The seconds a client has to take an answer', () => {
     },
   );
 
+  it.each(['data', 'end'])(
+    'hold for a parsed body as a whole, also when middleware listens for "%s"',
+    async (event) => {
+      // Given
+      const limits: number[] = [];
+      const text = JSON.stringify({ name: 'Tom' });
+
+      const parts = new ReadableStream<Uint8Array>({
+        start: async (controller): Promise<void> => {
+          for (const letter of text) {
+            controller.enqueue(Buffer.from(letter));
+            // oxlint-disable-next-line no-await-in-loop -- one after the other, as from a slow client
+            await new Promise(setImmediate);
+          }
+
+          controller.close();
+        },
+      });
+
+      const sut = TestingRequest.wrap(
+        new Request('http://localhost/', {
+          method: 'POST',
+          body: parts,
+          headers: { 'content-type': 'application/json', 'transfer-encoding': 'chunked' },
+        }),
+        { timeout: (_request, limit) => limits.push(limit) },
+      );
+
+      const parsers = new BodyParsers();
+
+      parsers.add('json', {}, false);
+      sut.show();
+      sut.on(event, () => undefined);
+
+      // When
+      const body = await parsers.read(sut);
+
+      // Then
+      expect(body).toEqual({ name: 'Tom' });
+      expect(limits.at(-1)).toBe(0);
+      expect(limits.filter((limit) => limit === 60).length).toBeLessThanOrEqual(2);
+    },
+  );
+
   it.each([
     ['https', 100_000, 1],
     ['https', 100, 0],
