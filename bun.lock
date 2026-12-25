@@ -134,6 +134,7 @@
         "@nestjs/common": "^12.7.0",
         "@nestjs/platform-socket.io": "^12.7.0",
         "@nestjs/websockets": "^12.7.0",
+        "rxjs": "^7.1.0",
       },
     },
     "libs/platform-ws": {
