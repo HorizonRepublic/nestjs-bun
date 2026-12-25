@@ -43,6 +43,33 @@ describe('What code for Node reads from a request and a response', () => {
     expect(sut.rawHeaders.toSorted()).toEqual(['1', 'a/b', 'accept', 'x-one']);
     expect(sut.headersDistinct).toEqual({ accept: ['a/b'], 'x-one': ['1'] });
     expect(sut.trailers).toEqual({});
+    expect(sut.trailersDistinct).toEqual({});
+  });
+
+  it('has a signal that tells when the client has left', async () => {
+    // Given
+    const arrived = Promise.withResolvers<AbortSignal>();
+
+    const url = await start(({ signal }) => {
+      arrived.resolve(signal);
+    });
+
+    const leaving = new AbortController();
+    const answer = fetch(url, { signal: leaving.signal }).catch(() => 'left');
+    const signal = await arrived.promise;
+    const wasAborted = signal.aborted;
+
+    const hasLeft = new Promise((resolve) => {
+      signal.addEventListener('abort', resolve);
+    });
+
+    // When
+    leaving.abort();
+
+    // Then
+    expect(await answer).toBe('left');
+    expect(await hasLeft).toBeInstanceOf(Event);
+    expect(wasAborted).toBe(false);
   });
 
   it('takes the calls of long answers on the socket', async () => {
@@ -218,9 +245,15 @@ describe('What code for Node reads from a request and a response', () => {
     const sut = TestingRequest.create();
 
     // When
+    const { signal } = new AbortController();
+
     Object.assign(sut, { httpVersion: '2.0', rawHeaders: ['a', 'b'], trailers: { c: 'd' } });
+    Object.assign(sut, { signal, trailersDistinct: { c: ['d'] } });
 
     // Then
+    expect(sut.signal).toBe(signal);
+    expect(sut.trailersDistinct).toEqual({ c: ['d'] });
+
     expect([sut.httpVersion, sut.rawHeaders, sut.trailers]).toEqual([
       '2.0',
       ['a', 'b'],

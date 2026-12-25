@@ -50,6 +50,7 @@ export abstract class RequestStream extends LazyReadable {
 
   // Then the time limit is that of the client, whatever the answer does
   protected awaitsPart = false;
+  private isLimitedWhole = false;
   private isCut = false;
 
   /**
@@ -218,6 +219,28 @@ export abstract class RequestStream extends LazyReadable {
   }
 
   /**
+   * For a parser that reads along with others: the body has one time limit as a whole, as for a
+   * parser that reads by itself. With one for each part a client could take for ever.
+   *
+   * @internal
+   */
+  public async limitWhole<Body>(read: () => Promise<Body>): Promise<Body> {
+    this.isLimitedWhole = true;
+    this.awaitsPart = true;
+    this.limitTime(this.adapterSettings.limits.body);
+
+    try {
+      return await read();
+    } finally {
+      this.isLimitedWhole = false;
+
+      // The rest of a refused body still goes to who listens, part by part
+      this.awaitsPart = !this.readableEnded && !this.destroyed;
+      this.limitTime(this.awaitsPart ? this.adapterSettings.limits.body : TimeLimits.none);
+    }
+  }
+
+  /**
    * The parser has refused the body, or lost it: nobody waits for more of it.
    *
    * @internal
@@ -276,7 +299,15 @@ export abstract class RequestStream extends LazyReadable {
   }
 
   public override _read(): void {
-    void this.readPart();
+    this.readPart().catch((error: unknown) => {
+      // A listener has thrown, and nothing would read on: as on Node, the request is over, and the
+      // process learns of it
+      this.destroy(new RequestAbortedError());
+
+      process.nextTick(() => {
+        throw error;
+      });
+    });
   }
 
   public override _destroy(error: Error | null, callback: (error?: Error | null) => void): void {
@@ -399,13 +430,15 @@ export abstract class RequestStream extends LazyReadable {
     if (this.parsing !== null) return this.waitForParser(parts);
 
     // A limit for each part: a large upload may take long, a silent client may not
-    this.limitTime(this.adapterSettings.limits.body);
+    if (!this.isLimitedWhole) this.limitTime(this.adapterSettings.limits.body);
+
     this.awaitsPart = true;
 
     try {
       const part = await parts.next();
 
-      this.limitTime(TimeLimits.none);
+      if (!this.isLimitedWhole) this.limitTime(TimeLimits.none);
+
       this.res.refreshTimeout();
 
       return part;
@@ -419,7 +452,7 @@ export abstract class RequestStream extends LazyReadable {
 
       return undefined;
     } finally {
-      this.awaitsPart = false;
+      this.awaitsPart = this.isLimitedWhole;
     }
   }
 

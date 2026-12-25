@@ -365,6 +365,24 @@ export class BunHttpRequest extends RequestStream {
     this.replaceMember('trailers', value);
   }
 
+  /** As `trailers`, always empty. */
+  public get trailersDistinct(): Record<string, string[]> {
+    return {};
+  }
+
+  public set trailersDistinct(value: Record<string, string[]>) {
+    this.replaceMember('trailersDistinct', value);
+  }
+
+  /** Aborted when the client leaves before its answer: `fetch(url, { signal: request.signal })`. */
+  public get signal(): AbortSignal {
+    return this.webRequest.signal;
+  }
+
+  public set signal(value: AbortSignal) {
+    this.replaceMember('signal', value);
+  }
+
   /** One object per request, as Nest keeps its listeners by it. */
   public get socket(): ClientConnection {
     this.cachedSocket ??= new ClientConnection(
