@@ -6,7 +6,22 @@ export { BunHttpResponse } from './adapters/bun-http-response.ts';
 
 export { BunHttpServer } from './adapters/bun-http-server.ts';
 
-export type { BunAdapterOptions, QueryParser, BunTrustProxy } from './types/options.ts';
+export type { ClientConnection } from './adapters/client-connection.ts';
+
+export type { BunHttpServerAddress } from './types/http-server.ts';
+
+export type { BunHttpHeaders, RequestApp, RequestRoute } from './types/request.ts';
+
+export type { HeaderValue } from './types/response.ts';
+
+export type { NextFunction, RouteParams } from './types/route.ts';
+
+export type {
+  PlatformType,
+  BunAdapterOptions,
+  QueryParser,
+  BunTrustProxy,
+} from './types/options.ts';
 
 export type { BunCookieOptions } from './types/cookie.ts';
 
@@ -22,8 +37,10 @@ export type {
   InjectHeaders,
   InjectOptions,
   InjectQuery,
+  InjectQueryValue,
   InjectResponse,
   InjectUrl,
+  InjectCookie,
 } from './types/inject.ts';
 
 export type { BunStaticAssetsOptions } from './types/static-assets.ts';
@@ -35,6 +52,7 @@ export type { BunListenOptions } from './types/listen.ts';
 export type { NestBunApplication } from './types/application.ts';
 
 export type {
+  BodyMatcher,
   BunBodyParserOptions,
   BunBodyParserOptionsMap,
   BunBodyParserType,

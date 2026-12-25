@@ -4,7 +4,11 @@ import type { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import type { TimeLimits } from '../adapters/utils/time-limits.ts';
 import type { BunServer, NativeRoutes } from './route.ts';
 
-/** What `BunHttpServer.address()` returns: Bun's socket address, shaped like `net.AddressInfo`. */
+/**
+ * What `BunHttpServer.address()` returns: Bun's socket address, shaped like `net.AddressInfo`.
+ *
+ * @publicApi
+ */
 export type BunHttpServerAddress = Bun.SocketAddress;
 
 /** Takes requests before the routes see them, such as those of Nest gateways. */

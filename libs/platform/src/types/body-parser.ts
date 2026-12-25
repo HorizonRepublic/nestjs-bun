@@ -1,7 +1,11 @@
 import type { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import type { BodyParser } from '../body-parser/body-parser.ts';
 
-/** Decides whether a parser takes a request with a body. */
+/**
+ * Decides whether a parser takes a request with a body.
+ *
+ * @publicApi
+ */
 export type BodyMatcher = (request: BunHttpRequest) => boolean;
 
 /**

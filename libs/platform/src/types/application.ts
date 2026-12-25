@@ -1,5 +1,6 @@
-import type { INestApplication } from '@nestjs/common';
+import type { CorsOptions, CorsOptionsDelegate, INestApplication } from '@nestjs/common';
 
+import type { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import type { BunHttpServer } from '../adapters/bun-http-server.ts';
 import type { InjectChain } from '../inject/inject-chain.ts';
 import type {
@@ -23,6 +24,9 @@ import type { BunViewOptions } from './views.ts';
  * @publicApi
  */
 export interface NestBunApplication extends INestApplication {
+  /** Lets pages of other origins read the answers; a function chooses the options for each request. */
+  enableCors(options?: CorsOptions | CorsOptionsDelegate<BunHttpRequest>): void;
+
   /** Listens on a port of a host, on a Unix socket ("/run/app.sock"), or as an object says. */
   listen(target: number | string | BunListenOptions, callback?: () => void): Promise<BunHttpServer>;
   listen(port: number | string, hostname: string, callback?: () => void): Promise<BunHttpServer>;

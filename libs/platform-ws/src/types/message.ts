@@ -26,7 +26,7 @@ export type WsMessageParser = (message: WsMessage) => WsResponse | null | undefi
  *
  * @publicApi
  */
-export interface SendOptions {
+export interface WsSendOptions {
   /** Whether it goes out as a binary message; by default bytes do and text does not. */
   binary?: boolean;
 
@@ -39,4 +39,4 @@ export interface SendOptions {
  *
  * @publicApi
  */
-export type SendCallback = (error?: Error) => void;
+export type WsSendCallback = (error?: Error) => void;

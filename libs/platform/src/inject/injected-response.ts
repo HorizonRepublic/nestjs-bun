@@ -5,7 +5,7 @@ import { HttpMethod } from '../adapters/utils/http-method.ts';
 import { Reply } from '../adapters/utils/reply.ts';
 import { InjectFailedError } from '../errors/inject-failed.error.ts';
 import type { InjectedCookie, InjectResponse } from '../types/inject.ts';
-import type { RequestHeaders } from '../types/request.ts';
+import type { BunHttpHeaders } from '../types/request.ts';
 
 /** The whole answer to `inject()`, with the names that Fastify's and NodeAdapter's have. */
 export class InjectedResponse implements InjectResponse {
@@ -14,7 +14,7 @@ export class InjectedResponse implements InjectResponse {
 
   private constructor(
     { status }: Response,
-    public readonly headers: RequestHeaders,
+    public readonly headers: BunHttpHeaders,
     public readonly rawPayload: Buffer,
   ) {
     this.statusCode = status;

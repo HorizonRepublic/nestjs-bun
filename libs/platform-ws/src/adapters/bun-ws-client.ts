@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { Logger } from '@nestjs/common';
 
 import { SocketClosedError } from '../errors/socket-closed.error.ts';
-import type { SendCallback, SendOptions, WsPayload } from '../types/message.ts';
+import type { WsSendCallback, WsSendOptions, WsPayload } from '../types/message.ts';
 import type { BunSocket } from '../types/socket.ts';
 import type { MessageQueue } from './message-queue.ts';
 import { Payload } from './utils/payload.ts';
@@ -43,7 +43,7 @@ export class BunWsClient extends EventEmitter {
   public readonly data: Record<string, unknown> = {};
 
   // Callbacks of messages that still wait for the client to read
-  private unsent: SendCallback[] = [];
+  private unsent: WsSendCallback[] = [];
 
   /** @internal */
   public constructor(
@@ -78,12 +78,12 @@ export class BunWsClient extends EventEmitter {
   }
 
   /** The callback runs once the message has left, so waiting for it keeps the pace of the client. */
-  public send(message: WsPayload, callback?: SendCallback): void;
-  public send(message: WsPayload, options: SendOptions, callback?: SendCallback): void;
+  public send(message: WsPayload, callback?: WsSendCallback): void;
+  public send(message: WsPayload, options: WsSendOptions, callback?: WsSendCallback): void;
   public send(
     message: WsPayload,
-    options: SendOptions | SendCallback = {},
-    callback?: SendCallback,
+    options: WsSendOptions | WsSendCallback = {},
+    callback?: WsSendCallback,
   ): void {
     const [settings, done] = typeof options === 'function' ? [{}, options] : [options, callback];
 
@@ -99,7 +99,7 @@ export class BunWsClient extends EventEmitter {
   private transmit(
     payload: ReturnType<typeof Payload.encode>,
     compress: boolean | undefined,
-    done: SendCallback | undefined,
+    done: WsSendCallback | undefined,
   ): void {
     const status = this.socket.send(payload, compress);
 
@@ -137,7 +137,7 @@ export class BunWsClient extends EventEmitter {
   }
 
   // One that throws must not keep the others, or the "close" event, from coming
-  private callBack(callback: SendCallback, error: Error | undefined): void {
+  private callBack(callback: WsSendCallback, error: Error | undefined): void {
     try {
       callback(...(error === undefined ? [] : [error]));
     } catch (failure) {
@@ -185,7 +185,7 @@ export class BunWsClient extends EventEmitter {
   }
 
   /** To the other clients of a topic. */
-  public publish(topic: string, message: WsPayload, options: SendOptions = {}): void {
+  public publish(topic: string, message: WsPayload, options: WsSendOptions = {}): void {
     this.socket.publish(
       this.topicPrefix + topic,
       Payload.encode(message, options.binary),

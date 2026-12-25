@@ -3,7 +3,11 @@ import type { ReadStream } from 'node:fs';
 
 import type { StreamableFile } from '@nestjs/common';
 
-/** One header line, or one line per item. */
+/**
+ * One header line, or one line per item.
+ *
+ * @publicApi
+ */
 export type HeaderValue = string | number | readonly string[];
 
 /** Bytes a response can carry as they are. */

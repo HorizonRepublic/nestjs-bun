@@ -2,7 +2,7 @@ import { PathDecoder } from '../router/path-decoder.ts';
 import { RequestTarget } from '../router/request-target.ts';
 import type {
   RequestApp,
-  RequestHeaders,
+  BunHttpHeaders,
   RequestRoute,
   RequestServer,
   RequestSettings,
@@ -67,7 +67,7 @@ export class BunHttpRequest extends RequestStream {
   private mountPath: string;
   private hasAddedSlash: boolean;
   private cachedQuery: Record<string, unknown> | undefined;
-  private cachedHeaders: RequestHeaders | undefined;
+  private cachedHeaders: BunHttpHeaders | undefined;
   private cachedSocket: ClientConnection | undefined;
 
   /** @internal */
@@ -204,14 +204,14 @@ export class BunHttpRequest extends RequestStream {
   }
 
   /** Header names in lower case. */
-  public get headers(): RequestHeaders {
+  public get headers(): BunHttpHeaders {
     this.cachedHeaders ??= this.readHeaders().toJSON();
 
     return this.cachedHeaders;
   }
 
   /** Middleware may replace them; the body parsers go by those that were sent. */
-  public set headers(value: RequestHeaders) {
+  public set headers(value: BunHttpHeaders) {
     this.cachedHeaders = value;
   }
 

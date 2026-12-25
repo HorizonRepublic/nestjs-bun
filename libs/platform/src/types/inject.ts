@@ -1,9 +1,13 @@
 import type { Readable } from 'node:stream';
 
-import type { RequestHeaders, RequestServer } from './request.ts';
+import type { BunHttpHeaders, RequestServer } from './request.ts';
 
-/** A value of the query, or several under one name. */
-type InjectQueryValue = string | number | boolean | readonly (string | number | boolean)[];
+/**
+ * A value of the query, or several under one name.
+ *
+ * @publicApi
+ */
+export type InjectQueryValue = string | number | boolean | readonly (string | number | boolean)[];
 
 /**
  * Parameters of the query string, or the string itself.
@@ -34,8 +38,12 @@ export type InjectHeaders = Readonly<
   Record<string, string | number | readonly (string | number)[] | undefined>
 >;
 
-/** A cookie to send; one with a path goes only to what is below it. */
-export interface SentCookie {
+/**
+ * A cookie to send; one with a path goes only to what is below it.
+ *
+ * @publicApi
+ */
+export interface InjectCookie {
   readonly name: string;
   readonly value: string | number;
   readonly path?: string | undefined;
@@ -47,8 +55,8 @@ export interface SentCookie {
  * @publicApi
  */
 export type InjectCookies =
-  | Readonly<Record<string, string | number | Omit<SentCookie, 'name'>>>
-  | readonly SentCookie[];
+  | Readonly<Record<string, string | number | Omit<InjectCookie, 'name'>>>
+  | readonly InjectCookie[];
 
 /**
  * What `app.inject()` sends.
@@ -111,7 +119,7 @@ export interface InjectedCookie {
 export interface InjectResponse {
   readonly statusCode: number;
   readonly statusMessage: string;
-  readonly headers: RequestHeaders;
+  readonly headers: BunHttpHeaders;
 
   /** The body as text. */
   readonly body: string;

@@ -10,7 +10,7 @@ import type {
   InjectOptions,
   InjectQuery,
   InjectUrl,
-  SentCookie,
+  InjectCookie,
 } from '../types/inject.ts';
 import type { RequestServer } from '../types/request.ts';
 
@@ -163,7 +163,7 @@ export abstract class InjectedRequest {
   }
 
   private static addCookies(headers: Headers, cookies: InjectCookies, pathname: string): void {
-    const list: readonly SentCookie[] = Array.isArray(cookies)
+    const list: readonly InjectCookie[] = Array.isArray(cookies)
       ? cookies
       : Object.entries(cookies).map(([name, cookie]) =>
           typeof cookie === 'object'

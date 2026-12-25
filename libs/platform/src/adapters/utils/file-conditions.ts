@@ -1,4 +1,4 @@
-import type { RequestHeaders } from '../../types/request.ts';
+import type { BunHttpHeaders } from '../../types/request.ts';
 import type { ByteRange, FileVersion } from '../../types/send-file.ts';
 import { HttpHeader } from './http-header.ts';
 
@@ -13,7 +13,7 @@ export abstract class FileConditions {
   private static readonly oneRange = /^\s*(\d*)\s*-\s*(\d*)\s*$/;
 
   /** The client wanted another version than the one there is now. */
-  public static areFailed(headers: RequestHeaders, version: FileVersion): boolean {
+  public static areFailed(headers: BunHttpHeaders, version: FileVersion): boolean {
     const match = headers['if-match'];
 
     if (match) return !FileConditions.isListed(match, version.etag);
@@ -23,7 +23,7 @@ export abstract class FileConditions {
   }
 
   /** The client has this version already. */
-  public static isFresh(headers: RequestHeaders, version: FileVersion): boolean {
+  public static isFresh(headers: BunHttpHeaders, version: FileVersion): boolean {
     if (FileConditions.noCache.test(headers[HttpHeader.cacheControl] ?? '')) return false;
 
     const match = headers['if-none-match'];
@@ -47,7 +47,7 @@ export abstract class FileConditions {
 
   /** Undefined for the whole file, null when it has no such part. */
   public static readRange(
-    headers: RequestHeaders,
+    headers: BunHttpHeaders,
     version: FileVersion,
     size: number,
   ): ByteRange | null | undefined {
