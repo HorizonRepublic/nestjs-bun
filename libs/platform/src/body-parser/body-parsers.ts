@@ -95,6 +95,8 @@ export class BodyParsers {
     // Half of a body must not pass for none
     if (request.isLost) throw BodyParsers.buildAbortedError();
 
+    request.beginReading();
+
     const { limit, inflates } = match.parser;
     const decompress = BodyInflater.find(encoding, inflates);
 
