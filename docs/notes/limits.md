@@ -14,6 +14,8 @@ What the adapter refuses with its default options. All of it can be changed, exc
 | Requests still running after `app.close()`           | 10 s                                          | `shutdownTimeout`                                     |
 | Request line and headers                             | about 16 KB, or about 200 headers; then 431   | decided by Bun                                        |
 
+Read a body to its end before you reply: Bun drops what is left of it with the answer. The stream then fails with a `RequestAbortedError`, where Node would go on.
+
 `bodyTimeout` also counts while your code has not begun to read: a body of more than about 1 MB waits at the client then. Start to read an upload in time, or raise the limit when a guard or middleware before it is slow.
 
 A client has `idleTimeout` to take an answer, too, and at least two minutes for a file or an answer above 64 KB. What waits in the buffers of the system counts as well, so a client that needs longer for the last megabytes is cut although it reads: raise `idleTimeout` for clients that slow.
