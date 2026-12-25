@@ -24,6 +24,17 @@ export abstract class SuiteManifest {
       .map((path) => path.slice(suiteRoot.length + 1));
   }
 
+  /** What to do about a copy of another release than the installed one; empty when they match. */
+  public static describeAge({ tag }: SyncManifest, installedTag: string): string[] {
+    if (tag === installedTag) return [];
+
+    return [
+      `The suite is that of ${tag}, but ${installedTag} of Nest is installed. Bring them together:`,
+      '  bunx nx run nest-conformance:sync',
+      '  bunx nx run nest-conformance:baseline:update',
+    ];
+  }
+
   private static hashContent(content: string): string {
     return new Bun.CryptoHasher('sha256').update(content).digest('hex');
   }

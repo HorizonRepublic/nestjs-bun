@@ -83,6 +83,9 @@ if (process.argv.includes('--update')) {
     ? ConformanceBaseline.describeControl(baseline, passing, JunitReport.readFailingCases(report))
     : ConformanceBaseline.describe(ConformanceBaseline.compare(baseline, passing));
 
+  // New cases of Nest would go unseen otherwise
+  problems.unshift(...SuiteManifest.describeAge(manifest, defaultPlan.tag));
+
   if (baseline.tag !== manifest.tag) {
     problems.unshift(
       `The baseline is for ${baseline.tag} but the suite is ${manifest.tag}; update it.`,

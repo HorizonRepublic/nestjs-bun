@@ -33,3 +33,25 @@ describe('SuiteManifest.listSpecs', () => {
     expect(SuiteManifest.listSpecs({ tag: 'v1.2.3', files })).toEqual(['cors/e2e/a.spec.ts']);
   });
 });
+
+describe('SuiteManifest.describeAge', () => {
+  const manifest = { tag: 'v1.2.3', files: {} };
+
+  it('accepts the suite of the installed release', () => {
+    expect(SuiteManifest.describeAge(manifest, 'v1.2.3')).toEqual([]);
+  });
+
+  it.each(['v1.2.4', 'v1.2.2'])(
+    'names both releases and the commands when %s is installed',
+    (tag) => {
+      // When
+      const report = SuiteManifest.describeAge(manifest, tag).join('\n');
+
+      // Then
+      expect(report).toContain('v1.2.3');
+      expect(report).toContain(tag);
+      expect(report).toContain('nest-conformance:sync');
+      expect(report).toContain('nest-conformance:baseline:update');
+    },
+  );
+});

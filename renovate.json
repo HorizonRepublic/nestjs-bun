@@ -58,6 +58,12 @@
       "groupName": "oxc"
     },
     {
+      "description": "Nest waits for its conformance suite to be synced by hand, which must not hold up other updates",
+      "matchPackageNames": ["@nestjs/**"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "nest"
+    },
+    {
       "description": "Majors of Nest and GraphQL move together; the ecosystem app fails until they support each other",
       "matchPackageNames": ["@nestjs/**", "@apollo/server", "@as-integrations/express5", "graphql"],
       "matchUpdateTypes": ["major"],
