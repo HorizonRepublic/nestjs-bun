@@ -84,8 +84,7 @@ jobs:
 
       - run: bun run typecheck
 
-      # No Nx cache here: its keys do not know the installed versions
-      - run: bunx nx run-many -t test --projects='platform*,ecosystem'
+      - run: bunx nx run-many -t test --projects='libs/*,apps/*'
 
   coverage:
     name: Coverage
