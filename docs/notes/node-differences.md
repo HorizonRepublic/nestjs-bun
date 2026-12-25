@@ -11,7 +11,7 @@ What an application that moves from `@nestjs/platform-node` may notice in its re
 - **`httpVersion` is always `1.1`**, and `trailers` are empty: Bun does not tell.
 - **A GET or HEAD has no body**, whatever the client sends.
 - **Reading a body after the reply** fails, as Bun drops the rest of it with the answer: read it to its end first.
-- **Paths with other text beside a param than `-` or `.`**, as in `/:user@:host` or `/:id@admin`. Of two that match, the one with longer text before its first param wins, then the one with longer text after its last, then the one added first; Node goes by the order alone. When a path goes on after that segment, this holds against all others: `/user-:id@:host/edit` wins against `/user-:id/edit`, and `/user-:id/:tab` against `/u:id@:host/:tab`. Node looks at how the whole path ends there, which is not known yet when the segment is matched.
+- **Paths with other text beside a param than `-` or `.`**, as in `/:user@:host` or `/:id@admin`, may lose or win against another path where they do not on Node. Here each form of a path ranks by its own segments: longer text before the first param, then several params before a lone one, then longer text after the last, then the one added first. Node asks for such paths on their own, after or before all others by how those end, and in the order they were added. So `/user-:id@:host/edit` wins against `/user-:id/edit` here, `/user-:id/:tab` against `/u:id@:host/:tab`, and `/user-:id{@:host}` against `/us:name`. Give such routes a segment of their own when the order matters.
 - **`next('router')`** ends in the 404 of the application, which passes the exception filters; on Node a plain text answers.
 
 ## Answers
