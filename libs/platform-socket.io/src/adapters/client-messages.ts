@@ -1,14 +1,32 @@
-import type { Observable } from 'rxjs';
-import { Subject, takeUntil } from 'rxjs';
+import type { Subscriber } from 'rxjs';
+import { Observable, takeUntil } from 'rxjs';
 
 import type { IoClient, IoMessageHandler, MessageRules } from '../types/messages.ts';
 import { EventQueue } from './event-queue.ts';
 import { RepeatedBinary } from './utils/repeated-binary.ts';
 
+/** A handler with what listens for its messages. */
+interface BoundHandler {
+  readonly message: string;
+  readonly queue: EventQueue;
+  listener(this: void, ...values: unknown[]): void;
+}
+
 /** Hands the messages of one client to the handlers of its gateways, until it leaves. */
 export class ClientMessages {
-  private readonly left = new Subject<void>();
-  private readonly queues: EventQueue[] = [];
+  private readonly bound: BoundHandler[] = [];
+
+  // A Subject looks through all its streams for each one that ends, and a client may open many
+  private readonly streams = new Set<Subscriber<void>>();
+
+  private readonly left = new Observable<void>((stream) => {
+    this.streams.add(stream);
+
+    return (): void => {
+      this.streams.delete(stream);
+    };
+  });
+
   private hasLeft = false;
 
   public constructor(
@@ -30,11 +48,12 @@ export class ClientMessages {
     for (const handler of handlers) {
       const queue = new EventQueue(this.client, this, handler, this.rules);
 
-      this.queues.push(queue);
-
-      this.client.on(handler.message, (...values: unknown[]) => {
+      const listener = (...values: unknown[]): void => {
         if (this.accepts(handler.message, values)) queue.push(values);
-      });
+      };
+
+      this.bound.push({ message: handler.message, queue, listener });
+      this.client.on(handler.message, listener);
     }
   }
 
@@ -78,8 +97,11 @@ export class ClientMessages {
   private end(): void {
     this.hasLeft = true;
 
-    for (const queue of this.queues) queue.clear();
+    for (const { message, queue, listener } of this.bound) {
+      this.client.off(message, listener);
+      queue.clear();
+    }
 
-    this.left.next();
+    for (const stream of this.streams) stream.next();
   }
 }

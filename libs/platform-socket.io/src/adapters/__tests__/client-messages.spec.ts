@@ -3,11 +3,12 @@ import { EventEmitter } from 'node:events';
 
 import { Logger } from '@nestjs/common';
 
-import { concat, NEVER, Observable, of, throwError } from 'rxjs';
+import { concat, NEVER, Observable, of, range, Subject, tap, throwError } from 'rxjs';
 
 import type { IoClient, IoMessageHandler } from '../../types/messages.ts';
 import type { BunIoAdapterOptions } from '../../types/options.ts';
 import { BunIoAdapter } from '../bun-io-adapter.ts';
+import { ClientMessages } from '../client-messages.ts';
 
 /** A client of the "socket.io" package, without a connection. */
 class FakeClient extends EventEmitter {
@@ -90,6 +91,7 @@ describe('Messages of BunIoAdapter', () => {
     // Then
     expect(client.sent).toEqual([['told', 1]]);
     expect(acknowledge.mock.calls).toEqual([[0], [{ event: '', data: 2 }]]);
+    expect(logError).not.toHaveBeenCalled();
   });
 
   it('handles as many at once as it may, the others in order and in their own context', async () => {
@@ -121,6 +123,7 @@ describe('Messages of BunIoAdapter', () => {
 
     releases[0]?.();
     await settle();
+    expect(handled).toHaveLength(2);
     releases[1]?.();
     await settle();
 
@@ -282,7 +285,53 @@ describe('Messages of BunIoAdapter', () => {
 
     // Then
     expect(begun).toEqual(['early']);
+    expect(client.listenerCount('say')).toBe(0);
     expect(ended).toEqual(['early']);
+  });
+
+  it('forgets a stream that has ended', async () => {
+    // Given
+    const sut = new ClientMessages(new FakeClient().asClient(), {
+      maxConcurrentMessages: 1,
+      maxWaitingMessages: 1,
+      logger: new Logger(),
+      mapPayload: (data): { data: unknown } => ({ data }),
+      onOverflow: jest.fn(),
+    });
+
+    const answers = new Subject<string>();
+    const isDone = sut.follow(answers, jest.fn());
+
+    expect(sut['streams'].size).toBe(1);
+
+    // When
+    answers.complete();
+    await isDone;
+
+    // Then
+    expect(sut['streams'].size).toBe(0);
+  });
+
+  it('ends a stream that makes its client leave', async () => {
+    // Given
+    let brought = 0;
+
+    const client = connect(async () =>
+      range(1, 100).pipe(
+        tap((index) => {
+          brought = index;
+
+          if (index === 3) client.disconnect();
+        }),
+      ),
+    );
+
+    // When
+    client.receive('say');
+    await settle();
+
+    // Then
+    expect(brought).toBe(3);
   });
 
   it('sends nothing to a client that has left, nor logs what failed for it', async () => {
@@ -331,6 +380,7 @@ describe('Messages of BunIoAdapter', () => {
   describe('with binary data', () => {
     const bytes = Buffer.from('bytes');
     const shared = { list: [1] };
+    const blob = new Blob(['bytes']);
 
     it.each([
       ['a value alone', [bytes]],
@@ -351,6 +401,7 @@ describe('Messages of BunIoAdapter', () => {
       ['in an object', [{ first: bytes, second: bytes }]],
       ['deep inside', [{ list: [{ bytes }] }, [[bytes]]]],
       ['as an ArrayBuffer', [[bytes.buffer, bytes.buffer]]],
+      ['as a Blob', [[blob, blob]]],
     ])('disconnects a client that refers to one twice: %s', (_name, values) => {
       const handle = jest.fn();
       const client = connect(handle);

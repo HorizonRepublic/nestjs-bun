@@ -4,29 +4,15 @@
  * Why: no client of Socket.IO sends one, and a small message could stand for a huge one.
  */
 export abstract class RepeatedBinary {
+  // One pass and no recursion: the client decides how large and how deep a message is
   public static isIn(values: readonly unknown[]): boolean {
-    // Nothing inside that could come twice
-    if (values.every((value) => RepeatedBinary.isFlat(value))) return false;
-
-    return RepeatedBinary.search(values);
-  }
-
-  private static isFlat(value: unknown): boolean {
-    if (!RepeatedBinary.isObject(value)) return true;
-    if (RepeatedBinary.isBinary(value)) return false;
-
-    return !Object.values(value).some((item) => RepeatedBinary.isObject(item));
-  }
-
-  // No recursion: the client decides how deep a message goes
-  private static search(values: readonly unknown[]): boolean {
-    const pending: unknown[] = [...values];
+    const pending = values.filter((value) => RepeatedBinary.isObject(value));
     const seen = new Set<object>();
 
     while (pending.length > 0) {
       const value = pending.pop();
 
-      if (!RepeatedBinary.isObject(value)) continue;
+      if (value === undefined) continue;
 
       const isBinary = RepeatedBinary.isBinary(value);
 
@@ -38,12 +24,16 @@ export abstract class RepeatedBinary {
 
       seen.add(value);
 
-      if (isBinary) continue;
-
-      for (const item of Object.values(value)) pending.push(item);
+      if (!isBinary) RepeatedBinary.addObjects(value, pending);
     }
 
     return false;
+  }
+
+  private static addObjects(value: object, pending: object[]): void {
+    for (const item of Object.values(value)) {
+      if (RepeatedBinary.isObject(item)) pending.push(item);
+    }
   }
 
   private static isObject(value: unknown): value is object {
