@@ -1,8 +1,10 @@
 import { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import type { BunHttpResponse } from '../adapters/bun-http-response.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
+import type { PathMatcher } from '../router/path-matcher.ts';
 import { RequestTarget } from '../router/request-target.ts';
-import type { MiddlewareExits, MiddlewareLayer } from '../types/middleware.ts';
+import type { ErrorLayer, MiddlewareExits, MiddlewareLayer } from '../types/middleware.ts';
+import type { NextFunction } from '../types/route.ts';
 import type { Route } from '../types/router.ts';
 import type { MiddlewareStack } from './middleware-stack.ts';
 
@@ -14,13 +16,17 @@ import type { MiddlewareStack } from './middleware-stack.ts';
  */
 export class MiddlewareRun {
   private static readonly skipRoute = 'route';
-
-  // After an error the rest must not run, even when one that waited calls next()
-  private isOver = false;
+  private static readonly skipRouter = 'router';
 
   private layers: readonly MiddlewareLayer[];
   private url: string;
   private path: string;
+
+  // How far the request has got, and never back: errors only go to what comes after it
+  private current: MiddlewareLayer | null = null;
+  private passedLayers = 0;
+  private passedErrorLayers = 0;
+  private hasLeft = false;
 
   public constructor(
     private readonly stack: MiddlewareStack,
@@ -39,35 +45,137 @@ export class MiddlewareRun {
     this.runFrom(0);
   }
 
-  private runFrom(start: number): void {
-    if (this.isOver) return;
+  /** Hands an error to the next error middleware for the path; false when there is none left. */
+  public take(error: unknown): boolean {
+    const { errorLayers } = this.stack;
 
+    // Express swaps the prototypes for its own; inside a Nest consumer that shows only here
+    if (!(this.request instanceof BunHttpRequest)) return false;
+
+    this.request.mountAt(0);
+
+    if (this.passedErrorLayers >= errorLayers.length) return false;
+
+    if (!RequestTarget.isReadable(this.request.url)) return false;
+
+    const path = RequestTarget.cutQuery(this.request.url);
+    const position = this.measureProgress();
+
+    while (this.passedErrorLayers < errorLayers.length) {
+      const layer = errorLayers[this.passedErrorLayers++];
+
+      if (layer !== undefined && layer.position >= position && this.enter(layer.matcher, path)) {
+        this.current = null;
+        this.passedLayers = layer.position;
+        this.hasLeft = false;
+
+        this.handle(error, layer);
+
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  private handle(error: unknown, { handler, position }: ErrorLayer): void {
+    // Positions count every layer, not those of one route
+    this.layers = this.stack.listFor(null);
+
+    try {
+      this.follow(handler(error, this.request, this.response, this.createNext(position)));
+    } catch (failure) {
+      this.exits.raise(this.explain(failure));
+    }
+  }
+
+  private measureProgress(): number {
+    if (this.hasLeft) return Infinity;
+
+    return this.current === null ? this.passedLayers : this.stack.countUpTo(this.current);
+  }
+
+  private runFrom(start: number): void {
+    const index = this.findNext(start);
+
+    if (index === null) return;
+
+    const layer = this.layers[index];
+
+    if (layer === undefined) {
+      this.hasLeft = true;
+      this.exits.pass(this.path);
+
+      return;
+    }
+
+    this.current = layer;
+
+    try {
+      this.follow(layer.handler(this.request, this.response, this.createNext(index + 1)));
+    } catch (error) {
+      this.exits.raise(this.explain(error));
+    }
+  }
+
+  // Null for a request that nobody can bring on
+  private findNext(start: number): number | null {
     try {
       this.request.mountAt(0);
 
-      const index = this.findMatching(
-        this.request.url === this.url ? start : this.followUrl(start),
-      );
+      return this.findMatching(this.request.url === this.url ? start : this.followUrl(start));
+    } catch (error) {
+      this.exits.refuse(this.explain(error));
 
-      const layer = this.layers[index];
+      return null;
+    }
+  }
 
-      if (layer === undefined) {
-        this.exits.pass(this.path);
+  // Not through next(): a rejection without a reason would let the request pass
+  private follow(result: unknown): void {
+    if (result instanceof Promise) {
+      result.then(undefined, (error) => {
+        this.exits.raise(this.explain(error));
+      });
+    } else if (result !== undefined) void this.watch(result);
+  }
+
+  private createNext(start: number): NextFunction {
+    const { turn } = this.exits;
+    let hasPassed = false;
+
+    return (error) => {
+      const isPlain = !error || error === MiddlewareRun.skipRoute;
+
+      if (!isPlain && error !== MiddlewareRun.skipRouter) {
+        hasPassed = true;
+        this.exits.raise(error);
 
         return;
       }
 
-      const result = layer.handler(this.request, this.response, this.createNext(index));
+      // A second next() must not run the route twice, nor one from before an error
+      if (hasPassed || turn !== this.exits.turn) return;
 
-      // Not through next(): a rejection without a reason would let the request pass
-      if (result instanceof Promise) {
-        result.then(undefined, (error) => {
-          this.fail(error);
-        });
-      } else if (result !== undefined) void this.watch(result);
+      hasPassed = true;
+
+      if (isPlain) this.runFrom(start);
+      else this.exits.leave();
+    };
+  }
+
+  private async watch(result: unknown): Promise<void> {
+    try {
+      await result;
     } catch (error) {
-      this.fail(error);
+      this.exits.raise(this.explain(error));
     }
+  }
+
+  private explain(error: unknown): unknown {
+    return this.request instanceof BunHttpRequest
+      ? error
+      : new UnsupportedFeatureError('Express in a middleware');
   }
 
   // Another route may need layers the list of the first one leaves out, such as its guard
@@ -85,68 +193,26 @@ export class MiddlewareRun {
   // The next layer for this path, with its parameters set on the request
   private findMatching(start: number): number {
     for (let index = start; index < this.layers.length; index++) {
-      const matcher = this.layers[index]?.matcher ?? null;
-
-      if (matcher === null) {
-        this.request.params = {};
-
-        return index;
-      }
-
-      const match = matcher.match(this.path);
-
-      if (match !== null) {
-        this.request.params = match.params;
-        this.request.mountAt(match.mountEnd);
-
-        return index;
-      }
+      if (this.enter(this.layers[index]?.matcher ?? null, this.path)) return index;
     }
 
     return this.layers.length;
   }
 
-  private createNext(index: number): (error?: unknown) => void {
-    let hasPassed = false;
+  private enter(matcher: PathMatcher | null, path: string): boolean {
+    if (matcher === null) {
+      this.request.params = {};
 
-    return (error) => {
-      if (Boolean(error) && error !== MiddlewareRun.skipRoute) {
-        hasPassed = true;
-        this.endAtError();
-        this.exits.stop(error);
-
-        return;
-      }
-
-      // A second next() must not run the route twice, nor go on after an error
-      if (hasPassed) return;
-
-      hasPassed = true;
-      this.runFrom(index + 1);
-    };
-  }
-
-  private async watch(result: unknown): Promise<void> {
-    try {
-      await result;
-    } catch (error) {
-      this.fail(error);
+      return true;
     }
-  }
 
-  private fail(error: unknown): void {
-    this.endAtError();
+    const match = matcher.match(path);
 
-    // Express swaps the prototypes for its own; inside a Nest consumer that shows only here
-    const isOurs = this.request instanceof BunHttpRequest;
+    if (match === null) return false;
 
-    this.exits.fail(isOurs ? error : new UnsupportedFeatureError('Express in a middleware'));
-  }
+    this.request.params = match.params;
+    this.request.mountAt(match.mountEnd);
 
-  // Exception filters see the whole URL
-  private endAtError(): void {
-    this.isOver = true;
-
-    if (this.request instanceof BunHttpRequest) this.request.mountAt(0);
+    return true;
   }
 }
