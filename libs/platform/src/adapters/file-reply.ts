@@ -28,7 +28,7 @@ export class FileReply {
   public send(): void {
     const { source, response } = this;
 
-    if (this.hasLostClient()) {
+    if (this.isTooLate()) {
       source.on('error', () => undefined).destroy();
 
       return;
@@ -65,9 +65,12 @@ export class FileReply {
     else this.sendParts();
   }
 
-  // Its "close" has come before, and would leave the source open
-  private hasLostClient(): boolean {
-    return this.response.destroyed && !this.response.headersSent;
+  // The client has left, or has its answer from elsewhere, such as middleware with a time limit:
+  // the "close" that would release the source may have come before
+  private isTooLate(): boolean {
+    const { closed, destroyed, writableEnded } = this.response;
+
+    return closed || destroyed || writableEnded;
   }
 
   // Such as a StreamableFile made of bytes: sent whole, it keeps its length

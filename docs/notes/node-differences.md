@@ -17,11 +17,13 @@ What an application that moves from `@nestjs/platform-node` may notice in its re
 ## Answers
 
 - **Buffers given to `write()`** must stay as they are until its callback runs, also when it returned `true`.
+- **A status from 600 to 999** is answered with a 500, as Bun sends none of them: change it before you pass on the status of another site.
 - **`statusMessage`** has no effect: Bun sends the standard text of a status.
 - **`return new Response('text')`** goes out as `application/octet-stream`, as Bun does not tell its type: set `content-type`, or return the text itself.
 - **`getHeader()`** gives text, also for a number, and one text for a list, except for `Set-Cookie`. The length of a whole answer is not among the headers.
 - **`end('text')` without a type** goes out as `text/plain`, where Node sends no type and a browser guesses one. Set the type for HTML.
 - **`flushHeaders()` on a HEAD request** sends nothing until the answer ends.
-- **`writeEarlyHints()`** sends nothing, and `addTrailers()` throws.
+- **`writeEarlyHints()`, `writeContinue()` and `writeProcessing()`** send nothing, and `addTrailers()` throws. A client that asks with `Expect: 100-continue` hears from Bun itself.
+- **A `content-length` set for an answer in parts**, by `write()` or `pipe()`, is not sent unless the parts are all there at once: the answer goes out chunked, so a client cannot tell how much is still to come.
 - **`socket.destroy()` after an answer** leaves the connection open for the next request.
 - **A `toJSON()` that changes its neighbours** in the same object comes too late: they have been read by then.

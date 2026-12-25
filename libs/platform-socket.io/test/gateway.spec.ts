@@ -45,6 +45,10 @@ class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect, OnGateway
     events.push('disconnect');
   }
 
+  public get namespaces(): Server {
+    return this.server;
+  }
+
   /** Whether all clients use this transport for good, and the server could send to them now. */
   public isSettled(transport: string | undefined): boolean {
     return [...this.server.sockets.sockets.values()].every(
@@ -95,6 +99,8 @@ class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect, OnGateway
     };
   }
 }
+
+const nest = (levels: number): unknown => JSON.parse(`${'['.repeat(levels)}${']'.repeat(levels)}`);
 
 @WebSocketGateway({ namespace: 'admin' })
 class AdminGateway {
@@ -169,6 +175,57 @@ describe.each([[['polling']], [['websocket']], [['polling', 'websocket']]])(
       expect(await outside.emitWithAck('echo', 1)).toBe(1);
       expect(heard).toEqual([]);
     });
+
+    it('lets go of a client that nests its data too deep, and serves the others', async () => {
+      // Given
+      const [client, other] = await Promise.all([
+        sut.open('/admin', { transports }),
+        sut.open('/', { transports }),
+      ]);
+
+      const left = TestingSockets.once(client, 'disconnect');
+
+      expect(await client.emitWithAck('echo', nest(4000))).toEqual({ admin: nest(4000) });
+
+      // When
+      client.emit('echo', nest(5000));
+
+      // Then
+      await left;
+      expect(await other.emitWithAck('echo', 1)).toBe(1);
+    });
+
+    it.each(['0', ' '])(
+      'finds a deep nesting behind a namespace with a quote, type "%s"',
+      async (type) => {
+        // Given
+        const server = sut.app.get(ChatGateway).namespaces;
+        const seen = jest.fn();
+
+        server.of(/^\/room-.+$/).on('connection', seen);
+
+        const { sid }: { sid: string } = JSON.parse(
+          (await (await sut.ask('transport=polling')).text()).slice(1),
+        );
+
+        // When
+        // Each time to another one, as a second join of the same ends the session too
+        const send = (levels: number): Promise<Response> =>
+          sut.ask(`transport=polling&sid=${sid}`, {
+            method: 'POST',
+            body: `4${type}/room-${levels}",{"a":${'['.repeat(levels)}${']'.repeat(levels)}}`,
+          });
+
+        await send(10);
+        await TestingSockets.until(() => seen.mock.calls.length > 0);
+        await send(6000);
+
+        // Then: the session is over, once the client has polled what waited for it
+        await sut.ask(`transport=polling&sid=${sid}`);
+        expect((await sut.ask(`transport=polling&sid=${sid}`)).status).toBe(400);
+        expect(seen).toHaveBeenCalledTimes(1);
+      },
+    );
 
     it('serves a namespace of another gateway', async () => {
       // Given

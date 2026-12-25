@@ -15,6 +15,10 @@ import { Payload } from './utils/payload.ts';
 export class BunWsServer extends EventEmitter {
   private static readonly connection = 'connection';
   private static readonly closeEvent = 'close';
+  private static readonly headersEvent = 'headers';
+
+  // Of RFC 6455, for every server
+  private static readonly acceptGuid = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
   // Topics belong to the whole of Bun's server, which other paths may share
   private static nextId = 0;
@@ -77,6 +81,52 @@ export class BunWsServer extends EventEmitter {
     if (message.length * 3 <= this.maxPayload) return false;
 
     return Buffer.byteLength(message) > this.maxPayload;
+  }
+
+  /**
+   * The headers of the handshake, with the lines that listeners of "headers" have added, as "ws" has it.
+   *
+   * @internal
+   */
+  public buildHeaders(request: BunHttpRequest, own: Readonly<Record<string, string>>): Headers {
+    const headers = new Headers(own);
+
+    if (this.listenerCount(BunWsServer.headersEvent) === 0) return headers;
+
+    const written = BunWsServer.listHandshake(request);
+    const chosen = Object.entries(own).filter(([, value]) => value !== '');
+    const lines = [...written, ...chosen.map(([name, value]) => `${name}: ${value}`)];
+
+    this.emit(BunWsServer.headersEvent, lines, request);
+
+    // An empty one stays, or Bun would choose a protocol itself
+    for (const name of Object.keys(own)) headers.set(name, '');
+
+    for (const line of lines) {
+      if (written.includes(line)) continue;
+
+      const nameEnd = line.indexOf(':');
+      const name = line.slice(0, nameEnd);
+      const value = line.slice(nameEnd + 1).trim();
+
+      if (headers.get(name) === '') headers.set(name, value);
+      else headers.append(name, value);
+    }
+
+    return headers;
+  }
+
+  // What Bun writes itself, for listeners to read as with "ws"
+  private static listHandshake({ headers }: BunHttpRequest): readonly string[] {
+    const key = `${String(headers['sec-websocket-key'])}${BunWsServer.acceptGuid}`;
+    const accept = new Bun.CryptoHasher('sha1').update(key).digest('base64');
+
+    return [
+      'HTTP/1.1 101 Switching Protocols',
+      'Upgrade: websocket',
+      'Connection: Upgrade',
+      `Sec-WebSocket-Accept: ${accept}`,
+    ];
   }
 
   /** @internal */

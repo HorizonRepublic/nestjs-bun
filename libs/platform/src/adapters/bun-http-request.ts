@@ -455,12 +455,21 @@ export class BunHttpRequest extends RequestStream {
   }
 
   /**
-   * For a file, which a closing server has to wait for.
+   * For a large file or stream, which a closing server has to wait for.
    *
    * @internal
    */
-  public noteFile(): void {
-    this.adapterSettings.getServer()?.noteFile();
+  public noteLargeAnswer(): void {
+    this.adapterSettings.getServer()?.noteLargeAnswer();
+  }
+
+  /**
+   * For a large answer sent whole: only over TLS does Bun count it as over before its last bytes are out.
+   *
+   * @internal
+   */
+  public noteLargeWhole(): void {
+    if (this.bunServer.protocol === BunHttpRequest.https) this.noteLargeAnswer();
   }
 
   /**
@@ -499,6 +508,8 @@ export class BunHttpRequest extends RequestStream {
   public settle(isLarge = false): void {
     const { body, idle, download } = this.adapterSettings.limits;
     const limit = isLarge ? download : idle;
+
+    if (isLarge) this.noteLargeWhole();
 
     if (!this.isForgotten) this.readHeaders();
 
