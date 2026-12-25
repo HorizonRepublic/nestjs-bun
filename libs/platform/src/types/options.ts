@@ -9,14 +9,14 @@ export type QueryParser = (query: string) => Record<string, unknown>;
 export interface TimeLimitOptions {
   /**
    * Milliseconds a connection may wait between requests, or for its client to take an answer:
-   * 10,000 by default, up to 255,000; 0 for no limit. Behind a load balancer, set it higher than
+   * 10,000 by default, from 1000 to 255,000; 0 for no limit. Behind a load balancer, set it higher than
    * the idle timeout there, or to 0 for one that waits longer than Bun can count. A client that takes a file has at least two minutes.
    */
   idleTimeout?: number;
 
   /**
    * Milliseconds a parsed request body may take, or each part of one that is read as a stream,
-   * such as an upload: 60,000 by default, up to 255,000; 0 for no limit.
+   * such as an upload: 60,000 by default, from 1000 to 255,000; 0 for no limit.
    */
   bodyTimeout?: number;
 }
