@@ -806,7 +806,13 @@ export class BunAdapter extends AbstractHttpAdapter<
     // Before the hooks, which take their time too and may answer by themselves
     this.limitTime(request, server);
 
-    this.httpServer.announce(request);
+    const isWatched = this.httpServer.announce(request);
+
+    // The URL that a listener has left is routed by, so checks have to go by it too. Once, behind the
+    // hook if there is one; and not for Express, which has replaced the prototype
+    if (isWatched && this.hooks?.onRequest == null && request instanceof BunHttpRequest) {
+      request.keepUrl();
+    }
 
     if (this.hooks === null) {
       this.router.run(first, request);

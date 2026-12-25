@@ -12,7 +12,7 @@ import type {
 } from '../types/http-server.ts';
 import type { BunListenOptions, ListenTarget } from '../types/listen.ts';
 import type { BunServer } from '../types/route.ts';
-import { BunHttpRequest } from './bun-http-request.ts';
+import type { BunHttpRequest } from './bun-http-request.ts';
 import { GatewayGroup } from './gateway-group.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { ListenAddress } from './utils/listen-address.ts';
@@ -125,20 +125,18 @@ export class BunHttpServer extends EventEmitter {
   }
 
   /**
-   * Tells the listeners of "request", which only watch: the routes answer.
+   * Tells the listeners of "request", which only watch: the routes answer. Whether there are any.
    *
    * @internal
    */
-  public announce(request: BunHttpRequest): void {
-    if (!this.hasWatcher) return;
+  public announce(request: BunHttpRequest): boolean {
+    if (!this.hasWatcher) return false;
 
     request.show();
 
     this.emit(BunHttpServer.events.request, request, request.res);
 
-    // One that a listener has changed is routed by, so checks have to go by it too. Not for Express,
-    // which has replaced the prototype
-    if (request instanceof BunHttpRequest) request.keepUrl();
+    return true;
   }
 
   /**

@@ -347,6 +347,38 @@ describe('The URL behind a hook of setOnRequestHook()', () => {
     await mounted.close();
   });
 
+  it('counts also when a listener has taken away what a server in front has set', async () => {
+    // Given
+    const adapter = new BunAdapter();
+
+    const app = await NestFactory.create<NestBunApplication>(PagesModule, adapter, {
+      logger: false,
+    });
+
+    app.getHttpServer().on('request', (incoming: BunHttpRequest) => {
+      Reflect.set(incoming, 'originalUrl', undefined);
+    });
+
+    adapter.setOnRequestHook((incoming, _response, done) => {
+      incoming.url = '/admin';
+      done();
+    });
+
+    await app.init();
+
+    const server = createServer((incoming, outgoing) => {
+      Object.assign(incoming, { originalUrl: '/front/public', url: '/public' });
+      adapter.getInstance<NodeListener>()(incoming, outgoing);
+    });
+
+    // When
+    const { status } = await request(server).get('/front/public');
+
+    // Then
+    expect(status).toBe(HttpStatus.UNAUTHORIZED);
+    await app.close();
+  });
+
   it('is also what a listener of the server has left', async () => {
     // Given
     const app = await NestFactory.create<NestBunApplication>(PagesModule, new BunAdapter(), {
