@@ -127,8 +127,20 @@ export class InjectChain implements Promise<InjectResponse> {
   private async send(): Promise<InjectResponse> {
     const request = InjectedRequest.build(this.settings);
 
-    const response = await this.dispatch(request, InjectedRequest.buildServer(this.settings));
+    const { promise: whenRead, resolve } = Promise.withResolvers<boolean>();
+    const server = InjectedRequest.buildServer(this.settings, whenRead);
 
-    return InjectedResponse.read(response, request.method);
+    try {
+      const response = await InjectedResponse.read(
+        await this.dispatch(request, server),
+        request.method,
+      );
+
+      resolve(true);
+
+      return response;
+    } finally {
+      resolve(false);
+    }
   }
 }

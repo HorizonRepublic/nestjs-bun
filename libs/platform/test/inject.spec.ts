@@ -1,3 +1,7 @@
+import { createReadStream } from 'node:fs';
+import { mkdtemp, rm, unlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
 import type { INestApplication } from '@nestjs/common';
@@ -9,11 +13,13 @@ import {
   Header,
   HttpCode,
   Module,
+  Param,
   Post,
   Req,
   Res,
   StreamableFile,
 } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { NodeAdapter } from '@nestjs/platform-node';
 import { Test } from '@nestjs/testing';
@@ -418,6 +424,50 @@ describe('app.inject()', () => {
 
     // Then
     expect(() => sut.inject(options)).toThrow('The inject() option "simulate"');
+  });
+
+  it('gives each request its own file, also one that is deleted once it is sent', async () => {
+    // Given
+    const folder = await mkdtemp(join(tmpdir(), 'inject-'));
+    const names = Array.from({ length: 60 }, (_item, index) => `file-${index}`);
+
+    await Promise.all(names.map((name) => writeFile(join(folder, name), `${name};`.repeat(5000))));
+
+    @Controller()
+    class FilesController {
+      @Get('stream/:name')
+      public stream(@Param('name') name: string): StreamableFile {
+        return new StreamableFile(createReadStream(join(folder, name)));
+      }
+
+      @Get('sent/:name')
+      public send(@Param('name') name: string, @Res() response: BunHttpResponse): void {
+        response.sendFile(join(folder, name), () => unlink(join(folder, name)));
+      }
+    }
+
+    @Module({ controllers: [FilesController] })
+    class FilesModule {}
+
+    const served = await NestFactory.create<NestBunApplication>(FilesModule, new BunAdapter(), {
+      logger: false,
+    });
+
+    await served.init();
+
+    // When
+    const read = async (path: string): Promise<string[]> =>
+      Promise.all(names.map(async (name) => (await served.inject(`/${path}/${name}`)).body));
+
+    const [streamed, sent] = [await read('stream'), await read('sent')];
+
+    // Then
+    const expected = names.map((name) => `${name};`.repeat(5000));
+
+    expect(streamed).toEqual(expected);
+    expect(sent).toEqual(expected);
+    await served.close();
+    await rm(folder, { recursive: true });
   });
 
   it('answers requests at the same time without mixing them up', async () => {

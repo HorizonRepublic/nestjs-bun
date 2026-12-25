@@ -1,6 +1,10 @@
+import { once } from 'node:events';
+import { unlink } from 'node:fs/promises';
 // oxlint-disable-next-line no-restricted-imports -- the server of others that the adapter is mounted on
 import { createServer } from 'node:http';
 import { connect } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
 import type { ArgumentsHost, ExceptionFilter } from '@nestjs/common';
@@ -27,6 +31,9 @@ import { RawHttp } from '../src/testing/raw-http.ts';
 import type { NodeListener } from '../src/types/node-listener.ts';
 
 let left = Promise.withResolvers<void>();
+
+const largeSize = 2 ** 25;
+let fileSent = Promise.withResolvers<unknown>();
 
 @Controller()
 class ItemsController {
@@ -62,6 +69,20 @@ class ItemsController {
   public fail(@Res() response: BunHttpResponse): void {
     response.write('part');
     setTimeout(() => response.destroy(), 5);
+  }
+
+  @Get('large')
+  public async sendLarge(@Res() response: BunHttpResponse): Promise<void> {
+    const path = join(tmpdir(), `node-listener-${process.pid}`);
+
+    await Bun.write(path, new Uint8Array(largeSize));
+
+    response
+      .setTimeout(20, () => response.status(HttpStatus.SERVICE_UNAVAILABLE).send('late'))
+      .sendFile(path, async (error?: NodeJS.ErrnoException) => {
+        fileSent.resolve(error?.code);
+        await unlink(path);
+      });
   }
 
   @Get('endless')
@@ -148,6 +169,7 @@ describe('BunAdapter mounted on a server of node:http', () => {
 
   afterEach(async () => {
     left = Promise.withResolvers<void>();
+    fileSent = Promise.withResolvers();
 
     for (const server of servers.splice(0)) {
       server.closeAllConnections();
@@ -256,6 +278,36 @@ describe('BunAdapter mounted on a server of node:http', () => {
     // Then
     expect(response.status).toBe(HttpStatus.OK);
     await expect(left.promise).resolves.toBeUndefined();
+  });
+
+  it('tells the callback of sendFile() that the client has left', async () => {
+    // Given
+    const port = await start();
+    const client = connect(port, Loopback.host);
+
+    client.write('GET /large HTTP/1.1\r\nHost: x\r\n\r\n');
+    await once(client, 'readable');
+
+    // When
+    client.destroy();
+
+    // Then
+    expect(await fileSent.promise).toBe('ECONNABORTED');
+  });
+
+  it('gives a file more time than setTimeout() gives an answer', async () => {
+    // Given: read more slowly than the limit
+    const port = await start();
+    const response = await fetch(`http://${Loopback.host}:${port}/large`);
+
+    await Bun.sleep(60);
+
+    // When
+    const { length } = await response.bytes();
+
+    // Then
+    expect(length).toBe(largeSize);
+    expect(await fileSent.promise).toBeUndefined();
   });
 
   it.each([

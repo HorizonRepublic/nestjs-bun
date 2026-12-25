@@ -172,7 +172,7 @@ export abstract class ResponseStream extends WatchedEmitter {
     clearTimeout(this.timer ?? undefined);
     this.timer = null;
 
-    if (milliseconds > 0 && !this.isClosed) {
+    if (milliseconds > 0 && !this.isClosed && !this.hasFile) {
       this.timer = setTimeout(() => {
         if (!this.emit(timeout, this.socket)) this.destroy();
       }, milliseconds).unref();
@@ -266,17 +266,24 @@ export abstract class ResponseStream extends WatchedEmitter {
 
   // Bun does not tell when the bytes are out, so "finish" means the answer is complete
   private announceEnd(): void {
-    const announce = (): void => {
+    const announce = (isSent: boolean): void => {
       if (this.isClosed) return;
 
-      this.isFinished = true;
-      this.emit(ResponseStream.events.finish);
+      if (isSent) {
+        this.isFinished = true;
+        this.emit(ResponseStream.events.finish);
+      }
+
       this.close();
     };
 
     // Later for a file: a listener may delete it, and Bun opens it only now
-    if (this.hasFile) setImmediate(announce);
-    else queueMicrotask(announce);
+    if (this.hasFile) this.req.callOnceSent(announce);
+    else {
+      queueMicrotask(() => {
+        announce(true);
+      });
+    }
   }
 
   private close(): void {
@@ -358,7 +365,7 @@ export abstract class ResponseStream extends WatchedEmitter {
     if (this.isCut) return;
     if (this.result !== null) throw new ResponseAlreadySentError();
 
-    this.hasFile = hasFile;
+    this.beginFile(hasFile);
 
     this.result = response;
 
@@ -373,6 +380,13 @@ export abstract class ResponseStream extends WatchedEmitter {
     }
 
     if (this.isWatched && this.parts === null) this.announceAnswer();
+  }
+
+  // Nobody counts the parts of a file, so a large one would seem to stand still
+  private beginFile(hasFile: boolean): void {
+    this.hasFile = hasFile;
+
+    if (hasFile) clearTimeout(this.timer ?? undefined);
   }
 
   // Bun forgets a request it has answered, so we would not learn that the client left

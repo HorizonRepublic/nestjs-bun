@@ -53,6 +53,7 @@ export abstract class NodeBridge {
 
     const target = NodeBridge.readTarget(incoming.url ?? '');
     const request = NodeBridge.buildRequest(incoming, target, parts, left.signal);
+    const { promise: whenRead, resolve } = Promise.withResolvers<boolean>();
 
     try {
       const response =
@@ -60,17 +61,20 @@ export abstract class NodeBridge {
           ? new Response(null, { status: HttpStatus.BAD_REQUEST })
           : await dispatch(
               request,
-              NodeBridge.buildServer(incoming),
+              NodeBridge.buildServer(incoming, whenRead),
               RequestTarget.cutQuery(target),
             );
 
       await NodeBridge.send(response, outgoing, incoming.method);
+      resolve(true);
 
       // Left unread, a body would hold back the next request of the connection
       await NodeBridge.drain(parts);
     } catch {
       // The client has left, or half an answer must not look complete
       outgoing.destroy();
+    } finally {
+      resolve(false);
     }
   }
 
@@ -145,7 +149,7 @@ export abstract class NodeBridge {
     );
   }
 
-  private static buildServer({ socket }: NodeIncoming): RequestServer {
+  private static buildServer({ socket }: NodeIncoming, whenRead: Promise<boolean>): RequestServer {
     const { remoteAddress: address, remotePort: port = 0, encrypted } = socket;
 
     return {
@@ -157,6 +161,7 @@ export abstract class NodeBridge {
       // The server that took the request has its own limits
       timeout: () => undefined,
       protocol: encrypted === true ? 'https' : 'http',
+      whenRead,
     };
   }
 
