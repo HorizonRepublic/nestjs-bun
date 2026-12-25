@@ -68,7 +68,8 @@ export abstract class FileSource {
       // Not by path: on macOS two calls at once for one path of /dev/fd can fail
       const status = await Bun.file(descriptor).stat();
 
-      if (!status.isFile()) return null;
+      // Files of the system, as in /proc, say that they are empty, and only reading tells
+      if (!status.isFile() || status.size === 0) return null;
 
       // Bun opens it again, for which the process may have lost the permission
       await FileAccess.assertReadable(path, status);
