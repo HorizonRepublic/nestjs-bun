@@ -33,7 +33,7 @@ export abstract class FileOptions {
 
   // The texts of the "ms" package, which Express reads them with: "1d", "7 days", "2 hrs"
   private static readonly duration =
-    /^(-?\d*\.?\d+) *(milliseconds?|msecs?|ms|seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w|years?|yrs?|y)?$/i;
+    /^(-?(?:\d+(?:\.\d+)?|\.\d+)) *(milliseconds?|msecs?|ms|seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w|years?|yrs?|y)?$/i;
 
   private static readonly unitMs: Readonly<Record<string, number>> = {
     s: 1000,

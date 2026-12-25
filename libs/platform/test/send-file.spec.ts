@@ -651,6 +651,13 @@ describe('response.sendFile() on BunAdapter', () => {
       },
     ],
     [
+      'a maxAge of very many digits, at once',
+      (response, home): void => {
+        // Read in more than one way, this would take minutes
+        response.sendFile(home, { maxAge: `${'1'.repeat(200_000)}x` });
+      },
+    ],
+    [
       'a maxAge that is no number',
       (response, home): void => {
         response.sendFile(home, { maxAge: Number.NaN });
