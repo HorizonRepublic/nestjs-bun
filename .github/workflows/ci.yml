@@ -27,6 +27,11 @@ jobs:
     name: Check
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      redis:
+        image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+        ports: [6379:6379]
+        options: --health-cmd "redis-cli ping" --health-interval 2s --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,8 +62,10 @@ jobs:
 
       # Every project's coverage must reach Codecov; unchanged projects come from the Nx cache
       - run: bunx nx run-many -t test
+        env:
+          REDIS_URL: redis://127.0.0.1:6379
 
-      - run: bunx nx affected -t build check-package
+      - run: bunx nx affected -t build check-package check-aot
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

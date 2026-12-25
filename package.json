@@ -9,7 +9,7 @@
   ],
   "scripts": {
     "prepare": "git config core.hooksPath .githooks",
-    "verify": "bun run lint && bun run typecheck && nx run-many -t test build check-package",
+    "verify": "bun run lint && bun run typecheck && nx run-many -t test build check-package check-aot",
     "lint": "oxfmt --check && oxlint --type-aware --no-error-on-unmatched-pattern && knip",
     "lint:fix": "oxfmt && oxlint --type-aware --fix --no-error-on-unmatched-pattern",
     "typecheck": "bun check -b",

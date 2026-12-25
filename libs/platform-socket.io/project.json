@@ -8,6 +8,7 @@
         "command": "bun --config={projectRoot}/bunfig.toml --tsconfig-override={projectRoot}/tsconfig.json test {projectRoot}/ --coverage-dir=coverage/{projectRoot}"
       }
     },
-    "check-package": {}
+    "check-package": {},
+    "check-aot": {}
   }
 }

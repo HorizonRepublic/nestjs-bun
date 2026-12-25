@@ -1,0 +1,143 @@
+import { Controller, Get, Module, Res, Sse, StreamableFile } from '@nestjs/common';
+import type { INestApplication, MessageEvent } from '@nestjs/common';
+
+import compression from 'compression';
+import type { Observable } from 'rxjs';
+import { from } from 'rxjs';
+
+import { TestApp } from './testing/test-app.ts';
+
+interface FlushableResponse {
+  setHeader(name: string, value: string): unknown;
+  write(chunk: string): unknown;
+  flush(): void;
+  end(chunk: string): unknown;
+}
+
+const text = 'some text '.repeat(500);
+
+// Ends the answer only when the test has read the first part
+let finish = Promise.withResolvers<void>();
+
+@Controller()
+class TextController {
+  @Get('text')
+  public text(): string {
+    return text;
+  }
+
+  @Get('json')
+  public json(): object {
+    return { text };
+  }
+
+  @Get('short')
+  public short(): string {
+    return 'short';
+  }
+
+  @Get('image')
+  public image(): StreamableFile {
+    return new StreamableFile(Buffer.from(text), { type: 'image/png' });
+  }
+
+  @Get('stream')
+  public async *stream(): AsyncGenerator<string> {
+    yield text;
+    await Bun.sleep(1);
+    yield text;
+  }
+
+  @Sse('events')
+  public events(): Observable<MessageEvent> {
+    return from([{ data: text }, { data: 'last' }]);
+  }
+
+  @Get('flushed')
+  public async flushed(@Res() response: FlushableResponse): Promise<void> {
+    response.setHeader('content-type', 'text/plain');
+    response.write('first');
+    response.flush();
+    await finish.promise;
+    response.end('last');
+  }
+}
+
+@Module({ controllers: [TextController] })
+class TextModule {}
+
+describe.each(TestApp.adapters)('compression on %s', (_name, createAdapter) => {
+  let app: INestApplication;
+  let origin: string;
+
+  const ask = (path: string, init: RequestInit = {}): Promise<Response> =>
+    fetch(origin + path, { headers: { 'accept-encoding': 'gzip' }, ...init });
+
+  beforeAll(async () => {
+    app = await TestApp.start(TextModule, createAdapter(), (created) => {
+      created.use(compression());
+    });
+
+    origin = await app.getUrl();
+  });
+
+  beforeEach(() => {
+    finish = Promise.withResolvers();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it.each([
+    ['/text', text],
+    ['/json', JSON.stringify({ text })],
+    ['/stream', text + text],
+  ])('compresses %s', async (path, body) => {
+    // When
+    const response = await ask(path);
+
+    // Then
+    expect(response.headers.get('content-encoding')).toBe('gzip');
+    expect(response.headers.get('vary')).toContain('Accept-Encoding');
+    expect(await response.text()).toBe(body);
+  });
+
+  it.each([
+    ['/short', 'short'],
+    ['/image', text],
+    ['/events', `id: 1\ndata: ${text}\n\nid: 2\ndata: last\n\n`], // Nest forbids it to transform these
+  ])('leaves %s as it is', async (path, body) => {
+    // When
+    const response = await ask(path);
+
+    // Then
+    expect(response.headers.get('content-encoding')).toBeNull();
+    expect((await response.text()).trimStart()).toBe(body);
+  });
+
+  it('compresses nothing for a client that cannot read it', async () => {
+    // When
+    const response = await ask('/text', { headers: { 'accept-encoding': 'identity' } });
+
+    // Then
+    expect(response.headers.get('content-encoding')).toBeNull();
+    expect(await response.text()).toBe(text);
+  });
+
+  it('sends what was flushed before the answer ends', async () => {
+    // Given
+    const response = await ask('/flushed');
+    const reader = response.body?.pipeThrough(new TextDecoderStream()).getReader();
+
+    // When
+    const first = await reader?.read();
+
+    finish.resolve();
+
+    const last = await reader?.read();
+
+    // Then
+    expect([first?.value, last?.value]).toEqual(['first', 'last']);
+  });
+});
