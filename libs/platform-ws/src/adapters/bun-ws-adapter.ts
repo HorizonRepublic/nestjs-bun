@@ -3,12 +3,11 @@ import type { INestApplicationContext, WsMessageHandler } from '@nestjs/common';
 import { normalizePath } from '@nestjs/common/internal';
 import { AbstractWsAdapter } from '@nestjs/websockets';
 
-import { BunAdapter } from '@nestjs-bun/platform';
+import { BunAdapter, GatewayPortError } from '@nestjs-bun/platform';
 import type { BunHttpServer } from '@nestjs-bun/platform';
 import { OriginPolicy, ProxyTrust } from '@nestjs-bun/platform/internal';
 
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
-import { GatewayPortError } from '../errors/gateway-port.error.ts';
 import { MissingBunServerError } from '../errors/missing-bun-server.error.ts';
 import { UnsupportedGatewayOptionError } from '../errors/unsupported-gateway-option.error.ts';
 import type { BunGatewayOptions, BunWsAdapterOptions } from '../types/options.ts';

@@ -8,7 +8,6 @@ import type {
   BodyMatch,
   BunBodyParserOptionsMap,
   BunBodyParserType,
-  FormParser,
 } from '../types/body-parser.ts';
 import { BodyInflater } from './body-inflater.ts';
 import type { BodyParser } from './body-parser.ts';
@@ -47,9 +46,8 @@ export class BodyParsers {
     type: string,
     options: BunBodyParserOptionsMap[BunBodyParserType],
     keepsRawBody: boolean,
-    parseForm?: FormParser,
   ): void {
-    const parser = BodyParsers.create(type, options, keepsRawBody, parseForm);
+    const parser = BodyParsers.create(type, options, keepsRawBody);
 
     this.parsers.push(parser);
     this.types.add(type);
@@ -130,12 +128,7 @@ export class BodyParsers {
     type: string,
     options: BunBodyParserOptionsMap[BunBodyParserType],
     keepsRawBody: boolean,
-    parseForm?: FormParser,
   ): BodyParser {
-    if (parseForm !== undefined && type !== 'urlencoded') {
-      throw new UnsupportedFeatureError(`A parser for useBodyParser('${type}')`);
-    }
-
     switch (type) {
       case 'json':
         return new JsonBodyParser(options, keepsRawBody);
@@ -144,7 +137,7 @@ export class BodyParsers {
       case 'raw':
         return new RawBodyParser(options, keepsRawBody);
       case 'urlencoded':
-        return new UrlencodedBodyParser(options, keepsRawBody, parseForm);
+        return new UrlencodedBodyParser(options, keepsRawBody);
       default:
         throw new UnsupportedFeatureError(`useBodyParser('${type}')`);
     }

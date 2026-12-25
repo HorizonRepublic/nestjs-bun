@@ -29,6 +29,6 @@ export type {
   VerifyClient,
 } from './types/options.ts';
 
-export { GatewayPortError } from './errors/gateway-port.error.ts';
+export { GatewayPortError } from '@nestjs-bun/platform';
 
 export { SocketClosedError } from './errors/socket-closed.error.ts';

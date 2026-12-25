@@ -72,7 +72,7 @@ describe('Body parsers of an application', () => {
 
     await app.close();
     await create({});
-    app.useBodyParser('urlencoded', {}, (text) => qs.parse(text));
+    app.useBodyParser('urlencoded', { parser: (text) => qs.parse(text) });
     await app.init();
 
     const nested = await send();

@@ -89,8 +89,7 @@ export class BunSubscriptionServer extends BunWsServer {
   }
 
   /** @internal */
-  public override connect(client: BunWsClient, request: BunHttpRequest): void {
-    this.clients.add(client);
+  protected override greet(client: BunWsClient, request: BunHttpRequest): void {
     this.callbacks.get(request)?.(client, request);
   }
 }

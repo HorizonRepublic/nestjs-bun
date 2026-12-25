@@ -62,6 +62,8 @@ export type {
   FormParser,
 } from './types/body-parser.ts';
 
+export { GatewayPortError } from './errors/gateway-port.error.ts';
+
 export { InvalidCookieError } from './errors/invalid-cookie.error.ts';
 
 export { InvalidHeaderValueError } from './errors/invalid-header-value.error.ts';

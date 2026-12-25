@@ -40,11 +40,7 @@ import { RequestTarget } from '../router/request-target.ts';
 import { RouteLadder } from '../router/route-ladder.ts';
 import { RoutePath } from '../router/route-path.ts';
 import { VersionFilter } from '../router/version-filter.ts';
-import type {
-  BunBodyParserOptionsMap,
-  BunBodyParserType,
-  FormParser,
-} from '../types/body-parser.ts';
+import type { BunBodyParserOptionsMap, BunBodyParserType } from '../types/body-parser.ts';
 import type { Callback } from '../types/callback.ts';
 import type { GatewayHandler, ListenCallback } from '../types/http-server.ts';
 import type { InjectOptions } from '../types/inject.ts';
@@ -340,14 +336,13 @@ export class BunAdapter extends AbstractHttpAdapter<
     if (!this.bodyParsers.has('urlencoded')) this.useBodyParser('urlencoded', rawBody);
   }
 
-  /** What `app.useBodyParser(type, options, parseForm)` calls. */
+  /** What `app.useBodyParser(type, options)` calls. */
   public useBodyParser<Type extends BunBodyParserType>(
     type: Type,
     rawBody: boolean,
     options: BunBodyParserOptionsMap[Type] = {},
-    parseForm?: FormParser,
   ): this {
-    this.bodyParsers.add(type, options, rawBody, parseForm);
+    this.bodyParsers.add(type, options, rawBody);
     this.router.addBodyReader();
 
     return this;

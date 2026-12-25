@@ -2,12 +2,11 @@ import { Logger } from '@nestjs/common';
 import type { INestApplicationContext } from '@nestjs/common';
 import { IoAdapter } from '@nestjs/platform-socket.io';
 
-import { BunAdapter } from '@nestjs-bun/platform';
-import type { BunHttpServer } from '@nestjs-bun/platform';
+import { BunAdapter, GatewayPortError } from '@nestjs-bun/platform';
+import type { BunHttpServer, BunTrustProxy } from '@nestjs-bun/platform';
 import { OptionNames, ProxyTrust } from '@nestjs-bun/platform/internal';
 
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
-import { GatewayPortError } from '../errors/gateway-port.error.ts';
 import { MissingBunServerError } from '../errors/missing-bun-server.error.ts';
 import type { IoClient, IoMessageHandler } from '../types/messages.ts';
 import type { BunIoAdapterOptions, IoServer, IoServerOptions } from '../types/options.ts';
@@ -61,16 +60,18 @@ export class BunIoAdapter extends IoAdapter {
     },
   );
 
-  private readonly ports = new Logger(BunIoAdapter.name);
-  private readonly ownPorts = new Map<number, OwnPort>();
-  private readonly attachments = new WeakMap<object, Attachment>();
-  private readonly messages = new WeakMap<IoClient, ClientMessages>();
-  private readonly maxSendBufferSize: number;
-  private sharedRouter: EngineRouter | null = null;
+  // Hidden by "#", as a subclass may use the same names for its own
+  readonly #log = new Logger(BunIoAdapter.name);
+  readonly #ownPorts = new Map<number, OwnPort>();
+  readonly #attachments = new WeakMap<object, Attachment>();
+  readonly #messages = new WeakMap<IoClient, ClientMessages>();
+  readonly #trustProxy: BunTrustProxy;
+  readonly #maxSendBufferSize: number;
+  #sharedRouter: EngineRouter | null = null;
 
   public constructor(
     app?: INestApplicationContext | BunHttpServer,
-    private readonly options: BunIoAdapterOptions = {},
+    options: BunIoAdapterOptions = {},
   ) {
     super(app, options);
     BunIoAdapter.names.assertKnown(options);
@@ -78,7 +79,9 @@ export class BunIoAdapter extends IoAdapter {
     // Now, not when a gateway needs it: a wrong one has to stop the start
     ProxyTrust.assertValid(options.trustProxy, BunIoAdapter.name);
 
-    this.maxSendBufferSize = EngineSettings.check(
+    this.#trustProxy = options.trustProxy ?? false;
+
+    this.#maxSendBufferSize = EngineSettings.check(
       'maxSendBufferSize',
       options.maxSendBufferSize ?? BunIoAdapter.defaultSendBufferSize,
     );
@@ -97,34 +100,36 @@ export class BunIoAdapter extends IoAdapter {
 
     // Without an application it must not open a port that nobody has asked for
     const router =
-      port === BunIoAdapter.sharedPort ? this.shareRouter(engine) : this.serveOwnPort(port, engine);
+      port === BunIoAdapter.sharedPort
+        ? this.#shareRouter(engine)
+        : this.#serveOwnPort(port, engine);
 
-    this.attachments.set(server, { router, engine });
+    this.#attachments.set(server, { router, engine });
 
     return server.bind(engine.engine);
   }
 
-  private shareRouter(engine: SocketEngine): EngineRouter {
-    if (this.sharedRouter === null) {
+  #shareRouter(engine: SocketEngine): EngineRouter {
+    if (this.#sharedRouter === null) {
       const server: Partial<BunHttpServer> = this.httpServer ?? {};
 
       if (typeof server.handleGateways !== 'function') throw new MissingBunServerError();
 
-      const router = new EngineRouter(this.maxSendBufferSize);
+      const router = new EngineRouter(this.#maxSendBufferSize);
 
       server.handleGateways(router);
-      this.sharedRouter = router;
+      this.#sharedRouter = router;
     }
 
-    this.sharedRouter.add(engine);
+    this.#sharedRouter.add(engine);
 
-    return this.sharedRouter;
+    return this.#sharedRouter;
   }
 
-  private serveOwnPort(port: number, engine: SocketEngine): EngineRouter {
-    const known = this.ownPorts.get(port);
+  #serveOwnPort(port: number, engine: SocketEngine): EngineRouter {
+    const known = this.#ownPorts.get(port);
 
-    if (known === undefined) return this.openPort(port, engine);
+    if (known === undefined) return this.#openPort(port, engine);
 
     // The port listens already, on what its first gateway has asked for
     if (engine.maxPayload > known.maxPayload) {
@@ -144,10 +149,9 @@ export class BunIoAdapter extends IoAdapter {
     return known.router;
   }
 
-  private openPort(port: number, engine: SocketEngine): EngineRouter {
-    const { trustProxy = false } = this.options;
-    const router = new EngineRouter(this.maxSendBufferSize);
-    const http = new BunAdapter({ trustProxy });
+  #openPort(port: number, engine: SocketEngine): EngineRouter {
+    const router = new EngineRouter(this.#maxSendBufferSize);
+    const http = new BunAdapter({ trustProxy: this.#trustProxy });
 
     router.add(engine);
     http.initHttpServer({});
@@ -155,7 +159,7 @@ export class BunIoAdapter extends IoAdapter {
     const httpServer = http.getHttpServer();
 
     httpServer.on('error', (error: unknown) => {
-      this.ports.error(error);
+      this.#log.error(error);
     });
 
     httpServer.handleGateways(router);
@@ -164,7 +168,7 @@ export class BunIoAdapter extends IoAdapter {
     // Bun binds at once; only the "error" event with the reason comes later
     if (!httpServer.listening) throw new GatewayPortError(port);
 
-    this.ownPorts.set(port, {
+    this.#ownPorts.set(port, {
       router,
       http,
       maxPayload: router.maxPayload,
@@ -186,12 +190,12 @@ export class BunIoAdapter extends IoAdapter {
       return;
     }
 
-    const messages = this.messages.get(client) ?? this.watch(client);
+    const messages = this.#messages.get(client) ?? this.#watch(client);
 
     messages.bind(handlers);
   }
 
-  private watch(client: IoClient): ClientMessages {
+  #watch(client: IoClient): ClientMessages {
     const messages = new ClientMessages(client, {
       maxConcurrentMessages: this.maxConcurrentMessages,
       maxWaitingMessages: this.maxWaitingMessages,
@@ -202,13 +206,13 @@ export class BunIoAdapter extends IoAdapter {
       },
     });
 
-    this.messages.set(client, messages);
+    this.#messages.set(client, messages);
 
     return messages;
   }
 
   public override async close(server: IoServer): Promise<void> {
-    const attachment = this.attachments.get(server);
+    const attachment = this.#attachments.get(server);
 
     attachment?.engine.stop();
     await super.close(server);
@@ -219,7 +223,7 @@ export class BunIoAdapter extends IoAdapter {
 
   public override async dispose(): Promise<void> {
     await super.dispose();
-    await Promise.all(this.ownPorts.values().map(({ http }) => http.close()));
-    this.ownPorts.clear();
+    await Promise.all(this.#ownPorts.values().map(({ http }) => http.close()));
+    this.#ownPorts.clear();
   }
 }

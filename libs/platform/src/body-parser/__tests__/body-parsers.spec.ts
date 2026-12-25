@@ -233,10 +233,13 @@ describe('BodyParsers', () => {
     }).toThrow(UnknownOptionError);
   });
 
-  it('refuses a form parser for another type', () => {
+  it.each([
+    ['json', { parser: (): null => null }],
+    ['urlencoded', { parser: 'qs' }],
+  ])('refuses the form parser of %s: %p', (type, options: object) => {
     expect(() => {
-      sut.add('json', {}, false, () => null);
-    }).toThrow(UnsupportedFeatureError);
+      sut.add(type, options, false);
+    }).toThrow('"parser"');
   });
 
   it('refuses a parser it does not have', () => {

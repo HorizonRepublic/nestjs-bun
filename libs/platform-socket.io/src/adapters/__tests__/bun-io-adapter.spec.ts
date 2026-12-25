@@ -73,6 +73,30 @@ describe('BunIoAdapter', () => {
     expect(() => sut.createIOServer(0)).toThrow(MissingBunServerError);
   });
 
+  it('leaves the names of its fields to a subclass', async () => {
+    // Given
+    class OwnAdapter extends BunIoAdapter {
+      private readonly options = 'mine';
+      private readonly messages = 'mine';
+      private readonly attachments = 'mine';
+
+      public list(): string[] {
+        return [this.options, this.messages, this.attachments];
+      }
+    }
+
+    const server: object = { handleGateways: jest.fn() };
+
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the part of the server it needs
+    const sut = new OwnAdapter(server as never);
+
+    // When
+    await sut.close(sut.createIOServer(0));
+
+    // Then
+    expect(sut.list()).toEqual(['mine', 'mine', 'mine']);
+  });
+
   it('opens no port of its own without an application', () => {
     expect(() => new BunIoAdapter().createIOServer(0)).toThrow(MissingBunServerError);
   });

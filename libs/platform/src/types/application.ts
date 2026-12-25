@@ -3,12 +3,7 @@ import type { CorsOptions, CorsOptionsDelegate, INestApplication } from '@nestjs
 import type { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import type { BunHttpServer } from '../adapters/bun-http-server.ts';
 import type { InjectChain } from '../inject/inject-chain.ts';
-import type {
-  BunBodyParserOptionsMap,
-  BunBodyParserType,
-  BunUrlencodedParserOptions,
-  FormParser,
-} from './body-parser.ts';
+import type { BunBodyParserOptionsMap, BunBodyParserType } from './body-parser.ts';
 import type { InjectOptions } from './inject.ts';
 import type { BunListenOptions } from './listen.ts';
 import type { BunStaticAssetsOptions } from './static-assets.ts';
@@ -45,13 +40,6 @@ export interface NestBunApplication extends INestApplication {
 
   /** A value every view gets, unless `response.locals` or the handler give another. */
   setLocal(name: string, value: unknown): void;
-
-  /** Parses forms with a function of yours, such as `(text) => qs.parse(text)`. */
-  useBodyParser(
-    type: 'urlencoded',
-    options: BunUrlencodedParserOptions,
-    parseForm: FormParser,
-  ): this;
 
   /** Adds a body parser; it replaces the default one of the same name. */
   useBodyParser<Type extends BunBodyParserType>(
