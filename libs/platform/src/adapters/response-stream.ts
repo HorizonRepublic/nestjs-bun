@@ -1,5 +1,3 @@
-import { AsyncResource } from 'node:async_hooks';
-
 import { HttpStatus, Logger } from '@nestjs/common';
 
 import { ResponseAlreadySentError } from '../errors/response-already-sent.error.ts';
@@ -96,9 +94,16 @@ export abstract class ResponseStream extends WatchedEmitter {
   ): boolean {
     const isKnown = encoding !== undefined && Buffer.isEncoding(encoding);
     const bytes = Reply.isBinary(part) ? Reply.viewBytes(part) : part;
-    const done = typeof callback === 'function' ? AsyncResource.bind(callback) : undefined;
+    const scope = parts.keepScope();
 
-    parts.keepScope();
+    // Cheaper than AsyncResource.bind()
+    const done =
+      typeof callback === 'function'
+        ? (...given: Parameters<WriteCallback>): void => {
+            scope(callback, ...given);
+          }
+        : undefined;
+
     this.refreshTimeout();
 
     const pieceSize =

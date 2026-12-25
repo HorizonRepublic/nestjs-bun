@@ -39,8 +39,12 @@ export class ResponseBody extends Writable {
   }
 
   /** What follows from this call, such as "drain" and "finish", sees the store of its caller. */
-  public keepScope(): void {
-    this.runInScope = AsyncLocalStorage.snapshot();
+  public keepScope(): ReturnType<typeof AsyncLocalStorage.snapshot> {
+    const scope = AsyncLocalStorage.snapshot();
+
+    this.runInScope = scope;
+
+    return scope;
   }
 
   public override _write(
