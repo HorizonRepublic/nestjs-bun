@@ -168,9 +168,20 @@ export class SocketEngine {
       }
 
       // Any client could fill the log by leaving in the middle of a request
-      if (!webRequest.signal.aborted) this.logger.error(error);
+      if (webRequest.signal.aborted) this.forget(webRequest);
+      else this.logger.error(error);
 
       return new Response(null, { status: HttpStatus.INTERNAL_SERVER_ERROR });
+    }
+  }
+
+  // The engine notices only one that leaves while it reads the request itself
+  private forget(webRequest: Request): void {
+    try {
+      this.engine.loseClient(SocketEngine.readQuery(webRequest).get('sid'));
+    } catch (error) {
+      // Of a listener of the application
+      this.logger.error(error);
     }
   }
 

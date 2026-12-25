@@ -13,6 +13,8 @@ export class ClosingEngine extends Engine {
   public readonly middleware: EngineMiddleware = new EngineMiddleware();
 
   private static readonly refusalEvent = 'connection_error';
+  private static readonly polling = 'polling';
+  private static readonly lostClient = 'data request aborted';
 
   private readonly sockets = new Map<string, object>();
 
@@ -58,6 +60,18 @@ export class ClosingEngine extends Engine {
   /** @internal */
   public hasClient(id: string | null): boolean {
     return id !== null && this.sockets.has(id);
+  }
+
+  /**
+   * A client on polling has left within a message, which the engine has not got.
+   *
+   * @internal
+   */
+  public loseClient(id: string | null): void {
+    const { transport } = Object(this.sockets.get(id ?? ''));
+
+    // One that has moved on to WebSocket is still there
+    if (transport?.name === ClosingEngine.polling) transport.onError(ClosingEngine.lostClient);
   }
 
   /**

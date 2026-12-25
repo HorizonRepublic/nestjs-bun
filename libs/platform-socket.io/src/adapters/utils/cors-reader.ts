@@ -14,6 +14,7 @@ type Origin = NonNullable<CorsOptions['origin']>;
 /** Reads the `cors` option of a gateway. */
 export abstract class CorsReader {
   private static readonly anyOrigin = '*';
+  private static readonly originHeader = 'origin';
   private static readonly ownHostOnly: CorsSettings = {
     allowed: undefined,
     headers: undefined,
@@ -28,12 +29,36 @@ export abstract class CorsReader {
       return () => read;
     }
 
-    return async (request) =>
-      CorsReader.complete(
-        await CorsReader.ask((callback): unknown =>
-          Reflect.apply(cors, undefined, [request, callback]),
-        ),
+    return async (request) => {
+      const given: unknown = await CorsReader.ask((callback): unknown =>
+        Reflect.apply(cors, undefined, [request, callback]),
       );
+
+      return CorsReader.complete(CorsReader.readAnswer(given, request));
+    };
+  }
+
+  private static readAnswer(given: unknown, request: BunHttpRequest): unknown {
+    const settings: { origin?: unknown } = Object(given);
+
+    if (!given || !('origin' in settings)) return given;
+
+    const { origin } = settings;
+
+    if (CorsReader.names(origin, request.readHeader(CorsReader.originHeader))) {
+      return { ...settings, origin: true };
+    }
+
+    // An empty one, as of a client that has sent none, is no mistake here
+    const known = Array.isArray(origin) ? origin.filter(Boolean) : origin;
+
+    return { ...settings, origin: known === null || known === '' ? false : known };
+  }
+
+  // Many functions give back the origin of the page, which may be "null" or in capitals: that comes
+  // from the client, and is no mistake in the settings
+  private static names(answer: unknown, origin: string | undefined): boolean {
+    return origin !== undefined && [answer].flat().includes(origin);
   }
 
   private static complete(cors: unknown): ReadCors {
@@ -68,7 +93,8 @@ export abstract class CorsReader {
   }
 
   private static readOptions(options: CorsOptions): CorsSettings {
-    const { origin = CorsReader.anyOrigin, methods, allowedHeaders, exposedHeaders } = options;
+    const { methods, allowedHeaders, exposedHeaders } = options;
+    const origin = CorsReader.pickOrigin(options);
     const { credentials, maxAge, optionsSuccessStatus, preflightContinue } = options;
 
     if (preflightContinue) {
@@ -90,6 +116,11 @@ export abstract class CorsReader {
         ...(maxAge === undefined ? {} : { maxAge }),
       },
     };
+  }
+
+  // Not a default: one that is there but undefined, as of a lookup that found nothing, lets nobody in
+  private static pickOrigin(options: CorsOptions): Origin {
+    return 'origin' in options ? (options.origin ?? false) : CorsReader.anyOrigin;
   }
 
   private static readOrigin(origin: Exclude<Origin, false>): AllowedOrigins {
@@ -121,6 +152,7 @@ export abstract class CorsReader {
       const answer = await CorsReader.askOrigin(check, origin);
 
       if (!answer || answer === true) return answer === true;
+      if (CorsReader.names(answer, origin)) return true;
 
       return new OriginPolicy(CorsReader.toOrigins(answer)).allows(request);
     };

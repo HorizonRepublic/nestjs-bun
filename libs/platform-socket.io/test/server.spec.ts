@@ -2,9 +2,10 @@ import { Logger } from '@nestjs/common';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { WebSocketGateway, WebSocketServer, SubscribeMessage } from '@nestjs/websockets';
-import type { OnGatewayConnection } from '@nestjs/websockets';
+import type { OnGatewayConnection, OnGatewayDisconnect } from '@nestjs/websockets';
 
 import type { Server, Socket } from 'socket.io';
+import { io as connect } from 'socket.io-client';
 
 import { BunAdapter } from '@nestjs-bun/platform';
 import type { NestBunApplication } from '@nestjs-bun/platform';
@@ -124,6 +125,41 @@ describe('Servers of BunIoAdapter', () => {
 
     await sut.close();
     await expect(fetch(`http://127.0.0.1:${port}/`)).rejects.toThrow('Unable to connect');
+  });
+
+  it('tells the clients of a port of its own that it closes, without an application to ask', async () => {
+    // Given
+    const port = await Loopback.findFreePort();
+    const reasons: unknown[] = [];
+
+    @WebSocketGateway(port)
+    class OwnGateway implements OnGatewayDisconnect {
+      public handleDisconnect(_client: Socket, reason: unknown): void {
+        reasons.push(reason);
+      }
+    }
+
+    @Module({ providers: [OwnGateway] })
+    class OwnModule {}
+
+    const app = await NestFactory.create<NestBunApplication>(OwnModule, new BunAdapter(), {
+      forceCloseConnections: true,
+      logger: false,
+    });
+
+    app.useWebSocketAdapter(new BunIoAdapter());
+    await app.init();
+
+    const client = connect(`http://127.0.0.1:${port}`, { transports: ['polling'] });
+
+    await TestingSockets.once(client, 'connect');
+
+    // When
+    await app.close();
+
+    // Then
+    expect(reasons).toEqual(['server shutting down']);
+    client.close();
   });
 
   it('shares a port of its own between paths, the largest messages first', async () => {
