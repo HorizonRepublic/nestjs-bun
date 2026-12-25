@@ -42,9 +42,44 @@ describe('BunWsAdapter', () => {
     [{ maxSendBufferSize: '1' }],
     [{ idleTimeout: 960_001 }],
     [{ idleTimeout: -1 }],
+    [{ idleTimeout: 30 }],
     [{ gracefulShutdown: true, gracePeriod: 0 }],
+    [{ gracefulShutdown: 'false' }],
+    [{ perMessageDeflate: {} }],
+    [{ messageParser: 'json' }],
   ])('refuses %p at startup', (options: object) => {
     expect(() => new BunWsAdapter(undefined, { ...options })).toThrow(InvalidWsOptionError);
+  });
+
+  it.each([
+    ['cors', '"allowedOrigins"'],
+    ['allowedOrigin', 'it takes'],
+    ['unclaimedUpgradeTimeout', 'remove it'],
+  ])('has no option "%s", and tells so at startup', (name, hint) => {
+    // Given
+    const options: object = { [name]: '*' };
+
+    // When
+    const create = (): unknown => new BunWsAdapter(undefined, { ...options });
+
+    // Then
+    expect(create).toThrow(`BunWsAdapter has no option "${name}"`);
+    expect(create).toThrow(hint);
+  });
+
+  it.each([
+    [{ gracePeriod: 0 }],
+    [{ gracefulShutdown: null }],
+    [{ gracefulShutdown: true, gracePeriod: null }],
+    [{ messageParser: null }],
+  ])('takes %p, as WsAdapter does', (options: object) => {
+    expect(() => new BunWsAdapter(undefined, { ...options })).not.toThrow();
+  });
+
+  it('refuses a wrong trustProxy before a gateway needs it', () => {
+    expect(() => new BunWsAdapter(undefined, { trustProxy: ['nowhere'] })).toThrow(
+      'Option "trustProxy" of BunWsAdapter',
+    );
   });
 
   it('refuses a maxPayload of a gateway that is no number', () => {

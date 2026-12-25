@@ -31,10 +31,15 @@ export class ProxyTrust {
   }
 
   public static fromOption(option: TrustProxy = false): ProxyTrust {
-    return new ProxyTrust(option, ProxyTrust.compile(option));
+    return new ProxyTrust(option, ProxyTrust.compile(option, 'BunAdapter'));
   }
 
-  private static compile(option: unknown): ProxyTest | null {
+  /** For the options of another adapter, which hands them over only once it opens a port. */
+  public static assertValid(option: TrustProxy = false, owner: string): void {
+    ProxyTrust.compile(option, owner);
+  }
+
+  private static compile(option: unknown, owner: string): ProxyTest | null {
     if (option === false) return null;
     if (option === true) return () => true;
 
@@ -46,7 +51,7 @@ export class ProxyTrust {
     const entries = typeof option === 'string' ? option.split(ProxyTrust.separator) : option;
 
     // A number of proxies too: it cannot tell one from a client that sends the header itself
-    if (!Array.isArray(entries)) throw ProxyTrust.refuse(option);
+    if (!Array.isArray(entries)) throw ProxyTrust.refuse(option, owner);
 
     const list = new AddressList();
 
@@ -55,7 +60,7 @@ export class ProxyTrust {
         typeof entry === 'string' &&
         ProxyTrust.expandName(entry.trim()).every((address) => list.add(address));
 
-      if (!isAdded) throw ProxyTrust.refuse(option);
+      if (!isAdded) throw ProxyTrust.refuse(option, owner);
     }
 
     return (address) => address !== undefined && list.has(address);
@@ -65,11 +70,12 @@ export class ProxyTrust {
     return Object.hasOwn(ProxyTrust.ranges, entry) ? (ProxyTrust.ranges[entry] ?? []) : [entry];
   }
 
-  private static refuse(option: unknown): InvalidAdapterOptionError {
+  private static refuse(option: unknown, owner: string): InvalidAdapterOptionError {
     return new InvalidAdapterOptionError(
       'trustProxy',
       option,
       'true, false, "loopback", "linklocal", "uniquelocal", addresses, subnets like "10.0.0.0/8", or a function',
+      owner,
     );
   }
 

@@ -4,6 +4,7 @@ import { IoAdapter } from '@nestjs/platform-socket.io';
 
 import { BunAdapter } from '@nestjs-bun/platform';
 import type { BunHttpServer } from '@nestjs-bun/platform';
+import { OptionNames, ProxyTrust } from '@nestjs-bun/platform/internal';
 
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
 import { GatewayPortError } from '../errors/gateway-port.error.ts';
@@ -42,6 +43,24 @@ export class BunIoAdapter extends IoAdapter {
 
   private static readonly defaultSendBufferSize = 2 ** 24;
 
+  private static readonly gatewayOption = 'it is an option of the gateway';
+
+  private static readonly names = new OptionNames<BunIoAdapterOptions>(
+    'BunIoAdapter',
+    {
+      maxConcurrentMessages: true,
+      maxWaitingMessages: true,
+      maxSendBufferSize: true,
+      trustProxy: true,
+    },
+    {
+      allowedOrigins: 'set "cors" of the gateway',
+      cors: BunIoAdapter.gatewayOption,
+      maxHttpBufferSize: BunIoAdapter.gatewayOption,
+      transports: BunIoAdapter.gatewayOption,
+    },
+  );
+
   private readonly ports = new Logger(BunIoAdapter.name);
   private readonly ownPorts = new Map<number, OwnPort>();
   private readonly attachments = new WeakMap<object, Attachment>();
@@ -54,6 +73,10 @@ export class BunIoAdapter extends IoAdapter {
     private readonly options: BunIoAdapterOptions = {},
   ) {
     super(app, options);
+    BunIoAdapter.names.assertKnown(options);
+
+    // Now, not when a gateway needs it: a wrong one has to stop the start
+    ProxyTrust.assertValid(options.trustProxy, BunIoAdapter.name);
 
     this.maxSendBufferSize = EngineSettings.check(
       'maxSendBufferSize',
@@ -72,10 +95,9 @@ export class BunIoAdapter extends IoAdapter {
 
     const engine = new SocketEngine(settings);
 
+    // Without an application it must not open a port that nobody has asked for
     const router =
-      port === BunIoAdapter.sharedPort && this.httpServer
-        ? this.shareRouter(engine)
-        : this.serveOwnPort(port, engine);
+      port === BunIoAdapter.sharedPort ? this.shareRouter(engine) : this.serveOwnPort(port, engine);
 
     this.attachments.set(server, { router, engine });
 
@@ -84,7 +106,7 @@ export class BunIoAdapter extends IoAdapter {
 
   private shareRouter(engine: SocketEngine): EngineRouter {
     if (this.sharedRouter === null) {
-      const server: Partial<BunHttpServer> = this.httpServer;
+      const server: Partial<BunHttpServer> = this.httpServer ?? {};
 
       if (typeof server.handleGateways !== 'function') throw new MissingBunServerError();
 

@@ -263,6 +263,24 @@ describe('BunSubscriptionServer', () => {
     }).toThrow('second gateway handler');
   });
 
+  it('takes the options of another one, with the noServer that Nest asks for', () => {
+    const { options } = new BunSubscriptionServer({ path: '/graphql', noServer: true });
+
+    expect(new BunSubscriptionServer(options).options).toEqual(options);
+  });
+
+  it('refuses options it does not have', () => {
+    const options: object = { allowedOrigin: '*' };
+
+    expect(() => new BunSubscriptionServer({ ...options })).toThrow(
+      'BunSubscriptionServer has no option "allowedOrigin"',
+    );
+
+    expect(() => {
+      BunSubscriptionServer.attach(app, { ...options });
+    }).toThrow('BunSubscriptionServer.attach() has no option "allowedOrigin"');
+  });
+
   it('refuses the socket of another HTTP server', () => {
     // Given
     server = new BunSubscriptionServer();

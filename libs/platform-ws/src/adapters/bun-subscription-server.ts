@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 
 import type { BunHttpRequest } from '@nestjs-bun/platform';
-import { OriginPolicy } from '@nestjs-bun/platform/internal';
+import { OptionNames, OriginPolicy } from '@nestjs-bun/platform/internal';
 
 import { ForeignSocketError } from '../errors/foreign-socket.error.ts';
 import { MissingBunServerError } from '../errors/missing-bun-server.error.ts';
@@ -30,9 +30,21 @@ export class BunSubscriptionServer extends BunWsServer {
   /** `graphql-ws` sets its `handleProtocols` here. */
   public readonly options: SubscriptionServerOptions & { readonly noServer: true };
 
+  private static readonly names = new OptionNames<SubscriptionServerOptions>(
+    'BunSubscriptionServer',
+    { path: true, maxPayload: true, noServer: true, verifyClient: true, handleProtocols: true },
+  );
+
+  private static readonly attachNames = new OptionNames<SubscriptionAttachOptions>(
+    'BunSubscriptionServer.attach()',
+    { allowedOrigins: true, maxPayload: true, maxSendBufferSize: true, perMessageDeflate: true },
+  );
+
   private readonly callbacks = new WeakMap<BunHttpRequest, UpgradeCallback>();
 
   public constructor(options: SubscriptionServerOptions = {}) {
+    BunSubscriptionServer.names.assertKnown(options);
+
     const ownOptions = { ...options, noServer: true } as const;
     const { path = '', maxPayload = WsLimits.defaultMaxPayload } = options;
 
@@ -50,6 +62,8 @@ export class BunSubscriptionServer extends BunWsServer {
    * BunSubscriptionServer.attach(app, { allowedOrigins: ['https://app.example.com'] });
    */
   public static attach(app: INestApplication, options: SubscriptionAttachOptions = {}): void {
+    BunSubscriptionServer.attachNames.assertKnown(options);
+
     const server: unknown = app.getHttpServer();
 
     if (!BunServerGuard.accepts(server)) {
