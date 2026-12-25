@@ -139,7 +139,8 @@ export class MessageQueue {
     if (this.unread > 0) this.updatePause();
   }
 
-  // Not for what the application sends by itself: the client may ask to stop just that
+  // Not for what the application sends by itself: the client may ask to stop just that. A client that
+  // leaves all of it unread is dropped by its limits
   private awaitReading(): void {
     this.unread++;
 
@@ -242,8 +243,6 @@ export class MessageQueue {
   ): Promise<void> {
     this.active++;
 
-    const joinedBefore = this.outbox.joinedSize;
-
     try {
       const answer: unknown = await callback(data, event);
 
@@ -253,9 +252,6 @@ export class MessageQueue {
       // A filter that throws again, or an answer that is no JSON
       this.logger.error(error);
     }
-
-    // What a filter or the handler has sent counts as an answer too
-    if (this.unread === 0 && this.outbox.joinedSize > joinedBefore) this.checkUnread();
 
     this.active--;
     this.startWaiting();
@@ -303,11 +299,7 @@ export class MessageQueue {
     const status = this.outbox.send(text);
 
     if (status === 0) this.dropClient();
-    if (status < 0) this.checkUnread();
-  }
-
-  private checkUnread(): void {
-    if (this.outbox.size > MessageQueue.fullBuffer) this.awaitReading();
+    if (status < 0 && this.outbox.size > MessageQueue.fullBuffer) this.awaitReading();
   }
 
   private startWaiting(): void {

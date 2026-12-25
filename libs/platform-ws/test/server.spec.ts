@@ -89,6 +89,12 @@ class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
     return { event: 'large', data: 'x'.repeat(mebibyte) };
   }
 
+  @SubscribeMessage('pushed')
+  public async push(@ConnectedSocket() client: BunWsClient): Promise<void> {
+    client.send('x'.repeat(mebibyte));
+    await Bun.sleep(5);
+  }
+
   @SubscribeMessage('wait')
   public async wait(): Promise<object> {
     RoomGateway.running++;
@@ -1064,8 +1070,8 @@ describe('BunWsServer and its clients', () => {
 
     for (let count = 0; count < 6; count++) RoomGateway.last?.send('x'.repeat(mebibyte));
 
-    // When: the first gets no answer
-    slow.write(TestingClient.frame('{"event":"tell"}'));
+    // When: the first gets no answer, and more is sent while it is handled
+    slow.write(TestingClient.frame('{"event":"pushed"}'));
     slow.write(TestingClient.frame('{"event":"wait"}'));
 
     // Then
