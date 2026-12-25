@@ -1015,6 +1015,49 @@ describe('BunHttpRequest as a stream', () => {
       expect(seen).toEqual(['aborted', 'ECONNRESET', 'close true']);
     });
 
+    it('brings a request to an end whose client has left before the parser came', async () => {
+      // Given
+      const arrived = Promise.withResolvers<void>();
+      const failed = Promise.withResolvers<unknown>();
+
+      await app.close();
+
+      const sut = await NestFactory.create<NestBunApplication>(UploadsModule, new BunAdapter(), {
+        logger: false,
+      });
+
+      app = sut;
+
+      app.use((incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+        incoming.on('end', () => undefined);
+        incoming.on('close', next);
+        arrived.resolve();
+      });
+
+      sut.useBodyParser('text');
+
+      app.use((error: unknown, _incoming: unknown, response: BunHttpResponse, _next: unknown) => {
+        failed.resolve(error);
+        response.end();
+      });
+
+      await app.listen(0, Loopback.host);
+
+      const client = connect(Number(new URL(await app.getUrl()).port), Loopback.host);
+
+      client.write(
+        'POST /stream HTTP/1.1\r\nHost: x\r\nContent-Type: text/plain\r\nContent-Length: 100\r\n\r\nabc',
+      );
+
+      await arrived.promise;
+
+      // When
+      client.destroy();
+
+      // Then
+      expect(await failed.promise).toMatchObject({ status: HttpStatus.BAD_REQUEST });
+    });
+
     it('ends no process when nobody listens for the error', async () => {
       // Given
       const started = Promise.withResolvers<void>();
