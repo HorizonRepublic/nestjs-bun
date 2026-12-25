@@ -81,6 +81,34 @@ describe('RouteTable.lookup', () => {
     ).toEqual(expected);
   });
 
+  it.each<[string, string, Outcome]>([
+    ['{/:lang}{/:page{.:format}}', '/about.html', [1, { lang: 'about.html' }]],
+    [
+      '{/:lang}{/:page{.:format}}',
+      '/en/about.html',
+      [1, { lang: 'en', page: 'about', format: 'html' }],
+    ],
+    ['/files{/:dir}{/:name.:ext}', '/files/a.json', [1, { dir: 'a.json' }]],
+    ['/files{/:dir}{/:name.:ext}', '/files/b/a.json', [1, { dir: 'b', name: 'a', ext: 'json' }]],
+    ['{/:one}{/a:two}', '/a%2db', [1, { one: 'a-b' }]],
+    ['/:name{.:ext}', '/a.json', [1, { name: 'a', ext: 'json' }]],
+    ['{/:lang}{/admin}{/:page{.:format}}', '/admin', [1, {}]],
+  ])('gives the params of %s to the first group that takes %s', (route, path, expected) => {
+    expect(describeLookup([['GET', route]], 'GET', path)).toEqual(expected);
+
+    // Next to another route the same
+    expect(
+      describeLookup(
+        [
+          ['GET', route],
+          ['GET', '/other/:x.:y/z'],
+        ],
+        'GET',
+        path,
+      ),
+    ).toEqual(expected);
+  });
+
   it.each<[string, Outcome]>([
     ['/files/public', [2, {}]],
     ['/files/public/', [2, {}]],

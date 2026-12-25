@@ -43,19 +43,28 @@ export class PathMatcher {
   }
 
   private static buildWays(path: string, coversSubPaths: boolean): PathWay[] {
-    const isMount = PathMatcher.isMount(path, coversSubPaths);
     const variants = PathMatcher.expand(path);
     const loose = variants.find((variant) => LoosePattern.isNeeded(variant));
 
     // The whole path at once: the groups of such a path are left to path-to-regexp too
     return loose === undefined
-      ? variants.map((variant) => new TrieWay(variant, isMount))
-      : [new LoosePattern(loose, isMount)];
+      ? variants.map(
+          (variant) => new TrieWay(variant, coversSubPaths && !PathMatcher.isRoot(variant, path)),
+        )
+      : [new LoosePattern(loose, coversSubPaths)];
   }
 
-  // In a list "/" is only itself, as on NodeAdapter
-  private static isMount(path: string, coversSubPaths: boolean): boolean {
-    return coversSubPaths && path !== '/';
+  // Then it is only itself, as on NodeAdapter: "/" in a list, and what "/{index.html}" leaves
+  // without its group. "{/:lang}" leaves nothing, which covers every path
+  private static isRoot({ tokens }: TokenData, path: string): boolean {
+    const [token, ...others] = tokens;
+
+    return (
+      (path === '/' || path.startsWith('/{')) &&
+      others.length === 0 &&
+      token?.type === 'text' &&
+      token.value === '/'
+    );
   }
 
   private static expand(givenPath: string): TokenData[] {
@@ -104,9 +113,11 @@ export class PathMatcher {
     const variants = paths.flatMap((path) => {
       const own = PathMatcher.expand(path);
 
-      return PathMatcher.isMount(path, coversSubPaths)
-        ? [...own, ...RoutePath.appendWildcard(own, PathMatcher.belowName)]
-        : own;
+      if (!coversSubPaths) return own;
+
+      const mounts = own.filter((variant) => !PathMatcher.isRoot(variant, path));
+
+      return [...own, ...RoutePath.appendWildcard(mounts, PathMatcher.belowName)];
     });
 
     return PathMatcher.compileVariants(variants);

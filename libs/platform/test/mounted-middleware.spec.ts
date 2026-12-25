@@ -76,6 +76,10 @@ describe('Mounted middleware on BunAdapter', () => {
     [['', '/cats'], '/users/7', ['', '/users/7']],
     [[['/cats', '/users']], '/users/7', ['/users', '/7']],
     ['{/:tenant}/users', '/users/users/7', ['/users/users', '/7']],
+    ['/{index.html}', '/', ['', '/']],
+    ['/{index.html}', '/index.html', ['/index.html', '/']],
+    ['/{*rest}', '/users/7', ['/users/7', '/']],
+    ['{/:tenant}', '/users/7', ['/users', '/7']],
   ])('mounts on %j for %s', async (path, url, expected) => {
     // Given
     await start();
@@ -89,6 +93,8 @@ describe('Mounted middleware on BunAdapter', () => {
     ['/users', '/usersonly'],
     ['/users', '/cats/users'],
     [['/'], '/users/7'],
+    ['/{index.html}', '/users/7'],
+    [['/cats', '/{.:ext}'], '/users/7'],
   ])('does not run on %j for %s', async (path, url) => {
     // Given
     await start();

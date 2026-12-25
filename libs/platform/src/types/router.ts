@@ -42,6 +42,12 @@ export interface RouteEntry {
   /** Lacks an optional group and has text next to a param, so a fuller path may fit too. */
   readonly isShortened: boolean;
 
+  /**
+   * The whole path, for a route whose optional groups can take the same segments in several ways,
+   * as in "{/:lang}{/:page.:ext}": it decides about the params, as on NodeAdapter.
+   */
+  readonly ownPattern: LoosePattern | null;
+
   /** Where it is stored, shared with routes that differ only in methods or param names. */
   readonly slots: MethodSlots;
 }
