@@ -50,6 +50,7 @@ describe('SuiteManifest.describeAge', () => {
       // Then
       expect(report).toContain('v1.2.3');
       expect(report).toContain(tag);
+      expect(report).toContain('bun install');
       expect(report).toContain('nest-conformance:sync');
       expect(report).toContain('nest-conformance:baseline:update');
     },

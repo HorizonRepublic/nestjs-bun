@@ -1,6 +1,13 @@
-import nestCorePackage from '@nestjs/core/package.json' with { type: 'json' };
+import { join } from 'node:path';
 
 import type { SyncPlan } from './types/sync.ts';
+
+// The one the suite runs on, which may differ from that of this tool
+const platformRoot = join(import.meta.dir, '../../../libs/platform');
+
+const nestCorePackage: { version: string } = await Bun.file(
+  Bun.resolveSync('@nestjs/core/package.json', platformRoot),
+).json();
 
 /** Where the conformance suite comes from and where its synced copy goes. */
 export abstract class ConformanceConfig {

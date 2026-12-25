@@ -30,6 +30,7 @@ export abstract class SuiteManifest {
 
     return [
       `The suite is that of ${tag}, but ${installedTag} of Nest is installed. Bring them together:`,
+      '  bun install',
       '  bunx nx run nest-conformance:sync',
       '  bunx nx run nest-conformance:baseline:update',
     ];

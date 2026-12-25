@@ -43,6 +43,9 @@ const runSuite = async (adapter: string): Promise<string> => {
   return path;
 };
 
+// New cases of Nest would go unseen in an old suite
+const age = SuiteManifest.describeAge(manifest, defaultPlan.tag);
+
 const readReport = async (path: string): Promise<string> => {
   const report = await Bun.file(path).text();
 
@@ -51,7 +54,8 @@ const readReport = async (path: string): Promise<string> => {
   const silent = SuiteManifest.listSpecs(manifest).filter((spec) => !reported.has(spec));
 
   if (silent.length > 0) {
-    console.error(['Spec files without a single case:', ...silent].join('\n  - '));
+    console.error([...age, 'Spec files without a single case:'].join('\n'));
+    console.error(silent.map((spec) => `  - ${spec}`).join('\n'));
     process.exit(1);
   }
 
@@ -83,8 +87,7 @@ if (process.argv.includes('--update')) {
     ? ConformanceBaseline.describeControl(baseline, passing, JunitReport.readFailingCases(report))
     : ConformanceBaseline.describe(ConformanceBaseline.compare(baseline, passing));
 
-  // New cases of Nest would go unseen otherwise
-  problems.unshift(...SuiteManifest.describeAge(manifest, defaultPlan.tag));
+  problems.unshift(...age);
 
   if (baseline.tag !== manifest.tag) {
     problems.unshift(
