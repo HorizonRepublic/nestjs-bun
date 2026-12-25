@@ -135,6 +135,9 @@ export class BunHttpServer extends EventEmitter {
     request.show();
 
     this.emit(BunHttpServer.events.request, request, request.res);
+
+    // One that a listener has changed is routed by, so checks have to go by it too
+    request.keepUrl();
   }
 
   /**

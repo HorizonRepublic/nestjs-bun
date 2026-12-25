@@ -34,8 +34,8 @@ export abstract class NodeBridge {
     HttpHeader.transferEncoding,
   ]);
 
-  // Ours too, but on Node what the server in front has set hides them. Not "params" and "baseUrl",
-  // which routes and mounted middleware write
+  // Ours too, but on Node what the server in front has set hides them. Not "params",
+  // which routes write
   private static readonly sharedNames: ReadonlySet<string> = new Set([
     'body',
     'hostname',
@@ -121,6 +121,8 @@ export abstract class NodeBridge {
   private static handOver(incoming: NodeIncoming, request: BunHttpRequest): void {
     if (incoming.readableEnded) request.markRead();
 
+    request.baseUrl = NodeBridge.readText(incoming, 'baseUrl') ?? '';
+
     for (const name of Object.getOwnPropertyNames(incoming)) {
       if (NodeBridge.isGiven(name, request)) NodeBridge.share(incoming, name, request);
     }
@@ -132,11 +134,10 @@ export abstract class NodeBridge {
     );
   }
 
-  // Of a server that has cut a prefix from the URL, as Express does for what is mounted on a path
-  private static findFrontUrl(incoming: NodeIncoming): string | undefined {
-    const url: unknown = Reflect.get(incoming, 'originalUrl');
+  private static readText(incoming: NodeIncoming, name: string): string | undefined {
+    const text: unknown = Reflect.get(incoming, name);
 
-    return typeof url === 'string' ? url : undefined;
+    return typeof text === 'string' ? text : undefined;
   }
 
   // Wrappers for serverless platforms set the bytes, and leave them to a parser as a stream too
@@ -244,7 +245,8 @@ export abstract class NodeBridge {
       protocol: encrypted === true ? 'https' : 'http',
       whenRead,
       unreadBody: NodeBridge.findUnread(incoming),
-      frontUrl: NodeBridge.findFrontUrl(incoming),
+      frontUrl: NodeBridge.readText(incoming, 'originalUrl'),
+      frontBase: NodeBridge.readText(incoming, 'baseUrl'),
     };
   }
 

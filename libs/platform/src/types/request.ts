@@ -44,6 +44,9 @@ export type RequestServer = Pick<BunServer, 'requestIP' | 'timeout' | 'protocol'
 
   /** The URL as another server got it, which decides what exclude() compares, as on Node. */
   readonly frontUrl?: string | undefined;
+
+  /** The path that server has cut from the URL. */
+  readonly frontBase?: string | undefined;
 };
 
 /**

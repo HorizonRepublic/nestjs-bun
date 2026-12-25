@@ -73,8 +73,9 @@ export class BunHttpRequest extends RequestStream {
   private mountPath: string;
   private hasAddedSlash: boolean;
 
-  // By a request hook, when there is one
+  // By a request hook, when there is one, which may also name another URL as the one sent
   private keptUrl: string | null;
+  private isUrlNamed: boolean;
   private cachedQuery: Record<string, unknown> | undefined;
   private cachedHeaders: BunHttpHeaders | undefined;
   private cachedSocket: ClientConnection | undefined;
@@ -106,6 +107,7 @@ export class BunHttpRequest extends RequestStream {
     this.mountPath = '';
     this.hasAddedSlash = false;
     this.keptUrl = null;
+    this.isUrlNamed = false;
     this.cachedQuery = undefined;
     this.cachedHeaders = undefined;
     this.cachedSocket = undefined;
@@ -173,11 +175,9 @@ export class BunHttpRequest extends RequestStream {
 
     this.mountedUrl = undefined;
     this.mountPath = this.url.slice(0, end);
-    this.baseUrl = this.mountPath;
+    this.baseUrl = `${this.bunServer.frontBase ?? ''}${this.decodeMount()}`;
 
     if (end === 0) return;
-
-    this.baseUrl = BunHttpRequest.decodeMount(this.mountPath);
 
     const rest = this.url.slice(end);
 
@@ -186,8 +186,14 @@ export class BunHttpRequest extends RequestStream {
   }
 
   // As routes are compared: who asks for "/admin" has to see it for "/%61dmin" too
-  private static decodeMount(path: string): string {
-    const decoded = path.includes('%') ? PathDecoder.decodeKeepingReserved(path) : path;
+  private decodeMount(): string {
+    const { mountPath: path } = this;
+    const isEscaped = path.includes('%');
+
+    // What Bun gives has no backslash and no control characters
+    if (!isEscaped && this.changedUrl === null) return path;
+
+    const decoded = isEscaped ? PathDecoder.decodeKeepingReserved(path) : path;
 
     return decoded.replace(BunHttpRequest.unsafeCharacter, encodeURIComponent);
   }
@@ -208,7 +214,7 @@ export class BunHttpRequest extends RequestStream {
    * @internal
    */
   public get requestedUrl(): string {
-    return this.bunServer.frontUrl ?? this.servedUrl;
+    return (this.isUrlNamed ? null : this.bunServer.frontUrl) ?? this.servedUrl;
   }
 
   /**
@@ -239,8 +245,12 @@ export class BunHttpRequest extends RequestStream {
 
     if (named === undefined) Reflect.deleteProperty(this, 'originalUrl');
 
-    this.keptUrl =
-      typeof named === 'string' && named !== this.bunServer.frontUrl ? named : this.url;
+    this.isUrlNamed = typeof named === 'string' && named !== this.bunServer.frontUrl;
+
+    const kept: unknown = this.isUrlNamed ? named : this.url;
+
+    // Another value routes nowhere, and must not break the filters that tell of it
+    this.keptUrl = typeof kept === 'string' ? kept : null;
   }
 
   /** The path as routes see it: decoded, but "%2F" and other reserved characters stay. */
