@@ -74,7 +74,9 @@ export class UpgradeRouter implements GatewayHandler {
         client.settle(new SocketClosedError());
 
         // Later, as with "ws": whoever closes a client may wait for its "close" only after that
-        process.nextTick(() => client.emit(BunWsClient.events.close, code, Buffer.from(reason)));
+        process.nextTick(() => {
+          this.announceClose(client, code, reason);
+        });
       },
       ping: ({ data }, payload): void => {
         data.client?.emit(BunWsClient.events.ping, payload);
@@ -197,6 +199,15 @@ export class UpgradeRouter implements GatewayHandler {
     } catch (error) {
       this.logger.error(error);
       client.terminate();
+    }
+  }
+
+  // An error in a listener of the application must not end the process
+  private announceClose(client: BunWsClient, code: number, reason: string): void {
+    try {
+      client.emit(BunWsClient.events.close, code, Buffer.from(reason));
+    } catch (error) {
+      this.logger.error(error);
     }
   }
 

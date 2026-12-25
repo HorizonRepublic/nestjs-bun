@@ -223,6 +223,11 @@ export class BunWsAdapter extends AbstractWsAdapter {
     }
 
     for (const client of server.clients) client.close(BunWsClient.goingAway, 'Going Away');
+
+    // Their "close" comes in the next tick: the shutdown hooks must not overtake handleDisconnect()
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
   }
 
   // Bun has no event for it, and handlers may start others until the last one ends

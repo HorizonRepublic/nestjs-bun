@@ -1,7 +1,9 @@
+import { Logger } from '@nestjs/common';
+import type { OnApplicationShutdown } from '@nestjs/common';
 import { SubscribeMessage, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
-import type { OnGatewayDisconnect } from '@nestjs/websockets';
+import type { OnGatewayConnection, OnGatewayDisconnect } from '@nestjs/websockets';
 
-import type { BunWsAdapterOptions, BunWsServer } from '../src/index.ts';
+import type { BunWsAdapterOptions, BunWsClient, BunWsServer } from '../src/index.ts';
 import { TestingClient } from '../src/testing/testing-client.ts';
 import { TestingGateways } from '../src/testing/testing-gateways.ts';
 
@@ -140,5 +142,56 @@ describe('app.close() with BunWsAdapter', () => {
     expect(performance.now() - startedAt).toBeLessThan(1000);
     expect(performance.now() - startedAt).toBeGreaterThan(45);
     SlowGateway.release.resolve();
+  });
+
+  it('tells gateways of their clients before the shutdown hooks run', async () => {
+    // Given
+    const events: string[] = [];
+
+    @WebSocketGateway()
+    class LeavingGateway implements OnGatewayDisconnect, OnApplicationShutdown {
+      public handleDisconnect(): void {
+        events.push('disconnect');
+      }
+
+      public onApplicationShutdown(): void {
+        events.push('shutdown');
+      }
+    }
+
+    const leaving = await TestingGateways.start({ providers: [LeavingGateway] });
+
+    await TestingClient.open(leaving.buildUrl());
+
+    // When
+    await leaving.app.close();
+
+    // Then
+    expect(events).toEqual(['disconnect', 'shutdown']);
+  });
+
+  it('logs an error of a "close" listener, and goes on', async () => {
+    // Given
+    const errors = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+    @WebSocketGateway()
+    class FailingGateway implements OnGatewayConnection {
+      public handleConnection(client: BunWsClient): void {
+        client.on('close', () => {
+          throw new RangeError('of the application');
+        });
+      }
+    }
+
+    const failing = await TestingGateways.start({ providers: [FailingGateway] });
+
+    await TestingClient.open(failing.buildUrl());
+
+    // When
+    await failing.app.close();
+
+    // Then
+    expect(errors).toHaveBeenCalledWith(expect.objectContaining({ message: 'of the application' }));
+    errors.mockRestore();
   });
 });
