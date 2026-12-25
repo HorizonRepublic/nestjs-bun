@@ -429,9 +429,13 @@ describe('BunWsServer and its clients', () => {
     await Bun.sleep(5);
     expect(server.clients.size).toBe(1);
 
+    const isDropped = Promise.withResolvers<void>();
+
+    RoomGateway.last?.once('close', isDropped.resolve);
+
     for (let count = 0; count < 16; count++) server.broadcast(part);
 
-    await Bun.sleep(5);
+    await isDropped.promise;
 
     // Then
     expect(server.clients.size).toBe(0);
