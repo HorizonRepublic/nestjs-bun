@@ -151,7 +151,7 @@ describe('The URL behind a hook of setOnRequestHook()', () => {
     [
       'changes the URL and names it',
       (incoming, done): void => {
-        incoming.originalUrl = '/admin';
+        incoming.originalUrl = '/public';
         rewrite(incoming, done);
       },
     ],
