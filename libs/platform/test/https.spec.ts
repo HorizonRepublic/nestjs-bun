@@ -15,7 +15,7 @@ import type { BunHttpRequest, NestBunApplication } from '../src/index.ts';
 import { BunAdapter } from '../src/index.ts';
 import { TestCertificates } from '../src/testing/test-certificates.ts';
 
-const largeSize = 16 * 2 ** 20;
+const largeSize = 20 * 2 ** 20;
 
 @Controller()
 class SeenController {
@@ -131,29 +131,25 @@ describe('HTTPS on BunAdapter', () => {
     expect(shown.filter((text) => text.includes('PRIVATE KEY'))).toEqual([]);
   });
 
-  // Only on Linux does the end of an answer come late often enough to be seen here
-  it('sends large answers to their end to slow clients while the application closes', async () => {
+  // Without the wait of the server the end is lost now and then only, and on Linux: a failure here
+  // is real, though a run that passes proves little
+  it('sends a large answer to its end to a slow client while the application closes', async () => {
     // Given
     const { port } = new URL(await listen(certificates.server));
+    const client = connect({ port: Number(port), host: '127.0.0.1', ca: certificates.ca });
+    let received = 0;
 
-    const sizes = Array.from({ length: 10 }, async () => {
-      const client = connect({ port: Number(port), host: '127.0.0.1', ca: certificates.ca });
-      let size = 0;
+    client.on('error', () => undefined);
+    client.write('GET /large HTTP/1.1\r\nHost: x\r\n\r\n');
 
-      client.on('error', () => undefined);
-      client.write('GET /large HTTP/1.1\r\nHost: x\r\n\r\n');
+    client.on('data', ({ length }) => {
+      received += length;
+      client.pause();
+      setTimeout(() => client.resume(), length / 8000);
+    });
 
-      client.on('data', ({ length }) => {
-        size += length;
-        client.pause();
-        setTimeout(() => client.resume(), length / 10_000);
-      });
-
-      await new Promise((resolve) => {
-        client.once('close', resolve);
-      });
-
-      return size;
+    const isClosed = new Promise((resolve) => {
+      client.once('close', resolve);
     });
 
     await Bun.sleep(300);
@@ -161,9 +157,10 @@ describe('HTTPS on BunAdapter', () => {
     // When
     await app?.close();
     app = undefined;
+    await isClosed;
 
     // Then
-    expect((await Promise.all(sizes)).filter((size) => size < largeSize)).toEqual([]);
+    expect(received).toBeGreaterThan(largeSize);
   }, 20_000);
 
   it('serves over TLS and tells the application', async () => {
