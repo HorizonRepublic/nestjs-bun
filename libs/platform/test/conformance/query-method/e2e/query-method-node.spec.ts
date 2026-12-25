@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/query-method/e2e/query-method-node.spec.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/query-method/e2e/query-method-node.spec.ts. MIT License, see LICENSE.
 import { TargetAdapter } from '../../http-adapters/src/adapters.js';
 /**
  * E2E tests for the HTTP QUERY method (RFC 10008) — Node adapter.

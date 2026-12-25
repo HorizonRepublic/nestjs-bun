@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/hello-world/src/errors/errors.controller.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/hello-world/src/errors/errors.controller.ts. MIT License, see LICENSE.
 import { BadRequestException, Controller, Get, Header } from '@nestjs/common';
 
 @Controller()

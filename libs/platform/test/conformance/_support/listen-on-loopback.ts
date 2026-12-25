@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/_support/listen-on-loopback.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/_support/listen-on-loopback.ts. MIT License, see LICENSE.
 import type { INestApplication } from '@nestjs/common';
 
 /**

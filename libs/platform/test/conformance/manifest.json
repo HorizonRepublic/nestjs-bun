@@ -1,5 +1,5 @@
 {
-  "tag": "v12.7.3",
+  "tag": "v12.7.6",
   "files": {
     "integration/_support/listen-on-loopback.ts": "a437c78662879b16a27ca1543eacf4b75df50ad04cf4c9e064e33af0776900bd",
     "integration/cookies/e2e/cookies.spec.ts": "302a3f2ff4da7d1b5a0967aca77c6e17f24bd8f2a5303b750869889673e5ee53",
@@ -18,9 +18,9 @@
     "integration/file-upload/src/upload-api.ts": "15b366be42ca8dadf39137cb01c0b155092c300b884e47431985ab1f8edfe6e8",
     "integration/file-upload/src/upload.module.ts": "5e1218f49b020a0fefbd7264764cdc67165169b3a39dc511d6d235083b11a0b4",
     "integration/file-upload/tsconfig.json": "a44eebdcfd349580976e0314eaf2b98c5ddf217d543c827104b497348e65bb6c",
-    "integration/graceful-shutdown/e2e/express.spec.ts": "1a9bbb32a908016981809ca7a2b81e167a49863a6fbc9b42f9e44d1671475a3d",
-    "integration/graceful-shutdown/e2e/node.spec.ts": "7122ae9b02cae1b754e3cce4c8787988c1a96e88f4468e81119214f539de7a25",
-    "integration/graceful-shutdown/src/app.controller.ts": "5503cb3b0da7e54cccc974dc234f3519e77f1ac562146518bc47246d0b7b1e2b",
+    "integration/graceful-shutdown/e2e/express.spec.ts": "ea9f2a98b4c4722c39df706cb3f9d5742baba0c9408d178879c58d9cfcdfedc1",
+    "integration/graceful-shutdown/e2e/node.spec.ts": "f93f86c08ca6d89505a8083af55908532d35951a3b982b3fa147019fd26e9213",
+    "integration/graceful-shutdown/src/app.controller.ts": "2ee5216fcabb31b124730ea106ea3b1017fa7b960f0868d0343de59a180266a4",
     "integration/graceful-shutdown/src/app.module.ts": "3b3d333ab0fd3eb3f74f05ae7fa3859a4386ef1096ae18fadd2294dd0b22d3a3",
     "integration/graceful-shutdown/tsconfig.json": "63f4c8bbca8d94cc0eba3d81c7cead7931f264dd493a05e1c57870f92017ecfa",
     "integration/hello-world/e2e/buffer-logs.spec.ts": "83699ff2ccc2cbe318c8376db93ff8b07e2c1b94a661582cfb933b6b7a34ef0e",

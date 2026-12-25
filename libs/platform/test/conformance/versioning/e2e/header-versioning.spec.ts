@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/versioning/e2e/header-versioning.spec.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/versioning/e2e/header-versioning.spec.ts. MIT License, see LICENSE.
 import { type INestApplication, VersioningType } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';

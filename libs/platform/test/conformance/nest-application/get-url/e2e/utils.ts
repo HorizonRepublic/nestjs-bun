@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/nest-application/get-url/e2e/utils.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/nest-application/get-url/e2e/utils.ts. MIT License, see LICENSE.
 import { readFileSync } from 'fs';
 import * as net from 'net';
 import { join } from 'path';

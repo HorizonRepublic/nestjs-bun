@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/hello-world/src/host/host.controller.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/hello-world/src/host/host.controller.ts. MIT License, see LICENSE.
 import { Controller, Get, Header, HostParam, Param } from '@nestjs/common';
 import { Observable, of } from 'rxjs';
 import { HostService } from './host.service.js';

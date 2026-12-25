@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/nest-application/global-prefix/src/app.module.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/nest-application/global-prefix/src/app.module.ts. MIT License, see LICENSE.
 import { type MiddlewareConsumer, Module, RequestMethod } from '@nestjs/common';
 import { AppController } from './app.controller.js';
 

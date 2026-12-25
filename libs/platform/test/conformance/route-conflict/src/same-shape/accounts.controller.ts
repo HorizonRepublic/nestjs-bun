@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/route-conflict/src/same-shape/accounts.controller.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/route-conflict/src/same-shape/accounts.controller.ts. MIT License, see LICENSE.
 import { Controller, Get, Param } from '@nestjs/common';
 
 @Controller('accounts')

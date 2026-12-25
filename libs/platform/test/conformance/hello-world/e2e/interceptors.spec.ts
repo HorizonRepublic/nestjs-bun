@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/hello-world/e2e/interceptors.spec.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/hello-world/e2e/interceptors.spec.ts. MIT License, see LICENSE.
 import {
   type CallHandler,
   type ExecutionContext,

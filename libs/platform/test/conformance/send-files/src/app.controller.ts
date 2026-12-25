@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/send-files/src/app.controller.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/send-files/src/app.controller.ts. MIT License, see LICENSE.
 import { Controller, Get, StreamableFile } from '@nestjs/common';
 import { Observable } from 'rxjs';
 import { AppService } from './app.service.js';

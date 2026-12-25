@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/file-upload/e2e/utils.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/file-upload/e2e/utils.ts. MIT License, see LICENSE.
 import { TargetAdapter } from '../../http-adapters/src/adapters.js';
 import type { INestApplication, Type } from '@nestjs/common';
 import { ExpressAdapter } from '@nestjs/platform-express';

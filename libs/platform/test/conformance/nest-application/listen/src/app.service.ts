@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/nest-application/listen/src/app.service.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/nest-application/listen/src/app.service.ts. MIT License, see LICENSE.
 import { Injectable } from '@nestjs/common';
 
 @Injectable()

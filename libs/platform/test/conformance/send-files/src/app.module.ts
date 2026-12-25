@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/send-files/src/app.module.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/send-files/src/app.module.ts. MIT License, see LICENSE.
 import { Module } from '@nestjs/common';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';

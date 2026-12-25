@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/http-adapters/src/adapters.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/http-adapters/src/adapters.ts. MIT License, see LICENSE.
 import { BunAdapter } from '@nestjs-bun/platform';
 import type {
   INestApplication,

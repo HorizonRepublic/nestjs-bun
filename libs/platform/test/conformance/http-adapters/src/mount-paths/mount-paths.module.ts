@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/http-adapters/src/mount-paths/mount-paths.module.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/http-adapters/src/mount-paths/mount-paths.module.ts. MIT License, see LICENSE.
 import { Controller, Get, Module } from '@nestjs/common';
 
 @Controller()

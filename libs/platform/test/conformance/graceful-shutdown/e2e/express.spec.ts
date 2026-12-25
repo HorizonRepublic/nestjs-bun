@@ -1,9 +1,19 @@
-// Copied from nestjs/nest v12.7.3, integration/graceful-shutdown/e2e/express.spec.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/graceful-shutdown/e2e/express.spec.ts. MIT License, see LICENSE.
 import { NestFactory } from '@nestjs/core';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import { type INestApplication } from '@nestjs/common';
 import * as http from 'http';
+import * as net from 'net';
 import { AppModule } from '../src/app.module.js';
+
+const requestEvents = (port: number, agent: http.Agent) =>
+  new Promise<http.IncomingMessage>((resolve, reject) => {
+    http
+      .get({ host: '127.0.0.1', port, path: '/events', agent }, res =>
+        resolve(res.resume()),
+      )
+      .on('error', reject);
+  });
 
 describe('Graceful Shutdown (Express)', () => {
   let app: INestApplication;
@@ -118,6 +128,25 @@ describe('Graceful Shutdown (Express)', () => {
       expect(res.statusCode).toBe(200);
       expect(res.headers.connection).toBe('close');
       await closePromise;
+    } finally {
+      agent.destroy();
+    }
+  }, 10000);
+
+  it('should close soon after the shutdown hooks end an event stream', async () => {
+    app = await NestFactory.create(AppModule, new ExpressAdapter() as any, {
+      logger: false,
+    });
+    await app.listen(0, '127.0.0.1');
+    const server = app.getHttpServer();
+    // close() would wait this long for the connection to idle out
+    server.keepAliveTimeout = 60_000;
+    const { port } = server.address() as net.AddressInfo;
+    const agent = new http.Agent({ keepAlive: true });
+
+    try {
+      await requestEvents(port, agent);
+      await app.close();
     } finally {
       agent.destroy();
     }

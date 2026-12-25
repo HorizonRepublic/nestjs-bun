@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/nest-application/request-hooks/e2e/express.spec.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/nest-application/request-hooks/e2e/express.spec.ts. MIT License, see LICENSE.
 import { AsyncLocalStorage } from 'async_hooks';
 import {
   Controller,

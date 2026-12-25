@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/file-upload/src/upload.module.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/file-upload/src/upload.module.ts. MIT License, see LICENSE.
 import {
   BadRequestException,
   Body,

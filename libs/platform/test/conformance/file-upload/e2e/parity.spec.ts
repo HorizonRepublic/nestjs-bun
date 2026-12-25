@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/file-upload/e2e/parity.spec.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/file-upload/e2e/parity.spec.ts. MIT License, see LICENSE.
 import type { INestApplication } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { once } from 'events';
