@@ -19,6 +19,7 @@ import {
   ViewError,
 } from '../src/index.ts';
 import type { BunHttpResponse, NestBunApplication } from '../src/index.ts';
+import { TestingRequest } from '../src/testing/testing-request.ts';
 
 @Controller()
 class FailingController {
@@ -175,6 +176,38 @@ describe('Errors an application can catch', () => {
 
   afterEach(async () => {
     await app.close();
+  });
+
+  it('tell a missing value from one that HTTP cannot carry, and a write from headers', async () => {
+    // Given
+    const { res } = TestingRequest.create();
+    const failure = Promise.withResolvers<unknown>();
+
+    // When
+    const set = (): unknown =>
+      Reflect.apply(res.setHeader.bind(res), undefined, ['x-one', undefined]);
+
+    const writeHead = (): unknown =>
+      Reflect.apply(res.writeHead.bind(res), undefined, [200, { 'x-two': undefined }]);
+
+    // Then
+    expect(set).toThrow(expect.objectContaining({ code: 'ERR_HTTP_INVALID_HEADER_VALUE' }));
+    expect(writeHead).toThrow(expect.objectContaining({ code: 'ERR_HTTP_INVALID_HEADER_VALUE' }));
+    expect(writeHead).toThrow('The value of the "x-two" header is missing');
+    res.on('error', failure.resolve).end('all');
+    res.write('late');
+    expect(await failure.promise).toMatchObject({ code: 'ERR_STREAM_WRITE_AFTER_END' });
+  });
+
+  it.each([
+    ['header', 'ERR_INVALID_CHAR'],
+    ['twice', 'ERR_HTTP_HEADERS_SENT'],
+  ])('have the code of Node where it has one: %s', async (name, code) => {
+    // When
+    await app.inject(`/${name}`);
+
+    // Then
+    expect(caught).toMatchObject([{ code }]);
   });
 
   it.each([

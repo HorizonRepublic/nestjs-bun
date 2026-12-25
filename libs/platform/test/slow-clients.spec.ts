@@ -216,4 +216,29 @@ describe('The seconds a client has to take an answer', () => {
       expect(limits.filter((limit) => limit === 60).length).toBeLessThanOrEqual(2);
     },
   );
+
+  it.each([
+    ['https', 100_000, 1],
+    ['https', 100, 0],
+    ['http', 100_000, 0],
+  ] as const)(
+    'are waited for by a closing server over %s after %d bytes: %d',
+    (protocol, size, count) => {
+      // Given
+      const noteLargeAnswer = jest.fn();
+      const request = TestingRequest.create(undefined, {}, { protocol });
+      const settings: object = Object(Reflect.get(request, 'adapterSettings'));
+
+      Reflect.set(request, 'adapterSettings', {
+        ...settings,
+        getServer: () => ({ noteLargeAnswer }),
+      });
+
+      // When
+      request.res.send('x'.repeat(size));
+
+      // Then
+      expect(noteLargeAnswer).toHaveBeenCalledTimes(count);
+    },
+  );
 });

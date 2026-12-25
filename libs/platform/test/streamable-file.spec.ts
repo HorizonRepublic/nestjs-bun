@@ -28,6 +28,7 @@ import {
 import type { INestApplication } from '@nestjs/common';
 
 import type { BunHttpRequest, BunHttpResponse } from '../src/index.ts';
+import { BunAdapter } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 import { TestingApp } from '../src/testing/testing-app.ts';
 import { TestingRequest } from '../src/testing/testing-request.ts';
@@ -559,6 +560,27 @@ describe('StreamableFile on BunAdapter', () => {
     // Then
     expect(await sut.text()).toBe(text);
     expect(parts).toEqual([text]);
+  });
+
+  it.each<[string, (response: BunHttpResponse) => void]>([
+    ['by middleware with a time limit', (response): void => void response.status(503).send('late')],
+    ['in parts', (response): void => void (response.write('a'), response.end())],
+    ['by nobody, as its client was cut', (response): void => void response.destroy()],
+  ])('is released when the request was answered %s before', async (_who, answer) => {
+    // Given
+    const { res } = TestingRequest.create();
+    const source = Readable.from(['never read']);
+
+    // Whoever listens takes the one "close" there is
+    res.on('close', () => undefined);
+    answer(res);
+    await new Promise(setImmediate);
+
+    // When
+    new BunAdapter().reply(res, new StreamableFile(source));
+
+    // Then
+    expect(source.destroyed).toBe(true);
   });
 
   describe('a source that fails', () => {

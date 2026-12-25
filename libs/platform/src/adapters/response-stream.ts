@@ -26,6 +26,11 @@ export abstract class ResponseStream extends WatchedEmitter {
     timeout: 'timeout',
   } as const;
 
+  private static readonly smallPiece = 2 ** 16;
+
+  // Without a time limit, which may still come: smaller ones cost a tenth more
+  private static readonly largePiece = 2 ** 20;
+
   protected sentResponse: Response | null = null;
   protected resolveResult: ((response: Response) => void) | null = null;
   private bodyParts: ResponseBody | null = null;
@@ -92,12 +97,40 @@ export abstract class ResponseStream extends WatchedEmitter {
 
     this.refreshTimeout();
 
+    const pieceSize =
+      this.limitTimer === null ? ResponseStream.largePiece : ResponseStream.smallPiece;
+
+    if (bytes.length > pieceSize) {
+      const whole =
+        typeof bytes === 'string' ? Buffer.from(bytes, isKnown ? encoding : 'utf8') : bytes;
+
+      return this.writePieces(parts, whole, pieceSize, callback);
+    }
+
     return parts.write(bytes, isKnown ? encoding : 'utf8', callback);
+  }
+
+  // Each piece the client has taken counts for its time limit: whoever reads must not be cut
+  private writePieces(
+    parts: ResponseBody,
+    bytes: Uint8Array,
+    pieceSize: number,
+    callback?: WriteCallback,
+  ): boolean {
+    const lastStart = Math.floor((bytes.byteLength - 1) / pieceSize) * pieceSize;
+
+    for (let start = 0; start < lastStart; start += pieceSize) {
+      parts.write(bytes.subarray(start, start + pieceSize), () => {
+        this.refreshTimeout();
+      });
+    }
+
+    return parts.write(bytes.subarray(lastStart), callback);
   }
 
   // Often from a callback, where an error nobody listens for would end the process
   private refuseWrite(callback: WriteCallback | undefined): void {
-    const error = new ResponseAlreadySentError();
+    const error = new ResponseAlreadySentError(true);
 
     if (this.listenerCount(ResponseStream.events.error) > 0) {
       this.emit(ResponseStream.events.error, error);
@@ -160,7 +193,10 @@ export abstract class ResponseStream extends WatchedEmitter {
     this.bodyParts?.uncork();
   }
 
-  /** Emits "timeout" after that long without a new part; cuts the answer when nobody listens. */
+  /**
+   * Emits "timeout" after that long without a new part; cuts the answer when nobody listens. Call it
+   * before a large part: of one that is on its way Bun only tells each megabyte that is out.
+   */
   public setTimeout(milliseconds: number, callback?: () => void): this {
     const { timeout, close } = ResponseStream.events;
 
@@ -304,12 +340,14 @@ export abstract class ResponseStream extends WatchedEmitter {
     const announce = (isSent: boolean): void => {
       if (this.isClosed) return;
 
-      if (isSent) {
-        this.isFinished = true;
-        this.emit(ResponseStream.events.finish);
-      }
+      this.isFinished = isSent;
 
-      this.close();
+      // Also when a listener throws: others release by "close" what they hold
+      try {
+        if (isSent) this.emit(ResponseStream.events.finish);
+      } finally {
+        this.close();
+      }
     };
 
     // Later for a file: a listener may delete it, and Bun opens it only now
@@ -362,7 +400,19 @@ export abstract class ResponseStream extends WatchedEmitter {
     const { signal } = this.req.webRequest;
 
     parts.on(drain, () => this.emit(drain));
-    parts.on(finish, () => this.emit(finish));
+
+    parts.on(finish, () => {
+      if (parts.isLarge) this.req.noteLargeAnswer();
+
+      // The error would keep the parts from closing, and others wait for "close"
+      try {
+        this.emit(finish);
+      } catch (failure) {
+        parts.destroy();
+
+        throw failure;
+      }
+    });
 
     parts.on(close, () => {
       // Bun cuts no client that has stopped reading, so the idle limit has to

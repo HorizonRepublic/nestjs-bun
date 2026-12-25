@@ -1,6 +1,7 @@
 import type { AllowedOrigins, BunHttpRequest, OriginCheck } from '@nestjs-bun/platform';
 import { OriginPolicy } from '@nestjs-bun/platform/internal';
 
+import { CorsRefusalError } from '../../errors/cors-refusal.error.ts';
 import { UnsupportedGatewayOptionError } from '../../errors/unsupported-gateway-option.error.ts';
 import type { CorsSettings, ReadCors } from '../../types/engine.ts';
 import type { IoServerOptions } from '../../types/options.ts';
@@ -37,8 +38,14 @@ export abstract class CorsReader {
 
   private static complete(cors: unknown): ReadCors {
     const { allowed, ...settings } = CorsReader.read(cors);
+    const { origin }: { origin?: unknown } = Object(cors);
 
-    return { ...settings, origins: new OriginPolicy(allowed) };
+    // As the "cors" package does: many such functions refuse whoever does not tell its page
+    const askUnnamed = CorsReader.isFunction(origin)
+      ? (): Promise<unknown> => CorsReader.askOrigin(origin, undefined)
+      : null;
+
+    return { ...settings, origins: new OriginPolicy(allowed, askUnnamed) };
   }
 
   private static read(cors: unknown): CorsSettings {
@@ -52,7 +59,7 @@ export abstract class CorsReader {
   private static ask(call: (callback: AnswerCallback) => unknown): Promise<unknown> {
     return new Promise((resolve, reject) => {
       const callback: AnswerCallback = (error, answer) => {
-        if (error) reject(new Error('The check of the origin failed', { cause: error }));
+        if (error) reject(new CorsRefusalError(error));
         else resolve(answer);
       };
 
@@ -97,12 +104,21 @@ export abstract class CorsReader {
     return origins as AllowedOrigins;
   }
 
+  private static askOrigin(
+    check: (...rest: never) => unknown,
+    origin: string | undefined,
+  ): Promise<unknown> {
+    return CorsReader.ask((callback) => Reflect.apply(check, undefined, [origin, callback]));
+  }
+
+  private static isFunction(value: unknown): value is (...rest: never) => unknown {
+    return typeof value === 'function';
+  }
+
   // It answers a callback, with a boolean or with origins
   private static wrap(check: (...rest: never) => unknown): OriginCheck {
     return async (origin, request) => {
-      const answer = await CorsReader.ask((callback) =>
-        Reflect.apply(check, undefined, [origin, callback]),
-      );
+      const answer = await CorsReader.askOrigin(check, origin);
 
       if (!answer || answer === true) return answer === true;
 
