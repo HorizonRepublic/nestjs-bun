@@ -1,4 +1,11 @@
-import { Controller, Get, HttpStatus, Module, Post } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  HttpStatus,
+  Module,
+  Post,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import type { RequestHandler } from '@nestjs/common/internal';
 import { NestFactory } from '@nestjs/core';
 
@@ -104,6 +111,25 @@ describe('Security features of Nest on BunAdapter', () => {
       expect(sut.status).toBe(HttpStatus.FORBIDDEN);
       expect(sut.headers).toHaveProperty('x-content-type-options', 'nosniff');
       expect(onRequest).not.toHaveBeenCalled();
+      expect(handled).not.toHaveBeenCalled();
+    });
+
+    it('leaves the status to a hook that has failed when nobody can let the request in', async () => {
+      // Given
+      adapter.setOnRequestHook((_incoming, _response, done) => {
+        done(new ServiceUnavailableException());
+      });
+
+      app.enableCsrfProtection();
+      await app.init();
+
+      // When
+      const sut = await request(app.getHttpServer())
+        .post('/orders')
+        .set('sec-fetch-site', 'cross-site');
+
+      // Then
+      expect(sut.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
       expect(handled).not.toHaveBeenCalled();
     });
 

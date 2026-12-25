@@ -68,7 +68,8 @@ export class RequestRun implements MiddlewareExits {
     try {
       if (!request.res.headersSent) this.checkSecurity();
     } catch (refusal) {
-      this.refuse(refusal);
+      // Without error middleware nobody can let the request in, so the hook has the say
+      this.refuse(this.hasErrorMiddleware() ? refusal : error);
 
       return;
     }
@@ -83,6 +84,18 @@ export class RequestRun implements MiddlewareExits {
     }
 
     this.raise(error);
+  }
+
+  private hasErrorMiddleware(): boolean {
+    let stage: RouteStage | null = this.stage;
+
+    while (stage !== null) {
+      if (stage.middleware.handlesErrors) return true;
+
+      stage = stage.next;
+    }
+
+    return false;
   }
 
   public pass(path: string): void {
