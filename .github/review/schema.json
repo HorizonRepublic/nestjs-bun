@@ -1,0 +1,76 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["findings", "closed", "summary"],
+  "properties": {
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "severity", "category", "existing", "path", "line", "title", "body"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^R[1-9][0-9]*$"
+          },
+          "severity": {
+            "enum": ["critical", "major", "minor"]
+          },
+          "category": {
+            "enum": [
+              "correctness",
+              "security",
+              "compatibility",
+              "performance",
+              "tests",
+              "documentation",
+              "api"
+            ]
+          },
+          "existing": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "startLine": {
+            "type": ["integer", "null"]
+          },
+          "line": {
+            "type": ["integer", "null"]
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "closed": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "state", "note"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^R[1-9][0-9]*$"
+          },
+          "state": {
+            "enum": ["fixed", "declined"]
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "summary": {
+      "type": "string"
+    }
+  }
+}
