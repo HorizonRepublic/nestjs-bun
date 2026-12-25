@@ -266,6 +266,10 @@ describe('BunWsServer and its clients', () => {
     });
 
     // When
+    RoomGateway.last?.once('close', () => {
+      callback('closed');
+    });
+
     RoomGateway.last?.send('x'.repeat(size), callback);
     RoomGateway.last?.close(1000, 'done');
 
@@ -273,7 +277,7 @@ describe('BunWsServer and its clients', () => {
     expect(callback).not.toHaveBeenCalled();
     expect(await received).toBe(size);
     await client.closed;
-    expect(callback.mock.calls).toEqual([[]]);
+    expect(callback.mock.calls).toEqual([[], ['closed']]);
   });
 
   it('sends the headers that listeners of "headers" add to the handshake', async () => {
@@ -281,8 +285,10 @@ describe('BunWsServer and its clients', () => {
     await start();
 
     const { server } = sut.app.get(RoomGateway);
+    const seen: string[] = [];
 
     server.on('headers', (lines: string[], { url }: BunHttpRequest) => {
+      seen.push(...lines);
       lines.push('Set-Cookie: a=1; Path=/', 'Set-Cookie: b=2', `X-Url: ${url}`);
     });
 
@@ -300,6 +306,7 @@ describe('BunWsServer and its clients', () => {
     expect(status).toBe(101);
     expect(headers.getSetCookie()).toEqual(['a=1; Path=/', 'b=2']);
     expect(headers.get('x-url')).toBe('/');
+    expect(seen).toContain(`Sec-WebSocket-Accept: ${headers.get('sec-websocket-accept')}`);
   });
 
   it('sends with null for no options, as "ws" does', async () => {

@@ -49,7 +49,12 @@ export class SendCallbacks {
 
   /** The connection closes after what waits, so all of it is on its way: as with "ws", no failure. */
   public release(): void {
-    for (const { callback } of this.waiting.splice(0)) this.callSoon(callback);
+    // Before the "close" event, which comes in the next tick too
+    for (const { callback } of this.waiting.splice(0)) {
+      process.nextTick(() => {
+        SendCallbacks.call(callback);
+      });
+    }
   }
 
   /** The client has gone. At once, as "close" comes next; but not within a send() that was too much. */
