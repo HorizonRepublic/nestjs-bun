@@ -192,10 +192,10 @@ describe('BunHttpResponse as a stream', () => {
     it('calls back in the async context of whoever wrote', async () => {
       // Given
       const user = new AsyncLocalStorage<string>();
-      const seen: Record<string, unknown> = {};
+      const seen: Record<string, unknown[]> = {};
 
       const note = (name: string) => (): void => {
-        seen[name] ??= user.getStore();
+        (seen[name] ??= []).push(user.getStore());
       };
 
       await answerWith((response) => {
@@ -223,12 +223,12 @@ describe('BunHttpResponse as a stream', () => {
 
       // Then
       expect(seen).toEqual({
-        'write of the first': 'first',
-        'write of the second': 'second',
-        drain: 'second',
-        end: 'last',
-        finish: 'last',
-        close: 'last',
+        'write of the first': ['first'],
+        'write of the second': ['second'],
+        drain: ['second'],
+        end: ['last'],
+        finish: ['last'],
+        close: ['last'],
       });
     });
 

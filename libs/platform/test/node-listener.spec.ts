@@ -52,15 +52,25 @@ class ItemsController {
 
   @Post('given')
   public tell(@Req() request: BunHttpRequest): object {
-    const { body, rawBody, originalUrl, url, method } = request;
+    const { rawBody, originalUrl, url, method, query, ip } = request;
+    const body = Reflect.get(request, 'body');
+    const user = Reflect.get(request, 'user');
+    const isKept = request.body === body;
+
+    request.body = { changed: body };
+    if (user !== undefined) Reflect.set(request, 'user', 'replaced');
 
     return {
-      body,
+      body: request.body,
+      isKept,
       raw: rawBody?.toString(),
+      complete: request.complete,
       originalUrl,
       url,
       method,
-      user: Reflect.get(request, 'user'),
+      query,
+      ip,
+      user,
     };
   }
 
@@ -138,24 +148,51 @@ class ItemsController {
 @Module({ controllers: [ItemsController] })
 class ItemsModule {}
 
-const readFirst = async (request: IncomingMessage): Promise<void> => {
+const readBytes = async (request: IncomingMessage): Promise<Buffer> => {
   const parts: Uint8Array[] = [];
 
   for await (const part of request) parts.push(part);
 
+  return Buffer.concat(parts);
+};
+
+const prepareAll = async (request: IncomingMessage): Promise<void> => {
   Object.assign(request, {
+    rawBody: await readBytes(request),
     body: { parsed: true },
-    rawBody: Buffer.concat(parts),
     originalUrl: '/front/given',
+    query: { from: 'front' },
+    ip: '10.0.0.9',
     user: { id: 7 },
   });
 };
 
+const keepBytes = async (request: IncomingMessage): Promise<void> => {
+  Object.assign(request, { rawBody: await readBytes(request) });
+};
+
+// As platforms do that parse a body only for those who ask
 const parseLater = (request: IncomingMessage): void => {
+  const settle = (value: unknown): void => {
+    Object.defineProperty(request, 'body', {
+      configurable: true,
+      enumerable: true,
+      writable: true,
+      value,
+    });
+  };
+
   Object.defineProperty(request, 'body', {
     configurable: true,
     enumerable: true,
-    get: () => ({ parsed: 'when asked for' }),
+    get: () => {
+      const body = { parsed: 'when asked for' };
+
+      settle(body);
+
+      return body;
+    },
+    set: settle,
   });
 };
 
@@ -273,7 +310,8 @@ describe('BunAdapter mounted on a server of node:http', () => {
     const text = '{"name":"Tom"}';
 
     it.each([
-      ['its body, bytes, URL and user', readFirst],
+      ['all that it has set', prepareAll],
+      ['only the bytes of a body that it has read', keepBytes],
       ['a body that is parsed when somebody asks', parseLater],
       ['nothing', undefined],
     ])('gives the handler %s, as NodeAdapter does', async (_case, prepare) => {
@@ -298,7 +336,47 @@ describe('BunAdapter mounted on a server of node:http', () => {
 
       // Then
       expect(actual).toEqual(await ask(new NodeAdapter()));
-      expect(actual).toHaveProperty('body');
+      expect(actual).toHaveProperty('isKept', true);
+    });
+
+    it('shares what it has set, whoever replaces it', async () => {
+      // Given
+      const adapter = new BunAdapter();
+      const fronts: IncomingMessage[] = [];
+
+      await (await createApp(adapter)).init();
+
+      const port = await serve(adapter, (request) => {
+        fronts.push(Object.assign(request, { user: { id: 7 } }));
+      });
+
+      // When
+      const response = await fetch(`http://${Loopback.host}:${port}/given`, { method: 'POST' });
+
+      // Then
+      expect(await response.json()).toHaveProperty('user', { id: 7 });
+      expect(fronts.map((request) => Reflect.get(request, 'user'))).toEqual(['replaced']);
+    });
+
+    it('parses the bytes that a wrapper has set and nobody has read', async () => {
+      // Given
+      const adapter = new BunAdapter();
+
+      await (await createApp(adapter)).init();
+
+      const port = await serve(adapter, (request) => {
+        Object.assign(request, { body: Buffer.from(text) });
+      });
+
+      // When
+      const response = await fetch(`http://${Loopback.host}:${port}/items`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: text,
+      });
+
+      // Then
+      expect(await response.json()).toEqual({ name: 'Tom' });
     });
   });
 

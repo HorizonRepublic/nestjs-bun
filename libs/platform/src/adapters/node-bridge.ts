@@ -34,8 +34,22 @@ export abstract class NodeBridge {
     HttpHeader.transferEncoding,
   ]);
 
-  // What every message of Node has; the rest was set by the server in front
-  private static readonly ownNames: ReadonlySet<string> = new Set([
+  // Ours too, but on Node what the server in front has set hides them. Not "params" and "baseUrl",
+  // which routes and mounted middleware write
+  private static readonly sharedNames: ReadonlySet<string> = new Set([
+    'body',
+    'hostname',
+    'ip',
+    'ips',
+    'originalUrl',
+    'protocol',
+    'query',
+    'rawBody',
+    'secure',
+  ]);
+
+  // What every message of Node has
+  private static readonly messageNames: ReadonlySet<string> = new Set([
     '_closed',
     '_consuming',
     '_dumped',
@@ -52,13 +66,6 @@ export abstract class NodeBridge {
     'statusCode',
     'statusMessage',
     'upgrade',
-  ]);
-
-  // Ours too, but what the server in front has made of them counts, as on Node
-  private static readonly takenNames: ReadonlySet<string> = new Set([
-    'body',
-    'originalUrl',
-    'rawBody',
   ]);
 
   public static createListener(dispatch: NodeDispatch): NodeListener {
@@ -109,17 +116,39 @@ export abstract class NodeBridge {
     }
   }
 
-  /** Such as a body that is parsed already, or a user. */
+  /** What the server in front has set on its request, such as a parsed body or a user, is on ours too. */
   private static handOver(incoming: NodeIncoming, request: BunHttpRequest): void {
-    for (const name of Object.keys(incoming)) {
-      const isGiven =
-        NodeBridge.takenNames.has(name) || !(name in request || NodeBridge.ownNames.has(name));
+    if (incoming.readableEnded) request.markRead();
 
-      const property = isGiven ? Object.getOwnPropertyDescriptor(incoming, name) : undefined;
-
-      // Not its value: some platforms parse the body only when it is asked for
-      if (property !== undefined) Object.defineProperty(request, name, property);
+    for (const name of Object.getOwnPropertyNames(incoming)) {
+      if (NodeBridge.isGiven(incoming, name, request)) NodeBridge.share(incoming, name, request);
     }
+  }
+
+  private static isGiven(incoming: NodeIncoming, name: string, request: BunHttpRequest): boolean {
+    if (!NodeBridge.sharedNames.has(name)) {
+      return !(name in request || NodeBridge.messageNames.has(name));
+    }
+
+    // Wrappers for serverless platforms set the bytes that a parser is still to read
+    const isUnread =
+      name === 'body' &&
+      !incoming.readableEnded &&
+      ArrayBuffer.isView(Object.getOwnPropertyDescriptor(incoming, name)?.value);
+
+    return !isUnread;
+  }
+
+  // One property for both: either side may replace it, or work it out only when it is asked for
+  private static share(incoming: NodeIncoming, name: string, request: BunHttpRequest): void {
+    Object.defineProperty(request, name, {
+      configurable: true,
+      enumerable: true,
+      get: (): unknown => Reflect.get(incoming, name),
+      set: (value: unknown): void => {
+        Object.assign(incoming, { [name]: value });
+      },
+    });
   }
 
   private static async drain(parts: AsyncIterator<Uint8Array>): Promise<void> {

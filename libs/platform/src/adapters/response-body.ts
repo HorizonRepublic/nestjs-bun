@@ -15,6 +15,10 @@ import { TimeLimits } from './utils/time-limits.ts';
 export class ResponseBody extends Writable {
   private static readonly lastPartMs = 1;
 
+  private static readonly runHere = (act: () => void): void => {
+    act();
+  };
+
   /** Null when the client gets no body, as for HEAD: the parts are then dropped. */
   public readonly stream: ReadableStream<Uint8Array> | null;
   private controller: ReadableStreamDefaultController<Uint8Array> | null = null;
@@ -22,7 +26,7 @@ export class ResponseBody extends Writable {
   private size = 0;
 
   // Of the last write() or end(): Bun asks for more in the context that opened the stream
-  private runInScope: ReturnType<typeof AsyncLocalStorage.snapshot> = AsyncLocalStorage.snapshot();
+  private runInScope: (act: () => void) => void = ResponseBody.runHere;
 
   public constructor(isSent: boolean) {
     super();
