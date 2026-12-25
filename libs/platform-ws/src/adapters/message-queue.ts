@@ -6,6 +6,8 @@ import { Logger } from '@nestjs/common';
 import { isObservable } from 'rxjs';
 import type { Observable, Subscription } from 'rxjs';
 
+import { Time } from '@nestjs-bun/platform/internal';
+
 import type { WsMessage, WsMessageParser } from '../types/message.ts';
 import type { QueueSocket } from '../types/socket.ts';
 import type { WsLimits } from './utils/ws-limits.ts';
@@ -30,8 +32,7 @@ export class MessageQueue {
   private static readonly ignore = (): void => undefined;
 
   // Without reading, only a failed write tells that the client has left
-  private static readonly pingMs = 5000;
-  private static readonly second = 1000;
+  private static readonly pingMs: number = Time.toMs({ seconds: 5 });
 
   // The first check only starts to count: the client may have read just before it
   private static readonly notStalled = -MessageQueue.pingMs;
@@ -185,7 +186,7 @@ export class MessageQueue {
 
     this.stalledMs = isOver ? this.stalledMs + MessageQueue.pingMs : MessageQueue.notStalled;
 
-    if (idleSeconds > 0 && this.stalledMs >= idleSeconds * MessageQueue.second) {
+    if (idleSeconds > 0 && this.stalledMs >= idleSeconds * Time.second) {
       this.dropClient();
     } else {
       this.socket.ping();

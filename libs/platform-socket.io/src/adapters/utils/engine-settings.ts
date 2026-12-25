@@ -1,6 +1,7 @@
 import type { ServerOptions } from '@socket.io/bun-engine';
 
 import type { BunHttpRequest } from '@nestjs-bun/platform';
+import { Time } from '@nestjs-bun/platform/internal';
 
 import { InvalidIoOptionError } from '../../errors/invalid-io-option.error.ts';
 import { UnsupportedGatewayOptionError } from '../../errors/unsupported-gateway-option.error.ts';
@@ -19,7 +20,10 @@ export class EngineSettings {
 
   // The longest delay a timer takes
   private static readonly most = 2 ** 31 - 1;
-  private static readonly second = 1000;
+
+  private static readonly defaultPingInterval: number = Time.toMs({ seconds: 25 });
+  private static readonly defaultPingTimeout: number = Time.toMs({ seconds: 20 });
+  private static readonly defaultUpgradeTimeout: number = Time.toMs({ seconds: 10 });
 
   private static readonly defaultThreshold = 1024;
 
@@ -76,9 +80,18 @@ export class EngineSettings {
 
     this.engine = {
       path: this.path,
-      pingInterval: EngineSettings.check('pingInterval', options.pingInterval ?? 25_000),
-      pingTimeout: EngineSettings.check('pingTimeout', options.pingTimeout ?? 20_000),
-      upgradeTimeout: EngineSettings.check('upgradeTimeout', options.upgradeTimeout ?? 10_000),
+      pingInterval: EngineSettings.check(
+        'pingInterval',
+        options.pingInterval ?? EngineSettings.defaultPingInterval,
+      ),
+      pingTimeout: EngineSettings.check(
+        'pingTimeout',
+        options.pingTimeout ?? EngineSettings.defaultPingTimeout,
+      ),
+      upgradeTimeout: EngineSettings.check(
+        'upgradeTimeout',
+        options.upgradeTimeout ?? EngineSettings.defaultUpgradeTimeout,
+      ),
       maxHttpBufferSize: this.maxPayload,
     };
   }
@@ -122,7 +135,7 @@ export class EngineSettings {
 
     // In seconds there, as in the "cookie" package
     const { maxAge, ...rest } = options;
-    const lifetime = typeof maxAge === 'number' ? { maxAge: maxAge * 1000 } : {};
+    const lifetime = typeof maxAge === 'number' ? { maxAge: maxAge * Time.second } : {};
 
     return { name, options: { path: '/', httpOnly: true, sameSite: 'lax', ...rest, ...lifetime } };
   }
@@ -153,7 +166,7 @@ export class EngineSettings {
 
   /** Milliseconds; zero switches off what waits so long. */
   public static checkTime(option: string, value: unknown): number {
-    if (typeof value === 'number' && (value === 0 || value >= EngineSettings.second)) return value;
+    if (typeof value === 'number' && (value === 0 || value >= Time.second)) return value;
 
     throw new InvalidIoOptionError(option, value, 'milliseconds from 1000, or 0 to switch it off');
   }

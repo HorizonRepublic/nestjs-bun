@@ -1,6 +1,7 @@
 import { InvalidAdapterOptionError } from '../../errors/invalid-adapter-option.error.ts';
 import type { TimeLimitOptions } from '../../types/options.ts';
 import type { BinaryBody } from '../../types/response.ts';
+import { Time } from './time.ts';
 
 /** How long the server waits for a client that sends or takes nothing, in the seconds Bun counts. */
 export class TimeLimits {
@@ -9,20 +10,17 @@ export class TimeLimits {
   /** In milliseconds: a timer takes a longer time for none at all. */
   public static readonly longestTimer: number = 2 ** 31 - 1;
 
-  private static readonly msPerSecond = 1000;
-
   // Bun.serve takes no more
-  private static readonly highestMs = 255_000;
+  private static readonly highestMs: number = Time.toMs({ seconds: 255 });
 
-  private static readonly defaultIdleMs = 10_000;
-  private static readonly defaultBodyMs = 60_000;
+  private static readonly defaultIdleMs: number = Time.toMs({ seconds: 10 });
+  private static readonly defaultBodyMs: number = Time.toMs({ minutes: 1 });
 
   // A player pauses the download of a video, which a short answer never needs
   private static readonly shortestDownload = 120;
 
   /** How long a client may take the end of a large answer when nothing else limits it. */
-  public static readonly longestTakeMs: number =
-    TimeLimits.shortestDownload * TimeLimits.msPerSecond;
+  public static readonly longestTakeMs: number = TimeLimits.shortestDownload * Time.second;
 
   // Up to here the system takes an answer whole, and any client reads it in time
   private static readonly smallAnswer = 2 ** 16;
@@ -96,18 +94,18 @@ export class TimeLimits {
   }
 
   public static toMilliseconds(seconds: number): number {
-    return seconds * TimeLimits.msPerSecond;
+    return seconds * Time.second;
   }
 
   // Bun.serve has an option of the same name in seconds, so 30 is most likely a mistake
   private static readOption(name: string, value: unknown): number {
-    const { highestMs, msPerSecond } = TimeLimits;
+    const { highestMs } = TimeLimits;
 
-    if (typeof value === 'number' && value > 0 && value < msPerSecond) {
+    if (typeof value === 'number' && value > 0 && value < Time.second) {
       throw new InvalidAdapterOptionError(
         name,
         value,
-        `milliseconds, not the seconds of Bun.serve: 0 for no limit, or ${msPerSecond} to ${highestMs}`,
+        `milliseconds, not the seconds of Bun.serve: 0 for no limit, or ${Time.second} to ${highestMs}`,
       );
     }
 
@@ -115,7 +113,7 @@ export class TimeLimits {
   }
 
   private static readSeconds(name: string, value: unknown): number {
-    const { highestMs, msPerSecond } = TimeLimits;
+    const { highestMs } = TimeLimits;
 
     if (typeof value !== 'number' || !(value >= 0 && value <= highestMs)) {
       throw new InvalidAdapterOptionError(
@@ -126,6 +124,6 @@ export class TimeLimits {
     }
 
     // Up, or a limit below a second would become none
-    return Math.ceil(value / msPerSecond);
+    return Math.ceil(value / Time.second);
   }
 }

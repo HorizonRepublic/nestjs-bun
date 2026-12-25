@@ -1,4 +1,4 @@
-import { JsonDepth, OptionNames } from '@nestjs-bun/platform/internal';
+import { JsonDepth, OptionNames, Time } from '@nestjs-bun/platform/internal';
 
 import { InvalidWsOptionError } from '../../errors/invalid-ws-option.error.ts';
 import type { WsMessage, WsMessageParser } from '../../types/message.ts';
@@ -33,9 +33,10 @@ export class WsLimits {
   public static readonly defaultMaxPayload: number = 2 ** 20;
 
   private static readonly most = 2 ** 32 - 1;
-  private static readonly longestIdle = 960_000;
-  private static readonly second = 1000;
-  private static readonly defaultGracePeriod = 10_000;
+  private static readonly longestIdle: number = Time.toMs({ minutes: 16 });
+  private static readonly defaultIdle: number = Time.toMs({ minutes: 2 });
+  private static readonly defaultStalled: number = Time.toMs({ seconds: 10 });
+  private static readonly defaultGracePeriod: number = Time.toMs({ seconds: 10 });
   private static readonly aboveZero = 'a number above 0';
 
   private parser: WsMessageParser;
@@ -57,7 +58,7 @@ export class WsLimits {
       messageParser,
       maxConcurrentMessages = 1000,
       maxPayload = WsLimits.defaultMaxPayload,
-      idleTimeout = 120_000,
+      idleTimeout = WsLimits.defaultIdle,
       perMessageDeflate = false,
       gracefulShutdown,
       gracePeriod,
@@ -87,7 +88,7 @@ export class WsLimits {
   private static readSendLimits({
     maxSendBufferSize = 2 ** 26,
     stalledBufferSize = 2 ** 23,
-    stalledTimeout = 10_000,
+    stalledTimeout = WsLimits.defaultStalled,
   }: BunWsAdapterOptions): SendLimits {
     return {
       maxSendBufferSize: WsLimits.checkBytes('maxSendBufferSize', maxSendBufferSize),
@@ -144,7 +145,7 @@ export class WsLimits {
   }
 
   private static checkTime(option: string, value: unknown): number {
-    if (typeof value === 'number' && (value === 0 || value >= WsLimits.second)) return value;
+    if (typeof value === 'number' && (value === 0 || value >= Time.second)) return value;
 
     throw new InvalidWsOptionError(option, value, 'milliseconds from 1000, or 0 to switch it off');
   }
@@ -153,7 +154,7 @@ export class WsLimits {
     const isValid =
       typeof milliseconds === 'number' &&
       milliseconds <= WsLimits.longestIdle &&
-      (milliseconds === 0 || milliseconds >= WsLimits.second);
+      (milliseconds === 0 || milliseconds >= Time.second);
 
     if (!isValid) {
       throw new InvalidWsOptionError(
@@ -163,7 +164,7 @@ export class WsLimits {
       );
     }
 
-    return Math.ceil(milliseconds / WsLimits.second);
+    return Math.ceil(milliseconds / Time.second);
   }
 
   // Anyone can send something else, so it is no error worth a log line

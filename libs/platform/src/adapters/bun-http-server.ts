@@ -18,6 +18,7 @@ import { HttpHeader } from './utils/http-header.ts';
 import { ListenAddress } from './utils/listen-address.ts';
 import { MediaType } from './utils/media-type.ts';
 import { TimeLimits } from './utils/time-limits.ts';
+import { Time } from './utils/time.ts';
 
 /**
  * What `app.getHttpServer()` returns: starts and stops `Bun.serve` with the
@@ -47,7 +48,7 @@ export class BunHttpServer extends EventEmitter {
    *
    * @internal
    */
-  public static readonly defaultShutdownTimeout = 10_000;
+  public static readonly defaultShutdownTimeout: number = Time.toMs({ seconds: 10 });
 
   // Bun's own default; it also bounds a body the handler reads by itself
   private static readonly defaultMaxBodySize = 128 * 2 ** 20;

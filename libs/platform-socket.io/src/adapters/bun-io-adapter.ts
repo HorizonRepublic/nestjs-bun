@@ -4,7 +4,7 @@ import { IoAdapter } from '@nestjs/platform-socket.io';
 
 import { BunAdapter, GatewayPortError } from '@nestjs-bun/platform';
 import type { BunHttpServer, BunTrustProxy } from '@nestjs-bun/platform';
-import { OptionNames, ProxyTrust } from '@nestjs-bun/platform/internal';
+import { OptionNames, ProxyTrust, Time } from '@nestjs-bun/platform/internal';
 
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
 import { MissingBunServerError } from '../errors/missing-bun-server.error.ts';
@@ -45,7 +45,7 @@ export class BunIoAdapter extends IoAdapter {
   private static readonly defaultLimits: SendLimits = {
     maxSendBufferSize: 2 ** 26,
     stalledBufferSize: 2 ** 23,
-    stalledTimeout: 10_000,
+    stalledTimeout: Time.toMs({ seconds: 10 }),
   };
 
   private static readonly gatewayOption = 'it is an option of the gateway';
