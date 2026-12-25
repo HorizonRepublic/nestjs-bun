@@ -31,7 +31,11 @@ interface Attachment {
   readonly engine: SocketEngine;
 }
 
-/** Serves Nest's Socket.IO gateways on Bun: `app.useWebSocketAdapter(new BunIoAdapter(app))`. */
+/**
+ * Serves Nest's Socket.IO gateways on Bun: `app.useWebSocketAdapter(new BunIoAdapter(app))`.
+ *
+ * @publicApi
+ */
 export class BunIoAdapter extends IoAdapter {
   // Nest's port for "the one of the application"
   private static readonly sharedPort = 0;

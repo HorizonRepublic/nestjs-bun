@@ -12,6 +12,8 @@ import { Payload } from './utils/payload.ts';
  * A connected client: what `handleConnection()` and `@ConnectedSocket()` get.
  *
  * Why not Bun's socket itself: gateways use the events and methods of the "ws" package.
+ *
+ * @publicApi
  */
 export class BunWsClient extends EventEmitter {
   public static readonly events = {

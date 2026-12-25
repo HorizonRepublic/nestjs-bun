@@ -2,7 +2,11 @@ import type { AllowedOrigins, BunHttpRequest, TrustProxy } from '@nestjs-bun/pla
 
 import type { WsMessageParser } from './message.ts';
 
-/** Options of `new BunWsAdapter(app, options)`; those of Nest's WsAdapter keep their names. */
+/**
+ * Options of `new BunWsAdapter(app, options)`; those of Nest's WsAdapter keep their names.
+ *
+ * @publicApi
+ */
 export interface BunWsAdapterOptions {
   /** Reads an event from a message; JSON like `{ "event": "chat", "data": 1 }` by default. */
   messageParser?: WsMessageParser;
@@ -39,14 +43,22 @@ export interface BunWsAdapterOptions {
   trustProxy?: TrustProxy;
 }
 
-/** What a client asks for when it connects. */
+/**
+ * What a client asks for when it connects.
+ *
+ * @publicApi
+ */
 export interface HandshakeInfo {
   readonly origin: string | undefined;
   readonly secure: boolean;
   readonly req: BunHttpRequest;
 }
 
-/** Answers for a `verifyClient` that takes a callback. */
+/**
+ * Answers for a `verifyClient` that takes a callback.
+ *
+ * @publicApi
+ */
 export type VerifyCallback = (
   isAllowed: boolean,
   status?: number,
@@ -54,13 +66,25 @@ export type VerifyCallback = (
   headers?: Record<string, string>,
 ) => void;
 
-/** Lets a client in or not; with one parameter it returns the answer or a promise of it. */
+/**
+ * Lets a client in or not; with one parameter it returns the answer or a promise of it.
+ *
+ * @publicApi
+ */
 export type VerifyClient = (info: HandshakeInfo, callback: VerifyCallback) => unknown;
 
-/** Picks one of the subprotocols a client offers. */
+/**
+ * Picks one of the subprotocols a client offers.
+ *
+ * @publicApi
+ */
 export type HandleProtocols = (protocols: Set<string>, request: BunHttpRequest) => string | false;
 
-/** Options of `@WebSocketGateway(port, options)`, by the names of the "ws" package. */
+/**
+ * Options of `@WebSocketGateway(port, options)`, by the names of the "ws" package.
+ *
+ * @publicApi
+ */
 export interface BunGatewayOptions {
   /** "/" by default; matched exactly. */
   path?: string;

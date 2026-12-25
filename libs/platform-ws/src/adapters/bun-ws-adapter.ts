@@ -25,7 +25,11 @@ interface OwnPort {
   readonly http: BunAdapter;
 }
 
-/** Serves Nest's WebSocket gateways on Bun: `app.useWebSocketAdapter(new BunWsAdapter(app))`. */
+/**
+ * Serves Nest's WebSocket gateways on Bun: `app.useWebSocketAdapter(new BunWsAdapter(app))`.
+ *
+ * @publicApi
+ */
 export class BunWsAdapter extends AbstractWsAdapter {
   // Nest's port for "the one of the application"
   private static readonly sharedPort = 0;

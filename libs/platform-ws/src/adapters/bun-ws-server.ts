@@ -7,7 +7,11 @@ import { BunWsClient } from './bun-ws-client.ts';
 import type { Handshake } from './handshake.ts';
 import { Payload } from './utils/payload.ts';
 
-/** The server of the gateways on one path: what `@WebSocketServer()` gives. */
+/**
+ * The server of the gateways on one path: what `@WebSocketServer()` gives.
+ *
+ * @publicApi
+ */
 export class BunWsServer extends EventEmitter {
   private static readonly connection = 'connection';
   private static readonly closeEvent = 'close';
