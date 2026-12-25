@@ -60,6 +60,8 @@ const failInHandler = async (): Promise<void> => {
   throw new RangeError('the handler broke');
 };
 
+let closed = Promise.withResolvers<void>();
+
 // Numbers the files of /racing
 let racers = 0;
 
@@ -298,6 +300,24 @@ class FilesController {
     return new StreamableFile(Readable.from([{ a: 1 }]));
   }
 
+  @Get('endless')
+  public sendEndless(): StreamableFile {
+    let isFirst = true;
+
+    const source = new Readable({
+      read(): void {
+        if (isFirst) this.push('a');
+        isFirst = false;
+      },
+    });
+
+    source.once('close', () => {
+      setImmediate(closed.resolve);
+    });
+
+    return new StreamableFile(source).setErrorHandler(watched);
+  }
+
   @Get('strings')
   public sendStrings(): StreamableFile {
     return new StreamableFile(Readable.from(['a', 'b']));
@@ -421,6 +441,24 @@ describe('StreamableFile on BunAdapter', () => {
 
     // Then
     expect(await sut.text()).toBe(body);
+  });
+
+  it('asks no error handler when the client leaves', async () => {
+    // Given
+    closed = Promise.withResolvers<void>();
+    watched.mockClear();
+
+    const leaving = new AbortController();
+    const sut = await fetch(`${origin}/endless`, { signal: leaving.signal });
+
+    await sut.body?.getReader().read();
+
+    // When
+    leaving.abort();
+    await closed.promise;
+
+    // Then
+    expect(watched).not.toHaveBeenCalled();
   });
 
   it('leaves a descriptor of the application open', async () => {

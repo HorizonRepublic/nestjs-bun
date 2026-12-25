@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { once } from 'node:events';
 import { connect } from 'node:net';
 import { finished, pipeline, Readable, Stream } from 'node:stream';
@@ -169,6 +170,66 @@ describe('BunHttpResponse as a stream', () => {
 
       // Then
       expect(sut.headers.get('x-a')).toBe('1, 2');
+    });
+
+    it.each([
+      ['no reason', undefined, { 'x-b': '2' }],
+      ['null as the reason', null, { 'x-b': '2' }],
+      ['headers in both places, of which the last count', { 'x-a': '1' }, { 'x-b': '2' }],
+    ])('takes the headers of writeHead() after %s', async (_case, reason, headers) => {
+      // Given
+      await answerWith((response) => {
+        response.writeHead(HttpStatus.OK, reason, headers).end('x');
+      });
+
+      // When
+      const sut = await fetch(`${origin}/stream`);
+
+      // Then
+      expect([sut.headers.get('x-a'), sut.headers.get('x-b')]).toEqual([null, '2']);
+    });
+
+    it('calls back in the async context of whoever wrote', async () => {
+      // Given
+      const user = new AsyncLocalStorage<string>();
+      const seen: Record<string, unknown[]> = {};
+
+      const note = (name: string) => (): void => {
+        (seen[name] ??= []).push(user.getStore());
+      };
+
+      await answerWith((response) => {
+        response.flushHeaders();
+
+        for (const event of ['drain', 'finish', 'close']) response.on(event, note(event));
+
+        user.run('first', () => {
+          response.write(Buffer.alloc(partSize), note('write of the first'));
+        });
+
+        user.run('second', () => {
+          response.write('b', () => {
+            note('write of the second')();
+
+            user.run('last', () => {
+              response.end('c', note('end'));
+            });
+          });
+        });
+      });
+
+      // When
+      await (await fetch(`${origin}/stream`)).text();
+
+      // Then
+      expect(seen).toEqual({
+        'write of the first': ['first'],
+        'write of the second': ['second'],
+        drain: ['second'],
+        end: ['last'],
+        finish: ['last'],
+        close: ['last'],
+      });
     });
 
     it('fixes the headers with writeHead(), and refuses a second one', async () => {
