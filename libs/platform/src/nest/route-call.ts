@@ -4,6 +4,7 @@ import { ExecutionContextHost } from '@nestjs/core/internal';
 
 import type { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import type { BunHttpResponse } from '../adapters/bun-http-response.ts';
+import { Reply } from '../adapters/utils/reply.ts';
 import type { RouteCallback, RouteErrors, RoutePlan } from '../types/nest-route.ts';
 import type { NextFunction, RouteHandler } from '../types/route.ts';
 import { HttpContext } from './http-context.ts';
@@ -145,9 +146,13 @@ export class RouteCall {
 
         if (plan.adapterMethods?.isReplyOriginal(applicationRef)) request.forget();
 
-        applicationRef.reply(response, value);
+        const sending = applicationRef.reply(response, value);
 
-        return undefined;
+        if (!Reply.isThenable(sending)) return undefined;
+
+        return Promise.resolve(sending).catch((error: unknown) => {
+          this.failAnswer(error, request, response, next);
+        });
       }
     } catch (error) {
       this.failAnswer(error, request, response, next);

@@ -59,6 +59,45 @@ export class RequestRun implements MiddlewareExits {
     }
   }
 
+  /** For a request that a hook has refused: error middleware may still answer it, as on Node. */
+  public startFailed(error: unknown): void {
+    const { current, request, stage } = this;
+
+    // First as always: middleware behind the one that takes the error may answer by itself
+    // But not for a hook that has answered: nothing is left to protect, and its error would be lost
+    try {
+      if (!request.res.headersSent) this.checkSecurity();
+    } catch (refusal) {
+      // Without error middleware nobody can let the request in, so the hook has the say
+      this.refuse(this.hasErrorMiddleware() ? refusal : error);
+
+      return;
+    }
+
+    // raise() goes on from here, or it would look behind the first stage only
+    if (
+      stage.middleware.handlesErrors &&
+      current.skipsMiddleware !== true &&
+      RequestTarget.isReadable(request.url)
+    ) {
+      this.jumpTo(stage);
+    }
+
+    this.raise(error);
+  }
+
+  private hasErrorMiddleware(): boolean {
+    let stage: RouteStage | null = this.stage;
+
+    while (stage !== null) {
+      if (stage.middleware.handlesErrors) return true;
+
+      stage = stage.next;
+    }
+
+    return false;
+  }
+
   public pass(path: string): void {
     const { request } = this;
 

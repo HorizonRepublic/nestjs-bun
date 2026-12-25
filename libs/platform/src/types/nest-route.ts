@@ -62,7 +62,9 @@ interface EnhancerCreator<Enhancer> {
 /** What an answer goes through. */
 export interface AnsweringAdapter {
   status(response: BunHttpResponse, statusCode: number): void;
-  reply(response: BunHttpResponse, body: unknown, statusCode?: number): void;
+
+  /** Gives a promise when the answer may still fail, as with a `send()` that middleware has made async. */
+  reply(response: BunHttpResponse, body: unknown, statusCode?: number): unknown;
   setHeader(response: BunHttpResponse, name: string, value: string): void;
 }
 

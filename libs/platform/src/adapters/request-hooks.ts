@@ -13,7 +13,7 @@ export class RequestHooks {
   public onRequest: RequestHook | null = null;
   public onResponse: ResponseHook | null = null;
 
-  /** Calls `done` when the request may go on, or with the error that ends it. */
+  /** Calls `done` when the request may go on, or with an error for error middleware and the filters. */
   public start(request: BunHttpRequest, response: BunHttpResponse, done: Callback): void {
     const { onRequest, onResponse } = this;
 

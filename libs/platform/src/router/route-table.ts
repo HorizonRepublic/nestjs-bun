@@ -578,19 +578,13 @@ export class RouteTable {
     }
   }
 
-  // Whether two paths of a route may take the same segments under different names
+  // Whether a request may match two paths of a route: Node goes by the fullest, and so does the
+  // middleware of the route, while the trie may rank a shorter one above it
   private static isAmbiguous(patterns: readonly RoutePattern[]): boolean {
     if (!patterns.some(({ hasMixedSegment }) => hasMixedSegment)) return false;
 
     return patterns.some((one, index) =>
-      patterns.slice(index + 1).some((other) => {
-        const names = new Set(one.paramNames);
-
-        return (
-          one.steps.length === other.steps.length &&
-          other.paramNames.some((name) => !names.has(name))
-        );
-      }),
+      patterns.slice(index + 1).some((other) => one.mayOverlap(other)),
     );
   }
 
@@ -732,7 +726,7 @@ export class RouteTable {
   private locate(steps: readonly RouteStep[], methods: ReadonlySet<string>): MethodSlots {
     let node = this.root;
 
-    for (const step of steps) {
+    for (const [index, step] of steps.entries()) {
       if (step.kind === RouteStepKind.Wildcard) {
         node.wildcard ??= new Map();
         node.dynamic = true;
@@ -740,7 +734,7 @@ export class RouteTable {
         return node.wildcard;
       }
 
-      node = this.descend(node, step);
+      node = this.descend(node, step, index === steps.length - 1);
 
       for (const method of methods) node.methods.add(method);
     }
@@ -753,10 +747,11 @@ export class RouteTable {
   private descend(
     node: RouteNode,
     step: Exclude<RouteStep, { kind: typeof RouteStepKind.Wildcard }>,
+    isLast: boolean,
   ): RouteNode {
     node.canDescend = true;
 
-    if (step.kind === RouteStepKind.Mixed) return this.descendMixed(node, step.texts);
+    if (step.kind === RouteStepKind.Mixed) return this.descendMixed(node, step.texts, isLast);
 
     if (step.kind === RouteStepKind.Param) {
       node.param ??= new RouteNode();
@@ -776,15 +771,17 @@ export class RouteTable {
     return child;
   }
 
-  private descendMixed(node: RouteNode, texts: readonly string[]): RouteNode {
+  private descendMixed(node: RouteNode, texts: readonly string[], isLast: boolean): RouteNode {
     // No segment text holds "/", so it joins the texts unambiguously
-    const key = texts.join(RouteTable.separator);
+    const text = texts.join(RouteTable.separator);
+    const key = `${isLast}${text}`;
     const known = this.mixedByNode.get(node) ?? new Map<string, MixedSegment>();
     const existing = known.get(key);
 
     if (existing !== undefined) return existing.next;
 
-    const mixed = new MixedSegment(texts, new RouteNode(), this.use);
+    const order = known.get(`${!isLast}${text}`)?.order ?? known.size;
+    const mixed = new MixedSegment(texts, new RouteNode(), this.use, isLast, order);
 
     known.set(key, mixed);
     this.mixedByNode.set(node, known);
@@ -846,7 +843,7 @@ export class RouteTable {
       return found === RouteTable.noMatch ? this.matchText(mixed, decoded, count, true) : found;
     }
 
-    if (!routing.startsWith(mixed.texts[0] ?? '')) return RouteTable.noMatch;
+    if (!routing.startsWith(mixed.routingLead)) return RouteTable.noMatch;
 
     return mixed.comparesDecoded
       ? this.matchText(mixed, decoded, count, true)

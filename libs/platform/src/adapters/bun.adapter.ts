@@ -409,27 +409,34 @@ export class BunAdapter extends AbstractHttpAdapter<
     response.statusCode = statusCode;
   }
 
-  public override reply(response: BunHttpResponse, body: unknown, statusCode?: number): void {
+  /**
+   * Gives a promise only for a `send()` or `json()` that middleware has made async: it may fail.
+   * One of `send()` is lost for an object, which goes through `json()` first, as on Node.
+   */
+  public override reply(response: BunHttpResponse, body: unknown, statusCode?: number): unknown {
+    const outcome = this.answerWith(response, body, statusCode);
+
+    // First, as nearly every answer gives itself
+    return outcome !== response && Reply.isThenable(outcome) ? outcome : undefined;
+  }
+
+  private answerWith(response: BunHttpResponse, body: unknown, statusCode?: number): unknown {
     if (statusCode !== undefined) response.statusCode = statusCode;
 
     if (body instanceof StreamableFile) {
       new FileReply(body, response).send();
 
-      return;
+      return undefined;
     }
 
-    if (body === null || body === undefined) {
-      response.replyEmpty();
-    } else if (Reply.isBinary(body)) {
-      response.send(body);
-    } else if (Reply.isScalar(body)) {
-      response.send(String(body));
-    } else {
-      BunAdapter.replyObject(response, body, statusCode);
-    }
+    if (body === null || body === undefined) return response.replyEmpty();
+    if (Reply.isBinary(body)) return response.send(body);
+    if (Reply.isScalar(body)) return response.send(String(body));
+
+    return BunAdapter.replyObject(response, body, statusCode);
   }
 
-  private static replyObject(response: BunHttpResponse, body: object, statusCode = 0): void {
+  private static replyObject(response: BunHttpResponse, body: object, statusCode = 0): unknown {
     const isFailed = response.statusCode >= HttpErrors.lowest;
     const contentType = response.getHeader(HttpHeader.contentType);
 
@@ -442,7 +449,7 @@ export class BunAdapter extends AbstractHttpAdapter<
       response.removeHeader(HttpHeader.contentType);
     }
 
-    response.json(
+    return response.json(
       isFailed && body instanceof Error ? Reply.describeStatus(response.statusCode) : body,
     );
   }
@@ -594,7 +601,10 @@ export class BunAdapter extends AbstractHttpAdapter<
       response.setHeader(HttpHeader.contentType, MediaType.html);
     }
 
-    response.send(html);
+    const sending: unknown = response.send(html);
+
+    // Of middleware that has made it async, and may fail
+    if (sending !== response) await sending;
   }
 
   public override applyVersionFilter(
@@ -779,7 +789,7 @@ export class BunAdapter extends AbstractHttpAdapter<
       request.show();
 
       this.hooks.start(request, request.res, (error) => {
-        if (error) void this.handleError(error, request, request.res);
+        if (error) this.router.fail(first, request, error);
         else this.router.run(first, request);
       });
     }

@@ -8,6 +8,7 @@ import type { ObservableInput, Subscriber, TeardownLogic } from 'rxjs';
 
 import type { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import type { BunHttpResponse } from '../adapters/bun-http-response.ts';
+import { Reply } from '../adapters/utils/reply.ts';
 import type { RoutePlan } from '../types/nest-route.ts';
 import type { HttpContext } from './http-context.ts';
 import { RouteResult } from './route-result.ts';
@@ -288,7 +289,9 @@ export class InterceptedCall {
         });
       }
 
-      plan.router.applicationRef.reply(response, value);
+      const sending = plan.router.applicationRef.reply(response, value);
+
+      if (Reply.isThenable(sending)) await sending;
 
       return;
     }

@@ -1,14 +1,34 @@
-import { ConflictException, Controller, Get, Module, UnauthorizedException } from '@nestjs/common';
-import type { INestApplication } from '@nestjs/common';
+import {
+  ConflictException,
+  Controller,
+  Get,
+  Module,
+  UnauthorizedException,
+  UseInterceptors,
+} from '@nestjs/common';
+import type {
+  CallHandler,
+  ExecutionContext,
+  INestApplication,
+  NestInterceptor,
+} from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { AbstractHttpAdapter } from '@nestjs/core';
 import { NodeAdapter } from '@nestjs/platform-node';
+
+import type { Observable } from 'rxjs';
 
 import { BunAdapter } from '../src/index.ts';
 import type { BunHttpRequest, BunHttpResponse, NestBunApplication } from '../src/index.ts';
 import { RawHttp } from '../src/testing/raw-http.ts';
 
 type Next = (error?: unknown) => void;
+
+interface HookedAdapter {
+  setOnRequestHook?(
+    hook: (request: unknown, response: unknown, done: (error?: unknown) => void) => void,
+  ): void;
+}
 
 type Middleware = (request: BunHttpRequest, response: BunHttpResponse, next: Next) => unknown;
 
@@ -19,11 +39,31 @@ type ErrorMiddleware = (
   next: Next,
 ) => unknown;
 
+class PassInterceptor implements NestInterceptor {
+  public intercept(_context: ExecutionContext, next: CallHandler): Observable<unknown> {
+    return next.handle();
+  }
+}
+
 @Controller()
 class CatsController {
   @Get('cats')
   public list(): string {
     return 'cats';
+  }
+
+  @Get('cats/first')
+  public first(): object {
+    return { name: 'Tom' };
+  }
+
+  @Get('cats/nothing')
+  public doNothing(): void {}
+
+  @Get('cats/intercepted')
+  @UseInterceptors(PassInterceptor)
+  public intercept(): object {
+    return { name: 'Tom' };
   }
 
   @Get('cats/broken')
@@ -42,6 +82,30 @@ const fail: Middleware = (_request, _response, next) => {
 // A route that Nest knows nothing of
 const failRoute = (_request: unknown, _response: unknown, next: unknown): void => {
   if (typeof next === 'function') next(new ConflictException('from middleware'));
+};
+
+// As a tool that signs or stores each answer before it leaves
+const failFirstAnswer: Middleware = (_request, response, next) => {
+  let isFirst = true;
+
+  const failFirst =
+    (answer: (body: unknown) => unknown) =>
+    async (body: unknown): Promise<unknown> => {
+      await Promise.resolve();
+
+      if (!isFirst) return answer(body);
+
+      isFirst = false;
+
+      throw new ConflictException('from the tool');
+    };
+
+  Object.assign(response, {
+    json: failFirst(response.json.bind(response)),
+    send: failFirst((body) => response.end(typeof body === 'string' ? body : JSON.stringify(body))),
+  });
+
+  next();
 };
 
 const goOn: ErrorMiddleware = (_error, _request, _response, next) => {
@@ -96,6 +160,73 @@ describe.each(adapters)('Error middleware on %s', (_name, createAdapter) => {
     // Then
     expect(await ask('/cats?a=1')).toBe('299 from middleware at /cats?a=1');
   });
+
+  it.each<[string, ErrorMiddleware, string]>([
+    ['answers it', answer, '299 from a hook at /cats'],
+    ['goes on', goOn, '200 cats'],
+  ])('gets an error of a request hook, and %s', async (_what, handler, expected) => {
+    // Given
+    const adapter: HookedAdapter = Object(app.getHttpAdapter());
+
+    adapter.setOnRequestHook?.((_request, _response, done) => {
+      done(new ConflictException('from a hook'));
+    });
+
+    await start(handler);
+
+    // Then
+    expect(await ask('/cats')).toBe(expected);
+  });
+
+  it.each(['/cats/first', '/cats/intercepted', '/cats'])(
+    'leaves an answer of %s that fails by the promise of a library to the filters',
+    async (path) => {
+      // Given
+      let isFirst = true;
+
+      const failFirst = (answer: () => unknown): unknown => {
+        if (!isFirst) return answer();
+
+        isFirst = false;
+
+        // Not one of JavaScript, as those of Bluebird
+        return {
+          // oxlint-disable-next-line unicorn/no-thenable -- that is what it is about
+          then: (_resolve: unknown, reject: (error: Error) => void): void => {
+            setImmediate(reject, new ConflictException('from the library'));
+          },
+        };
+      };
+
+      const wrap: Middleware = (_request, response, next) => {
+        const json = response.json.bind(response);
+        const send = response.send.bind(response);
+
+        Object.assign(response, {
+          json: (body: object) => failFirst(() => json(body)),
+          send: (body: string) => failFirst(() => send(body)),
+        });
+
+        next();
+      };
+
+      await start(wrap);
+
+      // Then
+      expect(await ask(path)).toStartWith('409 ');
+    },
+  );
+
+  it.each(['/cats/first', '/cats/intercepted', '/cats/nothing', '/cats'])(
+    'leaves an answer of %s that fails late to the filters',
+    async (path) => {
+      // Given
+      await start(failFirstAnswer);
+
+      // Then
+      expect(await ask(path)).toStartWith('409 ');
+    },
+  );
 
   it('does not run without an error, nor for one of a route of Nest', async () => {
     // Given
