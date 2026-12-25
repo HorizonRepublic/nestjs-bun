@@ -152,7 +152,7 @@ export abstract class BodyInflater {
       ? BodyReader.buildTooLargeError()
       : new RequestBodyError(HttpStatus.BAD_REQUEST, 'invalid compressed body', {
           cause: error,
-          type: RequestBodyError.types.invalid,
+          type: RequestBodyError.types.stream,
         });
   }
 }

@@ -159,7 +159,9 @@ export class UrlencodedBodyParser extends BodyParser {
     const form = QueryString.parse(text);
 
     if (Object.hasOwn(form, JsonGuard.protoKey)) {
-      throw new RequestBodyError(HttpStatus.BAD_REQUEST, JsonGuard.refusal);
+      throw new RequestBodyError(HttpStatus.BAD_REQUEST, JsonGuard.refusal, {
+        type: RequestBodyError.types.invalid,
+      });
     }
 
     // A plain object, as NodeAdapter gives: handlers may call body.hasOwnProperty()

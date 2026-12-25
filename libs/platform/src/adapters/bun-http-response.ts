@@ -246,13 +246,14 @@ export class BunHttpResponse extends ResponseStream {
 
   /** Sets each header of `Headers` or a `Map`. */
   public setHeaders(headers: Headers | ReadonlyMap<string, HeaderValue>): this {
-    for (const name of new Set(headers.keys())) {
-      const value =
-        headers instanceof Headers && name === HttpHeader.setCookie
-          ? headers.getSetCookie()
-          : headers.get(name);
+    const seen = new Set<string>();
 
-      if (value !== null && value !== undefined) this.setHeader(name, value);
+    // Headers, also those of a package, give each cookie by itself
+    for (const [name, value] of headers) {
+      if (seen.has(name)) this.appendHeader(name, value);
+      else this.setHeader(name, value);
+
+      seen.add(name);
     }
 
     return this;

@@ -12,6 +12,7 @@ export class RequestBodyError extends Error {
     invalid: 'entity.parse.failed',
     length: 'request.size.invalid',
     parameters: 'parameters.too.many',
+    stream: 'stream.error',
     tooLarge: 'entity.too.large',
   } as const;
 

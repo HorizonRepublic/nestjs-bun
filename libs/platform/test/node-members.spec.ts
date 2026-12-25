@@ -64,6 +64,87 @@ describe('What code for Node reads from a request and a response', () => {
     expect((await fetch(url)).status).toBe(HttpStatus.GATEWAY_TIMEOUT);
   });
 
+  it('cuts an answer that the callback of the socket has not sent', async () => {
+    // Given
+    const onTimeout = jest.fn();
+    const url = await start(({ socket }) => socket.setTimeout(20, onTimeout));
+
+    // When
+    const outcome = await fetch(url).catch(() => 'cut');
+
+    // Then
+    expect(outcome).toBe('cut');
+    expect(onTimeout).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes a callback back with 0', async () => {
+    // Given
+    const onTimeout = jest.fn();
+
+    const url = await start(({ socket }, response) => {
+      socket.setTimeout(20, onTimeout).setTimeout(0, onTimeout);
+      setTimeout(() => response.send('ok'), 50);
+    });
+
+    // When / Then
+    expect(await (await fetch(url)).text()).toBe('ok');
+    expect(onTimeout).not.toHaveBeenCalled();
+  });
+
+  it.each([2 ** 31, Infinity])('waits long for a limit of %d ms', async (limit) => {
+    // Given
+    const url = await start(({ socket }, response) => {
+      socket.setTimeout(limit);
+      setTimeout(() => response.send('ok'), 20);
+    });
+
+    // When / Then
+    expect(await (await fetch(url)).text()).toBe('ok');
+  });
+
+  it('shows on the socket that it was destroyed', async () => {
+    // Given
+    const isClosed = Promise.withResolvers<boolean>();
+
+    const url = await start(({ socket }) => {
+      socket.destroy().on('close', () => {
+        isClosed.resolve(socket.destroyed && !socket.writable);
+      });
+    });
+
+    // When
+    await fetch(url).catch(() => 'cut');
+
+    // Then
+    expect(await isClosed.promise).toBe(true);
+  });
+
+  it('lets middleware replace what it reads', () => {
+    // Given
+    const sut = TestingRequest.create();
+
+    // When
+    Object.assign(sut, { httpVersion: '2.0', rawHeaders: ['a', 'b'], trailers: { c: 'd' } });
+
+    // Then
+    expect([sut.httpVersion, sut.rawHeaders, sut.trailers]).toEqual([
+      '2.0',
+      ['a', 'b'],
+      { c: 'd' },
+    ]);
+  });
+
+  it('writes a part of shared memory', async () => {
+    // Given
+    const url = await start((_request, response) => {
+      response.write(new SharedArrayBuffer(3));
+      response.end();
+    });
+
+    // When / Then
+    expect((await (await fetch(url)).bytes()).length).toBe(3);
+  });
+
   it('cuts the connection with socket.destroy()', async () => {
     // Given
     const url = await start(({ socket }) => socket.destroy());
