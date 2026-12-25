@@ -1,6 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { SubscribeMessage, WebSocketGateway } from '@nestjs/websockets';
-import type { OnGatewayConnection } from '@nestjs/websockets';
+import type { OnGatewayConnection, OnGatewayDisconnect } from '@nestjs/websockets';
 
 import type { Socket } from 'socket.io';
 
@@ -30,17 +30,26 @@ const cut = (text: string): ReadableStream =>
 describe('Handshake of BunIoAdapter', () => {
   let sut: TestingSockets;
   let seen: string[];
+  let connected: PromiseWithResolvers<void>;
+  let disconnected: PromiseWithResolvers<unknown>;
 
   const start = async (
     options: Partial<IoServerOptions>,
     http?: BunAdapterOptions,
   ): Promise<void> => {
     seen = [];
+    connected = Promise.withResolvers();
+    disconnected = Promise.withResolvers();
 
     @WebSocketGateway(options)
-    class SecretGateway implements OnGatewayConnection {
+    class SecretGateway implements OnGatewayConnection, OnGatewayDisconnect {
       public handleConnection({ handshake }: Socket): void {
         seen.push(handshake.address);
+        connected.resolve();
+      }
+
+      public handleDisconnect(_client: Socket, reason?: unknown): void {
+        disconnected.resolve(reason);
       }
 
       @SubscribeMessage('echo')
@@ -117,6 +126,34 @@ describe('Handshake of BunIoAdapter', () => {
       // Then
       expect((await poll({ origin: app })).status).toBe(status);
       expect((await poll()).status).toBe(200);
+    });
+
+    it.each<[string, NonNullable<IoServerOptions['cors']>]>([
+      [
+        'for the origin',
+        {
+          origin: (origin, callback): void => {
+            callback(null, origin);
+          },
+        },
+      ],
+      [
+        'for the request',
+        ({ headers }, callback): void => {
+          callback(null, { origin: headers.origin });
+        },
+      ],
+    ])('lets every page in for a function %s that gives its origin back', async (_what, cors) => {
+      // Given
+      await start({ cors });
+
+      // When
+      const answers = await Promise.all(
+        ['null', 'http://E.test', app].map((origin) => poll({ origin })),
+      );
+
+      // Then
+      expect(answers.map(({ status }) => status)).toEqual([200, 200, 200]);
     });
 
     it('refuses as Node does what the function calls an error, also without an origin', async () => {
@@ -336,6 +373,9 @@ describe('Handshake of BunIoAdapter', () => {
 
     const sid = await openPolling();
 
+    await sut.ask(`transport=polling&sid=${sid}`, { method: 'POST', body: '40' });
+    await connected.promise;
+
     const client = await Bun.connect({
       hostname: '127.0.0.1',
       port: sut.port,
@@ -350,10 +390,9 @@ describe('Handshake of BunIoAdapter', () => {
 
     // When
     client.terminate();
-    await Bun.sleep(30);
 
     // Then
-    expect((await sut.ask(`transport=polling&sid=${sid}`)).status).toBe(400);
+    expect(await disconnected.promise).toBe('transport error');
   });
 
   it('writes nothing to the log when a client leaves in the middle of a message', async () => {

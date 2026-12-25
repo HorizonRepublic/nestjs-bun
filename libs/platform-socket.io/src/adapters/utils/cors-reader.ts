@@ -28,12 +28,25 @@ export abstract class CorsReader {
       return () => read;
     }
 
-    return async (request) =>
-      CorsReader.complete(
-        await CorsReader.ask((callback): unknown =>
-          Reflect.apply(cors, undefined, [request, callback]),
-        ),
+    return async (request) => {
+      const given: unknown = await CorsReader.ask((callback): unknown =>
+        Reflect.apply(cors, undefined, [request, callback]),
       );
+
+      const { origin }: { origin?: unknown } = Object(given);
+
+      return CorsReader.complete(
+        CorsReader.names(origin, request.readHeader('origin'))
+          ? { ...Object(given), origin: true }
+          : given,
+      );
+    };
+  }
+
+  // Many functions give back the origin of the page, which may be "null" or in capitals: that comes
+  // from the client, and is no mistake in the settings
+  private static names(answer: unknown, origin: string | undefined): boolean {
+    return origin !== undefined && [answer].flat().includes(origin);
   }
 
   private static complete(cors: unknown): ReadCors {
@@ -121,6 +134,7 @@ export abstract class CorsReader {
       const answer = await CorsReader.askOrigin(check, origin);
 
       if (!answer || answer === true) return answer === true;
+      if (CorsReader.names(answer, origin)) return true;
 
       return new OriginPolicy(CorsReader.toOrigins(answer)).allows(request);
     };
