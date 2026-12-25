@@ -17,8 +17,9 @@ type DecoderClass = new (...args: never[]) => PacketDecoder;
 export abstract class PacketGuard {
   private static readonly parserProperty = '_parser';
 
-  // The type, the number of attachments, the namespace and the id stand before the JSON
-  private static readonly head = /^\d(?:\d+-)?(?:\/[^,]*,)?\d*/;
+  // The type, the number of attachments, the namespace and the id stand before the JSON. As loose as
+  // the decoder, which takes a space for a digit: a quote in a namespace must not hide what follows
+  private static readonly head = /^[^](?:[\d\s]*-)?(?:\/[^,]*,?)?[\d\s]*/;
 
   /** Has to be called before the first client comes. */
   public static protect(server: IoServer): void {

@@ -45,6 +45,10 @@ class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect, OnGateway
     events.push('disconnect');
   }
 
+  public get namespaces(): Server {
+    return this.server;
+  }
+
   /** Whether all clients use this transport for good, and the server could send to them now. */
   public isSettled(transport: string | undefined): boolean {
     return [...this.server.sockets.sockets.values()].every(
@@ -190,6 +194,32 @@ describe.each([[['polling']], [['websocket']], [['polling', 'websocket']]])(
       await left;
       expect(await other.emitWithAck('echo', 1)).toBe(1);
     });
+
+    it.each(['0', ' '])(
+      'finds a deep nesting behind a namespace with a quote, type "%s"',
+      async (type) => {
+        // Given
+        const server = sut.app.get(ChatGateway).namespaces;
+        const seen = jest.fn();
+
+        server.of(/^\/room-.+$/).on('connection', seen);
+
+        const { sid }: { sid: string } = JSON.parse(
+          (await (await sut.ask('transport=polling')).text()).slice(1),
+        );
+
+        // When
+        await sut.ask(`transport=polling&sid=${sid}`, {
+          method: 'POST',
+          body: `4${type}/room-",{"a":${'['.repeat(6000)}${']'.repeat(6000)}}`,
+        });
+
+        await Bun.sleep(20);
+
+        // Then
+        expect(seen).not.toHaveBeenCalled();
+      },
+    );
 
     it('serves a namespace of another gateway', async () => {
       // Given
