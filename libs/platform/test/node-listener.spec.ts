@@ -196,6 +196,23 @@ const parseLater = (request: IncomingMessage): void => {
   });
 };
 
+const setBytes = (request: IncomingMessage): void => {
+  Object.assign(request, { body: Buffer.from('{"name":"Tom"}') });
+};
+
+// A body that cannot be parsed matters only to those who ask for it
+const failLater = async (request: IncomingMessage): Promise<void> => {
+  await readBytes(request);
+
+  Object.defineProperty(request, 'body', {
+    configurable: true,
+    enumerable: true,
+    get: () => {
+      throw new SyntaxError('no JSON');
+    },
+  });
+};
+
 const nameFilter = (name: string): ExceptionFilter => ({
   catch: (error: Error, host: ArgumentsHost): void => {
     const response: BunHttpResponse = host.switchToHttp().getResponse();
@@ -358,25 +375,33 @@ describe('BunAdapter mounted on a server of node:http', () => {
       expect(fronts.map((request) => Reflect.get(request, 'user'))).toEqual(['replaced']);
     });
 
-    it('parses the bytes that a wrapper has set and nobody has read', async () => {
+    it.each<[string, (request: IncomingMessage) => void | Promise<void>, string, string, string]>([
+      [
+        'parses bytes of JSON that nobody has read',
+        setBytes,
+        'application/json',
+        '{"name":"Tom"}',
+        '/items',
+      ],
+      ['gives bytes that no parser takes', setBytes, 'text/plain', '"type":"Buffer"', '/given'],
+      ['needs no body that nobody asks for', failLater, 'application/json', 'answered', '/unread'],
+    ])('%s', async (_what, prepare, type, expected, path) => {
       // Given
       const adapter = new BunAdapter();
 
       await (await createApp(adapter)).init();
 
-      const port = await serve(adapter, (request) => {
-        Object.assign(request, { body: Buffer.from(text) });
-      });
+      const port = await serve(adapter, prepare);
 
       // When
-      const response = await fetch(`http://${Loopback.host}:${port}/items`, {
+      const response = await fetch(`http://${Loopback.host}:${port}${path}`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': type },
         body: text,
       });
 
       // Then
-      expect(await response.json()).toEqual({ name: 'Tom' });
+      expect(await response.text()).toMatch(expected);
     });
   });
 

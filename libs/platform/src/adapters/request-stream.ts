@@ -157,6 +157,15 @@ export abstract class RequestStream extends LazyReadable {
     else void whenRead.then((isSent) => setImmediate(announce, isSent));
   }
 
+  /**
+   * Whether middleware, or a server in front, has set a body that no parser may replace.
+   *
+   * @internal
+   */
+  public isSet(body: unknown): boolean {
+    return body !== undefined && body !== this.bunServer.unreadBody;
+  }
+
   /** Whether the whole body is in. */
   public get complete(): boolean {
     const { webRequest } = this;

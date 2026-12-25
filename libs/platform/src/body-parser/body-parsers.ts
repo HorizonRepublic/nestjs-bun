@@ -62,8 +62,6 @@ export class BodyParsers {
   public read(request: BunHttpRequest): Promise<unknown> | null {
     if (this.parsers.length === 0 || BodyReader.isForbidden(request.originalMethod)) return null;
 
-    if (BodyParsers.isDone(request)) return null;
-
     // Each header is read once: this runs on every request with a body
     const { headers } = request.webRequest;
     const contentType = headers.get(HttpHeader.contentType) ?? '';
@@ -74,6 +72,9 @@ export class BodyParsers {
 
     if (length === null && !headers.has(HttpHeader.transferEncoding)) return null;
 
+    // Only now, as the body may be one that is worked out when it is asked for
+    if (BodyParsers.isDone(request)) return null;
+
     const match = this.find(contentType, request);
 
     if (match === null) return null;
@@ -83,7 +84,7 @@ export class BodyParsers {
 
   // Middleware has set a body, or has read it as a raw or multipart reader does
   private static isDone(request: BunHttpRequest): boolean {
-    return request.body !== undefined || (request.isTaken && !request.isLost);
+    return (request.isTaken && !request.isLost) || request.isSet(request.body);
   }
 
   private static readMatch(

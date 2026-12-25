@@ -42,6 +42,7 @@ export abstract class NodeBridge {
     'ip',
     'ips',
     'originalUrl',
+    'path',
     'protocol',
     'query',
     'rawBody',
@@ -121,22 +122,22 @@ export abstract class NodeBridge {
     if (incoming.readableEnded) request.markRead();
 
     for (const name of Object.getOwnPropertyNames(incoming)) {
-      if (NodeBridge.isGiven(incoming, name, request)) NodeBridge.share(incoming, name, request);
+      if (NodeBridge.isGiven(name, request)) NodeBridge.share(incoming, name, request);
     }
   }
 
-  private static isGiven(incoming: NodeIncoming, name: string, request: BunHttpRequest): boolean {
-    if (!NodeBridge.sharedNames.has(name)) {
-      return !(name in request || NodeBridge.messageNames.has(name));
-    }
+  private static isGiven(name: string, request: BunHttpRequest): boolean {
+    return (
+      NodeBridge.sharedNames.has(name) || !(name in request || NodeBridge.messageNames.has(name))
+    );
+  }
 
-    // Wrappers for serverless platforms set the bytes that a parser is still to read
-    const isUnread =
-      name === 'body' &&
-      !incoming.readableEnded &&
-      ArrayBuffer.isView(Object.getOwnPropertyDescriptor(incoming, name)?.value);
+  // Wrappers for serverless platforms set the bytes, and leave them to a parser as a stream too
+  private static findUnread(incoming: NodeIncoming): Uint8Array | undefined {
+    // Not the value of a getter, which some platforms parse the body in
+    const body: unknown = Object.getOwnPropertyDescriptor(incoming, 'body')?.value;
 
-    return !isUnread;
+    return body instanceof Uint8Array && !incoming.readableEnded ? body : undefined;
   }
 
   // One property for both: either side may replace it, or work it out only when it is asked for
@@ -222,8 +223,8 @@ export abstract class NodeBridge {
     );
   }
 
-  private static buildServer({ socket }: NodeIncoming, whenRead: Promise<boolean>): RequestServer {
-    const { remoteAddress: address, remotePort: port = 0, encrypted } = socket;
+  private static buildServer(incoming: NodeIncoming, whenRead: Promise<boolean>): RequestServer {
+    const { remoteAddress: address, remotePort: port = 0, encrypted } = incoming.socket;
 
     return {
       requestIP: () =>
@@ -235,6 +236,7 @@ export abstract class NodeBridge {
       timeout: () => undefined,
       protocol: encrypted === true ? 'https' : 'http',
       whenRead,
+      unreadBody: NodeBridge.findUnread(incoming),
     };
   }
 
