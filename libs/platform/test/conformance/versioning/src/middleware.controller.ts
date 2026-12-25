@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/versioning/src/middleware.controller.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/versioning/src/middleware.controller.ts. MIT License, see LICENSE.
 import { Controller, Get, Version } from '@nestjs/common';
 
 @Controller({

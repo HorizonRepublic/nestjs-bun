@@ -1,5 +1,5 @@
 {
-  "tag": "v12.7.3",
+  "tag": "v12.7.6",
   "passing": [
     "cookies/e2e/cookies.spec.ts > @Cookies() > with a cookie secret > Cookies (express) > should apply pipes",
     "cookies/e2e/cookies.spec.ts > @Cookies() > with a cookie secret > Cookies (express) > should not expose prototype members",
@@ -149,9 +149,11 @@
     "file-upload/e2e/parity.spec.ts > streaming (FileStreamInterceptor on Fastify, memory on Express) > File upload: Express (multer), Fastify and Node parity > should reject a file over fileSize",
     "file-upload/e2e/parity.spec.ts > streaming (FileStreamInterceptor on Fastify, memory on Express) > File upload: Express (multer), Fastify and Node parity > should reject a file over fileSize within the first chunk",
     "graceful-shutdown/e2e/express.spec.ts > Graceful Shutdown (Express) > should allow in-flight requests to complete when return503OnClosing is enabled",
+    "graceful-shutdown/e2e/express.spec.ts > Graceful Shutdown (Express) > should close soon after the shutdown hooks end an event stream",
     "graceful-shutdown/e2e/express.spec.ts > Graceful Shutdown (Express) > should close the kept-alive connection of a request in flight once it is answered",
     "graceful-shutdown/e2e/express.spec.ts > Graceful Shutdown (Express) > should return 503 for NEW queued requests on existing connections during shutdown",
     "graceful-shutdown/e2e/node.spec.ts > Graceful Shutdown (Node) > should allow in-flight requests to complete when return503OnClosing is enabled",
+    "graceful-shutdown/e2e/node.spec.ts > Graceful Shutdown (Node) > should close soon after the shutdown hooks end an event stream",
     "graceful-shutdown/e2e/node.spec.ts > Graceful Shutdown (Node) > should close the kept-alive connection of a request in flight once it is answered",
     "graceful-shutdown/e2e/node.spec.ts > Graceful Shutdown (Node) > should keep serving requests while the shutdown hooks run when return503OnClosing is not set",
     "graceful-shutdown/e2e/node.spec.ts > Graceful Shutdown (Node) > should return 503 for NEW queued requests on existing connections during shutdown",

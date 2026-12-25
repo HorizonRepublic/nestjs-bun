@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/versioning/src/app.module.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/versioning/src/app.module.ts. MIT License, see LICENSE.
 import { type MiddlewareConsumer, Module } from '@nestjs/common';
 import { AppV1Controller } from './app-v1.controller.js';
 import { AppV2Controller } from './app-v2.controller.js';

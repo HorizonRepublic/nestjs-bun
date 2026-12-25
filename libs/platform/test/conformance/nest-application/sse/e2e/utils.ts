@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/nest-application/sse/e2e/utils.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/nest-application/sse/e2e/utils.ts. MIT License, see LICENSE.
 export interface PromiseDelayedSseStats {
   closeEventsObserved: number;
   requestsStarted: number;

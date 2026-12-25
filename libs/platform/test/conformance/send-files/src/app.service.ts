@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/send-files/src/app.service.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/send-files/src/app.service.ts. MIT License, see LICENSE.
 import { Injectable, StreamableFile } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import { createReadStream, readFileSync } from 'fs';

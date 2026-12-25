@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/nest-application/observable-response/src/app.controller.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/nest-application/observable-response/src/app.controller.ts. MIT License, see LICENSE.
 import {
   type ArgumentsHost,
   type CallHandler,

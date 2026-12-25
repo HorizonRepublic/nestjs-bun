@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/nest-application/use-body-parser/src/app.controller.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/nest-application/use-body-parser/src/app.controller.ts. MIT License, see LICENSE.
 import { Controller, Post, Req, type RawBodyRequest } from '@nestjs/common';
 import { IncomingMessage } from 'http';
 

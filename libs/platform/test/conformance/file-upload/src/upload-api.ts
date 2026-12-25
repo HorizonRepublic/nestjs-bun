@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/file-upload/src/upload-api.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/file-upload/src/upload-api.ts. MIT License, see LICENSE.
 import type { NestInterceptor, Type } from '@nestjs/common';
 import * as express from '@nestjs/platform-express';
 import * as fastify from '@nestjs/platform-fastify/multipart';

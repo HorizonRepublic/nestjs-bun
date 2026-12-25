@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/hello-world/e2e/select-abort-on-error.spec.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/hello-world/e2e/select-abort-on-error.spec.ts. MIT License, see LICENSE.
 import { Injectable, Module } from '@nestjs/common';
 import type { INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';

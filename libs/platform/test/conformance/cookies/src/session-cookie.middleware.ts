@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/cookies/src/session-cookie.middleware.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/cookies/src/session-cookie.middleware.ts. MIT License, see LICENSE.
 import { Injectable, type NestMiddleware } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
 

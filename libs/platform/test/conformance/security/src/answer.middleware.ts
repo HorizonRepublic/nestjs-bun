@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/security/src/answer.middleware.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/security/src/answer.middleware.ts. MIT License, see LICENSE.
 import { Injectable, type NestMiddleware } from '@nestjs/common';
 
 /**

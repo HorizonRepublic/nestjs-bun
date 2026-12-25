@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/hello-world/e2e/router-module.spec.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/hello-world/e2e/router-module.spec.ts. MIT License, see LICENSE.
 import { Controller, Get, type INestApplication, Module } from '@nestjs/common';
 import { RouterModule, Routes } from '@nestjs/core';
 import { Test } from '@nestjs/testing';

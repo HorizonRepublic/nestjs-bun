@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/security/src/deny.guard.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/security/src/deny.guard.ts. MIT License, see LICENSE.
 import { type CanActivate, Injectable, UnauthorizedException } from '@nestjs/common';
 
 @Injectable()

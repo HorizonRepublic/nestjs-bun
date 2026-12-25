@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/http-adapters/src/node-specifics/node-specifics.module.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/http-adapters/src/node-specifics/node-specifics.module.ts. MIT License, see LICENSE.
 import {
   type ArgumentsHost,
   Catch,

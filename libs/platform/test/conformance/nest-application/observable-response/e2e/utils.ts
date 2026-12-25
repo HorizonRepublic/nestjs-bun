@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/nest-application/observable-response/e2e/utils.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/nest-application/observable-response/e2e/utils.ts. MIT License, see LICENSE.
 import * as http from 'node:http';
 
 export const sleep = (ms: number) =>

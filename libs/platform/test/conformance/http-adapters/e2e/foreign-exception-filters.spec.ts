@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/http-adapters/e2e/foreign-exception-filters.spec.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/http-adapters/e2e/foreign-exception-filters.spec.ts. MIT License, see LICENSE.
 import {
   type ArgumentsHost,
   Catch,

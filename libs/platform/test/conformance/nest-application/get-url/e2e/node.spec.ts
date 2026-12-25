@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/nest-application/get-url/e2e/node.spec.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/nest-application/get-url/e2e/node.spec.ts. MIT License, see LICENSE.
 import { TargetAdapter } from '../../../http-adapters/src/adapters.js';
 import { NodeAdapter } from '@nestjs/platform-node';
 import { Test, TestingModule } from '@nestjs/testing';

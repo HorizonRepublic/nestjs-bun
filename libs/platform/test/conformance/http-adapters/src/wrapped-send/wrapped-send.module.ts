@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/http-adapters/src/wrapped-send/wrapped-send.module.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/http-adapters/src/wrapped-send/wrapped-send.module.ts. MIT License, see LICENSE.
 import {
   Controller,
   Delete,

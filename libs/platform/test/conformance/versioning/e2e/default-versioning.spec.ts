@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/versioning/e2e/default-versioning.spec.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/versioning/e2e/default-versioning.spec.ts. MIT License, see LICENSE.
 import { TargetAdapter } from '../../http-adapters/src/adapters.js';
 import { type INestApplication } from '@nestjs/common';
 import {

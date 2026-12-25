@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/http-adapters/src/views/views.module.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/http-adapters/src/views/views.module.ts. MIT License, see LICENSE.
 import { Controller, Get, Module, Param, Query, Render } from '@nestjs/common';
 import { readFile } from 'fs/promises';
 import { join } from 'path';

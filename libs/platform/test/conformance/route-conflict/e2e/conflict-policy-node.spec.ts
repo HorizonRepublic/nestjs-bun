@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/route-conflict/e2e/conflict-policy-node.spec.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/route-conflict/e2e/conflict-policy-node.spec.ts. MIT License, see LICENSE.
 import { TargetAdapter } from '../../http-adapters/src/adapters.js';
 import { type NestApplicationOptions } from '@nestjs/common';
 import { RouteConflictException } from '@nestjs/core/errors/exceptions/route-conflict.exception.js';

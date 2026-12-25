@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/http-adapters/src/body-parsers/body-parsers.module.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/http-adapters/src/body-parsers/body-parsers.module.ts. MIT License, see LICENSE.
 import { Body, Controller, Module, Post } from '@nestjs/common';
 
 @Controller()

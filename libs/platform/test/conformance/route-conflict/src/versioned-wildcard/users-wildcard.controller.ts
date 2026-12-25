@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/route-conflict/src/versioned-wildcard/users-wildcard.controller.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/route-conflict/src/versioned-wildcard/users-wildcard.controller.ts. MIT License, see LICENSE.
 import { Controller, Get, Param, Version } from '@nestjs/common';
 
 // Fastify uses `find-my-way`, whose catch-all is the bare `*` at the

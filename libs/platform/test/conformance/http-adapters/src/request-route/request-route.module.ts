@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/http-adapters/src/request-route/request-route.module.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/http-adapters/src/request-route/request-route.module.ts. MIT License, see LICENSE.
 import { All, Controller, Get, Module, Req } from '@nestjs/common';
 
 const describeRoute = (req: any) => ({

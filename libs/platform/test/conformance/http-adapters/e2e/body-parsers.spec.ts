@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/http-adapters/e2e/body-parsers.spec.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/http-adapters/e2e/body-parsers.spec.ts. MIT License, see LICENSE.
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { adapters, createApp } from '../src/adapters.js';

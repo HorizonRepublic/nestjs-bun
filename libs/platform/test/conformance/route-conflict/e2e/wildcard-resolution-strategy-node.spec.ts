@@ -1,4 +1,4 @@
-// Copied from nestjs/nest v12.7.3, integration/route-conflict/e2e/wildcard-resolution-strategy-node.spec.ts. MIT License, see LICENSE.
+// Copied from nestjs/nest v12.7.6, integration/route-conflict/e2e/wildcard-resolution-strategy-node.spec.ts. MIT License, see LICENSE.
 import { TargetAdapter } from '../../http-adapters/src/adapters.js';
 import { NodeAdapter } from '@nestjs/platform-node';
 import { type INestApplication, type NestApplicationOptions } from '@nestjs/common';
