@@ -705,13 +705,21 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     // A gateway may ask for it at any time, but Bun forgets it with the upgrade
     request.rememberClient();
-    this.limitTime(webRequest, server);
+    this.limitTime(request, server);
+
+    const { idle, download } = this.settings.limits;
+    let limit = idle;
 
     try {
-      return await handler.handle(request, webRequest, server, path);
+      const response = await handler.handle(request, webRequest, server, path);
+      const length = Number(response?.headers.get(HttpHeader.contentLength) ?? 0);
+
+      if (TimeLimits.isLargeSize(length)) limit = download;
+
+      return response;
     } finally {
       // Or a client it refused could keep the connection for good
-      server.timeout(webRequest, this.settings.limits.idle);
+      server.timeout(webRequest, limit);
     }
   }
 
@@ -726,7 +734,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     const result = request.res.takeResult();
 
     // Before the hooks, which take their time too and may answer by themselves
-    this.limitTime(webRequest, server);
+    this.limitTime(request, server);
 
     this.httpServer.announce(request);
 
@@ -745,10 +753,11 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   // Bun lifts the limit itself once a body is in; before that a silent client must not stay
-  private limitTime(request: Request, server: RequestServer): void {
-    const { limits } = this.settings;
+  private limitTime(request: BunHttpRequest, server: RequestServer): void {
+    const { webRequest } = request;
 
-    server.timeout(request, BodyReader.isExpected(request) ? limits.body : TimeLimits.none);
+    request.expectsBody = BodyReader.isExpected(webRequest);
+    server.timeout(webRequest, request.expectsBody ? this.settings.limits.body : TimeLimits.none);
   }
 
   private runSecurityHook(request: BunHttpRequest, response: BunHttpResponse): void {

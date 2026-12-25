@@ -22,6 +22,7 @@ export class TimeLimits {
 
   // Up to here the system takes an answer whole, and any client reads it in time
   private static readonly smallAnswer = 2 ** 16;
+  private static readonly bytesPerCharacter = 3;
 
   private idleSeconds: number;
   private bodySeconds: number;
@@ -49,7 +50,19 @@ export class TimeLimits {
     // JSON gives nothing for some values, whatever its type says
     if (body === null || body === undefined) return false;
 
-    return TimeLimits.isLargeSize(typeof body === 'string' ? body.length : body.byteLength);
+    return typeof body === 'string'
+      ? TimeLimits.isLargeText(body)
+      : TimeLimits.isLargeSize(body.byteLength);
+  }
+
+  // Counted only where it matters: a character takes three bytes at most
+  private static isLargeText(text: string): boolean {
+    if (TimeLimits.isLargeSize(text.length)) return true;
+
+    return (
+      TimeLimits.isLargeSize(text.length * TimeLimits.bytesPerCharacter) &&
+      TimeLimits.isLargeSize(Buffer.byteLength(text))
+    );
   }
 
   public static isLargeSize(size: number): boolean {
@@ -61,6 +74,13 @@ export class TimeLimits {
     return this.idleSeconds === TimeLimits.none
       ? TimeLimits.none
       : Math.max(this.idleSeconds, TimeLimits.shortestDownload);
+  }
+
+  /** The longer of two; none is longer than any. */
+  public static pickLonger(one: number, other: number): number {
+    return one === TimeLimits.none || other === TimeLimits.none
+      ? TimeLimits.none
+      : Math.max(one, other);
   }
 
   public setIdle(milliseconds: number): void {

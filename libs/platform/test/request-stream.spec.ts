@@ -520,6 +520,33 @@ describe('BunHttpRequest as a stream', () => {
       expect(events).toEqual(['end', 'finished well']);
     });
 
+    it('gives late listeners the bytes as they were sent, and the handler what they mean', async () => {
+      // Given: a byte order mark, and a byte that is no UTF-8
+      const sent = Buffer.from([0xef, 0xbb, 0xbf, ...Buffer.from('{"a":"'), 0xff, 0x22, 0x7d]);
+      const received = Promise.withResolvers<Buffer>();
+
+      await app.close();
+      app = await NestFactory.create(UploadsModule, new BunAdapter(), { logger: false });
+
+      app.use((incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+        next();
+        incoming.once('data', received.resolve);
+      });
+
+      await app.listen(0, Loopback.host);
+
+      // When
+      const sut = await fetch(`${await app.getUrl()}/finished`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: sent,
+      });
+
+      // Then
+      expect(await sut.json()).toMatchObject({ body: { a: '\uFFFD' } });
+      expect((await received.promise).toString('hex')).toBe(sent.toString('hex'));
+    });
+
     it.each<[string, string, boolean]>([
       ['at once', 'text', false],
       ['in the next tick', 'text', true],
@@ -1050,6 +1077,49 @@ describe('BunHttpRequest as a stream', () => {
     // Then
     expect(events).toEqual(['aborted', 'close']);
   });
+
+  it.each([
+    ['a GET', { method: 'GET' }],
+    [
+      'a parsed POST',
+      { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' },
+    ],
+  ])(
+    'shows as destroyed once the client of %s has left, though nobody listens',
+    async (_name, init) => {
+      // Given
+      const states: boolean[] = [];
+      const isSeen = Promise.withResolvers<void>();
+      const hasBegun = Promise.withResolvers<void>();
+
+      const port = await answerWith(async (incoming) => {
+        states.push(incoming.destroyed);
+        hasBegun.resolve();
+
+        // oxlint-disable-next-line no-await-in-loop -- as a handler that works until the client leaves
+        while (!incoming.destroyed) await wait(2);
+
+        isSeen.resolve();
+      });
+
+      const leaving = new AbortController();
+
+      const answer = fetch(`http://${Loopback.host}:${port}/stream`, {
+        ...init,
+        signal: leaving.signal,
+      }).catch(() => null);
+
+      await hasBegun.promise;
+
+      // When
+      leaving.abort();
+      await isSeen.promise;
+      await answer;
+
+      // Then
+      expect(states).toEqual([false]);
+    },
+  );
 
   it('emits only "close" once an answer is out and nobody read the body', async () => {
     // Given

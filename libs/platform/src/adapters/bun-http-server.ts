@@ -261,7 +261,7 @@ export class BunHttpServer extends EventEmitter {
       ...(tls === null ? {} : { tls }),
       development: false,
       idleTimeout: handlers.limits.idle,
-      maxRequestBodySize: Math.max(BunHttpServer.defaultMaxBodySize, handlers.readMaxBodySize()),
+      maxRequestBodySize: this.readMaxBodySize(),
       routes: handlers.buildRoutes(),
       fetch: (request, server) => handlers.fetch(request, server),
 
@@ -272,6 +272,15 @@ export class BunHttpServer extends EventEmitter {
         return new Response(null, { status: HttpStatus.INTERNAL_SERVER_ERROR });
       },
     });
+  }
+
+  // Socket.IO takes messages as bodies too
+  private readMaxBodySize(): number {
+    return Math.max(
+      BunHttpServer.defaultMaxBodySize,
+      this.handlers.readMaxBodySize(),
+      this.gatewayHandler?.websocket.maxPayloadLength ?? 0,
+    );
   }
 
   private async callOnceStopped(callback: (() => void) | undefined): Promise<void> {

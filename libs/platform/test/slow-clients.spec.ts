@@ -40,4 +40,46 @@ describe('The seconds a client has to take an answer', () => {
     // Then
     expect(limits.at(-1)).toBe(seconds);
   });
+
+  it.each([
+    ['\u0457', 40_000, 120],
+    ['\u0457', 30_000, 10],
+    ['x', 40_000, 10],
+  ])('count the bytes of "%s", %d times: %d', (letter, count, seconds) => {
+    // Given
+    const limits: number[] = [];
+
+    const { res } = TestingRequest.create(
+      undefined,
+      {},
+      { timeout: (_request, limit) => limits.push(limit) },
+    );
+
+    // When
+    res.send(letter.repeat(count));
+
+    // Then
+    expect(limits.at(-1)).toBe(seconds);
+  });
+
+  it.each<[string, Record<string, string>, number]>([
+    ['a large body', { 'content-length': '20000000' }, 60],
+    ['a body in chunks', { 'transfer-encoding': 'chunked' }, 60],
+    ['a small body', { 'content-length': '100' }, 10],
+  ])('are more while it may still send %s', (_name, headers, seconds) => {
+    // Given
+    const limits: number[] = [];
+
+    const sut = TestingRequest.create(undefined, headers, {
+      timeout: (_request, limit) => limits.push(limit),
+    });
+
+    sut.expectsBody = true;
+
+    // When
+    sut.res.status(404).end();
+
+    // Then
+    expect(limits.at(-1)).toBe(seconds);
+  });
 });

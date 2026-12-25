@@ -95,19 +95,21 @@ export class BodyParsers {
     const { limit, inflates } = match.parser;
     const decompress = BodyInflater.find(encoding, inflates);
 
-    // Bun decodes UTF-8 itself, faster than we can from the bytes
+    // Bun decodes UTF-8 itself, faster than we can from the bytes. Not for middleware, which may
+    // still ask for the bytes as they were sent
     const isUtf8Text =
       decompress === null &&
       match.charset === Charset.utf8 &&
       !match.parser.keepsRawBody &&
+      !request.wasShown &&
       !request.isShared;
 
     if (isUtf8Text && length !== null) {
-      const text = BodyReader.readText(request.webRequest, length, limit);
-
-      request.lend(text);
-
-      return BodyParsers.parse(text, match, request);
+      return BodyParsers.parse(
+        BodyReader.readText(request.webRequest, length, limit),
+        match,
+        request,
+      );
     }
 
     if (decompress === null) {

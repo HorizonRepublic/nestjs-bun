@@ -411,6 +411,33 @@ describe('Handshake of BunIoAdapter', () => {
     expect(answers).toEqual(['3probe']);
   });
 
+  it('tells the size of an answer to polling, in bytes', async () => {
+    // Given
+    await start({});
+
+    // When
+    const sut = await poll();
+
+    // Then
+    expect(Number(sut.headers.get('content-length'))).toBe((await sut.bytes()).length);
+  });
+
+  it('takes bodies as large as maxHttpBufferSize, above the 128 MB of the server', async () => {
+    // Given
+    await start({ maxHttpBufferSize: 2 ** 28 });
+
+    const query = `transport=polling&sid=${await openPolling()}`;
+
+    // When
+    const { status } = await sut.ask(query, {
+      method: 'POST',
+      body: `4${'x'.repeat(2 ** 27 + 10)}`,
+    });
+
+    // Then
+    expect(status).toBe(200);
+  });
+
   it('lets no cache keep the answers of polling', async () => {
     // Given
     await start({});

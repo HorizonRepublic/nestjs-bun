@@ -469,6 +469,15 @@ export class BunHttpRequest extends RequestStream {
   }
 
   /**
+   * Whether code of the application has got the request already.
+   *
+   * @internal
+   */
+  public get wasShown(): boolean {
+    return this.isShown;
+  }
+
+  /**
    * For a route that did not get it either: nobody can ask for its headers any more.
    *
    * @internal
@@ -483,10 +492,15 @@ export class BunHttpRequest extends RequestStream {
    * @internal
    */
   public settle(isLarge = false): void {
-    const { idle, download } = this.settings.limits;
+    const { body, idle, download } = this.settings.limits;
+    const limit = isLarge ? download : idle;
 
     if (!this.isForgotten) this.readHeaders();
 
-    this.server.timeout(this.webRequest, isLarge ? download : idle);
+    // Many clients read the answer only once they have sent everything
+    this.server.timeout(
+      this.webRequest,
+      this.isSending ? TimeLimits.pickLonger(limit, body) : limit,
+    );
   }
 }
