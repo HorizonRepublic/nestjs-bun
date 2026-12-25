@@ -51,10 +51,7 @@ export class RequestRun implements MiddlewareExits {
       this.checkSecurity();
 
       // By a hook or a listener of the server. What Bun normalized stays a 404, whatever its URL is
-      if (this.current.skipsMiddleware !== true && this.isChanged()) {
-        this.followUrl();
-        this.request.keepUrl();
-      }
+      if (this.current.skipsMiddleware !== true && this.isChanged()) this.followUrl();
 
       this.enterStage();
     } catch (error) {

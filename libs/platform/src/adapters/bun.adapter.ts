@@ -402,7 +402,7 @@ export class BunAdapter extends AbstractHttpAdapter<
 
   public override getRequestUrl(request: BunHttpRequest): string {
     // Not originalUrl, which middleware may write: exclude() goes by it
-    return request.target;
+    return request.requestedUrl;
   }
 
   public override status(response: BunHttpResponse, statusCode: number): void {
@@ -880,7 +880,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   private static readSentPath(request: BunHttpRequest): string {
     if (!(request instanceof BunHttpRequest)) return '';
 
-    const path = RequestTarget.cutQuery(request.target);
+    const path = RequestTarget.cutQuery(request.requestedUrl);
 
     return RequestTarget.isDecodable(path) ? path : '';
   }

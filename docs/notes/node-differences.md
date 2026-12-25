@@ -13,7 +13,6 @@ What an application that moves from `@nestjs/platform-node` may notice in its re
 - **Reading a body after the reply** fails, as Bun drops the rest of it with the answer: read it to its end first.
 - **Paths whose text after a param begins with neither `-` nor `.`**, as in `/:user@:host`, do not always win or lose against the same paths as on Node when a request matches several. `/user-:id@:host/edit` wins against `/user-:id/edit` here, `/user-:id/:tab` against `/u:id@:host/:tab`, and `/user-:id{@:host}` against `/us:name`; on Node it is the other way round, as it also looks at how the whole path ends and at the other forms of the route. Where the order matters, give such a param a segment of its own.
 - **Middleware without a path has no `params`**, also after middleware that has some: Node leaves those of the last path on the request.
-- **`url` in middleware on a path begins with `/.//`** when two slashes follow that path, where Node gives `//`: a redirect to it could leave the site.
 - **`next('router')`** ends in the 404 of the application, which passes the exception filters; on Node a plain text answers.
 
 ## Answers

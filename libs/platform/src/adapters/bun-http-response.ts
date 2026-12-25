@@ -614,7 +614,11 @@ export class BunHttpResponse extends ResponseStream {
   public redirect(statusCode: number, url: string): void;
   public redirect(...target: [url: string] | [statusCode: number, url: string]): void {
     const [statusCode, url] = target.length === 1 ? [HttpStatus.FOUND, target[0]] : target;
-    const location = RedirectUrl.encode(url);
+    // oxlint-disable-next-line typescript/no-unnecessary-type-conversion -- it may be a URL, as Node takes one
+    const text = String(url);
+
+    // "/users//evil.example" is "//evil.example" for middleware on "/users"
+    const location = RedirectUrl.encode(this.req.looksLikeHost(text) ? `/.${text}` : text);
     const note = RedirectNote.build(statusCode, location, this.req.headers[HttpHeader.accept]);
 
     this.status(statusCode).setHeader(HttpHeader.location, location);

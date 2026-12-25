@@ -23,8 +23,22 @@ export class RequestHooks {
       });
     }
 
-    if (onRequest === null) done();
-    else CallbackOnce.run((_none, callback) => onRequest(request, response, callback), null, done);
+    if (onRequest === null) {
+      done();
+
+      return;
+    }
+
+    request.hideOriginalUrl();
+
+    CallbackOnce.run(
+      (_none, callback) => onRequest(request, response, callback),
+      null,
+      (error) => {
+        request.keepUrl();
+        done(error);
+      },
+    );
   }
 
   // The answer is out, so an error can only be logged
