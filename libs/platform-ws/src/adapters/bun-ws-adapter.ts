@@ -5,7 +5,7 @@ import { AbstractWsAdapter } from '@nestjs/websockets';
 
 import { BunAdapter } from '@nestjs-bun/platform';
 import type { BunHttpServer } from '@nestjs-bun/platform';
-import { OriginPolicy } from '@nestjs-bun/platform/internal';
+import { OriginPolicy, ProxyTrust } from '@nestjs-bun/platform/internal';
 
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
 import { GatewayPortError } from '../errors/gateway-port.error.ts';
@@ -70,6 +70,9 @@ export class BunWsAdapter extends AbstractWsAdapter {
   ) {
     super(app);
     this.limits = new WsLimits(options);
+
+    // Now, not when a gateway needs it: a wrong one has to stop the start
+    ProxyTrust.assertValid(options.trustProxy, BunWsAdapter.name);
     this.origins = new OriginPolicy(options.allowedOrigins);
 
     this.openForUpgrades(this.httpServer);

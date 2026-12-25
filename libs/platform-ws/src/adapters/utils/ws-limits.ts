@@ -1,9 +1,31 @@
+import { OptionNames } from '@nestjs-bun/platform/internal';
+
 import { InvalidWsOptionError } from '../../errors/invalid-ws-option.error.ts';
 import type { WsMessage, WsMessageParser } from '../../types/message.ts';
 import type { BunWsAdapterOptions } from '../../types/options.ts';
 
 /** The adapter's options, checked and with their defaults. */
 export class WsLimits {
+  private static readonly names = new OptionNames<BunWsAdapterOptions>(
+    'BunWsAdapter',
+    {
+      messageParser: true,
+      maxConcurrentMessages: true,
+      maxPayload: true,
+      maxSendBufferSize: true,
+      idleTimeout: true,
+      perMessageDeflate: true,
+      allowedOrigins: true,
+      gracefulShutdown: true,
+      gracePeriod: true,
+      trustProxy: true,
+    },
+    {
+      cors: 'browsers do not apply CORS to WebSocket, so set "allowedOrigins"',
+      unclaimedUpgradeTimeout: 'Bun leaves no upgrade unclaimed, so remove it',
+    },
+  );
+
   public static readonly defaultMaxPayload: number = 2 ** 20;
 
   private static readonly most = 2 ** 32 - 1;
@@ -21,23 +43,48 @@ export class WsLimits {
   /** Null when closing does not wait for the running handlers. */
   public readonly gracePeriod: number | null;
 
-  public constructor({
-    messageParser,
-    maxConcurrentMessages = 1000,
-    maxPayload = WsLimits.defaultMaxPayload,
-    maxSendBufferSize = 2 ** 24,
-    idleTimeout = 120_000,
-    perMessageDeflate = false,
-    gracefulShutdown = false,
-    gracePeriod = 10_000,
-  }: BunWsAdapterOptions) {
-    this.parse = messageParser ?? WsLimits.parseJson;
+  public constructor(options: BunWsAdapterOptions) {
+    WsLimits.names.assertKnown(options);
+
+    const {
+      messageParser,
+      maxConcurrentMessages = 1000,
+      maxPayload = WsLimits.defaultMaxPayload,
+      maxSendBufferSize = 2 ** 24,
+      idleTimeout = 120_000,
+      perMessageDeflate = false,
+      gracefulShutdown,
+      gracePeriod = 10_000,
+    } = options;
+
+    this.parse = WsLimits.checkParser(messageParser ?? WsLimits.parseJson);
     this.maxConcurrentMessages = WsLimits.checkCount(maxConcurrentMessages);
     this.maxPayload = WsLimits.checkPayload(maxPayload);
     this.maxSendBufferSize = WsLimits.checkBytes('maxSendBufferSize', maxSendBufferSize);
     this.idleSeconds = WsLimits.readIdle(idleTimeout);
-    this.isCompressed = perMessageDeflate;
-    this.gracePeriod = gracefulShutdown ? WsLimits.check('gracePeriod', gracePeriod) : null;
+    this.isCompressed = WsLimits.checkSwitch('perMessageDeflate', perMessageDeflate);
+
+    // Null too, which WsAdapter takes for off
+    const isGraceful = WsLimits.checkSwitch('gracefulShutdown', gracefulShutdown ?? false);
+
+    this.gracePeriod = isGraceful ? WsLimits.check('gracePeriod', gracePeriod) : null;
+  }
+
+  private static checkParser(parser: unknown): WsMessageParser {
+    if (WsLimits.isParser(parser)) return parser;
+
+    throw new InvalidWsOptionError('messageParser', parser, 'a function that takes a message');
+  }
+
+  private static isParser(value: unknown): value is WsMessageParser {
+    return typeof value === 'function';
+  }
+
+  // Without types, "false" as a text would turn the option on
+  private static checkSwitch(option: string, value: unknown): boolean {
+    if (typeof value === 'boolean') return value;
+
+    throw new InvalidWsOptionError(option, value, 'true or false');
   }
 
   public static checkPayload(bytes: number): number {
@@ -64,13 +111,15 @@ export class WsLimits {
 
   private static readIdle(milliseconds: unknown): number {
     const isValid =
-      typeof milliseconds === 'number' && milliseconds >= 0 && milliseconds <= WsLimits.longestIdle;
+      typeof milliseconds === 'number' &&
+      milliseconds <= WsLimits.longestIdle &&
+      (milliseconds === 0 || milliseconds >= WsLimits.second);
 
     if (!isValid) {
       throw new InvalidWsOptionError(
         'idleTimeout',
         milliseconds,
-        'milliseconds up to 960000, or 0',
+        'milliseconds, not the seconds of Bun.serve: 0 for no limit, or 1000 to 960000',
       );
     }
 

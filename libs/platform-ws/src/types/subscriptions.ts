@@ -14,6 +14,9 @@ export interface SubscriptionServerOptions {
 
   /** Largest message in bytes: 1 MiB by default, and never more than the adapter takes. */
   maxPayload?: number;
+
+  /** What Nest asks of a server of your own; it is always so here. */
+  noServer?: true;
   verifyClient?: VerifyClient;
   handleProtocols?: HandleProtocols;
 }

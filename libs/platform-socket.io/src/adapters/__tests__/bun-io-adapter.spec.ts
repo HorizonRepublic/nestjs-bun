@@ -73,6 +73,32 @@ describe('BunIoAdapter', () => {
     expect(() => sut.createIOServer(0)).toThrow(MissingBunServerError);
   });
 
+  it('opens no port of its own without an application', () => {
+    expect(() => new BunIoAdapter().createIOServer(0)).toThrow(MissingBunServerError);
+  });
+
+  it.each([
+    ['allowedOrigins', '"cors" of the gateway'],
+    ['cors', 'an option of the gateway'],
+    ['maxSendBuffer', 'it takes'],
+  ])('has no option "%s", and tells so at startup', (name, hint) => {
+    // Given
+    const options: object = { [name]: '*' };
+
+    // When
+    const create = (): unknown => new BunIoAdapter(undefined, { ...options });
+
+    // Then
+    expect(create).toThrow(`BunIoAdapter has no option "${name}"`);
+    expect(create).toThrow(hint);
+  });
+
+  it('refuses a wrong trustProxy before a gateway needs it', () => {
+    expect(() => new BunIoAdapter(undefined, { trustProxy: ['nowhere'] })).toThrow(
+      'Option "trustProxy" of BunIoAdapter',
+    );
+  });
+
   it('gives a server nobody reaches in an application without HTTP', async () => {
     // Given
     const sut = new BunIoAdapter();
