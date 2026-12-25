@@ -901,6 +901,30 @@ describe('BunHttpRequest as a stream', () => {
       expect(limits).toEqual([60, 0, 60, 0, 10]);
     });
 
+    it('keeps the limit of a part that is awaited when the answer begins', async () => {
+      // Given: a client that sends one part and goes silent
+      const limits: number[] = [];
+
+      const silent = new ReadableStream({
+        start: (controller): void => {
+          controller.enqueue(new TextEncoder().encode('abc'));
+        },
+      });
+
+      const sut = TestingRequest.wrap(
+        new Request('http://localhost/', { method: 'POST', body: silent }),
+        { timeout: (_request, seconds) => limits.push(seconds) },
+      );
+
+      // When
+      await once(sut, 'data');
+      await wait(5);
+      sut.res.write('progress');
+
+      // Then
+      expect(limits.at(-1)).toBe(60);
+    });
+
     it('holds back a client that sends faster than the body is read', async () => {
       // Given
       const partSize = 1_000_000;

@@ -67,6 +67,9 @@ export abstract class RequestStream extends LazyReadable {
   // What a parser reads by itself right now: one who listens late gets it as well
   private parsing: Promise<Uint8Array> | null = null;
   private isFollowed = false;
+
+  // Then the time limit is that of the client, whatever the answer does
+  protected awaitsPart = false;
   private isCut = false;
 
   /**
@@ -369,6 +372,7 @@ export abstract class RequestStream extends LazyReadable {
 
     // A limit for each part: a large upload may take long, a silent client may not
     this.limitTime(this.settings.limits.body);
+    this.awaitsPart = true;
 
     try {
       const part = await parts.next();
@@ -386,6 +390,8 @@ export abstract class RequestStream extends LazyReadable {
       this.destroy(new RequestAbortedError());
 
       return undefined;
+    } finally {
+      this.awaitsPart = false;
     }
   }
 

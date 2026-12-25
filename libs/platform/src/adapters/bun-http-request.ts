@@ -446,6 +446,8 @@ export class BunHttpRequest extends RequestStream {
    * @internal
    */
   public liftTimeout(): void {
+    if (this.awaitsPart) return;
+
     this.server.timeout(this.webRequest, TimeLimits.none);
   }
 
@@ -496,6 +498,9 @@ export class BunHttpRequest extends RequestStream {
     const limit = isLarge ? download : idle;
 
     if (!this.isForgotten) this.readHeaders();
+
+    // It has the limit of the part already
+    if (this.awaitsPart) return;
 
     // Many clients read the answer only once they have sent everything
     this.server.timeout(
