@@ -72,6 +72,17 @@ const listServed = ({ route }: Sample): string[] => {
   });
 };
 
+// What path-to-regexp takes for a middleware, but we do not
+const findMissed = ({ pattern, matcher }: Sample): string[] => {
+  const isTaken = match(pattern, { sensitive: true });
+
+  // One that begins with "//" is a 404 before any middleware
+  return paths
+    .filter((path) => !path.startsWith('//'))
+    .filter((path) => isTaken(path) !== false && matcher.match(path) === null)
+    .map((path) => `${pattern} and ${path}`);
+};
+
 describe('PathMatcher', () => {
   it('has patterns to test', () => {
     expect(samples.length).toBeGreaterThan(300);
@@ -108,6 +119,25 @@ describe('PathMatcher', () => {
     // Then
     expect(wrong).toEqual([]);
   }, 60_000);
+
+  it('misses no path that path-to-regexp takes for the same middleware', () => {
+    expect(samples.flatMap(findMissed)).toEqual([]);
+  }, 60_000);
+
+  it.each(['/files/{*path}', '/files/*path', '/{*path}', '/users/:id'])(
+    'mounts %s the same with a "/" at its end',
+    (pattern) => {
+      // Given
+      const plain = new PathMatcher([pattern], true);
+      const slashed = new PathMatcher([`${pattern}/`], true);
+      const samplePaths = ['/files', '/files/', '/files//', '/files/x', '/files/x/y', '/users/1/a'];
+
+      // Then
+      expect(samplePaths.map((path) => slashed.match(path))).toEqual(
+        samplePaths.map((path) => plain.match(path)),
+      );
+    },
+  );
 
   it('tells static paths apart, so most middleware is never tried', () => {
     const sut = new PathMatcher(['/users/:id'], true);
