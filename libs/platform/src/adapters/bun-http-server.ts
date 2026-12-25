@@ -283,6 +283,12 @@ export class BunHttpServer extends EventEmitter {
     if (this.handlers.shutdownTimeout > 0) await this.drain(server);
 
     await server.stop(true);
+
+    // Clients of WebSocket hear of it in the next tick, and close() must not be over before that
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+
     this.emit(BunHttpServer.events.close);
   }
 
@@ -306,7 +312,10 @@ export class BunHttpServer extends EventEmitter {
   private static async waitUntil(stopped: Promise<void>, deadline: number): Promise<void> {
     const isOver = Promise.withResolvers<void>();
     const left = Math.max(0, deadline - performance.now());
-    const timer = Number.isFinite(left) ? setTimeout(isOver.resolve, left) : undefined;
+
+    const timer = Number.isFinite(left)
+      ? setTimeout(isOver.resolve, Math.min(left, TimeLimits.longestTimer))
+      : undefined;
 
     await Promise.race([stopped, isOver.promise]);
     clearTimeout(timer);

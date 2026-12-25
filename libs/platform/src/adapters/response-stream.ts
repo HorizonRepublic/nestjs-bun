@@ -7,6 +7,7 @@ import { ClientConnection } from './client-connection.ts';
 import { ResponseBody } from './response-body.ts';
 import { HttpMethod } from './utils/http-method.ts';
 import { Reply } from './utils/reply.ts';
+import { TimeLimits } from './utils/time-limits.ts';
 import { WatchedEmitter } from './utils/watched-emitter.ts';
 
 /**
@@ -16,9 +17,6 @@ import { WatchedEmitter } from './utils/watched-emitter.ts';
  */
 export abstract class ResponseStream extends WatchedEmitter {
   private static readonly logger = new Logger(ResponseStream.name);
-
-  // A timer takes a longer time for none at all
-  private static readonly longestMs = 2 ** 31 - 1;
 
   private static readonly events = {
     finish: 'finish',
@@ -181,7 +179,7 @@ export abstract class ResponseStream extends WatchedEmitter {
         () => {
           ResponseStream.expire(this);
         },
-        Math.min(milliseconds, ResponseStream.longestMs),
+        Math.min(milliseconds, TimeLimits.longestTimer),
       ).unref();
     }
 
