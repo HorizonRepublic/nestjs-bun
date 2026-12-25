@@ -190,7 +190,7 @@ export class BunHttpRequest extends RequestStream {
       const url = this.url;
       const queryStart = url.indexOf(BunHttpRequest.queryStart);
 
-      this.cachedQuery = this.settings.parseQuery(
+      this.cachedQuery = this.adapterSettings.parseQuery(
         queryStart === -1 ? '' : url.slice(queryStart + 1),
       );
     }
@@ -267,11 +267,11 @@ export class BunHttpRequest extends RequestStream {
 
   // Null unless it came from a trusted proxy
   private readForwarded(name: string): string | null {
-    if (!this.settings.proxies.isOn) return null;
+    if (!this.adapterSettings.proxies.isOn) return null;
 
     const value = this.readHeader(name);
 
-    return value && this.settings.proxies.isProxy(this.socket.remoteAddress)
+    return value && this.adapterSettings.proxies.isProxy(this.socket.remoteAddress)
       ? ProxyTrust.readFirst(value)
       : null;
   }
@@ -369,8 +369,8 @@ export class BunHttpRequest extends RequestStream {
   public get socket(): ClientConnection {
     this.cachedSocket ??= new ClientConnection(
       this.webRequest,
-      this.server,
-      this.settings.getServer(),
+      this.bunServer,
+      this.adapterSettings.getServer(),
       this.res,
     );
 
@@ -407,9 +407,9 @@ export class BunHttpRequest extends RequestStream {
   }
 
   private listForwarded(): readonly string[] {
-    if (!this.settings.proxies.isOn) return [];
+    if (!this.adapterSettings.proxies.isOn) return [];
 
-    return this.settings.proxies.listForwarded(
+    return this.adapterSettings.proxies.listForwarded(
       this.socket.remoteAddress,
       this.readHeader(HttpHeader.forwardedFor),
     );
@@ -418,13 +418,15 @@ export class BunHttpRequest extends RequestStream {
   /** What the client used: "http", "https", or what a trusted proxy says. */
   public get protocol(): string {
     return (
-      this.readForwarded(HttpHeader.forwardedProto) ?? this.server.protocol ?? BunHttpRequest.http
+      this.readForwarded(HttpHeader.forwardedProto) ??
+      this.bunServer.protocol ??
+      BunHttpRequest.http
     );
   }
 
   /** Tells middleware written for Express the "trust proxy" setting. */
   public get app(): RequestApp {
-    return this.settings.proxies.app;
+    return this.adapterSettings.proxies.app;
   }
 
   public get secure(): boolean {
@@ -437,7 +439,7 @@ export class BunHttpRequest extends RequestStream {
    * @internal
    */
   public reportError(error: unknown): void {
-    this.settings.reportError(error, this);
+    this.adapterSettings.reportError(error, this);
   }
 
   /**
@@ -446,10 +448,10 @@ export class BunHttpRequest extends RequestStream {
    * @internal
    */
   public liftTimeout(): void {
-    const { body } = this.settings.limits;
+    const { body } = this.adapterSettings.limits;
 
     // The client has to send the next part in time, whatever the answer does
-    this.server.timeout(this.webRequest, this.awaitsPart ? body : TimeLimits.none);
+    this.bunServer.timeout(this.webRequest, this.awaitsPart ? body : TimeLimits.none);
   }
 
   /**
@@ -458,7 +460,7 @@ export class BunHttpRequest extends RequestStream {
    * @internal
    */
   public noteFile(): void {
-    this.settings.getServer()?.noteFile();
+    this.adapterSettings.getServer()?.noteFile();
   }
 
   /**
@@ -495,7 +497,7 @@ export class BunHttpRequest extends RequestStream {
    * @internal
    */
   public settle(isLarge = false): void {
-    const { body, idle, download } = this.settings.limits;
+    const { body, idle, download } = this.adapterSettings.limits;
     const limit = isLarge ? download : idle;
 
     if (!this.isForgotten) this.readHeaders();
@@ -504,6 +506,6 @@ export class BunHttpRequest extends RequestStream {
     // a connection would stay for good
     const maySend = body !== TimeLimits.none && (this.awaitsPart || this.isSending);
 
-    this.server.timeout(this.webRequest, maySend ? TimeLimits.pickLonger(limit, body) : limit);
+    this.bunServer.timeout(this.webRequest, maySend ? TimeLimits.pickLonger(limit, body) : limit);
   }
 }

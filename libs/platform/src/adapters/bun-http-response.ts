@@ -65,15 +65,18 @@ export class BunHttpResponse extends ResponseStream {
   public statusCode: number = HttpStatus.OK;
 
   // Those of this answer alone, once it needs them
-  private headers: Headers | null = null;
-  private common: HeaderSet = HeaderSet.empty;
+  private ownHeaders: Headers | null = null;
+  private commonHeaders: HeaderSet = HeaderSet.empty;
   private cachedLocals: Record<string, unknown> | undefined = undefined;
   private isHeadWritten = false;
+
+  // Of an answer that has a type without a header of its own
+  private sentHead: Response | null = null;
   private hasJsonPassedSend = false;
 
   /** True after writeHead() too, as in Node: the headers can no longer change. */
   public get headersSent(): boolean {
-    return (this.result !== null && !this.isCut) || this.isHeadWritten;
+    return (this.sentResponse !== null && !this.isCut) || this.isHeadWritten;
   }
 
   /** Values that guards, interceptors and handlers share for one request. */
@@ -168,7 +171,7 @@ export class BunHttpResponse extends ResponseStream {
 
   /** An array gives Set-Cookie one line per item; other headers join the items. */
   public setHeader(name: string, value: HeaderValue): this {
-    if (this.headers === null && typeof value !== 'object' && !this.headersSent) {
+    if (this.ownHeaders === null && typeof value !== 'object' && !this.headersSent) {
       const isSet = this.setCommon(name, value);
 
       if (isSet) return this;
@@ -191,11 +194,12 @@ export class BunHttpResponse extends ResponseStream {
     const line = typeof value === 'string' ? value : BunHttpResponse.readLine(name, value);
 
     const next =
-      this.common.find(name, line) ?? this.common.add(name, BunHttpResponse.readLine(name, line));
+      this.commonHeaders.find(name, line) ??
+      this.commonHeaders.add(name, BunHttpResponse.readLine(name, line));
 
     if (next === null) return false;
 
-    this.common = next;
+    this.commonHeaders = next;
 
     return true;
   }
@@ -229,14 +233,14 @@ export class BunHttpResponse extends ResponseStream {
    * @internal
    */
   public saveHeaders(): () => void {
-    const before = this.headers === null ? null : new Headers(this.headers);
-    const { common } = this;
+    const before = this.ownHeaders === null ? null : new Headers(this.ownHeaders);
+    const { commonHeaders } = this;
 
     return () => {
       if (this.headersSent) return;
 
-      this.headers = before;
-      this.common = common;
+      this.ownHeaders = before;
+      this.commonHeaders = commonHeaders;
     };
   }
 
@@ -279,7 +283,8 @@ export class BunHttpResponse extends ResponseStream {
   }
 
   public removeHeader(name: string): void {
-    const isMissing = this.headers === null && !this.headersSent && !this.common.shared.has(name);
+    const isMissing =
+      this.ownHeaders === null && !this.headersSent && !this.commonHeaders.shared.has(name);
 
     // Else an answer that has only what others have too would get headers of its own
     if (!isMissing) this.openHeaders().delete(name);
@@ -377,10 +382,7 @@ export class BunHttpResponse extends ResponseStream {
       // Not Response.json(), which hides how much there is for the client to take
       const text = JSON.stringify(JsonDates.write(value));
 
-      this.finish(
-        new Response(text, this.common.getJsonHead(this.statusCode)),
-        TimeLimits.isLarge(text),
-      );
+      this.answerWithText(text, this.commonHeaders.getJsonHead(this.statusCode));
     } else if (this.isSendReplaced() && !this.hasJsonPassedSend && !this.forbidsBody()) {
       this.jsonThroughSend(value);
     } else {
@@ -403,8 +405,8 @@ export class BunHttpResponse extends ResponseStream {
   // Nothing was set that other answers do not have too
   private isUntouched(): boolean {
     return (
-      this.headers === null &&
-      !this.common.hasType &&
+      this.ownHeaders === null &&
+      !this.commonHeaders.hasType &&
       !this.isHeadWritten &&
       !this.isWrapped() &&
       !this.forbidsBody()
@@ -414,10 +416,14 @@ export class BunHttpResponse extends ResponseStream {
   private finishText(text: string): void {
     this.assertStatus();
 
-    this.finish(
-      new Response(text, this.common.getTextHead(this.statusCode)),
-      TimeLimits.isLarge(text),
-    );
+    this.answerWithText(text, this.commonHeaders.getTextHead(this.statusCode));
+  }
+
+  private answerWithText(text: string, head: Response): void {
+    this.answerWith(new Response(text, head), TimeLimits.isLarge(text));
+
+    // Only now, as a second answer is refused
+    this.sentHead = head;
   }
 
   /**
@@ -426,7 +432,7 @@ export class BunHttpResponse extends ResponseStream {
    * @internal
    */
   public replyEmpty(): void {
-    const isUnsent = this.result === null;
+    const isUnsent = this.sentResponse === null;
 
     if (isUnsent && this.isSendReplaced()) this.send();
     else this.end();
@@ -461,7 +467,7 @@ export class BunHttpResponse extends ResponseStream {
     // A small one leaves at once
     if (TimeLimits.isLargeSize(file.size)) this.req.noteFile();
 
-    this.finish(new Response(file, this.prepareHead()), true, true);
+    this.answerWith(new Response(file, this.prepareHead()), true, true);
   }
 
   /** Sends the name of the status as text: 404 gives "Not Found". */
@@ -632,11 +638,11 @@ export class BunHttpResponse extends ResponseStream {
     }
   }
 
-  // After a reply, what was sent: Response.json() adds a content type of its own
+  // Not those of the answer itself: Bun empties them once it is sent, and loggers ask after that
   private readHeaders(): Headers | null {
-    const own = this.headers ?? (this.common.isEmpty ? null : this.common.shared);
+    if (this.sentHead !== null && !this.isCut) return this.sentHead.headers;
 
-    return this.isCut ? own : (this.result?.headers ?? own);
+    return this.ownHeaders ?? (this.commonHeaders.isEmpty ? null : this.commonHeaders.shared);
   }
 
   private openHeaders(): Headers {
@@ -646,9 +652,9 @@ export class BunHttpResponse extends ResponseStream {
   }
 
   private takeHeaders(): Headers {
-    this.headers ??= this.common.copy();
+    this.ownHeaders ??= this.commonHeaders.copy();
 
-    return this.headers;
+    return this.ownHeaders;
   }
 
   private static readLine(name: string, value: string | number | undefined): string {
@@ -712,7 +718,7 @@ export class BunHttpResponse extends ResponseStream {
   }
 
   private endWrapped(body?: string | BinaryBody): void {
-    if (this.result !== null && !this.isCut) throw new ResponseAlreadySentError();
+    if (this.sentResponse !== null && !this.isCut) throw new ResponseAlreadySentError();
 
     // Compression chooses by the size, and Bun adds it only at the end
     if (body !== undefined && !this.isHeadWritten) {
@@ -725,7 +731,7 @@ export class BunHttpResponse extends ResponseStream {
 
   private dropContentType(): void {
     if (this.isHeadWritten || !this.forbidsBody()) return;
-    if (this.headers === null && !this.common.hasType) return;
+    if (this.ownHeaders === null && !this.commonHeaders.hasType) return;
 
     this.takeHeaders().delete(HttpHeader.contentType);
   }
@@ -736,7 +742,7 @@ export class BunHttpResponse extends ResponseStream {
     // A listener of the headers may have changed the status
     const isBodiless = body !== null && this.forbidsBody();
 
-    this.finish(new Response(isBodiless ? null : body, head), TimeLimits.isLarge(body));
+    this.answerWith(new Response(isBodiless ? null : body, head), TimeLimits.isLarge(body));
   }
 
   // Libraries add their headers in a writeHead() of their own
@@ -767,9 +773,11 @@ export class BunHttpResponse extends ResponseStream {
   private buildInit(): ResponseInit {
     this.assertStatus();
 
-    const { headers, statusCode: status } = this;
+    const { ownHeaders, statusCode: status } = this;
 
-    return headers === null ? this.common.getHead(status) : { status, headers };
+    return ownHeaders === null
+      ? this.commonHeaders.getHead(status)
+      : { status, headers: ownHeaders };
   }
 
   /**

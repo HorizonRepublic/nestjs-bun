@@ -26,10 +26,10 @@ export abstract class ResponseStream extends WatchedEmitter {
     timeout: 'timeout',
   } as const;
 
-  protected result: Response | null = null;
+  protected sentResponse: Response | null = null;
   protected resolveResult: ((response: Response) => void) | null = null;
-  private parts: ResponseBody | null = null;
-  private timer: NodeJS.Timeout | null = null;
+  private bodyParts: ResponseBody | null = null;
+  private limitTimer: NodeJS.Timeout | null = null;
   private isWatched = false;
   private isFollowed = false;
   private isFinished = false;
@@ -46,7 +46,7 @@ export abstract class ResponseStream extends WatchedEmitter {
   }
 
   protected get isStreaming(): boolean {
-    return this.parts !== null;
+    return this.bodyParts !== null;
   }
 
   /** The status and headers, which can no longer change. */
@@ -74,7 +74,7 @@ export abstract class ResponseStream extends WatchedEmitter {
     // Before the headers leave, or the filters could not answer
     Reply.assertChunk(part);
 
-    const parts = this.parts ?? this.openParts();
+    const parts = this.bodyParts ?? this.openParts();
 
     return typeof encoding === 'function'
       ? this.writePart(parts, part, undefined, encoding)
@@ -110,21 +110,21 @@ export abstract class ResponseStream extends WatchedEmitter {
 
   /** The rest of end() once the answer goes out in parts. */
   protected endParts(last: string | BinaryBody | null, encoding: string | undefined): void {
-    if (this.parts === null) return;
+    if (this.bodyParts === null) return;
 
     // Whoever ends it because the client has left must not make it look complete
     if (this.req.webRequest.signal.aborted) {
-      this.parts.destroy();
+      this.bodyParts.destroy();
 
       return;
     }
 
     // Not this.write(): compression replaces it, and calls this end() when it is done
-    if (last !== null) this.writePart(this.parts, last, encoding);
+    if (last !== null) this.writePart(this.bodyParts, last, encoding);
 
     // Now, not once the last part is taken: a client that reads no more would never be cut
-    this.req.settle(this.parts.isLarge);
-    this.parts.end();
+    this.req.settle(this.bodyParts.isLarge);
+    this.bodyParts.end();
   }
 
   protected callOnFinish(callback: EndCallback): void {
@@ -134,13 +134,13 @@ export abstract class ResponseStream extends WatchedEmitter {
 
   /** Sends the status and headers before there is a body; for HEAD, with the end of the answer. */
   public flushHeaders(): void {
-    if (this.result === null) this.openParts();
+    if (this.sentResponse === null) this.openParts();
   }
 
   /** Cuts the connection, so that nobody takes half an answer for a whole one. */
   public destroy(error?: Error): this {
-    if (this.parts !== null) this.parts.destroy(error);
-    else if (this.result === null) this.cut(error);
+    if (this.bodyParts !== null) this.bodyParts.destroy(error);
+    else if (this.sentResponse === null) this.cut(error);
 
     return this;
   }
@@ -153,11 +153,11 @@ export abstract class ResponseStream extends WatchedEmitter {
   }
 
   public cork(): void {
-    this.parts?.cork();
+    this.bodyParts?.cork();
   }
 
   public uncork(): void {
-    this.parts?.uncork();
+    this.bodyParts?.uncork();
   }
 
   /** Emits "timeout" after that long without a new part; cuts the answer when nobody listens. */
@@ -170,15 +170,15 @@ export abstract class ResponseStream extends WatchedEmitter {
       this.isTimed = true;
 
       this.once(close, () => {
-        clearTimeout(this.timer ?? undefined);
+        clearTimeout(this.limitTimer ?? undefined);
       });
     }
 
-    clearTimeout(this.timer ?? undefined);
-    this.timer = null;
+    clearTimeout(this.limitTimer ?? undefined);
+    this.limitTimer = null;
 
     if (milliseconds > 0 && !this.isClosed && !this.hasFile) {
-      this.timer = setTimeout(
+      this.limitTimer = setTimeout(
         () => {
           ResponseStream.expire(this);
         },
@@ -208,12 +208,21 @@ export abstract class ResponseStream extends WatchedEmitter {
    * @internal
    */
   public refreshTimeout(): void {
-    this.timer?.refresh();
+    this.limitTimer?.refresh();
   }
 
   /** The connection of the client, as on the request. */
   public get socket(): ClientConnection {
     return this.req.socket;
+  }
+
+  /** Node's older name for the socket. */
+  public get connection(): ClientConnection {
+    return this.socket;
+  }
+
+  public set connection(value: unknown) {
+    Object.defineProperty(this, 'connection', { value, writable: true, configurable: true });
   }
 
   /** Also true once the client has left, as in Node: `finished()` would else take it for a success. */
@@ -222,7 +231,7 @@ export abstract class ResponseStream extends WatchedEmitter {
   }
 
   public get writableEnded(): boolean {
-    return this.parts === null ? this.result !== null : this.parts.writableEnded;
+    return this.bodyParts === null ? this.sentResponse !== null : this.bodyParts.writableEnded;
   }
 
   /** As in Node, for libraries that ask before they wait for the end. */
@@ -231,18 +240,18 @@ export abstract class ResponseStream extends WatchedEmitter {
   }
 
   public get writableFinished(): boolean {
-    if (this.parts !== null) return this.parts.writableFinished;
+    if (this.bodyParts !== null) return this.bodyParts.writableFinished;
 
     // Without a listener nobody waits for the event that would tell
-    return this.result !== null && (this.isFinished || !this.isWatched);
+    return this.sentResponse !== null && (this.isFinished || !this.isWatched);
   }
 
   public get writableNeedDrain(): boolean {
-    return this.parts?.writableNeedDrain ?? false;
+    return this.bodyParts?.writableNeedDrain ?? false;
   }
 
   public get writableLength(): number {
-    return this.parts?.writableLength ?? 0;
+    return this.bodyParts?.writableLength ?? 0;
   }
 
   /** By it `stream.finished()` knows that "close" does not come any more. */
@@ -251,9 +260,9 @@ export abstract class ResponseStream extends WatchedEmitter {
   }
 
   public get destroyed(): boolean {
-    if (this.parts !== null) return this.parts.destroyed;
+    if (this.bodyParts !== null) return this.bodyParts.destroyed;
 
-    return this.isClosed || (this.result === null && this.req.webRequest.signal.aborted);
+    return this.isClosed || (this.sentResponse === null && this.req.webRequest.signal.aborted);
   }
 
   protected override watch(event: string | symbol): void {
@@ -263,12 +272,12 @@ export abstract class ResponseStream extends WatchedEmitter {
 
     this.isWatched = true;
 
-    if (this.result === null) this.req.rememberClient();
-    else if (this.parts === null) this.announceEnd();
+    if (this.sentResponse === null) this.req.rememberClient();
+    else if (this.bodyParts === null) this.announceEnd();
   }
 
   private followClient(): void {
-    if (this.isFollowed || this.result !== null) return;
+    if (this.isFollowed || this.sentResponse !== null) return;
 
     this.isFollowed = true;
 
@@ -276,7 +285,7 @@ export abstract class ResponseStream extends WatchedEmitter {
 
     // Once the body is open, its stream tells
     const leave = (): void => {
-      if (this.result === null) this.close();
+      if (this.sentResponse === null) this.close();
     };
 
     if (signal.aborted) queueMicrotask(leave);
@@ -338,9 +347,9 @@ export abstract class ResponseStream extends WatchedEmitter {
   private openWith(head: ResponseInit, hasBody: boolean): ResponseBody {
     const parts = new ResponseBody(hasBody);
 
-    this.parts = parts;
+    this.bodyParts = parts;
     this.forwardEvents(parts);
-    this.finish(new Response(parts.stream, head));
+    this.answerWith(new Response(parts.stream, head));
 
     // A source may be quiet for longer than an idle connection
     this.req.liftTimeout();
@@ -382,26 +391,26 @@ export abstract class ResponseStream extends WatchedEmitter {
     return new Promise((resolve) => {
       this.resolveResult = resolve;
 
-      if (this.result !== null) resolve(this.result);
+      if (this.sentResponse !== null) resolve(this.sentResponse);
     });
   }
 
   /** Sends the one answer; a second is an error. */
-  protected finish(response: Response, isLarge = false, hasFile = false): void {
+  protected answerWith(response: Response, isLarge = false, hasFile = false): void {
     if (this.isCut) return;
-    if (this.result !== null) throw new ResponseAlreadySentError();
+    if (this.sentResponse !== null) throw new ResponseAlreadySentError();
 
     this.beginFile(hasFile);
 
-    this.result = response;
+    this.sentResponse = response;
 
     // First: a broken request must not keep the answer
-    if (this.parts?.stream === null) this.answerAtEnd(this.parts, response);
+    if (this.bodyParts?.stream === null) this.answerAtEnd(this.bodyParts, response);
     else this.resolveResult?.(response);
 
     this.settleRequest(isLarge);
 
-    if (this.isWatched && this.parts === null) this.announceAnswer();
+    if (this.isWatched && this.bodyParts === null) this.announceAnswer();
   }
 
   private settleRequest(isLarge: boolean): void {
@@ -416,7 +425,7 @@ export abstract class ResponseStream extends WatchedEmitter {
   private beginFile(hasFile: boolean): void {
     this.hasFile = hasFile;
 
-    if (hasFile) clearTimeout(this.timer ?? undefined);
+    if (hasFile) clearTimeout(this.limitTimer ?? undefined);
   }
 
   // Bun forgets a request it has answered, so we would not learn that the client left
