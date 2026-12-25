@@ -128,6 +128,7 @@
         "@nestjs/core": "^12.7.4",
         "@nestjs/platform-socket.io": "^12.7.4",
         "@nestjs/websockets": "^12.7.4",
+        "@repo/micro-bench": "workspace:*",
         "reflect-metadata": "^0.2.2",
         "rxjs": "^7.8.2",
         "socket.io": "^4.8.4",
