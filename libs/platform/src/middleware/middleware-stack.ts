@@ -32,6 +32,13 @@ export class MiddlewareStack {
     return !this.hasMiddleware;
   }
 
+  /** Whether no middleware can match a route, and none waits for its errors. */
+  public isBeside(route: Route): boolean {
+    if (this.handlesErrors) return false;
+
+    return this.listFor(route).every((layer) => layer === this.bodyReader);
+  }
+
   /** Whether requests get their parsed body here. */
   public get readsBody(): boolean {
     return this.hasBodyReader;

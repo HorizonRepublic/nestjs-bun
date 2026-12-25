@@ -101,8 +101,8 @@ export class RequestRouter {
   }
 
   /** After a hook the URL may be another, which then picks the first handler. */
-  public run(first: FirstHandler, request: BunHttpRequest, isHooked = false): void {
-    new RequestRun(this, first, request).start(isHooked);
+  public run(first: FirstHandler, request: BunHttpRequest): void {
+    new RequestRun(this, first, request).start();
   }
 
   /** What a stage answers a path with; without an entry it has no route for it. */

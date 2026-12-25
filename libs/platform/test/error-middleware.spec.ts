@@ -611,3 +611,26 @@ describe('Error middleware on BunAdapter', () => {
     expect(handled).toEqual([]);
   });
 });
+
+describe('A body that BunAdapter refuses', () => {
+  it.each([
+    ['by its length', { 'content-type': 'application/json' }, `{"a":"${'x'.repeat(2e5)}"}`],
+    ['by its encoding', { 'content-type': 'application/json', 'content-encoding': 'x' }, '{}'],
+    ['once it is read', { 'content-type': 'application/json' }, '{'],
+  ])('reaches error middleware behind the routes %s', async (_how, headers, body) => {
+    // Given
+    const app = await NestFactory.create(CatsModule, new BunAdapter(), { logger: false });
+
+    await app.init();
+    app.use(answer);
+    await app.listen(0, '127.0.0.1');
+
+    // When
+    const sut = await fetch(`${await app.getUrl()}/cats`, { method: 'POST', headers, body });
+
+    // Then
+    expect(sut.status).toBe(299);
+    await sut.text();
+    await app.close();
+  });
+});

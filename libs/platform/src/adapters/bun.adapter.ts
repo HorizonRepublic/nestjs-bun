@@ -736,7 +736,7 @@ export class BunAdapter extends AbstractHttpAdapter<
 
       this.hooks.start(request, request.res, (error) => {
         if (error) void this.handleError(error, request, request.res);
-        else this.router.run(first, request, true);
+        else this.router.run(first, request);
       });
     }
 
