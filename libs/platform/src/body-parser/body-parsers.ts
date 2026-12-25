@@ -86,7 +86,20 @@ export class BodyParsers {
     return request.body !== undefined || (request.isTaken && !request.isLost);
   }
 
-  private static readMatch(
+  private static readMatch(...args: Parameters<typeof BodyParsers.readChecked>): Promise<unknown> {
+    try {
+      return BodyParsers.readChecked(...args);
+    } catch (error) {
+      const [, request] = args;
+
+      // Refused before anything was read of it, such as for its length
+      request.liftLimit();
+
+      throw error;
+    }
+  }
+
+  private static readChecked(
     match: BodyMatch,
     request: BunHttpRequest,
     length: string | null,
@@ -219,6 +232,7 @@ export class BodyParsers {
       body = await reading;
     } catch (error) {
       request.giveUp();
+      request.liftLimit();
 
       if (RequestBodyError.isOne(error)) throw error;
 

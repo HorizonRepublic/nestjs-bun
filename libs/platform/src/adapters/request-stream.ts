@@ -251,9 +251,15 @@ export abstract class RequestStream extends LazyReadable {
     this.limitTime(this.awaitsPart ? this.adapterSettings.limits.body : TimeLimits.none);
   }
 
-  // By the connection, whatever a proxy says of the client
-  private get isSecured(): boolean {
-    return this.bunServer.protocol === 'https';
+  /**
+   * The parser is done with the body, or has refused it. Over TLS Bun does not always lift the limit by
+   * itself once the body is in, and would cut a slow handler.
+   *
+   * @internal
+   */
+  public liftLimit(): void {
+    // By the connection, whatever a proxy says of the client
+    if (this.bunServer.protocol === 'https') this.limitTime(TimeLimits.none);
   }
 
   /**
@@ -264,9 +270,8 @@ export abstract class RequestStream extends LazyReadable {
   public giveUp(): void {
     this.awaitsPart = false;
 
-    // Or a quiet answer in parts would be cut by the limit of a body that is in. So would a slow
-    // handler over TLS, where Bun does not always lift the limit by itself
-    if (this.res.headersSent || this.isSecured) this.limitTime(TimeLimits.none);
+    // Or a quiet answer in parts would be cut by the limit of a body that is in
+    if (this.res.headersSent) this.limitTime(TimeLimits.none);
   }
 
   /**
@@ -276,6 +281,7 @@ export abstract class RequestStream extends LazyReadable {
    */
   public finish(): void {
     this.giveUp();
+    this.liftLimit();
 
     if (this.isShared) {
       this.startIfIdle();

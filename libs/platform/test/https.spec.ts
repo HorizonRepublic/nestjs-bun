@@ -176,9 +176,12 @@ describe('HTTPS on BunAdapter', () => {
   }, 20_000);
 
   // In real time, as only Bun knows when it cuts a connection
-  it.each(['application/json', 'text/plain'])(
+  it.each([
+    ['application/json', { a: 1 }],
+    ['text/plain', '{"a":1}'],
+  ])(
     'waits for a handler that works longer than bodyTimeout with a body of %s',
-    async (type) => {
+    async (type, body) => {
       // Given
       const origin = await listen(certificates.server, { bodyTimeout: 1000 });
 
@@ -191,7 +194,7 @@ describe('HTTPS on BunAdapter', () => {
       });
 
       // Then
-      expect(await response.text()).toContain('a');
+      expect(await response.json()).toEqual({ body });
     },
     20_000,
   );
