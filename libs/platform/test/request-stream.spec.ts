@@ -647,7 +647,8 @@ describe('BunHttpRequest as a stream', () => {
     it('counts the parts of the request too', async () => {
       // Given
       const port = await answerWith(async (incoming, response) => {
-        incoming.setTimeout(100);
+        // Less than all parts take together, but several times the pause between two
+        incoming.setTimeout(200);
 
         const parts = await incoming.toArray();
 
