@@ -33,7 +33,7 @@
     "@nestjs/common": "^12.7.0",
     "@nestjs/websockets": "^12.7.0",
     "@nestjs-bun/platform": "^0.0.0",
-    "rxjs": "^7.1.0"
+    "rxjs": "^7.2.0"
   },
   "devDependencies": {
     "@nestjs/common": "^12.7.4",
