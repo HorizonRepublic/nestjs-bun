@@ -4,7 +4,8 @@ What an application that moves from `@nestjs/platform-node` may notice in its re
 
 ## Requests
 
-- **`originalUrl` and `url` come from Bun, which escapes some characters**: `{`, `}` and `'` arrive as `%7B`, `%7D` and `%27`. A signature over the URL as it was typed has to count with that.
+- **`originalUrl` and `url` come from Bun, which escapes some characters** that a client should have escaped: `"`, `<` and `>`, in the path also `^`, `{`, `}` and the backtick, in the query also `'`. A signature over the URL as it was typed has to count with that.
+- **Body parsers go by the headers as sent.** Middleware that changes `headers['content-type']` does not make a parser take the body; give the parser the `type` instead.
 - **A path with dot segments** (`/a/../b`, `/a/%2e`) or a backslash is a 404. No middleware runs for it, and it carries no CORS headers.
 - **A header sent twice is joined with a comma**, also `User-Agent`, `Referer` and `Content-Type`, of which Node takes the first.
 - **`httpVersion` is always `1.1`**, and `trailers` are empty: Bun does not tell.
@@ -13,6 +14,7 @@ What an application that moves from `@nestjs/platform-node` may notice in its re
 
 ## Answers
 
+- **Buffers given to `write()`** must stay as they are until its callback runs, also when it returned `true`.
 - **`statusMessage`** has no effect: Bun sends the standard text of a status.
 - **`return new Response('text')`** goes out as `application/octet-stream`, as Bun does not tell its type: set `content-type`, or return the text itself.
 - **`getHeader()`** gives text, also for a number, and one text for a list, except for `Set-Cookie`. The length of a whole answer is not among the headers.

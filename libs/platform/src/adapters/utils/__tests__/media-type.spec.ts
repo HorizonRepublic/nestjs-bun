@@ -12,6 +12,8 @@ describe('MediaType', () => {
     ['m4b', 'audio/mp4'],
     ['jxl', 'image/jxl'],
     ['jfif', 'image/jpeg'],
+    ['bmp', 'image/bmp'],
+    ['wav', 'audio/wav'],
     ['js', 'text/javascript; charset=utf-8'],
     ['none-such', 'application/octet-stream'],
     ['text/css', 'text/css; charset=utf-8'],

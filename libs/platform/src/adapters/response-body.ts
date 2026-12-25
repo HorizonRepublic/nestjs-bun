@@ -91,7 +91,10 @@ export class ResponseBody extends Writable {
           this.controller = controller;
         },
         pull: (): void => {
-          this.releaseNext();
+          // Outside of the pull: an error of the application would end this stream without a trace
+          queueMicrotask(() => {
+            this.releaseNext();
+          });
         },
       },
 
