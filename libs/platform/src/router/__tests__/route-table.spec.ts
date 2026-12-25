@@ -46,6 +46,19 @@ describe('RouteTable.lookup', () => {
     ['GET', '/files/:id'],
   ];
 
+  it.each<[string, string, Outcome]>([
+    ['/a/{:id/}', '/a', 'none'],
+    ['/a/{:id/}', '/a/', [1, {}]],
+    ['/a/{:id/}', '/a/b', 'none'],
+    ['/a/{:id/}', '/a/b/', [1, { id: 'b' }]],
+    ['/a/{b/}', '/a', 'none'],
+    ['/a/{b/}', '/a/b/', [1, {}]],
+    ['/a{/:id}/', '/a', [1, {}]],
+    ['/a{/:id}/', '/a/b', [1, { id: 'b' }]],
+  ])('asks for the final "/" that is part of a group: %s and %s', (route, path, expected) => {
+    expect(describeLookup([['GET', route]], 'GET', path)).toEqual(expected);
+  });
+
   it.each<[string, Outcome]>([
     ['/files/public', [2, {}]],
     ['/files/public/', [2, {}]],

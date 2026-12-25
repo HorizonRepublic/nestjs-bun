@@ -541,12 +541,12 @@ export class RouteTable {
       .filter((variant) => RoutePath.endsWithSlash(variant))
       .map((variant) => RoutePath.trimSlash(variant));
 
-    // Compiled first: a path that cannot be served throws before anything is stored
-    const patterns = (closed.length > 0 ? closed : bare).map((variant) =>
-      RoutePattern.compile(variant),
-    );
+    const needsSlash = closed.length > 0 || this.endsWithGroup(variants);
 
-    if (closed.length > 0 && bare.length > 0) {
+    // Compiled first: a path that cannot be served throws before anything is stored
+    const patterns = (needsSlash ? closed : bare).map((variant) => RoutePattern.compile(variant));
+
+    if (needsSlash && bare.length > 0) {
       const table = new RouteTable(this.maxParamLength, TableUse.OneRoute);
 
       table.insert(route, bare);
@@ -560,6 +560,15 @@ export class RouteTable {
     for (const [index, pattern] of patterns.entries()) {
       this.insertPattern(route, pattern, index > 0 && pattern.hasMixedSegment);
     }
+  }
+
+  // "/a/{:id/}" always ends with "/", as a request then has to; "/a/" by itself leaves it open.
+  // A middleware asks TrieWay for that instead
+  private endsWithGroup(variants: readonly TokenData[]): boolean {
+    return (
+      this.use !== TableUse.Middleware &&
+      variants.every(({ originalPath }) => originalPath?.endsWith('}') === true)
+    );
   }
 
   private insertLoose(route: Route, variants: readonly TokenData[], loose: TokenData): void {

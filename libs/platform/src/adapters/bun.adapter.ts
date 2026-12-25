@@ -833,6 +833,13 @@ export class BunAdapter extends AbstractHttpAdapter<
   // Without this, a failing filter would leave the request unanswered and the log empty
   private failRequest(failure: unknown, response: BunHttpResponse): void {
     this.logger.error(failure);
-    BunHttpResponse.abandon(response);
+
+    const isAnswerable =
+      failure instanceof HttpException &&
+      response instanceof BunHttpResponse &&
+      !response.headersSent;
+
+    if (isAnswerable) response.sendStatus(failure.getStatus());
+    else BunHttpResponse.abandon(response);
   }
 }

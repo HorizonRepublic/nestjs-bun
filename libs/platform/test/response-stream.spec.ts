@@ -520,6 +520,34 @@ describe('BunHttpResponse as a stream', () => {
       expect(await ended.promise).toBeInstanceOf(Error);
     });
 
+    it('tells finished() that comes after the client has left', async () => {
+      // Given
+      const isClosed = Promise.withResolvers<BunHttpResponse>();
+
+      await answerWith((response) => {
+        response.once('close', () => {
+          isClosed.resolve(response);
+        });
+
+        response.write('part');
+      });
+
+      const client = connect(readPort(), Loopback.host);
+
+      client.write('GET /stream HTTP/1.1\r\nHost: x\r\n\r\n');
+      client.once('data', () => client.destroy());
+
+      const response = await isClosed.promise;
+
+      // When
+      const sut = new Promise((resolve) => {
+        finished(response, resolve);
+      });
+
+      // Then
+      expect(await sut).toHaveProperty('code', 'ERR_STREAM_PREMATURE_CLOSE');
+    });
+
     it('tells a listener that comes after the answer', async () => {
       // Given
       const isFinished = Promise.withResolvers<void>();

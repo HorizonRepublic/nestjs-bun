@@ -1,5 +1,13 @@
 import type { ExceptionFilter } from '@nestjs/common';
-import { Controller, Get, HttpException, Module, Render, Res } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  HttpException,
+  Module,
+  Render,
+  Res,
+  BadGatewayException,
+} from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
 import {
@@ -51,6 +59,45 @@ class FailingController {
 
 @Module({ controllers: [FailingController] })
 class FailingModule {}
+
+describe('A global exception filter that fails itself', () => {
+  it.each([
+    ['with an HttpException, which gives the status', new BadGatewayException('secret'), 502],
+    ['with another error, which gives a 500', new RangeError('secret'), 500],
+  ])('%s', async (_what, failure, status) => {
+    // Given
+    @Controller()
+    class FailingController {
+      @Get()
+      public fail(): never {
+        throw new TypeError('first');
+      }
+    }
+
+    @Module({ controllers: [FailingController] })
+    class FailingModule {}
+
+    const app = await NestFactory.create<NestBunApplication>(FailingModule, new BunAdapter(), {
+      logger: false,
+    });
+
+    app.useGlobalFilters({
+      catch: () => {
+        throw failure;
+      },
+    });
+
+    await app.init();
+
+    // When
+    const sut = await app.inject('/');
+
+    // Then
+    expect(sut.statusCode).toBe(status);
+    expect(sut.body).not.toContain('secret');
+    await app.close();
+  });
+});
 
 describe('Errors an application can catch', () => {
   let app: NestBunApplication;
