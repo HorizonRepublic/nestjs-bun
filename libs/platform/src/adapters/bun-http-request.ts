@@ -284,7 +284,11 @@ export class BunHttpRequest extends RequestStream {
 
   /** One object per request, as Nest keeps its listeners by it. */
   public get socket(): ClientConnection {
-    this.cachedSocket ??= new ClientConnection(this.webRequest, this.server);
+    this.cachedSocket ??= new ClientConnection(
+      this.webRequest,
+      this.server,
+      this.settings.getServer(),
+    );
 
     return this.cachedSocket;
   }

@@ -145,6 +145,7 @@ export class BunAdapter extends AbstractHttpAdapter<
       parseQuery,
       limits,
       proxies,
+      getServer: (): BunHttpServer => this.getHttpServer(),
       reportError: (error, request): void => {
         void this.handleError(this.mapDirectory(error, request), request, request.res);
       },

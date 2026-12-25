@@ -39,7 +39,7 @@ export class AdapterSettings {
     const {
       querystringParser = (query: string): Record<string, unknown> =>
         QueryString.parseRequestQuery(query),
-      platformType = 'bun',
+      platformType = 'node',
       maxParamLength = RouteTable.defaultMaxParamLength,
       maxPathSegments = RouteLadder.defaultMaxPathSegments,
       shutdownTimeout = BunHttpServer.defaultShutdownTimeout,

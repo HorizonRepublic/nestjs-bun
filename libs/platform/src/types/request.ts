@@ -1,4 +1,5 @@
 import type { BunHttpRequest } from '../adapters/bun-http-request.ts';
+import type { BunHttpServer } from '../adapters/bun-http-server.ts';
 import type { ProxyTrust } from '../adapters/proxy-trust.ts';
 import type { TimeLimits } from '../adapters/utils/time-limits.ts';
 import type { QueryParser } from './options.ts';
@@ -12,6 +13,9 @@ export interface RequestSettings {
   readonly parseQuery: QueryParser;
   readonly limits: TimeLimits;
   readonly proxies: ProxyTrust;
+
+  /** That of the application; null for a request without one. */
+  getServer(): BunHttpServer | null;
 
   /** Runs the exception filters for an error that nothing else would bring there. */
   reportError(error: unknown, request: BunHttpRequest): void;
