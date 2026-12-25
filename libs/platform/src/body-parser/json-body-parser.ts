@@ -44,7 +44,7 @@ export class JsonBodyParser extends BodyParser {
     const value = JsonBodyParser.parseJson(text);
 
     if (JsonGuard.isPoisoned(text, value)) {
-      throw JsonBodyParser.buildInvalidError('Object contains forbidden prototype property');
+      throw JsonBodyParser.buildInvalidError(JsonGuard.refusal);
     }
 
     // Only now: a reviver could hide "__proto__" from the check above

@@ -15,12 +15,13 @@ export interface BunListenOptions {
   readonly backlog?: number;
 }
 
+/** A port, on one address or on all of them. */
+export interface PortTarget {
+  readonly port: number;
+  readonly hostname?: string;
+  readonly reusePort?: boolean;
+  readonly ipv6Only?: boolean;
+}
+
 /** Where `Bun.serve` listens. */
-export type ListenTarget =
-  | { readonly unix: string }
-  | {
-      readonly port: number;
-      readonly hostname?: string;
-      readonly reusePort?: boolean;
-      readonly ipv6Only?: boolean;
-    };
+export type ListenTarget = PortTarget | { readonly unix: string };

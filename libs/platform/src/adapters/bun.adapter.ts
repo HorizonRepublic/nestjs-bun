@@ -99,8 +99,6 @@ export class BunAdapter extends AbstractHttpAdapter<
   BunHttpRequest,
   BunHttpResponse
 > {
-  private static readonly lowestErrorStatus: number = HttpStatus.BAD_REQUEST;
-
   // Where a handler registered without a path is mounted, as in Express
   private static readonly rootPath = '/';
 
@@ -412,14 +410,14 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   private static replyObject(response: BunHttpResponse, body: object, statusCode = 0): void {
-    const isFailed = response.statusCode >= BunAdapter.lowestErrorStatus;
+    const isFailed = response.statusCode >= HttpErrors.lowest;
     const contentType = response.getHeader(HttpHeader.contentType);
 
     // The handler may have set text/html before it failed, and errors often quote the request
     if (
       typeof contentType === 'string' &&
       !MediaType.isJson(contentType) &&
-      Math.max(statusCode, Reply.readStatus(body)) >= BunAdapter.lowestErrorStatus
+      Math.max(statusCode, Reply.readStatus(body)) >= HttpErrors.lowest
     ) {
       response.removeHeader(HttpHeader.contentType);
     }

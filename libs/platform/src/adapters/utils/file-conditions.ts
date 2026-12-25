@@ -1,5 +1,6 @@
 import type { RequestHeaders } from '../../types/request.ts';
 import type { ByteRange, FileVersion } from '../../types/send-file.ts';
+import { HttpHeader } from './http-header.ts';
 
 /** What a client asks about a file it knows: a newer one only, or a part of it (RFC 9110). */
 export abstract class FileConditions {
@@ -23,7 +24,7 @@ export abstract class FileConditions {
 
   /** The client has this version already. */
   public static isFresh(headers: RequestHeaders, version: FileVersion): boolean {
-    if (FileConditions.noCache.test(headers['cache-control'] ?? '')) return false;
+    if (FileConditions.noCache.test(headers[HttpHeader.cacheControl] ?? '')) return false;
 
     const match = headers['if-none-match'];
 
@@ -51,8 +52,8 @@ export abstract class FileConditions {
     size: number,
   ): ByteRange | null | undefined {
     // A part of another version would not fit to what the client has
-    return FileConditions.isSameVersion(headers['if-range'], version)
-      ? FileConditions.parseRange(headers['range'] ?? '', size)
+    return FileConditions.isSameVersion(headers[HttpHeader.ifRange], version)
+      ? FileConditions.parseRange(headers[HttpHeader.range] ?? '', size)
       : undefined;
   }
 

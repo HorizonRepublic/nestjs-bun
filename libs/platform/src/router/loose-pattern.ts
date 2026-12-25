@@ -87,7 +87,10 @@ export class LoosePattern implements PathWay {
 
     const decoded = PathDecoder.decodeReserved(routingPath);
 
-    return this.matchDecoded(decoded) || this.matchDecoded(decoded.replaceAll('%25', '%'));
+    return (
+      this.matchDecoded(decoded) ||
+      this.matchDecoded(decoded.replaceAll(PathDecoder.encodedPercent, '%'))
+    );
   }
 
   // Counted in segments, as the matched text is decoded and the request path is not

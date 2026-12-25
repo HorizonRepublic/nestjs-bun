@@ -1,4 +1,4 @@
-import { Logger } from '@nestjs/common';
+import { HttpStatus, Logger } from '@nestjs/common';
 
 import type { BunHttpRequest, BunHttpResponse } from '@nestjs-bun/platform';
 
@@ -11,7 +11,6 @@ import type { EngineHandler } from '../types/engine.ts';
 export class EngineMiddleware {
   // Several values of them are a list, not a mistake
   private static readonly lists: ReadonlySet<string> = new Set(['set-cookie', 'vary']);
-  private static readonly ok = 200;
   private static readonly logger = new Logger(EngineMiddleware.name);
 
   private readonly handlers: EngineHandler[] = [];
@@ -77,7 +76,7 @@ export class EngineMiddleware {
   /** Adds what middleware wants to send to the headers of a WebSocket handshake. */
   public addTo({ res }: BunHttpRequest, headers: Headers): void {
     // Some set a cookie only when the head is written; Bun writes that of a handshake itself
-    if (!res.headersSent) res.writeHead(EngineMiddleware.ok);
+    if (!res.headersSent) res.writeHead(HttpStatus.OK);
 
     for (const name of res.getHeaderNames()) {
       if (!EngineMiddleware.lists.has(name)) headers.delete(name);

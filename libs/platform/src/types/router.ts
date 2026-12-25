@@ -123,3 +123,9 @@ export interface LadderRung {
 
 /** The segments a rung matched, as Bun.serve decoded them from the raw target. */
 export type RungParams = Readonly<Record<string, string>>;
+
+/** The rung that takes a path, or none. */
+export interface RungMatch {
+  readonly rung: LadderRung | null;
+  readonly params: RungParams;
+}

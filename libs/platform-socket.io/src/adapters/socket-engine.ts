@@ -4,7 +4,7 @@ import type { WebSocketData } from '@socket.io/bun-engine';
 
 import type { BunHttpRequest } from '@nestjs-bun/platform';
 
-import type { EngineCompression, ReadCors, SocketData } from '../types/engine.ts';
+import type { EngineCompression, ReadCors, SocketData, UpgradeOptions } from '../types/engine.ts';
 import { ClosingEngine } from './closing-engine.ts';
 import { CorsHeaders } from './utils/cors-headers.ts';
 import type { EngineSettings } from './utils/engine-settings.ts';
@@ -236,10 +236,7 @@ export class SocketEngine {
 
     // All the engine takes of Bun's server
     const server = {
-      upgrade: (
-        upgraded: Request,
-        { headers, data }: { headers: Headers; data: WebSocketData },
-      ): boolean => {
+      upgrade: (upgraded: Request, { headers, data }: UpgradeOptions): boolean => {
         const socketData: SocketData = { ...data, engine: this, isProbed: false };
 
         this.engine.announceHeaders(headers, request, isInitial);

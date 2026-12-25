@@ -38,7 +38,7 @@ export class SentFile {
     HttpHeader.contentType,
   ];
 
-  private static readonly lowestSuccess = 200;
+  private static readonly lowestSuccess: number = HttpStatus.OK;
   private static readonly highestSuccess = 299;
 
   private isDone = false;
@@ -253,7 +253,8 @@ export class SentFile {
     const { headers } = this.response.req;
 
     return (
-      Boolean(headers['range']) && (!this.settings.acceptsRanges || Boolean(headers['if-range']))
+      Boolean(headers[HttpHeader.range]) &&
+      (!this.settings.acceptsRanges || Boolean(headers[HttpHeader.ifRange]))
     );
   }
 

@@ -15,6 +15,12 @@ export interface RedirectNoteContent {
   readonly body: string;
 }
 
+/** The body of an answer that tells nothing but its status. */
+export interface StatusBody {
+  readonly statusCode: number;
+  readonly message: string;
+}
+
 /** One entry of an Accept header. */
 export interface AcceptRange {
   readonly type: string;

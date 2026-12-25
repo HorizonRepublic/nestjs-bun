@@ -7,13 +7,13 @@ import type { BunUrlencodedParserOptions, FormParser } from '../types/body-parse
 import { BodyParser } from './body-parser.ts';
 import { Charset } from './charset.ts';
 import { ContentType } from './content-type.ts';
+import { JsonGuard } from './json-guard.ts';
 
 /** Parses HTML forms: flat, or with the function the application gives. */
 export class UrlencodedBodyParser extends BodyParser {
   private static readonly defaultType = 'application/x-www-form-urlencoded';
   private static readonly defaultParameterLimit = 1000;
   private static readonly separator = '&';
-  private static readonly protoKey = '__proto__';
   private static readonly latin1Escape = /%(?:([89a-f][\da-f])|(?![\da-f]{2}))/gi;
 
   // What a browser makes of a check mark in each charset
@@ -135,11 +135,8 @@ export class UrlencodedBodyParser extends BodyParser {
   private static parseFlat(this: void, text: string): Record<string, unknown> {
     const form = QueryString.parse(text);
 
-    if (Object.hasOwn(form, UrlencodedBodyParser.protoKey)) {
-      throw new RequestBodyError(
-        HttpStatus.BAD_REQUEST,
-        'Object contains forbidden prototype property',
-      );
+    if (Object.hasOwn(form, JsonGuard.protoKey)) {
+      throw new RequestBodyError(HttpStatus.BAD_REQUEST, JsonGuard.refusal);
     }
 
     // A plain object, as NodeAdapter gives: handlers may call body.hasOwnProperty()

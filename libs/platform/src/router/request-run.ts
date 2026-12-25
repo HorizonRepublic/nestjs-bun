@@ -4,6 +4,7 @@ import { MiddlewareRun } from '../middleware/middleware-run.ts';
 import type { MiddlewareExits } from '../types/middleware.ts';
 import type { NextFunction, RouteHandler } from '../types/route.ts';
 import type { FirstHandler, RouteMatch } from '../types/router.ts';
+import { NextSignal } from './next-signal.ts';
 import type { RequestRouter } from './request-router.ts';
 import { RequestTarget } from './request-target.ts';
 import type { RouteStage } from './route-stage.ts';
@@ -14,10 +15,6 @@ import type { RouteStage } from './route-stage.ts';
  * Why no async methods: every request would pay for one more promise.
  */
 export class RequestRun implements MiddlewareExits {
-  // next('router') skips the other routes, as in Express; next('route') is a plain next()
-  private static readonly skipRouter = 'router';
-  private static readonly skipRoute = 'route';
-
   /** Grows with every error: a plain next() from before it must not reach another route. */
   public turn = 0;
 
@@ -165,10 +162,9 @@ export class RequestRun implements MiddlewareExits {
     const { stage, turn } = this;
 
     return (error) => {
-      // As in Express, a falsy value is no error: callbacks pass on their null
-      const isPlain = !error || error === RequestRun.skipRoute;
+      const isPlain = NextSignal.isPlain(error);
 
-      if (!isPlain && error !== RequestRun.skipRouter) {
+      if (!isPlain && error !== NextSignal.router) {
         this.raise(error);
       } else if (stage === this.stage && turn === this.turn) {
         if (isPlain) this.goOn();
