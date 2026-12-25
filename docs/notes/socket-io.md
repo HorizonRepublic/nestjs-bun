@@ -73,6 +73,6 @@ export class RedisIoAdapter extends BunIoAdapter {
 - The path is matched exactly, so with `addTrailingSlash: false` the client needs the same option.
 - `/socket.io/socket.io.js` is not served: bundle `socket.io-client` or load it from a CDN.
 - `handshake.address` is the client behind a trusted proxy, not the proxy.
-- A WebSocket client that does not read is dropped once `maxSendBufferSize` bytes wait for it, 16 MiB by default. For one that polls there is no such limit, only that of missed pings.
+- A WebSocket client that falls behind is dropped by the next message once `maxSendBufferSize` bytes wait for it, 128 MiB by default; on Node there is no limit. For one that polls there is no such limit, only that of missed pings.
 - A gateway whose own port is taken stops the start with a `GatewayPortError`, which you can catch.
 - With several processes, a client that polls has to reach the same one each time, as on Node.

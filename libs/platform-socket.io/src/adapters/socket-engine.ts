@@ -3,6 +3,7 @@ import { HttpStatus, Logger } from '@nestjs/common';
 import type { WebSocketData } from '@socket.io/bun-engine';
 
 import type { BunHttpRequest } from '@nestjs-bun/platform';
+import { BodyReader, RequestBodyError } from '@nestjs-bun/platform/internal';
 
 import type {
   EngineClient,
@@ -36,6 +37,9 @@ export class SocketEngine {
   private static readonly mismatch = 'TRANSPORT_MISMATCH';
   private static readonly offer = '"upgrades":["websocket"]';
   private static readonly noOffer = '"upgrades":[]';
+
+  private static readonly droppedClient =
+    'A client was dropped, as more than "maxSendBufferSize" waited for it.';
 
   public readonly engine: ClosingEngine;
 
@@ -97,18 +101,29 @@ export class SocketEngine {
     return this.settings.compression;
   }
 
-  /** Hands the engine a socket that compresses large messages, which it does not ask Bun for. */
+  /** Hands the engine a socket that does what it does not ask Bun for, nor tell of. */
   public open(socket: Bun.ServerWebSocket<SocketData>): void {
-    const { compression } = this;
+    const send = socket.send.bind(socket);
+    let isDropped = false;
 
-    if (compression !== null) {
-      const send = socket.send.bind(socket);
+    socket.send = (data): number => {
+      const status = send(data, this.isCompressed(data));
 
-      socket.send = (data): number =>
-        send(data, SocketEngine.measure(data) >= compression.threshold);
-    }
+      if (status === 0 && !isDropped && SocketEngine.measure(data) > 0) {
+        isDropped = true;
+        this.logger.warn(SocketEngine.droppedClient);
+      }
+
+      return status;
+    };
 
     this.engine.onWebSocketOpen(socket);
+  }
+
+  private isCompressed(data: string | Bun.BufferSource | Blob): boolean {
+    const { compression } = this;
+
+    return compression !== null && SocketEngine.measure(data) >= compression.threshold;
   }
 
   private static measure(data: string | Bun.BufferSource | Blob): number {
@@ -140,7 +155,7 @@ export class SocketEngine {
       return (
         (await this.refuse(request, webRequest, cors)) ??
         (await this.runMiddleware(request, webRequest, cors)) ??
-        (await this.pass(request, webRequest, server, cors))
+        (await this.passWhole(request, webRequest, server, cors))
       );
     } catch (error) {
       // Any client could fill the log by leaving in the middle of a request
@@ -266,19 +281,48 @@ export class SocketEngine {
 
   // The engine reads a body to its end before it looks at the size
   private checkBody({ method, headers }: BunHttpRequest): Response | null {
-    if (method !== 'POST') return null;
+    const length = Number(headers['content-length'] ?? 0);
 
-    const length = headers['content-length'];
-
-    if (length === undefined) return new Response(null, { status: HttpStatus.LENGTH_REQUIRED });
-
-    return Number(length) > this.settings.maxPayload
-      ? new Response(null, { status: HttpStatus.PAYLOAD_TOO_LARGE })
+    return method === 'POST' && length > this.settings.maxPayload
+      ? SocketEngine.refuseBody()
       : null;
+  }
+
+  private static refuseBody(): Response {
+    return new Response(null, { status: HttpStatus.PAYLOAD_TOO_LARGE });
+  }
+
+  // Sent in chunks, a body tells its size only at its end
+  private async readChunks(webRequest: Request): Promise<Request | Response> {
+    if (webRequest.method !== 'POST' || webRequest.headers.has('content-length')) return webRequest;
+
+    // The engine refuses it without a look at the body, which a stranger could make last
+    if (!this.engine.hasClient(SocketEngine.readQuery(webRequest).get('sid'))) return webRequest;
+
+    try {
+      const body = await BodyReader.read(webRequest, null, this.settings.maxPayload);
+
+      return new Request(webRequest, { method: 'POST', body });
+    } catch (error) {
+      if (error instanceof RequestBodyError) return SocketEngine.refuseBody();
+
+      throw error;
+    }
   }
 
   private static answer(status: HttpStatus, body: object): Response {
     return Response.json(body, { status });
+  }
+
+  private async passWhole(
+    request: BunHttpRequest,
+    webRequest: Request,
+    server: Bun.Server<unknown>,
+    cors: ReadCors,
+  ): Promise<Response | undefined> {
+    const whole = await this.readChunks(webRequest);
+
+    return whole instanceof Response ? whole : this.pass(request, whole, server, cors);
   }
 
   private async pass(
@@ -359,6 +403,9 @@ export class SocketEngine {
 
     // As on Node, not for a preflight or a client that was refused
     if (answer.ok && request.method !== 'OPTIONS') {
+      // They hold the id of a session and its messages
+      answer.headers.set('cache-control', 'no-store');
+
       this.engine.announceHeaders(answer.headers, request, isInitial);
     }
 

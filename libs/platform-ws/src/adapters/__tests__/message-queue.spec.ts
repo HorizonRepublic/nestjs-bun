@@ -74,7 +74,7 @@ describe('MessageQueue', () => {
   describe('with more than maxSendBufferSize waiting for a client', () => {
     beforeEach(() => {
       sut.hold();
-      socket.getBufferedAmount.mockReturnValue(2 ** 25);
+      socket.getBufferedAmount.mockReturnValue(2 ** 28);
     });
 
     afterEach(() => {
@@ -134,7 +134,7 @@ describe('MessageQueue', () => {
       jest.advanceTimersByTime(64_900);
 
       // When
-      socket.getBufferedAmount.mockReturnValue(2 ** 25);
+      socket.getBufferedAmount.mockReturnValue(2 ** 28);
       jest.advanceTimersByTime(19_900);
 
       // Then

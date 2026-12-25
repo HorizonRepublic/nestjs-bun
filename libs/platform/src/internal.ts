@@ -9,3 +9,7 @@ export type { GatewayHandler } from './types/http-server.ts';
 export { ProxyTrust } from './adapters/proxy-trust.ts';
 
 export type { BunServer } from './types/route.ts';
+
+export { BodyReader } from './body-parser/body-reader.ts';
+
+export { RequestBodyError } from './errors/request-body.error.ts';

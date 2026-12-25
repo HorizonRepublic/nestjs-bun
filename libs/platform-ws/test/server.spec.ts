@@ -429,17 +429,56 @@ describe('BunWsServer and its clients', () => {
     await Bun.sleep(5);
     expect(server.clients.size).toBe(1);
 
+    const isDropped = Promise.withResolvers<void>();
+
+    RoomGateway.last?.once('close', isDropped.resolve);
+
     for (let count = 0; count < 16; count++) server.broadcast(part);
 
-    await Bun.sleep(5);
+    await isDropped.promise;
 
     // Then
     expect(server.clients.size).toBe(0);
     stalled.destroy();
   });
 
+  it('sends more at once than a client can read at once', async () => {
+    // Given
+    await start();
+
+    const client = await open();
+    const isDone = Promise.withResolvers<void>();
+    let received = 0;
+
+    client.socket.addEventListener('message', () => {
+      received += 1;
+
+      if (received === 24) isDone.resolve();
+    });
+
+    // When
+    for (let sent = 0; sent < 24; sent += 1) RoomGateway.last?.send('x'.repeat(mebibyte));
+
+    await isDone.promise;
+
+    // Then
+    expect(received).toBe(24);
+  });
+
+  it('refuses a reason to close that does not fit', async () => {
+    // Given
+    await start();
+    await open();
+
+    // Then: 62 letters of two bytes each
+    expect(() => RoomGateway.last?.close(1000, 'ї'.repeat(62))).toThrow('123 bytes');
+    expect(RoomGateway.last?.isOpen).toBe(true);
+  });
+
   it('tells the callback of a send that Bun has dropped the message', async () => {
     // Given
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
     await start({ maxSendBufferSize: mebibyte });
 
     const stalled = await TestingClient.openStalled(sut.port);
@@ -461,6 +500,8 @@ describe('BunWsServer and its clients', () => {
     // Then: also those that still waited for the client to read
     expect(results).toHaveLength(21);
     expect(results.filter((name) => name === 'SocketClosedError').length).toBeGreaterThan(18);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
     stalled.destroy();
   });
 

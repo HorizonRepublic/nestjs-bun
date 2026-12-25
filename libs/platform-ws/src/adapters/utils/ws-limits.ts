@@ -51,7 +51,7 @@ export class WsLimits {
       messageParser,
       maxConcurrentMessages = 1000,
       maxPayload = WsLimits.defaultMaxPayload,
-      maxSendBufferSize = 2 ** 24,
+      maxSendBufferSize = 2 ** 27,
       idleTimeout = 120_000,
       perMessageDeflate = false,
       gracefulShutdown,

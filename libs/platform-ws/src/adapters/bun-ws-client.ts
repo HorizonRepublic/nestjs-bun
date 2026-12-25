@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 
 import { InvalidCloseCodeError } from '../errors/invalid-close-code.error.ts';
+import { InvalidCloseReasonError } from '../errors/invalid-close-reason.error.ts';
 import { SocketClosedError } from '../errors/socket-closed.error.ts';
 import type {
   WsSendCallback,
@@ -34,6 +35,9 @@ export class BunWsClient extends EventEmitter {
   private static readonly standardCodes: CodeRange = { first: 1000, last: 1014 };
   private static readonly silentCodes: ReadonlySet<number> = new Set([1004, 1005, 1006]);
   private static readonly freeCodes: CodeRange = { first: 3000, last: 4999 };
+
+  // What a control frame has left for it, in bytes
+  private static readonly maxReasonLength = 123;
 
   // The states, which code for the "ws" package reads from a client
   public readonly CONNECTING = 0;
@@ -135,8 +139,7 @@ export class BunWsClient extends EventEmitter {
 
       if (status < 0) this.queue.checkBuffer();
 
-      // Bun drops the client too, but not while its socket is paused
-      if (BunWsClient.isDropped(status, payload)) this.terminate();
+      if (BunWsClient.isDropped(status, payload)) this.queue.dropClient();
 
       return status;
     } finally {
@@ -203,6 +206,11 @@ export class BunWsClient extends EventEmitter {
     if (!this.isOpen) return;
 
     if (code !== undefined && !BunWsClient.isCloseCode(code)) throw new InvalidCloseCodeError(code);
+
+    // Bun would cut it without a word
+    if (code !== undefined && Buffer.byteLength(reason ?? '') > BunWsClient.maxReasonLength) {
+      throw new InvalidCloseReasonError(BunWsClient.maxReasonLength);
+    }
 
     this.socket.close(code, reason);
   }

@@ -137,6 +137,15 @@ export class MessageQueue {
     this.updatePause();
   }
 
+  /** For one that has missed a message, and must not go on; Bun drops it only while it is not paused. */
+  public dropClient(): void {
+    this.logger.warn(
+      `A client was dropped, as more than "maxSendBufferSize" (${this.limits.maxSendBufferSize} bytes) waited for it.`,
+    );
+
+    this.socket.terminate();
+  }
+
   public hold(): void {
     this.isHeld = true;
     this.updatePause();
@@ -175,7 +184,7 @@ export class MessageQueue {
     this.stalledMs = isOver ? this.stalledMs + MessageQueue.pingMs : MessageQueue.notStalled;
 
     if (idleSeconds > 0 && this.stalledMs >= idleSeconds * MessageQueue.second) {
-      this.socket.terminate();
+      this.dropClient();
     } else {
       this.socket.ping();
     }
@@ -272,8 +281,7 @@ export class MessageQueue {
 
     const status = this.socket.send(text);
 
-    // One that misses an answer must not go on; Bun drops it only while its socket is not paused
-    if (status === 0) this.socket.terminate();
+    if (status === 0) this.dropClient();
     if (status < 0) this.checkBuffer();
   }
 
