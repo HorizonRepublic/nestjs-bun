@@ -641,6 +641,66 @@ describe('BunWsServer and its clients', () => {
     stalled.destroy();
   });
 
+  it('takes the arguments of "ws" for a ping, and calls back', async () => {
+    // Given
+    await start();
+
+    const client = await open();
+    const pinged = Promise.withResolvers<unknown>();
+    const { last } = RoomGateway;
+
+    client.socket.addEventListener('ping', ({ data }) => {
+      pinged.resolve(String(data));
+    });
+
+    // When
+    const sent = new Promise((resolve) => {
+      last?.ping('p', false, resolve);
+    });
+
+    // Then
+    expect(await pinged.promise).toBe('p');
+    expect(await sent).toBeUndefined();
+
+    client.socket.close();
+    await client.closed;
+    await Bun.sleep(5);
+
+    const late = new Promise((resolve) => {
+      last?.ping(resolve);
+    });
+
+    expect(await late).toHaveProperty('name', 'SocketClosedError');
+  });
+
+  it.each([999, 1005, 1006, 1015, 2000, 5000, 1000.5])(
+    'refuses the close code %d, and stays open',
+    async (code) => {
+      // Given
+      await start();
+
+      const client = await open();
+
+      // Then
+      expect(() => RoomGateway.last?.close(code)).toThrow(`the code ${code}`);
+      client.send('join', 'x');
+      expect(await client.take(1)).toEqual([{ event: 'joined', data: 'x' }]);
+    },
+  );
+
+  it.each([1000, 1011, 3000, 4999])('closes with the code %d', async (code) => {
+    // Given
+    await start();
+
+    const client = await open();
+
+    // When
+    RoomGateway.last?.close(code, 'why');
+
+    // Then
+    expect(await client.closed).toEqual({ code, reason: 'why' });
+  });
+
   it('goes on after a value that JSON has no text for', async () => {
     // Given
     await start();

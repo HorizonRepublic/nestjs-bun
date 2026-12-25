@@ -7,6 +7,7 @@ import type { BunHttpRequest } from '@nestjs-bun/platform';
 import type {
   EngineClient,
   EngineCompression,
+  EngineRefusal,
   ReadCors,
   SocketData,
   UpgradeOptions,
@@ -29,6 +30,12 @@ export class SocketEngine {
 
   private static readonly protocol = 4;
   private static readonly webSocket = 'websocket';
+  private static readonly foreignOrigin = 'ORIGIN';
+  private static readonly failedMiddleware = 'MIDDLEWARE_FAILURE';
+  private static readonly noHandshake = 'TRANSPORT_HANDSHAKE_ERROR';
+  private static readonly mismatch = 'TRANSPORT_MISMATCH';
+  private static readonly offer = '"upgrades":["websocket"]';
+  private static readonly noOffer = '"upgrades":[]';
 
   public readonly engine: ClosingEngine;
 
@@ -39,18 +46,21 @@ export class SocketEngine {
 
   // The ids of clients that have just come, for their cookie
   private readonly opened = new WeakMap<BunHttpRequest, string>();
-  private isClosed = false;
+  private isStopped = false;
 
   public constructor(private readonly settings: EngineSettings) {
-    this.engine = new ClosingEngine({
-      ...settings.engine,
-      allowRequest: (webRequest): Promise<void> => this.askApplication(webRequest),
+    this.engine = new ClosingEngine(
+      {
+        ...settings.engine,
+        allowRequest: (webRequest): Promise<void> => this.askApplication(webRequest),
 
-      // The engine would name the origin "null", which some pages have
-      editResponseHeaders: (headers, webRequest): void => {
-        if (!webRequest.headers.has('origin')) headers.delete('access-control-allow-origin');
+        // The engine would name the origin "null", which some pages have
+        editResponseHeaders: (headers, webRequest): void => {
+          if (!webRequest.headers.has('origin')) headers.delete('access-control-allow-origin');
+        },
       },
-    });
+      (webRequest) => this.requests.get(webRequest),
+    );
 
     // Before "socket.io" binds its own listener, which reads all of this
     this.engine.on('connection', (socket, webRequest): void => {
@@ -109,7 +119,12 @@ export class SocketEngine {
 
   /** Answers nobody from now on; the server closes its clients. */
   public stop(): void {
-    this.isClosed = true;
+    this.isStopped = true;
+  }
+
+  // The application may also close the server itself
+  private get isClosed(): boolean {
+    return this.isStopped || this.engine.isClosed;
   }
 
   public async handle(
@@ -144,10 +159,15 @@ export class SocketEngine {
 
     // CORS alone would only stop polling: browsers do not apply it to WebSocket
     if (!(await origins.allows(request))) {
-      return SocketEngine.answer(HttpStatus.FORBIDDEN, SocketEngine.forbidden);
+      return this.refuseFor(
+        request,
+        SocketEngine.forbidden,
+        { name: SocketEngine.foreignOrigin },
+        HttpStatus.FORBIDDEN,
+      );
     }
 
-    return this.checkTransport(webRequest) ?? this.checkBody(request);
+    return this.checkTransport(request, webRequest) ?? this.checkBody(request);
   }
 
   // Middleware skips a client that has an id, so it has to see the one the engine goes by
@@ -187,7 +207,9 @@ export class SocketEngine {
     } catch (error) {
       this.logger.error(error);
 
-      const refusal = SocketEngine.answer(HttpStatus.BAD_REQUEST, SocketEngine.badRequest);
+      const refusal = this.refuseFor(request, SocketEngine.badRequest, {
+        name: SocketEngine.failedMiddleware,
+      });
 
       // Through the response, so that whoever waits for its end learns of it
       return request.res.headersSent ? refusal : middleware.finish(request, refusal);
@@ -199,24 +221,47 @@ export class SocketEngine {
     return new URL(url).searchParams;
   }
 
-  private checkTransport(webRequest: Request): Response | null {
-    const { transports, allowsUpgrades } = this.settings;
-    const query = SocketEngine.readQuery(webRequest);
-    const transport = query.get('transport');
-    const upgrade = webRequest.headers.get('upgrade');
-    const isWebSocket = upgrade?.toLowerCase() === SocketEngine.webSocket;
-    const actual = isWebSocket ? SocketEngine.webSocket : 'polling';
+  private refuseFor(
+    request: BunHttpRequest,
+    reason: EngineRefusal,
+    context: object,
+    status: HttpStatus = HttpStatus.BAD_REQUEST,
+  ): Response {
+    this.engine.announceRefusal(request, reason, context);
 
-    if (!transports.some((name) => name === transport)) {
-      return SocketEngine.answer(HttpStatus.BAD_REQUEST, SocketEngine.unknownTransport);
+    return SocketEngine.answer(status, reason);
+  }
+
+  private checkTransport(request: BunHttpRequest, webRequest: Request): Response | null {
+    const query = SocketEngine.readQuery(webRequest);
+    const transport = query.get('transport') ?? undefined;
+
+    if (!this.settings.transports.some((name) => name === transport)) {
+      return this.refuseFor(request, SocketEngine.unknownTransport, { transport });
     }
 
-    const isMismatch = transport !== actual || (upgrade !== null && !isWebSocket);
-    const isRefusedUpgrade = isWebSocket && Boolean(query.get('sid')) && !allowsUpgrades;
+    const name = this.findMismatch(webRequest, transport, Boolean(query.get('sid')));
 
-    return isMismatch || isRefusedUpgrade
-      ? SocketEngine.answer(HttpStatus.BAD_REQUEST, SocketEngine.badRequest)
-      : null;
+    return name === null
+      ? null
+      : this.refuseFor(request, SocketEngine.badRequest, { name, transport });
+  }
+
+  // By the names of engine.io, which tell a WebSocket that asks for no upgrade apart
+  private findMismatch(
+    { headers }: Request,
+    transport: string | undefined,
+    isKnown: boolean,
+  ): string | null {
+    const upgrade = headers.get('upgrade')?.toLowerCase();
+    const isUpgrade = upgrade === SocketEngine.webSocket;
+
+    if (transport === SocketEngine.webSocket && !isUpgrade) return SocketEngine.noHandshake;
+
+    const isRefused = isUpgrade && isKnown && !this.settings.allowsUpgrades;
+    const isPolling = transport !== SocketEngine.webSocket;
+
+    return isRefused || (isPolling && upgrade !== undefined) ? SocketEngine.mismatch : null;
   }
 
   // The engine reads a body to its end before it looks at the size
@@ -279,7 +324,26 @@ export class SocketEngine {
         ? new Response(null, { status: cors.preflightStatus, headers: response.headers })
         : response;
 
-    return this.finish(request, answer, isInitial);
+    const isOffering = isInitial && answer.ok && !this.canUpgrade();
+
+    return this.finish(
+      request,
+      isOffering ? await SocketEngine.dropUpgrades(answer) : answer,
+      isInitial,
+    );
+  }
+
+  private canUpgrade(): boolean {
+    const { allowsUpgrades, transports } = this.settings;
+
+    return allowsUpgrades && transports.includes(SocketEngine.webSocket);
+  }
+
+  // The engine always offers WebSocket, and a client would try it in vain
+  private static async dropUpgrades(answer: Response): Promise<Response> {
+    const text = await answer.text();
+
+    return new Response(text.replace(SocketEngine.offer, SocketEngine.noOffer), answer);
   }
 
   private async finish(

@@ -102,6 +102,21 @@ describe('BunWsAdapter', () => {
     expect(() => new BunWsAdapter(Object.assign(server)).create(0)).toThrow(MissingBunServerError);
   });
 
+  it('takes a message parser later, as WsAdapter does', () => {
+    // Given
+    const sut = new BunWsAdapter();
+
+    // Then
+    expect(() => {
+      sut.setMessageParser(() => null);
+    }).not.toThrow();
+
+    expect(() => {
+      // @ts-expect-error -- from code without types
+      sut.setMessageParser('json');
+    }).toThrow(InvalidWsOptionError);
+  });
+
   it('runs the transform of a subclass on what a handler gives', async () => {
     // Given
     class MarkingAdapter extends BunWsAdapter {

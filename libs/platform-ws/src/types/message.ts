@@ -40,3 +40,9 @@ export interface WsSendOptions {
  * @publicApi
  */
 export type WsSendCallback = (error?: Error) => void;
+
+/** What a ping carries, and the pong gives back. */
+export type ProbeData = string | Bun.BufferSource;
+
+/** What may follow the data of a ping: "mask" does nothing on a server. */
+export type ProbeArguments = readonly (boolean | WsSendCallback | undefined)[];

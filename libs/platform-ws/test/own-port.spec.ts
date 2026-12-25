@@ -131,6 +131,40 @@ describe('Gateways on a port of their own', () => {
     await again.stop(true);
   });
 
+  it('read messages with a parser that is set later', async () => {
+    // Given
+    const adapter = new BunWsAdapter();
+    const server = adapter.create(port, { host });
+    const asked = Promise.withResolvers<unknown>();
+
+    server.on('connection', (client: BunWsClient) => {
+      adapter.bindMessageHandlers(client, [
+        {
+          message: 'plain',
+          isAckHandledManually: false,
+          callback: (data: unknown): Promise<void> => {
+            asked.resolve(data);
+
+            return Promise.resolve();
+          },
+        },
+      ]);
+    });
+
+    // When
+    adapter.setMessageParser((message) => ({ event: 'plain', data: String(message) }));
+
+    const client = await TestingClient.open(`ws://${host}:${port}`);
+
+    client.socket.send('no JSON');
+
+    // Then
+    expect(await asked.promise).toBe('no JSON');
+    client.socket.close();
+    await adapter.close(server);
+    await adapter.dispose();
+  });
+
   it('stop the start when it is taken, until it is free', async () => {
     // Given
     const taken = Bun.serve({ port, hostname: host, fetch: () => new Response() });

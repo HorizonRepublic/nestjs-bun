@@ -9,6 +9,12 @@ import type { BunHttpRequest, BunHttpResponse } from '@nestjs-bun/platform';
 
 import { TestingSockets } from '../src/testing/testing-sockets.ts';
 
+interface Refusal {
+  readonly code: number;
+  readonly context: { readonly name?: string };
+  readonly req: BunHttpRequest;
+}
+
 type Next = (error?: unknown) => void;
 type Handler = (request: BunHttpRequest, response: BunHttpResponse, next: Next) => unknown;
 
@@ -57,7 +63,7 @@ describe('The engine of BunIoAdapter', () => {
   let users: unknown[];
 
   const start = async (
-    use: (engine: Server['engine']) => void,
+    use: (engine: Server['engine'], server: Server) => void,
     options: object = {},
   ): Promise<void> => {
     users = [];
@@ -65,7 +71,7 @@ describe('The engine of BunIoAdapter', () => {
     @WebSocketGateway(options)
     class UserGateway implements OnGatewayInit, OnGatewayConnection {
       public afterInit(server: Server): void {
-        use(server.engine);
+        use(server.engine, server);
       }
 
       public handleConnection({ request }: Socket): void {
@@ -236,6 +242,70 @@ describe('The engine of BunIoAdapter', () => {
     // Then
     expect(new Set(answers.map(({ status }) => status))).toEqual(new Set([401]));
     expect(users).toEqual([]);
+  });
+
+  it('tells listeners of "connection_error" whom it refuses, and why', async () => {
+    // Given
+    const refused: unknown[] = [];
+
+    await start((engine) => {
+      engine.use((request: BunHttpRequest, _response: unknown, next: Next) => {
+        next(request.headers['x-fail'] === undefined ? undefined : new TypeError('failed'));
+      });
+
+      engine.on('connection_error', ({ code, context, req }: Refusal) => {
+        refused.push([code, context.name, req.headers['x-from']]);
+      });
+    });
+
+    // When
+    const headers = { 'x-from': 'test' };
+
+    await sut.ask('transport=pigeon', { headers });
+    await sut.ask('transport=websocket', { headers });
+    await sut.ask('transport=polling&sid=unknown', { headers });
+    await sut.ask('transport=polling', { headers: { ...headers, origin: 'https://evil.test' } });
+    await sut.ask('transport=polling', { headers: { ...headers, 'x-fail': '1' } });
+
+    // Then
+    expect(refused).toEqual([
+      [0, undefined, 'test'],
+      [3, 'TRANSPORT_HANDSHAKE_ERROR', 'test'],
+      [1, undefined, 'test'],
+      [4, 'ORIGIN', 'test'],
+      [3, 'MIDDLEWARE_FAILURE', 'test'],
+    ]);
+  });
+
+  it('takes no client once the application has closed the server', async () => {
+    // Given
+    let opened: Server | undefined;
+
+    await start((_engine, server) => {
+      opened = server;
+    });
+
+    // When
+    await opened?.close();
+
+    // Then
+    expect((await sut.ask('transport=polling')).status).toBe(503);
+  });
+
+  it('refuses ids of the application, which it would not use', async () => {
+    // Given
+    let failure: unknown;
+
+    await start((engine) => {
+      try {
+        Object.assign(engine, { generateId: () => 'mine' });
+      } catch (error) {
+        failure = error;
+      }
+    });
+
+    // Then
+    expect(failure).toHaveProperty('name', 'UnsupportedGatewayOptionError');
   });
 
   it('runs middleware for each request of a client that is known', async () => {

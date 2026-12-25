@@ -316,6 +316,21 @@ describe('Handshake of BunIoAdapter', () => {
     errors.mockRestore();
   });
 
+  it.each([
+    [{ allowUpgrades: false }, []],
+    [{ transports: ['polling' as const] }, []],
+    [{}, ['websocket']],
+  ])('with %p offers the upgrades %p', async (options, upgrades) => {
+    // Given
+    await start(options);
+
+    // When
+    const packet = await (await poll()).text();
+
+    // Then
+    expect(JSON.parse(packet.slice(1))).toHaveProperty('upgrades', upgrades);
+  });
+
   it('takes only the transports it is told to', async () => {
     // Given
     await start({ transports: ['websocket'] });
