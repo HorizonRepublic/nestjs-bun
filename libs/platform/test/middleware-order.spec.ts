@@ -5,7 +5,7 @@ import { NestFactory } from '@nestjs/core';
 import type { AbstractHttpAdapter } from '@nestjs/core';
 import { NodeAdapter } from '@nestjs/platform-node';
 
-import type { BunHttpRequest, BunHttpResponse } from '../src/index.ts';
+import type { BunHttpRequest, BunHttpResponse, NestBunApplication } from '../src/index.ts';
 import { BunAdapter } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 import { RawHttp } from '../src/testing/raw-http.ts';
@@ -386,5 +386,38 @@ describe('Middleware added after a route', () => {
       // Then
       expect(sut).toStartWith('HTTP/1.1 404');
     });
+  });
+});
+
+describe('A check added as a route before the start', () => {
+  it.each<[string, (app: NestBunApplication) => unknown]>([
+    ['nothing else', (): unknown => undefined],
+    ['a parser for JSON', (app): unknown => app.useBodyParser('json')],
+    [
+      'parsers for all bodies',
+      (app): unknown => app.useBodyParser('json').useBodyParser('urlencoded'),
+    ],
+  ])('is asked before a more specific route of a controller, after %s', async (_what, setUp) => {
+    // Given
+    const app = await NestFactory.create<NestBunApplication>(PagesModule, new BunAdapter(), {
+      logger: false,
+    });
+
+    setUp(app);
+
+    app
+      .getHttpAdapter()
+      .all('/items/*rest', (_request: BunHttpRequest, response: BunHttpResponse) => {
+        response.status(401).send('no key');
+      });
+
+    await app.listen(0, Loopback.host);
+
+    // When
+    const { status } = await fetch(`${await app.getUrl()}/items/7`);
+
+    // Then
+    expect(status).toBe(401);
+    await app.close();
   });
 });

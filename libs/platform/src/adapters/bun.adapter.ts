@@ -173,6 +173,9 @@ export class BunAdapter extends AbstractHttpAdapter<
 
   /** Nest waits for it before it registers the routes. */
   public override async init(): Promise<void> {
+    // What was added before comes before the controllers, or a check among it could be passed by
+    this.router.seal();
+
     if (this.hasFastRoutes) await RouteFactory.serve(this, BunAdapter.methods);
   }
 
