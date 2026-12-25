@@ -74,8 +74,13 @@ export class CorsPolicy {
     this.fixedPreflight = CorsPolicy.listFixed([
       [HttpHeader.allowMethods, methods],
       [HttpHeader.allowHeaders, allowedHeaders],
-      [HttpHeader.maxAge, typeof options.maxAge === 'number' ? String(options.maxAge) : ''],
+      [HttpHeader.maxAge, CorsPolicy.readMaxAge(options.maxAge)],
     ]);
+  }
+
+  // Configuration often gives it as text
+  private static readMaxAge(maxAge: unknown): string {
+    return typeof maxAge === 'number' || typeof maxAge === 'string' ? String(maxAge) : '';
   }
 
   private static readLegacyHeaders(options: object): string | undefined {

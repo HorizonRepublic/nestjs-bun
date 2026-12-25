@@ -313,6 +313,19 @@ describe('CORS on BunAdapter', () => {
       expect(headers).toHaveProperty('access-control-allow-headers', 'x-a,x-b');
     });
 
+    it('takes maxAge as text, as a configuration gives it', async () => {
+      // Given
+      const configured: object = { maxAge: '600' };
+
+      await start(configured);
+
+      // When
+      const { headers } = await preflight();
+
+      // Then
+      expect(headers).toHaveProperty('access-control-max-age', '600');
+    });
+
     it('takes false for an option that is not set', async () => {
       // Given
       const unset: object = { allowedHeaders: false, exposedHeaders: false, maxAge: false };

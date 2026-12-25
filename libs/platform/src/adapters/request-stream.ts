@@ -60,12 +60,24 @@ export abstract class RequestStream extends LazyReadable {
   }
 
   /**
-   * Whether middleware or a library reads the body as a stream, so no parser can.
+   * Whether middleware or a library reads the body as a stream.
    *
    * @internal
    */
   public get isStreamed(): boolean {
     return this.parts !== null;
+  }
+
+  /**
+   * Whether nothing is left for a parser: middleware or a library has read from the body.
+   *
+   * @internal
+   */
+  public get isTaken(): boolean {
+    // One that only listens has not read yet, and a parser gets the same parts
+    return this.isStreamed
+      ? this.readableDidRead || this.readableEnded || this.destroyed
+      : this.webRequest.bodyUsed;
   }
 
   /** Whether the whole body is in. */
@@ -90,8 +102,9 @@ export abstract class RequestStream extends LazyReadable {
   public get isShared(): boolean {
     // Not asked of a stream that is not set up yet: that would set it up
     return (
-      Object.hasOwn(this, RequestStream.stateProperty) &&
-      (this.readableFlowing !== null || this.listenerCount('readable') > 0)
+      this.isStreamed ||
+      (Object.hasOwn(this, RequestStream.stateProperty) &&
+        (this.readableFlowing !== null || this.listenerCount('readable') > 0))
     );
   }
 
