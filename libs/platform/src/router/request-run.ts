@@ -174,12 +174,12 @@ export class RequestRun implements MiddlewareExits {
   }
 
   private enterStage(): void {
-    const { current, request, stage } = this;
+    const { request, stage } = this;
     const { middleware } = stage;
 
     this.middlewareRun = null;
 
-    if (!middleware.isEmpty && current.skipsMiddleware !== true) {
+    if (this.meetsMiddleware()) {
       this.openMiddleware().start();
 
       return;
@@ -189,6 +189,15 @@ export class RequestRun implements MiddlewareExits {
 
     if (body === null) this.callRoute();
     else void this.callWithBody(body);
+  }
+
+  private meetsMiddleware(): boolean {
+    const { entry, skipsMiddleware } = this.current;
+    const { middleware } = this.stage;
+
+    if (middleware.isEmpty || skipsMiddleware === true) return false;
+
+    return entry === null || !middleware.isBeside(entry.route);
   }
 
   private checkSecurity(): void {
