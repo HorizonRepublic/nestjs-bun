@@ -59,6 +59,47 @@ describe('Body parsers of an application', () => {
     expect(response.status).toBe(HttpStatus.CREATED);
   });
 
+  it.each<[string, (sut: NestBunApplication) => void]>([
+    ['the limit of JSON', (sut): void => void sut.useBodyParser('json', { limit: '1mb' })],
+    ['a parser for text', (sut): void => void sut.useBodyParser('text')],
+  ])('leaves forms to middleware that comes after %s', async (_what, use) => {
+    // Given
+    await create({});
+    use(app);
+
+    app.use(async (incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+      incoming.body = { raw: Buffer.concat(await incoming.toArray()).toString() };
+      next();
+    });
+
+    await app.init();
+
+    // When
+    const { body } = await request(app.getHttpServer()).post('/echo').type('form').send('a=1');
+
+    // Then
+    expect(body).toEqual({ raw: 'a=1' });
+  });
+
+  it('answers after request.destroy() of a parsed request, as on Node', async () => {
+    // Given
+    await create({});
+    app.useBodyParser('json');
+
+    app.use((incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+      incoming.destroy();
+      next();
+    });
+
+    await app.init();
+
+    // When
+    const { status, body } = await request(app.getHttpServer()).post('/echo').send({ a: 1 });
+
+    // Then
+    expect([status, body]).toEqual([HttpStatus.CREATED, { a: 1 }]);
+  });
+
   it('parses flat forms by default, and as the parser of the application does', async () => {
     // Given
     await create({});

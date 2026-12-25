@@ -5,6 +5,7 @@ Middleware and routes run in the order they were added, as in Express and on Nes
 For the routes of controllers that is nearly always so: `app.use()`, `app.enableCors()` and `consumer.apply()` come before them, as Nest adds the routes when the application starts. Two cases to watch:
 
 - **Swagger**. `SwaggerModule.setup()` adds its routes at once. Middleware added later, also that of `consumer.apply()`, does not run for the documentation. To protect it, call `app.use('/docs', check)` first.
+- **Routes added before the start** through `app.getHttpAdapter()` are always asked before the controllers, whatever else is set. A catch-all such as `/{*any}` there hides every controller, so add it after `app.init()`.
 - **`app.use()` after `app.init()` or `app.listen()`** does not run for the routes that are there already.
 
 - **Routes added after `app.init()`** through `app.getHttpAdapter()` take what the controllers leave, whatever comes first by its path. On Node they are never asked for a path that Nest itself answers with a 404; here they are, so let a fallback such as `{*any}` leave out the paths of your API.
@@ -24,5 +25,6 @@ app.use((error: Error, req: Request, res: Response, next: NextFunction) => {
 
 - `next()` without an error means it is dealt with: the request goes on with what was added after this middleware, **the route included**. Never do that with the error of a check that keeps strangers out.
 - Added before the application starts, it gets no errors of controllers, guards and pipes, nor what middleware of `consumer.apply()` throws. Use an exception filter for those. Added after `app.init()`, it also gets what the filters throw again.
+- Each `app.useBodyParser()` reads bodies where it is called. The parsers for JSON and forms that you do not set yourself come last, when the application starts: middleware before that may read such a body itself.
 - Errors of the body, such as broken JSON, come here only after `app.useBodyParser('json')`, called before this middleware. Without it the body is read when the application starts, after your own middleware.
 - A request whose URL cannot be read, as `/%zz`, goes straight to the exception filters.

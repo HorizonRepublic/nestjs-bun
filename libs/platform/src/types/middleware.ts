@@ -1,11 +1,16 @@
+import type { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import type { PathMatcher } from '../router/path-matcher.ts';
 import type { ErrorHandler, RouteHandler } from './route.ts';
 
-/** One registered middleware. */
+/** Gives the parsed body; null when there is nothing to wait for. */
+export type ReadBody = (request: BunHttpRequest) => Promise<unknown> | null;
+
+/** One registered middleware, or a step that parses bodies. */
 export interface MiddlewareLayer {
   /** Which paths it runs for; null for every path. */
   readonly matcher: PathMatcher | null;
   readonly handler: RouteHandler;
+  readonly isBodyReader: boolean;
 }
 
 /** One registered middleware with four arguments, which takes the errors of others. */

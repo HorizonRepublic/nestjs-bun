@@ -3,6 +3,7 @@ import { HttpException, HttpStatus } from '@nestjs/common';
 import type { TokenData } from 'path-to-regexp';
 
 import type { BunHttpRequest } from '../adapters/bun-http-request.ts';
+import type { ReadBody } from '../types/middleware.ts';
 import type { RequestRoute } from '../types/request.ts';
 import type { NextFunction, RouteHandler } from '../types/route.ts';
 import type { FirstHandler, LadderRung, RungParams } from '../types/router.ts';
@@ -22,17 +23,14 @@ export class RequestRouter {
 
   public readonly firstStage: RouteStage;
   private lastStage: RouteStage;
-  private readsBody = false;
+  private canJoin = false;
   private isSealed = false;
 
   public constructor(
     public readonly actions: RoutingActions,
     maxParamLength: number,
   ) {
-    this.firstStage = new RouteStage(
-      (request, _response, next) => this.readBody(request, next),
-      maxParamLength,
-    );
+    this.firstStage = new RouteStage(maxParamLength);
 
     this.lastStage = this.firstStage;
   }
@@ -43,15 +41,22 @@ export class RequestRouter {
 
   /** Adds middleware for the paths of a matcher, or for every path without one. */
   public use(handlers: readonly unknown[], matcher: PathMatcher | null = null): void {
+    this.canJoin = false;
     this.openStage().middleware.add(handlers, matcher);
   }
 
-  /** Bodies are read where the first parser was added: middleware before it sees none. */
-  public addBodyReader(): void {
-    if (this.readsBody) return;
+  /** Whether nothing was added after the last parsers, so that another one may join them. */
+  public get takesMoreParsers(): boolean {
+    return this.canJoin;
+  }
 
-    this.readsBody = true;
-    this.openStage().middleware.addBodyReader();
+  /** Bodies are read where their parser was added: middleware before it sees none. */
+  public addBodyReader(readBody: ReadBody): void {
+    this.canJoin = true;
+
+    this.openStage().middleware.addBodyReader(readBody, (request, _response, next) =>
+      RequestRouter.passOn(readBody(request), request, next),
+    );
   }
 
   public addRoute(
@@ -60,6 +65,8 @@ export class RequestRouter {
     handler: RouteHandler,
     description: RequestRoute,
   ): void {
+    this.canJoin = false;
+
     if (this.isSealed) {
       this.isSealed = false;
       this.openStage();
@@ -137,9 +144,11 @@ export class RequestRouter {
   }
 
   // The body as a step of the middleware; no promise for a request without one
-  private readBody(request: BunHttpRequest, next: NextFunction): Promise<void> | undefined {
-    const body = this.actions.readBody(request);
-
+  private static passOn(
+    body: Promise<unknown> | null,
+    request: BunHttpRequest,
+    next: NextFunction,
+  ): Promise<void> | undefined {
     if (body !== null) return RequestRouter.passBody(body, request, next);
 
     next();
