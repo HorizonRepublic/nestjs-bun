@@ -396,7 +396,8 @@ describe('BunAdapter lifecycle', () => {
 
     await (await fetch(origin)).bytes();
 
-    const silent = await connect(Loopback.readPort(sut.getHttpServer()), '');
+    // A part of a request, as Linux tells nobody of a connection that has sent nothing
+    const silent = await connect(Loopback.readPort(sut.getHttpServer()), 'GET / HT');
 
     Reflect.set(TimeLimits, 'longestTakeMs', 50);
 
