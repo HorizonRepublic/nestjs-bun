@@ -10,6 +10,7 @@ import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
 import { SocketClosedError } from '../errors/socket-closed.error.ts';
 import type { WsMessage } from '../types/message.ts';
 import type { BunSocket, SocketData } from '../types/socket.ts';
+import { BacklogWatch } from './backlog-watch.ts';
 import { BunWsClient } from './bun-ws-client.ts';
 import { BunWsServer } from './bun-ws-server.ts';
 import { Handshake } from './handshake.ts';
@@ -29,6 +30,7 @@ export class UpgradeRouter implements GatewayHandler {
   private readonly servers = new Map<string, BunWsServer>();
 
   private readonly stalled: StalledClients<BunSocket>;
+  private readonly watch = new BacklogWatch();
   private upgrades: EventEmitter | null = null;
 
   public constructor(
@@ -205,7 +207,7 @@ export class UpgradeRouter implements GatewayHandler {
 
     data.request = null;
 
-    const outbox = new Outbox(socket);
+    const outbox = new Outbox(socket, this.watch);
     const queue = new MessageQueue(socket, this.limits, outbox);
     const client = new BunWsClient(socket, server.topicPrefix, outbox, queue, protocol);
 

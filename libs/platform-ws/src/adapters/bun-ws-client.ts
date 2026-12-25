@@ -136,7 +136,6 @@ export class BunWsClient extends EventEmitter {
     const status = this.outbox.send(payload, compress);
 
     if (BunWsClient.isDropped(status, payload)) this.queue.dropClient();
-    else this.queue.recheck();
 
     return status;
   }

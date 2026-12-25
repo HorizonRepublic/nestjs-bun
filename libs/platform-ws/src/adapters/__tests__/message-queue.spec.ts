@@ -4,6 +4,7 @@ import { Subject } from 'rxjs';
 
 import type { BunWsAdapterOptions } from '../../types/options.ts';
 import type { QueueSocket } from '../../types/socket.ts';
+import { BacklogWatch } from '../backlog-watch.ts';
 import { MessageQueue } from '../message-queue.ts';
 import { Outbox } from '../outbox.ts';
 import { WsLimits } from '../utils/ws-limits.ts';
@@ -22,7 +23,7 @@ describe('MessageQueue', () => {
   let sut: MessageQueue;
 
   const create = (options: BunWsAdapterOptions, client: QueueSocket = socket): MessageQueue =>
-    new MessageQueue(client, new WsLimits(options), new Outbox(client));
+    new MessageQueue(client, new WsLimits(options), new Outbox(client, new BacklogWatch()));
 
   beforeEach(() => {
     jest.useFakeTimers();
@@ -164,10 +165,12 @@ describe('MessageQueue', () => {
     });
 
     it('keeps one that reads as much as others broadcast to it', () => {
-      // When: the size stays the same, but Bun tells that a part has left
-      for (let count = 0; count < 5; count++) {
-        jest.advanceTimersByTime(15_000);
-        sut.catchUp();
+      // When: Bun tells nothing, and the size is the same whenever a ping goes out
+      for (let count = 0; count < 200; count++) {
+        socket.getBufferedAmount.mockReturnValue(waiting - 50);
+        jest.advanceTimersByTime(100);
+        socket.getBufferedAmount.mockReturnValue(waiting);
+        jest.advanceTimersByTime(100);
       }
 
       // Then

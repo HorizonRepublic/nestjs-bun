@@ -4,6 +4,7 @@ import { Logger } from '@nestjs/common';
 
 import type { WsSendCallback } from '../types/message.ts';
 import type { QueueSocket, WaitingCallback } from '../types/socket.ts';
+import type { BacklogWatch } from './backlog-watch.ts';
 
 /** What goes to one client: counts how much of it has left, and tells those who wait for that. */
 export class Outbox {
@@ -18,7 +19,13 @@ export class Outbox {
   private joined = 0;
   private lastSize = 0;
 
-  public constructor(private readonly socket: Pick<QueueSocket, 'getBufferedAmount' | 'send'>) {}
+  // Of whoever has stopped reading from the client until it has read more
+  private whenRead: (() => void) | null = null;
+
+  public constructor(
+    private readonly socket: Pick<QueueSocket, 'getBufferedAmount' | 'send'>,
+    private readonly watch: BacklogWatch,
+  ) {}
 
   /** Bytes that wait until the client reads. */
   public get size(): number {
@@ -88,6 +95,21 @@ export class Outbox {
 
     // In the context of the handler that sends, not in that of the event that tells it is out
     this.waiting.push({ callback: AsyncResource.bind(callback), end: this.joined });
+    this.watch.add(this);
+  }
+
+  /** Calls back often, as long as the client is not read from; null ends it. */
+  public follow(whenRead: (() => void) | null): void {
+    this.whenRead = whenRead;
+    if (whenRead !== null) this.watch.add(this);
+  }
+
+  /** Whether somebody still waits for the client. */
+  public check(): boolean {
+    this.settle();
+    this.whenRead?.();
+
+    return this.waiting.length > 0 || this.whenRead !== null;
   }
 
   /** The client has read a part of what waits. */

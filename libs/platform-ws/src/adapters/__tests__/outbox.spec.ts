@@ -1,3 +1,4 @@
+import { BacklogWatch } from '../backlog-watch.ts';
 import { Outbox } from '../outbox.ts';
 
 // Those that are called soon come in it
@@ -8,7 +9,7 @@ describe('Outbox', () => {
 
   it('calls back in the order of the messages when a send empties what waits', async () => {
     // Given
-    const sut = new Outbox(socket);
+    const sut = new Outbox(socket, new BacklogWatch());
     const order: string[] = [];
 
     socket.size = 1000;
@@ -31,7 +32,7 @@ describe('Outbox', () => {
 
   it('keeps the order when the client reads all before the next round', async () => {
     // Given
-    const sut = new Outbox(socket);
+    const sut = new Outbox(socket, new BacklogWatch());
     const order: string[] = [];
 
     socket.size = 1000;
@@ -58,7 +59,7 @@ describe('Outbox', () => {
 
   it('calls back while a client reads as much as is sent to it', async () => {
     // Given
-    const sut = new Outbox(socket);
+    const sut = new Outbox(socket, new BacklogWatch());
     const callback = jest.fn();
 
     socket.size = 1000;

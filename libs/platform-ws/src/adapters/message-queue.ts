@@ -121,6 +121,7 @@ export class MessageQueue {
     this.nextWaiting = 0;
 
     this.stopPinging();
+    this.outbox.follow(null);
 
     for (const stream of this.streams) this.endStream(stream);
   }
@@ -140,8 +141,7 @@ export class MessageQueue {
     this.recheck();
   }
 
-  /** Bun hardly tells that a client reads while more is sent to it. */
-  public recheck(): void {
+  private recheck(): void {
     if (this.isSocketPaused) this.updatePause();
   }
 
@@ -192,11 +192,16 @@ export class MessageQueue {
       this.stalledMs = MessageQueue.notStalled;
       this.lastLeft = this.outbox.look();
 
+      this.outbox.follow(() => {
+        this.recheck();
+      });
+
       this.pingTimer = setInterval(() => {
         this.watchPaused();
       }, MessageQueue.pingMs).unref();
     } else {
       this.stopPinging();
+      this.outbox.follow(null);
       this.socket.resume();
     }
   }
