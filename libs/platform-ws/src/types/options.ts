@@ -20,7 +20,10 @@ export interface BunWsAdapterOptions {
   /** Bytes that may wait for a client that does not read before it is dropped: 16 MiB by default. */
   maxSendBufferSize?: number;
 
-  /** Milliseconds without a sign of a client before it is dropped, pings included: 120,000 by default. */
+  /**
+   * Milliseconds without a sign of a client before it is dropped, pings included:
+   * 120,000 by default, from 1000 to 960,000; 0 for no limit.
+   */
   idleTimeout?: number;
 
   /** Compresses messages sent with `{ compress: true }` for clients that can. Off by default. */

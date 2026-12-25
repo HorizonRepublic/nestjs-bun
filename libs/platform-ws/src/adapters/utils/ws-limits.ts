@@ -31,6 +31,7 @@ export class WsLimits {
   private static readonly most = 2 ** 32 - 1;
   private static readonly longestIdle = 960_000;
   private static readonly second = 1000;
+  private static readonly defaultGracePeriod = 10_000;
   private static readonly aboveZero = 'a number above 0';
 
   public readonly parse: WsMessageParser;
@@ -54,7 +55,7 @@ export class WsLimits {
       idleTimeout = 120_000,
       perMessageDeflate = false,
       gracefulShutdown,
-      gracePeriod = 10_000,
+      gracePeriod,
     } = options;
 
     this.parse = WsLimits.checkParser(messageParser ?? WsLimits.parseJson);
@@ -64,10 +65,12 @@ export class WsLimits {
     this.idleSeconds = WsLimits.readIdle(idleTimeout);
     this.isCompressed = WsLimits.checkSwitch('perMessageDeflate', perMessageDeflate);
 
-    // Null too, which WsAdapter takes for off
+    // Null counts as not given, as in WsAdapter
     const isGraceful = WsLimits.checkSwitch('gracefulShutdown', gracefulShutdown ?? false);
 
-    this.gracePeriod = isGraceful ? WsLimits.check('gracePeriod', gracePeriod) : null;
+    this.gracePeriod = isGraceful
+      ? WsLimits.check('gracePeriod', gracePeriod ?? WsLimits.defaultGracePeriod)
+      : null;
   }
 
   private static checkParser(parser: unknown): WsMessageParser {

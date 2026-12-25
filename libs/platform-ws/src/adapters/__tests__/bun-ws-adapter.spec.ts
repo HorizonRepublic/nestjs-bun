@@ -67,12 +67,14 @@ describe('BunWsAdapter', () => {
     expect(create).toThrow(hint);
   });
 
-  it.each([[{ gracePeriod: 0 }], [{ gracefulShutdown: null }], [{ messageParser: null }]])(
-    'takes %p, as WsAdapter does',
-    (options: object) => {
-      expect(() => new BunWsAdapter(undefined, { ...options })).not.toThrow();
-    },
-  );
+  it.each([
+    [{ gracePeriod: 0 }],
+    [{ gracefulShutdown: null }],
+    [{ gracefulShutdown: true, gracePeriod: null }],
+    [{ messageParser: null }],
+  ])('takes %p, as WsAdapter does', (options: object) => {
+    expect(() => new BunWsAdapter(undefined, { ...options })).not.toThrow();
+  });
 
   it('refuses a wrong trustProxy before a gateway needs it', () => {
     expect(() => new BunWsAdapter(undefined, { trustProxy: ['nowhere'] })).toThrow(
