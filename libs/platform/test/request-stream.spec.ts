@@ -262,6 +262,59 @@ describe('BunHttpRequest as a stream', () => {
       },
     );
 
+    it('shares it also with middleware that awaits something before next()', async () => {
+      // Given
+      const seen: string[] = [];
+
+      await app.close();
+      app = await NestFactory.create(UploadsModule, new BunAdapter(), { logger: false });
+
+      app.use(async (incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+        incoming.on('data', (part) => seen.push(String(part)));
+        await Promise.resolve();
+        next();
+      });
+
+      await app.init();
+
+      // When
+      const { body } = await request(app.getHttpServer()).post('/parsed').send({ a: 1 });
+
+      // Then
+      expect(body).toHaveProperty('body', { a: 1 });
+      expect(seen.join('')).toBe('{"a":1}');
+    });
+
+    it.each<[string, (incoming: BunHttpRequest) => unknown, unknown]>([
+      [
+        'sets a body',
+        (incoming): void => {
+          incoming.body = { mine: 1 };
+        },
+        { mine: 1 },
+      ],
+      ['reads the stream and sets none', (incoming): unknown => incoming.toArray(), undefined],
+      ['reads the web request', (incoming): unknown => incoming.webRequest.text(), undefined],
+    ])('leaves alone what middleware %s', async (_way, act, expected) => {
+      // Given
+      await app.close();
+      app = await NestFactory.create(UploadsModule, new BunAdapter(), { logger: false });
+
+      app.use(async (incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+        await act(incoming);
+        next();
+      });
+
+      await app.init();
+
+      // When
+      const { status, body } = await request(app.getHttpServer()).post('/parsed').send({ a: 1 });
+
+      // Then
+      expect(status).toBe(HttpStatus.CREATED);
+      expect(body.body).toEqual(expected);
+    });
+
     it('keeps the limit of a parser that shares the body', async () => {
       // Given
       await app.close();

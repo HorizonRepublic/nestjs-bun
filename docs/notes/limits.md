@@ -14,6 +14,8 @@ What the adapter refuses with its default options. All of it can be changed, exc
 | Requests still running after `app.close()`           | 10 s                                          | `shutdownTimeout`                                     |
 | Request line and headers                             | about 16 KB, or about 200 headers; then 431   | decided by Bun                                        |
 
+`bodyTimeout` also counts while your code has not begun to read: a body of more than about 1 MB waits at the client then. Start to read an upload in time, or raise the limit when a guard or middleware before it is slow.
+
 Bun looks at the time every few seconds, so a connection may live a little longer. Behind a load balancer, set `idleTimeout` higher than the idle timeout there.
 
 A path may have one empty segment inside or at its end, as in `/proxy/https://example.com`, up to 16 segments; a wildcard then gets an empty item for it. A path that begins with `//`, or has more of them, is a 404.

@@ -59,7 +59,12 @@ export abstract class ListenAddress {
   private static readPort(port: number | string | null | undefined): number {
     const number = Number(port ?? 0);
 
-    if (Number.isNaN(number)) throw new UnsupportedFeatureError('listen() without a port number');
+    // An empty text would be 0, and the server would start on a port nobody knows
+    const isBlank = typeof port === 'string' && port.trim() === '';
+
+    if (isBlank || Number.isNaN(number)) {
+      throw new UnsupportedFeatureError('listen() without a port number');
+    }
 
     return number;
   }
