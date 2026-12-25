@@ -153,8 +153,18 @@ export abstract class ViewEngine {
 
     const wait = async (): Promise<void> => {
       const html = await render((error, text) => {
-        if (error) reject(error);
-        else resolve(ViewEngine.toText(text));
+        if (error) {
+          reject(error);
+
+          return;
+        }
+
+        // Thrown from here, an error of its toString() would end the process
+        try {
+          resolve(ViewEngine.toText(text));
+        } catch (textError) {
+          reject(textError);
+        }
       });
 
       // Whatever else an engine returns says nothing, as long as it may still call back

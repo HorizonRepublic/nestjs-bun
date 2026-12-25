@@ -511,6 +511,33 @@ describe('@Render() on BunAdapter', () => {
     expect(response.body).toBe('safe');
   });
 
+  it('answers 500 for a late text that cannot be read', async () => {
+    // Given
+    const broken = {
+      toString: (): string => {
+        throw new TypeError('broken');
+      },
+    };
+
+    const render = (
+      _file: string,
+      _data: unknown,
+      callback: (error: null, html: unknown) => void,
+    ): void => {
+      setImmediate(() => {
+        callback(null, broken);
+      });
+    };
+
+    await useEngine({ engine: { tpl: render } });
+
+    // When
+    const response = await app.inject('/page');
+
+    // Then
+    expect(response.statusCode).toBe(500);
+  });
+
   it('takes a function under the name of nunjucks', async () => {
     // Given
     await useEngine({ engine: { nunjucks: (): string => 'wrapped' }, viewExt: 'tpl' });
