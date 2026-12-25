@@ -39,4 +39,30 @@ describe('ResponseBody', () => {
     expect(sut.stream).toBeNull();
     await expect(written).resolves.toBeFalsy();
   });
+
+  it('throws the error of a callback again, outside of the stream it would end', async () => {
+    // Given
+    const tasks: (() => void)[] = [];
+
+    const queue = jest.spyOn(globalThis, 'queueMicrotask').mockImplementation((task) => {
+      tasks.push(task);
+    });
+
+    const sut = new ResponseBody(true);
+    const text = new Response(sut.stream).text();
+
+    // When
+    sut.write('first ', () => {
+      throw new RangeError('of the application');
+    });
+
+    await Bun.sleep(5);
+    queue.mockRestore();
+    sut.end('last');
+
+    // Then
+    expect(await text).toBe('first last');
+    expect(tasks).toHaveLength(1);
+    expect(() => tasks[0]?.()).toThrow('of the application');
+  });
 });
