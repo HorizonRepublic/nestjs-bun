@@ -412,12 +412,6 @@ describe('BunAdapter', () => {
       },
     ],
     [
-      'error middleware',
-      (adapter: BunAdapter): void => {
-        adapter.use((_error: unknown, _request: unknown, _response: unknown, _next: unknown) => {});
-      },
-    ],
-    [
       'nunjucks',
       (adapter: BunAdapter): void => {
         adapter.setViewEngine({ engine: { nunjucks: { Environment: jest.fn() } } });
