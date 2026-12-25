@@ -36,7 +36,7 @@ export class TrieWay implements PathWay {
   }
 
   public match(path: string): PathMatch | null {
-    const match = this.table.lookup(TrieWay.method, path);
+    const match = this.lookup(path);
 
     if (match === null || match === RouteTable.paramTooLong) return null;
 
@@ -48,6 +48,15 @@ export class TrieWay implements PathWay {
     delete params[this.subPathName];
 
     return { params, mountEnd: this.isMount ? TrieWay.findEnd(path, subPath) : 0 };
+  }
+
+  // The table leaves out one final "/", but here the first belongs to the path and the second may follow
+  private lookup(path: string): ReturnType<RouteTable['lookup']> {
+    const match = this.table.lookup(TrieWay.method, path);
+
+    return match === null && this.needsSlash && path.endsWith('//')
+      ? this.table.lookup(TrieWay.method, path.slice(0, -1))
+      : match;
   }
 
   // Counted in segments, as the parameters are decoded and the request path is not

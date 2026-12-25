@@ -61,13 +61,22 @@ export class PathMatcher {
   private static expand(givenPath: string): TokenData[] {
     // The route of "/admin/" also answers "/admin", so its middleware must run there
     const path = RoutePath.cutFinalSlashes(givenPath);
-    const variants = RoutePath.canExpand(path) ? RoutePath.expand(path) : [];
+    const variants = PathMatcher.expandEnds(path, givenPath !== path && path !== '');
 
     if (variants.length === 0 || variants.some((variant) => PathMatcher.hasEscape(variant))) {
       throw new UnsupportedFeatureError(`Middleware path "${path}"`);
     }
 
     return variants;
+  }
+
+  // With a "/" of its own at the end, a request may add one more
+  private static expandEnds(path: string, hasSlash: boolean): TokenData[] {
+    if (!RoutePath.canExpand(path)) return [];
+
+    return hasSlash
+      ? [...RoutePath.expand(path), ...RoutePath.expand(`${path}/`)]
+      : RoutePath.expand(path);
   }
 
   private static hasEscape({ tokens }: TokenData): boolean {
@@ -96,10 +105,16 @@ export class PathMatcher {
     return PathMatcher.compileVariants(variants);
   }
 
-  // Without the final "/", which a request may add or leave out
+  // Without the final "/", which a request may add or leave out; one that has it may get a second
   private static compileVariants(variants: readonly TokenData[]): RoutePattern[] | null {
     if (variants.some((variant) => LoosePattern.isNeeded(variant))) return null;
 
-    return variants.map((variant) => RoutePattern.compile(RoutePath.trimSlash(variant)));
+    return variants
+      .flatMap((variant) =>
+        RoutePath.endsWithSlash(variant)
+          ? [RoutePath.trimSlash(variant), variant]
+          : [RoutePath.trimSlash(variant)],
+      )
+      .map((variant) => RoutePattern.compile(variant));
   }
 }
