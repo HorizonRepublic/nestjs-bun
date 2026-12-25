@@ -7,6 +7,8 @@ For the routes of controllers that is nearly always so: `app.use()`, `app.enable
 - **Swagger**. `SwaggerModule.setup()` adds its routes at once. Middleware added later, also that of `consumer.apply()`, does not run for the documentation. To protect it, call `app.use('/docs', check)` first.
 - **`app.use()` after `app.init()` or `app.listen()`** does not run for the routes that are there already.
 
+- **Routes added after `app.init()`** through `app.getHttpAdapter()` take what the controllers leave, whatever comes first by its path. On Node they are never asked for a path that Nest itself answers with a 404; here they are, so let a fallback such as `{*any}` leave out the paths of your API.
+
 When a route calls `next()` and a later route takes over, the middleware between the two runs first.
 
 ## Errors

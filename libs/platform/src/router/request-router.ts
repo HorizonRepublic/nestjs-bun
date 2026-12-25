@@ -23,6 +23,7 @@ export class RequestRouter {
   public readonly firstStage: RouteStage;
   private lastStage: RouteStage;
   private readsBody = false;
+  private isSealed = false;
 
   public constructor(
     public readonly actions: RoutingActions,
@@ -59,7 +60,17 @@ export class RequestRouter {
     handler: RouteHandler,
     description: RequestRoute,
   ): void {
+    if (this.isSealed) {
+      this.isSealed = false;
+      this.openStage();
+    }
+
     this.lastStage.table.add(methods, variants, handler, description);
+  }
+
+  /** The routes of the application are in: one that comes later takes only what they leave. */
+  public seal(): void {
+    this.isSealed = true;
   }
 
   // The routes that are there already do not wait for what comes now
