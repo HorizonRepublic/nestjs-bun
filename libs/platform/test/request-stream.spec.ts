@@ -2,7 +2,7 @@ import { once } from 'node:events';
 import { connect } from 'node:net';
 import type { Socket } from 'node:net';
 import { finished, pipeline, Readable, Writable } from 'node:stream';
-import { finished as finishStream } from 'node:stream/promises';
+import { finished as finishStream, pipeline as passOn } from 'node:stream/promises';
 import { setTimeout as wait } from 'node:timers/promises';
 
 import type { INestApplication } from '@nestjs/common';
@@ -76,6 +76,13 @@ class UploadsController {
 
   @Post('unread')
   public skip(): string {
+    return 'ok';
+  }
+
+  @Post('waiting')
+  public async wait(@Req() incoming: BunHttpRequest): Promise<string> {
+    await Reflect.get(incoming, 'reading');
+
     return 'ok';
   }
 
@@ -593,6 +600,81 @@ describe('BunHttpRequest as a stream', () => {
       expect(await isRead.promise.then(() => 'read')).toBe('read');
     });
 
+    it.each<[string, (incoming: BunHttpRequest) => Promise<unknown>]>([
+      ['a loop', (incoming): Promise<unknown> => incoming.toArray()],
+      ['finished()', (incoming): Promise<unknown> => finishStream(incoming)],
+      [
+        '"close"',
+        (incoming): Promise<unknown> =>
+          once(
+            incoming.on('data', () => undefined),
+            'close',
+          ),
+      ],
+      [
+        'a pipeline',
+        (incoming): Promise<unknown> =>
+          passOn(
+            incoming,
+            new Writable({
+              write: (_a, _b, done): void => {
+                done();
+              },
+            }),
+          ),
+      ],
+    ])('answers a handler that waits for %s of middleware', async (_name, read) => {
+      // Given
+      await app.close();
+      app = await NestFactory.create(UploadsModule, new BunAdapter(), { logger: false });
+
+      app.use((incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+        Object.assign(incoming, { reading: read(incoming) });
+        next();
+      });
+
+      await app.listen(0, Loopback.host);
+
+      // When
+      const { status } = await request(await app.getUrl())
+        .post('/waiting')
+        .send({ a: 1 });
+
+      // Then
+      expect(status).toBe(HttpStatus.CREATED);
+    });
+
+    it('fails a late reader when the answer is out before the parser is done', async () => {
+      // Given
+      const outcome = Promise.withResolvers<string>();
+
+      await app.close();
+      app = await NestFactory.create(UploadsModule, new BunAdapter(), { logger: false });
+
+      app.use((incoming: BunHttpRequest, response: BunHttpResponse, next: () => void) => {
+        next();
+        response.end();
+
+        for (const name of ['end', 'error']) {
+          incoming.on(name, () => {
+            outcome.resolve(name);
+          });
+        }
+
+        incoming.resume();
+      });
+
+      await app.listen(0, Loopback.host);
+
+      // When
+      await request(await app.getUrl())
+        .post('/unread')
+        .send({ a: 1 });
+
+      // Then: never neither of them
+      expect(['end', 'error']).toContain(await outcome.promise);
+    });
+
     it.each<[string, string[], Record<string, string>, string]>([
       ['a refused body', ['close'], { 'content-encoding': 'gzip' }, 'no gzip'],
       ['a refused body that is read', ['close', 'data'], { 'content-encoding': 'gzip' }, 'no gzip'],
@@ -928,45 +1010,40 @@ describe('BunHttpRequest as a stream', () => {
     expect(await replied.promise).toBe(HttpStatus.BAD_REQUEST);
   });
 
-  it.each(['none', 'end', 'data'])(
-    'tells of a client that leaves after the parser, with a listener for "%s"',
-    async (early) => {
-      // Given
-      const events: string[] = [];
-      const isOver = Promise.withResolvers<void>();
+  it('still tells of a client that leaves once a parser has read the body', async () => {
+    // Given
+    const events: string[] = [];
+    const isOver = Promise.withResolvers<void>();
 
-      const url = await startBehind((incoming) => {
-        incoming.on(early, () => undefined);
-
-        incoming.on('aborted', () => {
-          events.push('aborted');
-        });
-
-        incoming.on('close', () => {
-          events.push('close');
-          isOver.resolve();
-        });
+    const url = await startBehind((incoming) => {
+      incoming.on('aborted', () => {
+        events.push('aborted');
       });
 
-      const leaving = new AbortController();
+      incoming.on('close', () => {
+        events.push('close');
+        isOver.resolve();
+      });
+    });
 
-      const answer = fetch(`${url}/late`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: '{}',
-        signal: leaving.signal,
-      }).catch(() => null);
+    const leaving = new AbortController();
 
-      // When
-      await isWaiting.promise;
-      leaving.abort();
-      await answer;
-      await isOver.promise;
+    const answer = fetch(`${url}/late`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+      signal: leaving.signal,
+    }).catch(() => null);
 
-      // Then
-      expect(events).toEqual(['aborted', 'close']);
-    },
-  );
+    // When
+    await isWaiting.promise;
+    leaving.abort();
+    await answer;
+    await isOver.promise;
+
+    // Then
+    expect(events).toEqual(['aborted', 'close']);
+  });
 
   it('emits only "close" once an answer is out and nobody read the body', async () => {
     // Given

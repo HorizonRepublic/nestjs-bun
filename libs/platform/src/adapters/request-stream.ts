@@ -38,7 +38,6 @@ export abstract class RequestStream extends LazyReadable {
 
   private parts: AsyncIterator<Uint8Array> | null = null;
   private isParsed = false;
-  private isKeptOpen = false;
 
   // By a parser, whose error still has to go out as the answer
   private isRefused = false;
@@ -86,7 +85,7 @@ export abstract class RequestStream extends LazyReadable {
 
   /** Every method of a Readable asks for it first, which is when we become one. */
   public get _readableState(): unknown {
-    Reflect.apply(Readable, this, [{ autoDestroy: !this.isKeptOpen }]);
+    Reflect.apply(Readable, this, []);
 
     if (this.isParsed || (this.webRequest.bodyUsed && this.parsing === null)) this.markRead();
 
@@ -169,21 +168,6 @@ export abstract class RequestStream extends LazyReadable {
    */
   public lend(parsing: Promise<Uint8Array | string>): void {
     this.parsing = parsing;
-    this.keepOpen();
-  }
-
-  /**
-   * For a parser: the end of the body must not close the request, as "close" tells the handler,
-   * which begins only then, that the client has left.
-   *
-   * @internal
-   */
-  public keepOpen(): void {
-    this.isKeptOpen = true;
-
-    if (!Object.hasOwn(this, RequestStream.stateProperty)) return;
-
-    Object.assign(Object(Reflect.get(this, RequestStream.stateProperty)), { autoDestroy: false });
   }
 
   /**
@@ -192,8 +176,6 @@ export abstract class RequestStream extends LazyReadable {
    * @internal
    */
   public finish(): void {
-    this.isParsed = true;
-
     if (this.isShared) {
       // Whoever only waits for the end starts nothing
       if (this.readableFlowing === null && this.listenerCount('readable') === 0) this.resume();
@@ -202,6 +184,7 @@ export abstract class RequestStream extends LazyReadable {
     }
 
     this.parsing = null;
+    this.isParsed = true;
 
     // One that nobody has used yet sees to it at its first use
     if (Object.hasOwn(this, RequestStream.stateProperty)) this.markRead();
@@ -295,7 +278,8 @@ export abstract class RequestStream extends LazyReadable {
     if (this.readableEnded) close();
     else this.once(RequestStream.endEvent, close);
 
-    parsing?.catch(close);
+    // Later, as whoever reads it gets the error first
+    parsing?.catch(() => setImmediate(close));
   }
 
   // As Node does with a body that nobody has read: it ends with the answer
