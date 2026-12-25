@@ -3,6 +3,7 @@ import { Readable } from 'node:stream';
 
 import { StreamableFile } from '@nestjs/common';
 
+import { InvalidChunkError } from '../../errors/invalid-chunk.error.ts';
 import { UnsupportedFeatureError } from '../../errors/unsupported-feature.error.ts';
 import type { BinaryBody, StatusBody } from '../../types/response.ts';
 import { MediaType } from './media-type.ts';
@@ -28,6 +29,13 @@ export abstract class Reply {
     return (
       ArrayBuffer.isView(body) || body instanceof ArrayBuffer || body instanceof SharedArrayBuffer
     );
+  }
+
+  /** Throws for what end() and write() cannot send, as those of Node do. */
+  public static assertChunk(chunk: unknown): void {
+    if (typeof chunk === 'string' || Reply.isBinary(chunk)) return;
+
+    throw new InvalidChunkError(chunk === null ? 'null' : typeof chunk);
   }
 
   /** The same bytes, not copied. */

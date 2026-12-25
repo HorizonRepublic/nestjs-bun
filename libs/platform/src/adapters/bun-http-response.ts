@@ -484,13 +484,24 @@ export class BunHttpResponse extends ResponseStream {
 
     if (this.writableEnded) return this;
 
-    const last = typeof body === 'function' ? null : (body ?? null);
+    const last = BunHttpResponse.readLast(body);
     const lastEncoding = typeof encoding === 'function' ? undefined : encoding;
+
+    if (last !== null) Reply.assertChunk(last);
 
     if (this.isStreaming) this.endParts(last, lastEncoding);
     else this.sendLast(last, lastEncoding);
 
     return this;
+  }
+
+  // As in Node, 0 and false are nothing to send
+  private static readLast(
+    body: string | BinaryBody | EndCallback | null | undefined,
+  ): string | BinaryBody | null {
+    if (typeof body === 'string') return body;
+
+    return typeof body === 'function' || !body ? null : body;
   }
 
   // Never leads back to send(), as libraries call end() from a replacement of it
@@ -593,7 +604,11 @@ export class BunHttpResponse extends ResponseStream {
     if (note === null) {
       this.sendEmpty();
     } else {
-      this.setHeader(HttpHeader.contentType, note.contentType).send(note.body);
+      this.setHeader(HttpHeader.contentType, note.contentType);
+
+      // Not send(), which middleware may have replaced to wrap what handlers send
+      if (this.isWrapped()) this.endWrapped(note.body);
+      else this.end(note.body);
     }
   }
 

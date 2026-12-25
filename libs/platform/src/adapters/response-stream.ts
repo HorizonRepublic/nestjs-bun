@@ -71,6 +71,9 @@ export abstract class ResponseStream extends WatchedEmitter {
       return false;
     }
 
+    // Before the headers leave, or the filters could not answer
+    Reply.assertChunk(part);
+
     const parts = this.parts ?? this.openParts();
 
     return typeof encoding === 'function'
