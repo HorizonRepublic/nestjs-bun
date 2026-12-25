@@ -696,17 +696,25 @@ export class BunAdapter extends AbstractHttpAdapter<
    */
   public inject(options: string | InjectOptions = {}): InjectChain {
     return new InjectChain(options, (webRequest, server) =>
-      this.dispatch(webRequest, server, RequestTarget.parse(webRequest.url).path),
+      this.receive(webRequest, server, RequestTarget.parse(webRequest.url).path),
     );
   }
 
   // For a server of node:http
   private createListener(): NodeListener {
-    return NodeBridge.createListener(async (webRequest, server, path) =>
-      this.httpServer.isRefusing
-        ? BunHttpServer.buildUnavailable()
-        : this.dispatch(webRequest, server, path),
+    return NodeBridge.createListener((webRequest, server, path) =>
+      this.receive(webRequest, server, path),
     );
+  }
+
+  private async receive(
+    webRequest: Request,
+    server: RequestServer,
+    path: string,
+  ): Promise<Response> {
+    if (this.httpServer.isRefusing) return BunHttpServer.buildUnavailable();
+
+    return this.dispatch(webRequest, server, path);
   }
 
   // Without Bun.serve; the path as sent shows what the URL of a Request has lost

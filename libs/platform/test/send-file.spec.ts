@@ -162,6 +162,16 @@ describe('response.sendFile() on BunAdapter', () => {
     [{ maxAge: 5999 }, 'public, max-age=5'],
     [{ maxAge: '1d', immutable: true }, 'public, max-age=86400, immutable'],
     [{ maxAge: Infinity }, 'public, max-age=31536000'],
+    [{ maxAge: -1 }, 'public, max-age=0'],
+    [{ maxAge: '1500' }, 'public, max-age=1'],
+    [{ maxAge: '1500 msecs' }, 'public, max-age=1'],
+    [{ maxAge: '3000 milliseconds' }, 'public, max-age=3'],
+    [{ maxAge: '2 mins' }, 'public, max-age=120'],
+    [{ maxAge: '.5h' }, 'public, max-age=1800'],
+    [{ maxAge: '2 hrs' }, 'public, max-age=7200'],
+    [{ maxAge: '7 days' }, 'public, max-age=604800'],
+    [{ maxAge: '1D' }, 'public, max-age=86400'],
+    [{ maxAge: '1yr' }, 'public, max-age=31536000'],
     [{ cacheControl: false, maxAge: 5000 }, null],
   ])('with %p sends the Cache-Control %p', async (options, expected) => {
     // Given
@@ -641,9 +651,9 @@ describe('response.sendFile() on BunAdapter', () => {
       },
     ],
     [
-      'a negative maxAge',
+      'a maxAge that is no number',
       (response, home): void => {
-        response.sendFile(home, { maxAge: -1 });
+        response.sendFile(home, { maxAge: Number.NaN });
       },
     ],
     [
