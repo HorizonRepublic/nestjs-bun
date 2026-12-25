@@ -215,6 +215,7 @@ await addRequest('Nest: empty route + app.use()', withMiddleware, 'plain');
 await addRequest('Nest: empty route + app.use(path)', withMount, 'plain');
 await addRequest('Nest: empty route + enableCors()', withCors, 'plain');
 await addRequest('Nest: @Param', nest, 'param');
+await addRequest('Nest: @Param + app.use(path of another route)', withMount, 'param');
 await addRequest('Nest: @Param + @Query', nest, 'query');
 await addRequest('Nest: @Param + @Query + guard', nest, 'guard');
 await addRequest('Nest: @Param + @Query + pipe', nest, 'pipe');

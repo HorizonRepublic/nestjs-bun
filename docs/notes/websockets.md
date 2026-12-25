@@ -59,6 +59,8 @@ A client over `maxConcurrentMessages` is not read from, so its close is noticed 
 
 Bun looks for idle clients every few seconds, so a short `idleTimeout` may take about ten seconds longer.
 
+Such a client may hold a little more than `maxSendBufferSize` in memory until it is dropped: twenty that stopped reading took 3 GB in a test. The default is that of `WsAdapter`. Where many clients get the same large messages, set it lower, to what one of them may fall behind.
+
 The log names a client that is dropped for `maxSendBufferSize`, but not one that `broadcast()` or `publish()` was too much for.
 
 `app.close()` closes clients with the code 1001. With `gracefulShutdown`, running handlers may finish first, for up to `gracePeriod` milliseconds.
