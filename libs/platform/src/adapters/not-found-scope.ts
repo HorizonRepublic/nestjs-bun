@@ -59,7 +59,7 @@ export class NotFoundScope {
 
   /** Shows the path as it was sent, and lets no browser take it for a page. */
   public static answerOutside(request: BunHttpRequest): void {
-    const path = RequestTarget.cutQuery(request.requestedUrl);
+    const path = RequestTarget.cutQuery(request.servedUrl);
 
     // Not status(), which middleware may have replaced
     request.res.statusCode = HttpStatus.NOT_FOUND;

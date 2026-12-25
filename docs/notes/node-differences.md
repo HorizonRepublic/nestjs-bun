@@ -23,6 +23,7 @@ What an application that moves from `@nestjs/platform-node` may notice in its re
 - **`return new Response('text')`** goes out as `application/octet-stream`, as Bun does not tell its type: set `content-type`, or return the text itself.
 - **`getHeader()`** gives text, also for a number, and one text for a list, except for `Set-Cookie`. The length of a whole answer is not among the headers.
 - **`end('text')` without a type** goes out as `text/plain`, where Node sends no type and a browser guesses one. Set the type for HTML.
+- **`redirect()` in middleware on a path** puts `/.` before a URL that begins with `//` when the request has two slashes behind that path, so that `redirect(req.url)` stays on the site. A `location` you set yourself goes out as it is, as on Node.
 - **`flushHeaders()` on a HEAD request** sends nothing until the answer ends.
 - **`writeEarlyHints()`, `writeContinue()` and `writeProcessing()`** send nothing, and `addTrailers()` throws. A client that asks with `Expect: 100-continue` hears from Bun itself.
 - **A `content-length` set for an answer in parts**, by `write()` or `pipe()`, is not sent unless the parts are all there at once: the answer goes out chunked, so a client cannot tell how much is still to come.

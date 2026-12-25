@@ -132,21 +132,27 @@ describe('Mounted middleware on BunAdapter', () => {
     expect(await visit('/users//7?a=1')).toEqual([['', expected, '/users//7?a=1']]);
   });
 
-  it('keeps a redirect to the rest of a path on the site', async () => {
+  it.each<[string, string, (incoming: BunHttpRequest) => string, string]>([
+    ['its URL', '/users//evil.example', ({ url }): string => url, '/.//evil.example'],
+    ['its path', '/users//evil.example?a=1', ({ path }): string => path, '/.//evil.example'],
+    ['a part', '/users//evil.example/', ({ url }): string => url.slice(0, -1), '/.//evil.example'],
+    ['another site', '/users', (): string => '//cdn.example/new', '//cdn.example/new'],
+    ['another site below', '/users/7', (): string => '//cdn.example/', '//cdn.example/'],
+  ])('redirects to %s for %s', async (_what, url, pick, expected) => {
     // Given
     await start();
 
     app.use('/users', (incoming: BunHttpRequest, response: BunHttpResponse) => {
-      response.redirect(incoming.url);
+      response.redirect(pick(incoming));
     });
 
     await app.init();
 
     // When
-    const { headers } = await request(app.getHttpServer()).get('/users//evil.example');
+    const { headers } = await request(app.getHttpServer()).get(url);
 
     // Then
-    expect(headers['location']).toBe('/.//evil.example');
+    expect(headers['location']).toBe(expected);
   });
 
   it('escapes a backslash in the path of middleware, which a browser takes for a slash', async () => {

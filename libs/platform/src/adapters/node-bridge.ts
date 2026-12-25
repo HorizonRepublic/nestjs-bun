@@ -132,6 +132,13 @@ export abstract class NodeBridge {
     );
   }
 
+  // Of a server that has cut a prefix from the URL, as Express does for what is mounted on a path
+  private static findFrontUrl(incoming: NodeIncoming): string | undefined {
+    const url: unknown = Reflect.get(incoming, 'originalUrl');
+
+    return typeof url === 'string' ? url : undefined;
+  }
+
   // Wrappers for serverless platforms set the bytes, and leave them to a parser as a stream too
   private static findUnread(incoming: NodeIncoming): Uint8Array | undefined {
     // Not the value of a getter, which some platforms parse the body in
@@ -237,6 +244,7 @@ export abstract class NodeBridge {
       protocol: encrypted === true ? 'https' : 'http',
       whenRead,
       unreadBody: NodeBridge.findUnread(incoming),
+      frontUrl: NodeBridge.findFrontUrl(incoming),
     };
   }
 

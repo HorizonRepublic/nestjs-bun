@@ -55,7 +55,10 @@ export class BunHttpRequest extends RequestStream {
   public rawBody: Buffer | undefined;
   public hosts: RouteParams | undefined;
 
-  /** The path the running middleware is mounted on, decoded as `path` is; empty elsewhere. */
+  /**
+   * The path the running middleware is mounted on; empty elsewhere. Decoded as `path` is, but for a
+   * backslash and control characters, which a browser would not leave alone in a redirect.
+   */
   public baseUrl: string;
 
   /** The route now running, as registered, for code that reports by route; none before it. */
@@ -190,16 +193,13 @@ export class BunHttpRequest extends RequestStream {
   }
 
   /**
-   * Whether a redirect to it would leave the site, though it is only the rest of a path.
+   * Whether the rest of the path below a mount path looks like the address of another site: a
+   * redirect made from it must not lead there.
    *
    * @internal
    */
-  public looksLikeHost(url: string): boolean {
-    return (
-      this.mountedUrl !== undefined &&
-      url.startsWith(BunHttpRequest.hostStart) &&
-      url.startsWith(this.mountedUrl)
-    );
+  public get looksLikeHost(): boolean {
+    return this.mountedUrl?.startsWith(BunHttpRequest.hostStart) === true;
   }
 
   /**
@@ -208,6 +208,15 @@ export class BunHttpRequest extends RequestStream {
    * @internal
    */
   public get requestedUrl(): string {
+    return this.bunServer.frontUrl ?? this.servedUrl;
+  }
+
+  /**
+   * The same without what another server in front has cut from it.
+   *
+   * @internal
+   */
+  public get servedUrl(): string {
     return this.keptUrl ?? this.target;
   }
 
@@ -230,7 +239,8 @@ export class BunHttpRequest extends RequestStream {
 
     if (named === undefined) Reflect.deleteProperty(this, 'originalUrl');
 
-    this.keptUrl = typeof named === 'string' ? named : this.url;
+    this.keptUrl =
+      typeof named === 'string' && named !== this.bunServer.frontUrl ? named : this.url;
   }
 
   /** The path as routes see it: decoded, but "%2F" and other reserved characters stay. */

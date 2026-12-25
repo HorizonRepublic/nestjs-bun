@@ -905,7 +905,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   private static readSentPath(request: BunHttpRequest): string {
     if (!(request instanceof BunHttpRequest)) return '';
 
-    const path = RequestTarget.cutQuery(request.requestedUrl);
+    const path = RequestTarget.cutQuery(request.servedUrl);
 
     return RequestTarget.isDecodable(path) ? path : '';
   }

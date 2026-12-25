@@ -620,7 +620,8 @@ export class BunHttpResponse extends ResponseStream {
     const text = String(url);
 
     // "/users//evil.example" is "//evil.example" for middleware on "/users"
-    const location = RedirectUrl.encode(this.req.looksLikeHost(text) ? `/.${text}` : text);
+    const isRest = text.startsWith('//') && this.req.looksLikeHost;
+    const location = RedirectUrl.encode(isRest ? `/.${text}` : text);
     const note = RedirectNote.build(statusCode, location, this.req.headers[HttpHeader.accept]);
 
     this.status(statusCode).setHeader(HttpHeader.location, location);
