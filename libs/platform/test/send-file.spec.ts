@@ -296,10 +296,23 @@ describe('response.sendFile() on BunAdapter', () => {
     },
   );
 
-  it('sends the whole file when middleware has taken the range away', async () => {
+  it.each([
+    [
+      'taken the range away',
+      (headers: BunHttpRequest['headers']): void => {
+        delete headers['range'];
+      },
+    ],
+    [
+      'made it unreadable',
+      (headers: BunHttpRequest['headers']): void => {
+        headers['range'] = 'none';
+      },
+    ],
+  ])('sends the whole file when middleware has %s', async (_what, change) => {
     // Given
     await start((response) => {
-      delete response.req.headers['range'];
+      change(response.req.headers);
       response.sendFile('digits.txt', { root });
     });
 

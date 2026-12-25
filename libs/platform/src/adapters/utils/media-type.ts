@@ -11,10 +11,11 @@ export abstract class MediaType {
   public static readonly octetStream = 'application/octet-stream';
   private static readonly binaryExtensions: ReadonlySet<string> = new Set(['bin', '.bin']);
 
-  // Where Bun thinks of source code, or knows nothing: Node's packages give these
+  // Where Bun thinks of source code, or knows nothing
   private static readonly otherTypes: ReadonlyMap<string, string> = new Map([
     ['ts', 'video/mp2t'],
     ['mts', 'video/mp2t'],
+    ['m2t', 'video/mp2t'],
     ['m2ts', 'video/mp2t'],
     ['m4b', 'audio/mp4'],
     ['jxl', 'image/jxl'],
@@ -43,7 +44,7 @@ export abstract class MediaType {
 
   /** "html" or ".html" gives "text/html"; null for an extension Bun does not know. */
   public static findByExtension(extension: string): string | null {
-    const other = MediaType.otherTypes.get(extension.replace('.', '').toLowerCase());
+    const other = MediaType.otherTypes.get(extension.replace(/^\./, '').toLowerCase());
 
     if (other !== undefined) return other;
 

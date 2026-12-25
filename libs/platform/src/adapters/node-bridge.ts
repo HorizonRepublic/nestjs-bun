@@ -53,7 +53,7 @@ export abstract class NodeBridge {
 
     const target = NodeBridge.readTarget(incoming.url ?? '');
     const request = NodeBridge.buildRequest(incoming, target, parts, left.signal);
-    const { promise: whenRead, resolve } = Promise.withResolvers<void>();
+    const { promise: whenRead, resolve } = Promise.withResolvers<boolean>();
 
     try {
       const response =
@@ -66,7 +66,7 @@ export abstract class NodeBridge {
             );
 
       await NodeBridge.send(response, outgoing, incoming.method);
-      resolve();
+      resolve(true);
 
       // Left unread, a body would hold back the next request of the connection
       await NodeBridge.drain(parts);
@@ -74,7 +74,7 @@ export abstract class NodeBridge {
       // The client has left, or half an answer must not look complete
       outgoing.destroy();
     } finally {
-      resolve();
+      resolve(false);
     }
   }
 
@@ -149,7 +149,7 @@ export abstract class NodeBridge {
     );
   }
 
-  private static buildServer({ socket }: NodeIncoming, whenRead: Promise<void>): RequestServer {
+  private static buildServer({ socket }: NodeIncoming, whenRead: Promise<boolean>): RequestServer {
     const { remoteAddress: address, remotePort: port = 0, encrypted } = socket;
 
     return {

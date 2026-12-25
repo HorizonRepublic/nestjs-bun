@@ -20,13 +20,14 @@ import {
   HttpCode,
   HttpStatus,
   Logger,
+  Req,
   Res,
   StreamableFile,
   Header,
 } from '@nestjs/common';
 import type { INestApplication } from '@nestjs/common';
 
-import type { BunHttpResponse } from '../src/index.ts';
+import type { BunHttpRequest, BunHttpResponse } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 import { TestingApp } from '../src/testing/testing-app.ts';
 import { TestingRequest } from '../src/testing/testing-request.ts';
@@ -66,6 +67,13 @@ class FilesController {
   @Get('whole')
   public sendWhole(): StreamableFile {
     return new StreamableFile(createReadStream(findPath('server-name.txt')));
+  }
+
+  @Get('unranged')
+  public sendUnranged(@Req() request: BunHttpRequest): StreamableFile {
+    delete request.headers['range'];
+
+    return this.sendWhole();
   }
 
   @Get('unsplit')
@@ -363,6 +371,14 @@ describe('StreamableFile on BunAdapter', () => {
     expect(sut.status).toBe(HttpStatus.PARTIAL_CONTENT);
     expect(sut.headers.get('content-range')).toBe('bytes 7-9/10');
     expect(await sut.text()).toBe('789');
+  });
+
+  it('sends the whole file when middleware has taken the range away', async () => {
+    // When
+    const sut = await fetch(`${origin}/unranged`, { headers: { range: 'bytes=7-' } });
+
+    // Then
+    expect([sut.status, await sut.text()]).toEqual([HttpStatus.OK, text]);
   });
 
   it('sends the whole file when the handler refuses ranges', async () => {

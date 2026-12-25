@@ -252,10 +252,12 @@ export class SentFile {
   private wouldBunSplit(): boolean {
     const { headers, webRequest } = this.response.req;
 
-    // Middleware may have taken it from the headers, but Bun goes by those that were sent
+    const sent = webRequest.headers.get(HttpHeader.range);
+
+    // Middleware may have changed it, but Bun goes by the one that was sent
     return (
-      webRequest.headers.has(HttpHeader.range) &&
-      (!headers[HttpHeader.range] ||
+      sent !== null &&
+      (headers[HttpHeader.range] !== sent ||
         !this.settings.acceptsRanges ||
         Boolean(headers[HttpHeader.ifRange]))
     );

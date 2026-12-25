@@ -135,9 +135,11 @@ export class FileReply {
     const { response } = this;
     const { headers, webRequest } = response.req;
 
+    const sent = webRequest.headers.get(HttpHeader.range);
+
     return (
-      webRequest.headers.has(HttpHeader.range) &&
-      (!headers[HttpHeader.range] || response.getHeader(HttpHeader.acceptRanges) === 'none')
+      sent !== null &&
+      (headers[HttpHeader.range] !== sent || response.getHeader(HttpHeader.acceptRanges) === 'none')
     );
   }
 

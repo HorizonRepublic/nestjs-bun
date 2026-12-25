@@ -99,16 +99,16 @@ export abstract class RequestStream extends LazyReadable {
   }
 
   /**
-   * Runs once the file of the answer is open, so that it may be closed or deleted.
+   * Runs once the file of the answer was read, or was not; it may be closed or deleted then.
    *
    * @internal
    */
-  public callOnceSent(announce: () => void): void {
+  public callOnceSent(announce: (isSent: boolean) => void): void {
     const { whenRead } = this.server;
 
     // Bun.serve opens it right after it has got the answer
-    if (whenRead === undefined) setImmediate(announce);
-    else void whenRead.then(announce);
+    if (whenRead === undefined) setImmediate(announce, true);
+    else void whenRead.then((isSent) => setImmediate(announce, isSent));
   }
 
   /** Whether the whole body is in. */
