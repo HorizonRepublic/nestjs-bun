@@ -61,6 +61,18 @@ export class ClosingEngine extends Engine {
   }
 
   /**
+   * A client on polling has left within a message, which the engine has not got.
+   *
+   * @internal
+   */
+  public loseClient(id: string | null): void {
+    const { transport } = Object(this.sockets.get(id ?? ''));
+
+    // One that has moved on to WebSocket is still there
+    if (transport?.name === 'polling') transport.onError('data request aborted');
+  }
+
+  /**
    * Lets listeners of "initial_headers" and "headers" change the headers of an answer, as engine.io does.
    *
    * @internal

@@ -327,6 +327,35 @@ describe('Handshake of BunIoAdapter', () => {
     expect(pings).toBe(1);
   });
 
+  it.each([
+    ['of a known length', 'Content-Length: 100\r\n\r\n4'],
+    ['in chunks', 'Transfer-Encoding: chunked\r\n\r\n1\r\n4\r\n'],
+  ])('forgets a client that leaves in the middle of a message %s', async (_kind, rest) => {
+    // Given
+    await start({});
+
+    const sid = await openPolling();
+
+    const client = await Bun.connect({
+      hostname: '127.0.0.1',
+      port: sut.port,
+      socket: { data: (): void => undefined },
+    });
+
+    client.write(
+      `POST /socket.io/?EIO=4&transport=polling&sid=${sid} HTTP/1.1\r\nHost: x\r\n${rest}`,
+    );
+
+    await Bun.sleep(20);
+
+    // When
+    client.terminate();
+    await Bun.sleep(30);
+
+    // Then
+    expect((await sut.ask(`transport=polling&sid=${sid}`)).status).toBe(400);
+  });
+
   it('writes nothing to the log when a client leaves in the middle of a message', async () => {
     // Given
     const errors = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);

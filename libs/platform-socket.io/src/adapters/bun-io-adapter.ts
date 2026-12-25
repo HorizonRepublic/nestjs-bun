@@ -128,6 +128,9 @@ export class BunIoAdapter extends IoAdapter {
 
     this.#attachments.set(server, { router, engine });
 
+    // Nest closes no server whose HTTP server is that of the application: without one, none has any
+    Reflect.set(server, 'httpServer', null);
+
     return server.bind(engine.engine);
   }
 
