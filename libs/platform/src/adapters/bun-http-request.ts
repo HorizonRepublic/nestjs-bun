@@ -69,6 +69,7 @@ export class BunHttpRequest extends RequestStream {
   private cachedQuery: Record<string, unknown> | undefined;
   private cachedHeaders: BunHttpHeaders | undefined;
   private cachedSocket: ClientConnection | undefined;
+  private cachedSignal: AbortSignal | undefined;
 
   /** @internal */
   public constructor(
@@ -98,6 +99,7 @@ export class BunHttpRequest extends RequestStream {
     this.cachedQuery = undefined;
     this.cachedHeaders = undefined;
     this.cachedSocket = undefined;
+    this.cachedSignal = undefined;
   }
 
   /** Path and query string, without the origin and the path of a mounted middleware. */
@@ -363,6 +365,40 @@ export class BunHttpRequest extends RequestStream {
 
   public set trailers(value: Record<string, string>) {
     this.replaceMember('trailers', value);
+  }
+
+  /** As `trailers`, always empty. */
+  public get trailersDistinct(): Record<string, string[]> {
+    return {};
+  }
+
+  public set trailersDistinct(value: Record<string, string[]>) {
+    this.replaceMember('trailersDistinct', value);
+  }
+
+  /** Aborted when the client leaves before its answer, or is cut: `fetch(url, { signal: request.signal })`. */
+  public get signal(): AbortSignal {
+    this.cachedSignal ??= this.followAnswer();
+
+    return this.cachedSignal;
+  }
+
+  // Not the one of Bun, which does not hear of an answer that we cut ourselves
+  private followAnswer(): AbortSignal {
+    const leaving = new AbortController();
+
+    if (this.socket.destroyed) leaving.abort();
+    else {
+      this.res.once('close', () => {
+        if (!this.res.writableFinished) leaving.abort();
+      });
+    }
+
+    return leaving.signal;
+  }
+
+  public set signal(value: AbortSignal) {
+    this.replaceMember('signal', value);
   }
 
   /** One object per request, as Nest keeps its listeners by it. */

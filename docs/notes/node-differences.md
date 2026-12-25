@@ -11,7 +11,7 @@ What an application that moves from `@nestjs/platform-node` may notice in its re
 - **`httpVersion` is always `1.1`**, and `trailers` are empty: Bun does not tell.
 - **A GET or HEAD has no body**, whatever the client sends.
 - **Reading a body after the reply** fails, as Bun drops the rest of it with the answer: read it to its end first.
-- **Paths with other text after a param than `-` or `.`**, as in `/:user@:host`, do not always win or lose against the same paths as on Node when a request matches several. `/user-:id@:host/edit` wins against `/user-:id/edit` here, `/user-:id/:tab` against `/u:id@:host/:tab`, and `/user-:id{@:host}` against `/us:name`; on Node it is the other way round. Where the order matters, give such a param a segment of its own.
+- **Paths whose text after a param begins with neither `-` nor `.`**, as in `/:user@:host`, do not always win or lose against the same paths as on Node when a request matches several. `/user-:id@:host/edit` wins against `/user-:id/edit` here, `/user-:id/:tab` against `/u:id@:host/:tab`, and `/user-:id{@:host}` against `/us:name`; on Node it is the other way round, as it also looks at how the whole path ends and at the other forms of the route. Where the order matters, give such a param a segment of its own.
 - **`next('router')`** ends in the 404 of the application, which passes the exception filters; on Node a plain text answers.
 
 ## Answers

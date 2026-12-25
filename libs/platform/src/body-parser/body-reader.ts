@@ -4,6 +4,7 @@ import { HttpStatus, RequestMethod } from '@nestjs/common';
 
 import { HttpHeader } from '../adapters/utils/http-header.ts';
 import { RequestBodyError } from '../errors/request-body.error.ts';
+import type { BodyErrorDetails } from '../types/body-error.ts';
 import type { SharedBody } from '../types/body-parser.ts';
 
 /**
@@ -66,7 +67,9 @@ export abstract class BodyReader {
       });
     }
 
-    if (size > limit) throw BodyReader.buildTooLargeError();
+    if (size > limit) {
+      throw BodyReader.buildTooLargeError({ limit, length: size, expected: size });
+    }
   }
 
   /**
@@ -95,7 +98,7 @@ export abstract class BodyReader {
 
   private static readRest(source: Readable, limit: number): Promise<Uint8Array> {
     return new Promise((resolve, reject) => {
-      const parts: Buffer[] = [];
+      const sink = BodyReader.openSink();
       let size = 0;
 
       source.on('data', (part: Buffer | string) => {
@@ -104,12 +107,12 @@ export abstract class BodyReader {
 
         size += bytes.length;
 
-        if (size > limit) reject(BodyReader.buildTooLargeError());
-        else parts.push(bytes);
+        if (size > limit) reject(BodyReader.buildTooLargeError({ limit, received: size }));
+        else sink.write(bytes);
       });
 
       source.once('end', () => {
-        resolve(Buffer.concat(parts));
+        resolve(new Uint8Array(sink.end()));
       });
 
       source.once('error', reject);
@@ -124,17 +127,23 @@ export abstract class BodyReader {
     return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   }
 
-  private static async readStream(request: Request, limit: number): Promise<Uint8Array> {
-    // One buffer, as the client may cut the body into chunks of a byte
+  // One buffer, as the client may cut the body into chunks of a byte
+  private static openSink(): Bun.ArrayBufferSink {
     const sink = new Bun.ArrayBufferSink();
-    let size = 0;
 
     sink.start({ asUint8Array: true });
+
+    return sink;
+  }
+
+  private static async readStream(request: Request, limit: number): Promise<Uint8Array> {
+    const sink = BodyReader.openSink();
+    let size = 0;
 
     for await (const chunk of request.body ?? []) {
       size += chunk.length;
 
-      if (size > limit) throw BodyReader.buildTooLargeError();
+      if (size > limit) throw BodyReader.buildTooLargeError({ limit, received: size });
 
       sink.write(chunk);
     }
@@ -142,9 +151,10 @@ export abstract class BodyReader {
     return new Uint8Array(sink.end());
   }
 
-  public static buildTooLargeError(): RequestBodyError {
+  public static buildTooLargeError(details: BodyErrorDetails): RequestBodyError {
     return new RequestBodyError(HttpStatus.PAYLOAD_TOO_LARGE, 'request entity too large', {
       type: RequestBodyError.types.tooLarge,
+      details,
     });
   }
 }

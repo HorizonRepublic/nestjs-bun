@@ -1,8 +1,6 @@
-import { HttpStatus } from '@nestjs/common';
-
 import { MediaType } from '../adapters/utils/media-type.ts';
 import { OptionNames } from '../adapters/utils/option-names.ts';
-import { RequestBodyError } from '../errors/request-body.error.ts';
+import { InvalidBodyError } from '../errors/invalid-body.error.ts';
 import type { BunJsonParserOptions } from '../types/body-parser.ts';
 import { BodyParser } from './body-parser.ts';
 import { Charset } from './charset.ts';
@@ -51,12 +49,12 @@ export class JsonBodyParser extends BodyParser {
     if (text === '') return {};
 
     if (this.isStrict) JsonBodyParser.assertObjectOrArray(text);
-    if (JsonDepth.isExceeded(text)) throw JsonBodyParser.buildInvalidError(JsonDepth.refusal);
+    if (JsonDepth.isExceeded(text)) throw new InvalidBodyError(JsonDepth.refusal, text);
 
     const value = JsonBodyParser.parseJson(text);
 
     if (JsonGuard.isPoisoned(text, value)) {
-      throw JsonBodyParser.buildInvalidError(JsonGuard.refusal);
+      throw new InvalidBodyError(JsonGuard.refusal, text);
     }
 
     // Only now: a reviver could hide "__proto__" from the check above
@@ -68,10 +66,11 @@ export class JsonBodyParser extends BodyParser {
 
     if (first === '{' || first === '[') return;
 
-    throw JsonBodyParser.buildInvalidError(
+    throw new InvalidBodyError(
       first === undefined
         ? 'Unexpected end of JSON input'
         : 'The JSON body must be an object or an array',
+      text,
     );
   }
 
@@ -82,14 +81,7 @@ export class JsonBodyParser extends BodyParser {
       // Bun's own error quotes the body, which must not reach a log as the cause
       const cause = error instanceof SyntaxError ? undefined : error;
 
-      throw JsonBodyParser.buildInvalidError('The body is not valid JSON', cause);
+      throw new InvalidBodyError('The body is not valid JSON', text, cause);
     }
-  }
-
-  private static buildInvalidError(message: string, cause?: unknown): RequestBodyError {
-    return new RequestBodyError(HttpStatus.BAD_REQUEST, message, {
-      cause,
-      type: RequestBodyError.types.invalid,
-    });
   }
 }
