@@ -51,7 +51,31 @@ describe('StalledClients', () => {
     sut.remove(socket);
   });
 
-  it('gives all the whole time again after the process was busy', () => {
+  it('counts the time between the pauses of a busy process', () => {
+    // Given
+    const sut = new StalledClients(100, 10_000, drop);
+    const now = jest.spyOn(performance, 'now');
+    let time = 0;
+
+    now.mockImplementation(() => time);
+    sut.add(socket);
+    socket.getBufferedAmount.mockReturnValue(101);
+
+    // When: three seconds of every seven are lost
+    for (let round = 0; round < 4; round++) {
+      for (const step of [1000, 1000, 1000, 1000, 3000]) {
+        time += step;
+        jest.advanceTimersByTime(1000);
+      }
+    }
+
+    // Then
+    expect(drop).toHaveBeenCalled();
+    now.mockRestore();
+    sut.remove(socket);
+  });
+
+  it('does not count the time in which the process was busy', () => {
     // Given
     const sut = new StalledClients(100, 10_000, drop);
     const now = jest.spyOn(performance, 'now');

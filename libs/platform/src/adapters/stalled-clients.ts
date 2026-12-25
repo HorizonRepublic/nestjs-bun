@@ -60,8 +60,10 @@ export class StalledClients<Socket extends WatchedSocket> {
   private check(): void {
     const now = performance.now();
 
+    const passed = now - this.lastCheckAt;
+
     // While the process was busy nobody could send, whatever the clients did
-    const wasBusy = now - this.lastCheckAt > this.pause * 2;
+    const busyTime = passed > this.pause * 2 ? passed : 0;
 
     this.lastCheckAt = now;
 
@@ -72,8 +74,12 @@ export class StalledClients<Socket extends WatchedSocket> {
       backlog.size = size;
 
       if (size <= this.bufferSize) backlog.since = null;
-      else if (backlog.since === null || isLess || wasBusy) backlog.since = now;
-      else if (now - backlog.since >= this.timeout) this.drop(socket);
+      else if (backlog.since === null || isLess) backlog.since = now;
+      else {
+        backlog.since += busyTime;
+
+        if (now - backlog.since >= this.timeout) this.drop(socket);
+      }
     }
   }
 }
