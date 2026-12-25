@@ -209,15 +209,20 @@ describe.each([[['polling']], [['websocket']], [['polling', 'websocket']]])(
         );
 
         // When
-        await sut.ask(`transport=polling&sid=${sid}`, {
-          method: 'POST',
-          body: `4${type}/room-",{"a":${'['.repeat(6000)}${']'.repeat(6000)}}`,
-        });
+        const send = (levels: number): Promise<Response> =>
+          sut.ask(`transport=polling&sid=${sid}`, {
+            method: 'POST',
+            body: `4${type}/room-",{"a":${'['.repeat(levels)}${']'.repeat(levels)}}`,
+          });
 
-        await Bun.sleep(20);
+        await send(10);
+        await TestingSockets.until(() => seen.mock.calls.length > 0);
+        await send(6000);
 
-        // Then
-        expect(seen).not.toHaveBeenCalled();
+        // Then: the session is over, once the client has polled what waited for it
+        await sut.ask(`transport=polling&sid=${sid}`);
+        expect((await sut.ask(`transport=polling&sid=${sid}`)).status).toBe(400);
+        expect(seen).toHaveBeenCalledTimes(1);
       },
     );
 

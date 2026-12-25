@@ -1,12 +1,11 @@
 /**
  * Finds JSON that is nested too deep, before anybody works with it.
  *
- * Why: from some 14,000 levels on JSON.stringify() of Bun takes a second for a megabyte and holds up
- * every other client, while Node gives up at once. Handlers and exception filters often send back
- * what they have got.
+ * Why: from some 14,000 levels on JSON.stringify() of Bun takes seconds for a megabyte and holds up
+ * every other client. Handlers and exception filters often send back what they have got.
  */
 export abstract class JsonDepth {
-  /** Up to here Bun takes no longer than Node. */
+  /** Far below what Bun becomes slow with, and far above what an application nests. */
   public static readonly most = 5000;
 
   public static readonly refusal = 'The JSON is nested too deep';
