@@ -13,7 +13,8 @@ interface Gate {
   resolve(): void;
 }
 
-const gates: Record<'request' | 'shutdown', Gate> = {
+const gates: Record<'arrival' | 'request' | 'shutdown', Gate> = {
+  arrival: Promise.withResolvers<void>(),
   request: Promise.withResolvers<void>(),
   shutdown: Promise.withResolvers<void>(),
 };
@@ -22,6 +23,7 @@ const gates: Record<'request' | 'shutdown', Gate> = {
 class SlowController implements BeforeApplicationShutdown {
   @Get('slow')
   public async answer(): Promise<string> {
+    gates.arrival.resolve();
     await gates.request.promise;
 
     return 'done';
@@ -48,6 +50,7 @@ describe('A BunAdapter application that closes', () => {
     'with return503OnClosing: %p answers new requests with %i, and still those that run',
     async (return503OnClosing, status, text, connection) => {
       // Given
+      gates.arrival = Promise.withResolvers<void>();
       gates.request = Promise.withResolvers<void>();
       gates.shutdown = Promise.withResolvers<void>();
 
@@ -61,7 +64,7 @@ describe('A BunAdapter application that closes', () => {
       const origin = await sut.getUrl();
       const running = fetch(`${origin}/slow`);
 
-      await Bun.sleep(20);
+      await gates.arrival.promise;
 
       // When
       const closed = sut.close();
@@ -88,6 +91,7 @@ describe('A BunAdapter application that closes', () => {
 
   it('answers 503 to a request that waited for the connection of a running one', async () => {
     // Given
+    gates.arrival = Promise.withResolvers<void>();
     gates.request = Promise.withResolvers<void>();
 
     const sut = await NestFactory.create<NestBunApplication>(SlowModule, new BunAdapter(), {
@@ -113,7 +117,7 @@ describe('A BunAdapter application that closes', () => {
     gates.shutdown = Promise.withResolvers<void>();
     gates.shutdown.resolve();
     client.write('GET /slow HTTP/1.1\r\nHost: x\r\n\r\n');
-    await Bun.sleep(20);
+    await gates.arrival.promise;
 
     // When
     const closed = sut.close();

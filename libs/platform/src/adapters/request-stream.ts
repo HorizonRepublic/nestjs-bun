@@ -35,6 +35,7 @@ export abstract class RequestStream extends LazyReadable {
 
   public abstract readonly res: BunHttpResponse;
 
+  /** @internal */
   public constructor(
     public readonly webRequest: Request,
     protected readonly server: RequestServer,
@@ -58,7 +59,11 @@ export abstract class RequestStream extends LazyReadable {
     Object.defineProperty(this, RequestStream.stateProperty, { value, writable: true });
   }
 
-  /** Whether middleware or a library reads the body as a stream, so no parser can. */
+  /**
+   * Whether middleware or a library reads the body as a stream, so no parser can.
+   *
+   * @internal
+   */
   public get isStreamed(): boolean {
     return this.parts !== null;
   }
@@ -77,7 +82,11 @@ export abstract class RequestStream extends LazyReadable {
     return this.isCut || this.webRequest.signal.aborted;
   }
 
-  /** Whether somebody waits for the body, so that a parser has to share it. */
+  /**
+   * Whether somebody waits for the body, so that a parser has to share it.
+   *
+   * @internal
+   */
   public get isShared(): boolean {
     // Not asked of a stream that is not set up yet: that would set it up
     return (

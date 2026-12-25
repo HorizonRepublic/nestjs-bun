@@ -1,6 +1,7 @@
 import { HttpStatus, Logger } from '@nestjs/common';
 
-import type { BunHttpRequest, GatewayHandler } from '@nestjs-bun/platform';
+import type { BunHttpRequest } from '@nestjs-bun/platform';
+import type { GatewayHandler } from '@nestjs-bun/platform/internal';
 
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
 import type { SocketData } from '../types/engine.ts';

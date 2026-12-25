@@ -7,11 +7,7 @@ import type { BunServer, NativeRoutes } from './route.ts';
 /** What `BunHttpServer.address()` returns: Bun's socket address, shaped like `net.AddressInfo`. */
 export type BunHttpServerAddress = Bun.SocketAddress;
 
-/**
- * Takes requests before the routes see them, such as those of Nest gateways.
- *
- * @publicApi
- */
+/** Takes requests before the routes see them, such as those of Nest gateways. */
 export interface GatewayHandler {
   /** Settings and callbacks for `Bun.serve`, read when the server starts. */
   readonly websocket: Bun.WebSocketHandler<unknown>;

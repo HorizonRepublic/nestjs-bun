@@ -5,8 +5,8 @@ import type {
   BunHttpRequest,
   BunHttpResponse,
   CookieOptions,
-  OriginPolicy,
 } from '@nestjs-bun/platform';
+import type { OriginPolicy } from '@nestjs-bun/platform/internal';
 
 import type { SocketEngine } from '../adapters/socket-engine.ts';
 

@@ -70,6 +70,7 @@ export class BunHttpRequest extends RequestStream {
   private cachedHeaders: RequestHeaders | undefined;
   private cachedSocket: ClientConnection | undefined;
 
+  /** @internal */
   public constructor(
     webRequest: Request,
     params: RouteParams,
@@ -121,7 +122,11 @@ export class BunHttpRequest extends RequestStream {
     this.changedUrl = `${this.mountPath}${this.hasAddedSlash ? value.slice(1) : value}`;
   }
 
-  /** The URL as sent, which nothing can change: routes are looked up by it. */
+  /**
+   * The URL as sent, which nothing can change: routes are looked up by it.
+   *
+   * @internal
+   */
   public get target(): string {
     this.cachedTarget ??= RequestTarget.parse(this.webRequest.url).text;
 
@@ -138,7 +143,11 @@ export class BunHttpRequest extends RequestStream {
     Object.defineProperty(this, 'originalUrl', { value, writable: true, enumerable: true });
   }
 
-  /** Makes url relative to the first characters of the path; 0 gives the whole one back. */
+  /**
+   * Makes url relative to the first characters of the path; 0 gives the whole one back.
+   *
+   * @internal
+   */
   public mountAt(end: number): void {
     if (end === 0 && this.mountedUrl === undefined) return;
 
@@ -225,19 +234,31 @@ export class BunHttpRequest extends RequestStream {
     return this.get(name);
   }
 
-  /** The Web headers; Bun forgets them once it answers, unless they were read before. */
+  /**
+   * The Web headers; Bun forgets them once it answers, unless they were read before.
+   *
+   * @internal
+   */
   public readHeaders(): Headers {
     return this.webRequest.headers;
   }
 
-  /** One by its lower-case name, as middleware left it; does not build the object of all of them. */
+  /**
+   * One by its lower-case name, as middleware left it; does not build the object of all of them.
+   *
+   * @internal
+   */
   public readHeader(name: string): string | undefined {
     const value = this.readRawHeader(name);
 
     return typeof value === 'string' ? value : undefined;
   }
 
-  /** The same, but whatever middleware has put there, such as a number. */
+  /**
+   * The same, but whatever middleware has put there, such as a number.
+   *
+   * @internal
+   */
   public readRawHeader(name: string): unknown {
     return this.cachedHeaders === undefined
       ? (this.readHeaders().get(name) ?? undefined)
@@ -305,7 +326,11 @@ export class BunHttpRequest extends RequestStream {
     return this.listForwarded().at(-1) ?? this.socket.remoteAddress;
   }
 
-  /** Bun forgets the address with the answer, but loggers want it after that. */
+  /**
+   * Bun forgets the address with the answer, but loggers want it after that.
+   *
+   * @internal
+   */
   public rememberClient(): void {
     this.socket.rememberAddress();
   }
@@ -340,28 +365,48 @@ export class BunHttpRequest extends RequestStream {
     return this.protocol === BunHttpRequest.https;
   }
 
-  /** Hands an error to the exception filters from where nothing would catch it. */
+  /**
+   * Hands an error to the exception filters from where nothing would catch it.
+   *
+   * @internal
+   */
   public reportError(error: unknown): void {
     this.settings.reportError(error, this);
   }
 
-  /** For an answer sent in parts, until settle(). */
+  /**
+   * For an answer sent in parts, until settle().
+   *
+   * @internal
+   */
   public liftTimeout(): void {
     this.server.timeout(this.webRequest, TimeLimits.none);
   }
 
-  /** Has to be called before code of the application gets the request in any way. */
+  /**
+   * Has to be called before code of the application gets the request in any way.
+   *
+   * @internal
+   */
   public show(): void {
     this.isShown = true;
     this.isForgotten = false;
   }
 
-  /** For a route that did not get it either: nobody can ask for its headers any more. */
+  /**
+   * For a route that did not get it either: nobody can ask for its headers any more.
+   *
+   * @internal
+   */
   public forget(): void {
     this.isForgotten = !this.isShown;
   }
 
-  /** Runs right before the answer leaves; the handler may still want the headers after it. */
+  /**
+   * Runs right before the answer leaves; the handler may still want the headers after it.
+   *
+   * @internal
+   */
   public settle(isFile = false): void {
     const { idle, download } = this.settings.limits;
 

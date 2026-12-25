@@ -16,6 +16,7 @@ import { Payload } from './utils/payload.ts';
  * @publicApi
  */
 export class BunWsClient extends EventEmitter {
+  /** @internal */
   public static readonly events = {
     message: 'message',
     close: 'close',
@@ -31,7 +32,11 @@ export class BunWsClient extends EventEmitter {
   public readonly CLOSING = 2;
   public readonly CLOSED = 3;
 
-  /** The code for a server that stops. */
+  /**
+   * The code for a server that stops.
+   *
+   * @internal
+   */
   public static readonly goingAway = 1001;
 
   /** For the application, such as the user the handshake found. */
@@ -40,6 +45,7 @@ export class BunWsClient extends EventEmitter {
   // Callbacks of messages that still wait for the client to read
   private unsent: SendCallback[] = [];
 
+  /** @internal */
   public constructor(
     private readonly socket: BunSocket,
     private readonly topicPrefix: string,

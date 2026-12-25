@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 
-import { OriginPolicy } from '@nestjs-bun/platform';
 import type { BunHttpRequest } from '@nestjs-bun/platform';
+import { OriginPolicy } from '@nestjs-bun/platform/internal';
 
 import { ForeignSocketError } from '../errors/foreign-socket.error.ts';
 import { MissingBunServerError } from '../errors/missing-bun-server.error.ts';

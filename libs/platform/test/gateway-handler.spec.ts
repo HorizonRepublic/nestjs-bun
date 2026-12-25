@@ -2,7 +2,8 @@ import { Controller, Get, Module, Post } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
 import { BunAdapter } from '../src/index.ts';
-import type { NestBunApplication, GatewayHandler } from '../src/index.ts';
+import type { NestBunApplication } from '../src/index.ts';
+import type { GatewayHandler } from '../src/internal.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 
 @Controller()

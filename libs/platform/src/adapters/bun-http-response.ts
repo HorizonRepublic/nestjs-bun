@@ -221,7 +221,11 @@ export class BunHttpResponse extends ResponseStream {
     return headers.get(name) ?? undefined;
   }
 
-  /** Gives a function that brings back the headers of now, for an answer that fails later. */
+  /**
+   * Gives a function that brings back the headers of now, for an answer that fails later.
+   *
+   * @internal
+   */
   public saveHeaders(): () => void {
     const before = this.headers === null ? null : new Headers(this.headers);
     const { common } = this;
@@ -377,7 +381,11 @@ export class BunHttpResponse extends ResponseStream {
     this.finish(new Response(text, this.common.getTextHead(this.statusCode)));
   }
 
-  /** What a handler that returns nothing sends; middleware that replaced send() sees it too. */
+  /**
+   * What a handler that returns nothing sends; middleware that replaced send() sees it too.
+   *
+   * @internal
+   */
   public replyEmpty(): void {
     const isUnsent = this.result === null;
 
@@ -400,7 +408,11 @@ export class BunHttpResponse extends ResponseStream {
     this.send(text);
   }
 
-  /** Sends a file as it is on the disk: Bun reads it, keeps its length and answers ranges. */
+  /**
+   * Sends a file as it is on the disk: Bun reads it, keeps its length and answers ranges.
+   *
+   * @internal
+   */
   public sendBlob(file: Blob): void {
     // Without one, Bun tells the client the name the file has on the server
     if (!this.hasHeader(HttpHeader.contentDisposition)) {
@@ -509,11 +521,16 @@ export class BunHttpResponse extends ResponseStream {
     return Array.isArray(headers[0]) ? headers.flat() : headers;
   }
 
-  /** Node's own names, which express-session relies on. */
+  /**
+   * Node's own names, which express-session relies on.
+   *
+   * @internal
+   */
   public get _header(): boolean {
     return this.headersSent;
   }
 
+  /** @internal */
   public _implicitHeader(): void {
     this.writeHead(this.statusCode);
   }
@@ -544,7 +561,11 @@ export class BunHttpResponse extends ResponseStream {
     this.end();
   }
 
-  /** Answers with a bare 500, or cuts an answer that has begun; also when a library broke the object. */
+  /**
+   * Answers with a bare 500, or cuts an answer that has begun; also when a library broke the object.
+   *
+   * @internal
+   */
   public static abandon(response: BunHttpResponse): void {
     try {
       if (response.isStreaming) response.destroy();
@@ -584,7 +605,11 @@ export class BunHttpResponse extends ResponseStream {
     return line;
   }
 
-  /** Whether a library replaced a method to see the parts of the body. */
+  /**
+   * Whether a library replaced a method to see the parts of the body.
+   *
+   * @internal
+   */
   public get isReplaced(): boolean {
     return this.isWrapped() || this.write !== BunHttpResponse.prototype.write;
   }
@@ -676,6 +701,7 @@ export class BunHttpResponse extends ResponseStream {
     }
   }
 
+  /** @internal */
   public override forbidsBody(): boolean {
     return BunHttpResponse.bodilessStatuses.has(this.statusCode);
   }
@@ -688,7 +714,11 @@ export class BunHttpResponse extends ResponseStream {
     return headers === null ? this.common.getHead(status) : { status, headers };
   }
 
-  /** Throws for a status Bun would not send: it takes an undefined one for a 200. */
+  /**
+   * Throws for a status Bun would not send: it takes an undefined one for a 200.
+   *
+   * @internal
+   */
   public assertStatus(): void {
     const { lowestStatus, highestStatus } = BunHttpResponse;
 

@@ -38,6 +38,7 @@ export abstract class ResponseStream extends WatchedEmitter {
   // Destroyed before anything was sent: as in Node, what comes later is no error, and lost
   protected isCut = false;
 
+  /** @internal */
   public constructor(public readonly req: BunHttpRequest) {
     super();
   }
@@ -49,7 +50,11 @@ export abstract class ResponseStream extends WatchedEmitter {
   /** The status and headers, which can no longer change. */
   protected abstract prepareHead(): ResponseInit;
 
-  /** Whether the status is one that carries no body. */
+  /**
+   * Whether the status is one that carries no body.
+   *
+   * @internal
+   */
   public abstract forbidsBody(): boolean;
 
   /** Sends a part of the body; false asks to wait for "drain", as the client reads slower. */
@@ -174,7 +179,11 @@ export abstract class ResponseStream extends WatchedEmitter {
     return this;
   }
 
-  /** Counts setTimeout() from now: parts of the request keep a connection alive too. */
+  /**
+   * Counts setTimeout() from now: parts of the request keep a connection alive too.
+   *
+   * @internal
+   */
   public refreshTimeout(): void {
     this.timer?.refresh();
   }
@@ -281,7 +290,11 @@ export abstract class ResponseStream extends WatchedEmitter {
     return this.openWith(head, !this.isHead() && !this.forbidsBody());
   }
 
-  /** Whether the client wants no body, whatever is written. */
+  /**
+   * Whether the client wants no body, whatever is written.
+   *
+   * @internal
+   */
   public isHead(): boolean {
     return this.req.originalMethod === HttpMethod.head;
   }
@@ -326,7 +339,11 @@ export abstract class ResponseStream extends WatchedEmitter {
     else signal.addEventListener(ClientConnection.abortEvent, leave, { once: true });
   }
 
-  /** The response, once a handler sends it. */
+  /**
+   * The response, once a handler sends it.
+   *
+   * @internal
+   */
   public takeResult(): Promise<Response> {
     return new Promise((resolve) => {
       this.resolveResult = resolve;

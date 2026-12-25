@@ -42,7 +42,11 @@ export class BunHttpServer extends EventEmitter {
   // EventEmitter's own, sent before a listener is added
   private static readonly newListener = 'newListener';
 
-  /** Milliseconds: well under the 30 s that Kubernetes gives a container to stop. */
+  /**
+   * Milliseconds: well under the 30 s that Kubernetes gives a container to stop.
+   *
+   * @internal
+   */
   public static readonly defaultShutdownTimeout = 10_000;
 
   // Bun's own default; it also bounds a body the handler reads by itself
@@ -63,6 +67,7 @@ export class BunHttpServer extends EventEmitter {
   private gatewayHandler: GatewayHandler | null = null;
   private stopped: Promise<void> = Promise.resolve();
 
+  /** @internal */
   public constructor(private readonly handlers: BunServeHandlers) {
     super();
 
@@ -112,11 +117,16 @@ export class BunHttpServer extends EventEmitter {
     this.handlers.limits.setBody(milliseconds);
   }
 
+  /** @internal */
   public get gateways(): GatewayHandler | null {
     return this.gatewayHandler;
   }
 
-  /** Tells the listeners of "request", which only watch: the routes answer. */
+  /**
+   * Tells the listeners of "request", which only watch: the routes answer.
+   *
+   * @internal
+   */
   public announce(request: BunHttpRequest): void {
     if (!this.hasWatcher) return;
 
@@ -125,7 +135,11 @@ export class BunHttpServer extends EventEmitter {
     this.emit(BunHttpServer.events.request, request, request.res);
   }
 
-  /** Lets one handler take requests and WebSockets; Bun wants to know before it listens. */
+  /**
+   * Lets one handler take requests and WebSockets; Bun wants to know before it listens.
+   *
+   * @internal
+   */
   public handleGateways(handler: GatewayHandler): void {
     if (this.server !== null) throw new ServerAlreadyListeningError();
 
@@ -197,12 +211,20 @@ export class BunHttpServer extends EventEmitter {
     return this;
   }
 
-  /** For requests that do not come through this server. */
+  /**
+   * For requests that do not come through this server.
+   *
+   * @internal
+   */
   public get isRefusing(): boolean {
     return this.refusesRequests;
   }
 
-  /** Answers every new request with a 503; those running and open WebSockets go on. */
+  /**
+   * Answers every new request with a 503; those running and open WebSockets go on.
+   *
+   * @internal
+   */
   public refuseRequests(): void {
     this.refusesRequests = true;
 
@@ -213,7 +235,11 @@ export class BunHttpServer extends EventEmitter {
     });
   }
 
-  // As NodeAdapter answers; a balancer that sees the closed connection goes elsewhere
+  /**
+   * As NodeAdapter answers; a balancer that sees the closed connection goes elsewhere
+   *
+   * @internal
+   */
   public static buildUnavailable(): Response {
     return new Response('Service Unavailable', {
       status: HttpStatus.SERVICE_UNAVAILABLE,
