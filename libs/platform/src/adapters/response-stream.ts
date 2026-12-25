@@ -131,7 +131,7 @@ export abstract class ResponseStream extends WatchedEmitter {
     else this.once(ResponseStream.events.finish, callback);
   }
 
-  /** Sends the status and headers before there is a body. */
+  /** Sends the status and headers before there is a body; for HEAD, with the end of the answer. */
   public flushHeaders(): void {
     if (this.result === null) this.openParts();
   }
