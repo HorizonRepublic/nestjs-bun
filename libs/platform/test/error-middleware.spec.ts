@@ -1,11 +1,12 @@
-import { ConflictException, Controller, Get, Module } from '@nestjs/common';
+import { ConflictException, Controller, Get, Module, UnauthorizedException } from '@nestjs/common';
 import type { INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { AbstractHttpAdapter } from '@nestjs/core';
 import { NodeAdapter } from '@nestjs/platform-node';
 
 import { BunAdapter } from '../src/index.ts';
-import type { BunHttpRequest, BunHttpResponse } from '../src/index.ts';
+import type { BunHttpRequest, BunHttpResponse, NestBunApplication } from '../src/index.ts';
+import { RawHttp } from '../src/testing/raw-http.ts';
 
 type Next = (error?: unknown) => void;
 
@@ -43,10 +44,8 @@ const failRoute = (_request: unknown, _response: unknown, next: unknown): void =
   if (typeof next === 'function') next(new ConflictException('from middleware'));
 };
 
-const failTwice = (_request: unknown, _response: unknown, next: unknown): Promise<never> => {
-  if (typeof next === 'function') next(new ConflictException('first'));
-
-  return Promise.reject(new ConflictException('second'));
+const goOn: ErrorMiddleware = (_error, _request, _response, next) => {
+  next();
 };
 
 const answer: ErrorMiddleware = ({ message }, { url, baseUrl }, response, _next) => {
@@ -251,7 +250,7 @@ describe.each(adapters)('Error middleware on %s', (_name, createAdapter) => {
 });
 
 describe('Error middleware on BunAdapter', () => {
-  let app: INestApplication;
+  let app: NestBunApplication;
   let handled: string[];
 
   const ask = async (path: string): Promise<number> =>
@@ -267,7 +266,10 @@ describe('Error middleware on BunAdapter', () => {
 
   beforeEach(async () => {
     handled = [];
-    app = await NestFactory.create(CatsModule, new BunAdapter(), { logger: false });
+
+    app = await NestFactory.create<NestBunApplication>(CatsModule, new BunAdapter(), {
+      logger: false,
+    });
   });
 
   afterEach(async () => {
@@ -295,21 +297,298 @@ describe('Error middleware on BunAdapter', () => {
     expect(handled).toEqual(['after']);
   });
 
-  it('gets the first error only of middleware or a route that fails twice', async () => {
+  it('runs a route once, whoever fails after it was reached', async () => {
     // Given
-    app.use('/early', failTwice);
-    app.getHttpAdapter().get('/raw', failTwice);
-    app.use(record);
-    app.getHttpAdapter().get('/other', failTwice);
-    app.use('/same', failTwice);
+    const failures: Middleware[] = [
+      (_request, _response, next): never => {
+        next();
+
+        throw new ConflictException('thrown');
+      },
+      async (_request, _response, next): Promise<never> => {
+        next();
+        await Bun.sleep(1);
+
+        throw new ConflictException('rejected');
+      },
+      (_request, _response, next): void => {
+        next();
+        next(new ConflictException('passed'));
+      },
+      (_request, _response, next): never => {
+        next(new ConflictException('first'));
+
+        throw new ConflictException('second');
+      },
+    ];
+
+    for (const [index, handler] of failures.entries()) app.use(`/${index}`, handler);
+
+    app.use(goOn);
+
+    app.getHttpAdapter().get('/*path', (request: BunHttpRequest, response: BunHttpResponse) => {
+      handled.push(request.url);
+
+      setTimeout(() => {
+        if (!response.headersSent) response.send('done');
+      }, 3);
+    });
+
+    await app.listen(0, '127.0.0.1');
+
+    // When
+    for (const index of failures.keys()) {
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      await ask(`/${index}`);
+    }
+
+    await Bun.sleep(10);
+
+    // Then
+    expect(handled).toEqual(['/0', '/1', '/2', '/3']);
+  });
+
+  it.each([undefined, null, 0, ''])('does not take a refusal with %p for none', async (reason) => {
+    // Given
+    app.use('/rejected', () => Promise.reject(reason));
+
+    app.use('/thrown', () => {
+      // oxlint-disable-next-line typescript/only-throw-error -- what careless code does
+      throw reason;
+    });
+
+    app.use((error: unknown, _request: unknown, _response: unknown, next: Next) => {
+      next(error);
+    });
+
+    app.getHttpAdapter().get('/*path', (_request, response: BunHttpResponse) => {
+      response.send('secret');
+    });
+
+    await app.listen(0, '127.0.0.1');
+
+    // Then
+    expect(await ask('/rejected')).toBe(500);
+    expect(await ask('/thrown')).toBe(500);
+  });
+
+  it.each(['/raw?#', '/raw#x', '/%zz'])(
+    'does not bring on a request for %s, which no guard has seen',
+    async (target) => {
+      // Given
+      app.use((_request: unknown, _response: unknown, next: Next) => {
+        next(new UnauthorizedException());
+      });
+
+      app.getHttpAdapter().get('/health', failRoute);
+      app.use(goOn);
+
+      app.getHttpAdapter().get('/*path', (_request, response: BunHttpResponse) => {
+        response.send('secret');
+      });
+
+      await app.listen(0, '127.0.0.1');
+
+      // When
+      const answer = await RawHttp.send(
+        app.getHttpServer().address()?.port ?? 0,
+        `GET ${target} HTTP/1.1\r\nHost: localhost`,
+      );
+
+      // Then
+      expect(answer).toStartWith('HTTP/1.1 400 ');
+      expect(answer).not.toContain('secret');
+    },
+  );
+
+  it('ends a request whose URL was broken on the way, once', async () => {
+    // Given
+    app.use((request: BunHttpRequest, _response: unknown, next: Next) => {
+      handled.push(request.url);
+      request.url = decodeURIComponent(request.url);
+      next();
+    });
+
+    app.use(goOn);
+    app.use('/files', failRoute);
+    await app.listen(0, '127.0.0.1');
+
+    // Then
+    expect(await ask('/%25zz')).toBe(400);
+    expect(handled).toEqual(['/%25zz']);
+  });
+
+  it('does not let one that waited pass the guard of a later stage', async () => {
+    // Given
+    const waiting: Next[] = [];
+
+    app.use((_request: unknown, _response: unknown, next: Next) => {
+      next();
+
+      throw new ConflictException('audit');
+    });
+
+    app.use((_request: unknown, _response: unknown, next: Next) => {
+      waiting.push(next);
+    });
+
+    app.getHttpAdapter().get('/health', failRoute);
+    app.use(goOn);
+    app.getHttpAdapter().get('/ready', failRoute);
+
+    app.use((_request: unknown, _response: unknown, next: Next) => {
+      for (const goOnEarlier of waiting) goOnEarlier();
+
+      setTimeout(() => {
+        next(new UnauthorizedException());
+      }, 2);
+    });
+
+    app.getHttpAdapter().get('/*path', (_request, response: BunHttpResponse) => {
+      response.send('secret');
+    });
+
+    await app.listen(0, '127.0.0.1');
+
+    // Then
+    expect(await ask('/account')).toBe(401);
+  });
+
+  it.each(['/cats#x', '/%zz'])('is not asked about a request sent on to %s', async (url) => {
+    // Given
+    app.use((request: BunHttpRequest, _response: unknown, next: Next) => {
+      request.url = url;
+      next();
+
+      throw new ConflictException('late');
+    });
+
     app.use(record);
     await app.listen(0, '127.0.0.1');
 
     // Then
-    expect(await ask('/early')).toBe(299);
-    expect(await ask('/raw')).toBe(299);
-    expect(await ask('/same')).toBe(299);
-    expect(handled).toEqual(['first', 'first', 'first']);
+    expect(await ask('/cats')).toBe(400);
+    expect(handled).toEqual([]);
+  });
+
+  it('is not asked about an error for a URL that nobody can read', async () => {
+    // Given
+    app.use((request: BunHttpRequest, _response: unknown, next: Next) => {
+      request.url = '/%zz';
+      next(new ConflictException('refused'));
+    });
+
+    app.use(record);
+    await app.listen(0, '127.0.0.1');
+
+    // Then
+    expect(await ask('/cats')).toBe(409);
+    expect(handled).toEqual([]);
+  });
+
+  it('does not get a request that Express has made its own', async () => {
+    // Given
+    app.use((request: object) => {
+      Object.setPrototypeOf(request, {});
+
+      return Bun.sleep(1).then(() => {
+        throw new ConflictException('from Express');
+      });
+    });
+
+    app.getHttpAdapter().get('/health', failRoute);
+    app.use(record);
+    await app.listen(0, '127.0.0.1');
+
+    // Then
+    expect(await ask('/cats')).toBe(500);
+    expect(handled).toEqual([]);
+  });
+
+  it('leaves no way to another route once the filters have the error', async () => {
+    // Given
+    app.getHttpAdapter().get('/raw', (_request: unknown, _response: unknown, next: unknown) => {
+      if (typeof next !== 'function') return;
+
+      next(new ConflictException('refused'));
+      next();
+    });
+
+    app.getHttpAdapter().get('/raw', () => {
+      handled.push('second route');
+    });
+
+    await app.listen(0, '127.0.0.1');
+
+    // Then
+    expect(await ask('/raw')).toBe(409);
+    expect(handled).toEqual([]);
+  });
+
+  it('leaves no way to a route that still waits for the body', async () => {
+    // Given
+    const { promise: isRefused, resolve: refuse } = Promise.withResolvers<void>();
+
+    app.getHttpAdapter().post('/raw', (_request: unknown, _response: unknown, next: unknown) => {
+      if (typeof next !== 'function') return;
+
+      next();
+      next(new ConflictException('refused'));
+      refuse();
+    });
+
+    app.useBodyParser('json');
+
+    app.getHttpAdapter().post('/raw', () => {
+      handled.push('second route');
+    });
+
+    await app.listen(0, '127.0.0.1');
+
+    const body = new ReadableStream({
+      start: async (controller): Promise<void> => {
+        controller.enqueue('{"a":');
+        await isRefused;
+        await Bun.sleep(5);
+        controller.enqueue('1}');
+        controller.close();
+      },
+    });
+
+    // When
+    const { status } = await fetch(`${await app.getUrl()}/raw`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body,
+    });
+
+    await Bun.sleep(10);
+
+    // Then
+    expect(status).toBe(409);
+    expect(handled).toEqual([]);
+  });
+
+  it('gets the errors of the body, with what the http-errors package gives them', async () => {
+    // Given
+    app.useBodyParser('json');
+
+    app.use(
+      (error: { status?: number }, _request: unknown, response: BunHttpResponse, _next: Next) =>
+        response.status(error.status ?? 500).send('bad'),
+    );
+
+    await app.listen(0, '127.0.0.1');
+
+    // When
+    const response = await fetch(await app.getUrl(), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{',
+    });
+
+    // Then
+    expect(`${response.status} ${await response.text()}`).toBe('400 bad');
   });
 
   it('leaves an error to the filters when nobody can read the URL any more', async () => {

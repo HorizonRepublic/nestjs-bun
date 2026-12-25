@@ -21,4 +21,6 @@ app.use((error: Error, req: Request, res: Response, next: NextFunction) => {
 ```
 
 - `next()` without an error means it is dealt with: the request goes on with what was added after this middleware, **the route included**. Never do that with the error of a check that keeps strangers out.
-- Errors of controllers, guards and pipes do not come here. Use an exception filter for those.
+- Errors of controllers, guards and pipes do not come here, nor what middleware of `consumer.apply()` throws. Use an exception filter for those.
+- Errors of the body, such as broken JSON, come here only after `app.useBodyParser('json')`, called before this middleware. Without it the body is read when the application starts, after your own middleware.
+- A request whose URL cannot be read, as `/%zz`, goes straight to the exception filters.

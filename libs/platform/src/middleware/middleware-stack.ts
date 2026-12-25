@@ -16,7 +16,9 @@ export class MiddlewareStack {
 
   private readonly bodyReader: MiddlewareLayer;
   private readonly layers: MiddlewareLayer[] = [];
-  private readonly errorLayers: ErrorLayer[] = [];
+
+  /** Error middleware, which only a failed request looks at. */
+  public readonly errorLayers: ErrorLayer[] = [];
   private readonly layersByRoute = new Map<Route, readonly MiddlewareLayer[]>();
   private hasMiddleware = false;
   private hasBodyReader = false;
@@ -78,11 +80,9 @@ export class MiddlewareStack {
     return this.errorLayers.length > 0;
   }
 
-  /** The error middleware added after a layer, or all of it without one. */
-  public listErrorLayers(layer?: MiddlewareLayer): readonly ErrorLayer[] {
-    const start = layer === undefined ? 0 : this.layers.indexOf(layer) + 1;
-
-    return this.errorLayers.filter(({ position }) => position >= start);
+  /** How many layers of the stack a request has behind it once it has got to one of them. */
+  public countUpTo(layer: MiddlewareLayer): number {
+    return this.layers.indexOf(layer) + 1;
   }
 
   private static readMiddleware(handler: unknown): RouteHandler | ErrorHandler {

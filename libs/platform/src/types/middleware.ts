@@ -1,4 +1,3 @@
-import type { MiddlewareStack } from '../middleware/middleware-stack.ts';
 import type { PathMatcher } from '../router/path-matcher.ts';
 import type { ErrorHandler, RouteHandler } from './route.ts';
 
@@ -18,20 +17,20 @@ export interface ErrorLayer {
   readonly position: number;
 }
 
-/** Where the middleware of a request belongs to, and how the request leaves it. */
+/** What the middleware of a request tells the request. */
 export interface MiddlewareExits {
+  /** Grows with every error: a plain next() from before it must not bring the request on. */
+  readonly turn: number;
+
   /** Every middleware called next(); the path is the one they left in the URL. */
   pass(path: string): void;
 
-  /** One called next() with an error or with "router". */
-  stop(error: unknown): void;
+  /** One called next() with "router": nothing else of the application runs. */
+  leave(): void;
 
-  /** One threw or rejected. */
-  fail(error: unknown): void;
+  /** One failed, now or after its next(): on to error middleware, or to the filters. */
+  raise(error: unknown): void;
 
-  /** Whether a later stage has taken an error over, so that this one has no say any more. */
-  hasMovedOn(stack: MiddlewareStack): boolean;
-
-  /** One failed again, whose first error has been dealt with. */
-  ignore(error: unknown): void;
+  /** Nobody but the filters may deal with it, such as a URL no middleware could judge. */
+  refuse(error: unknown): void;
 }
