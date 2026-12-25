@@ -10,7 +10,11 @@ export class ClientConnection extends WatchedEmitter {
   // Never comes, but libraries listen for it next to "close"
   private static readonly errorEvent = 'error';
 
-  // What Bun fires on a request's signal once its client has left
+  /**
+   * What Bun fires on a request's signal once its client has left
+   *
+   * @internal
+   */
   public static readonly abortEvent = 'abort';
 
   private static readonly https = 'https';
@@ -21,6 +25,7 @@ export class ClientConnection extends WatchedEmitter {
   // Out of sight of JSON and logs, which would print the whole application with a request
   readonly #server: BunHttpServer | null;
 
+  /** @internal */
   public constructor(
     private readonly request: Request,
     private readonly bunServer: RequestServer,
@@ -42,7 +47,11 @@ export class ClientConnection extends WatchedEmitter {
     return this.cachedAddress;
   }
 
-  /** Asks Bun now, as it no longer knows later. */
+  /**
+   * Asks Bun now, as it no longer knows later.
+   *
+   * @internal
+   */
   public rememberAddress(): void {
     this.cachedAddress ??= this.bunServer.requestIP(this.request);
   }

@@ -33,6 +33,7 @@ export class BunWsServer extends EventEmitter {
   private bunServer: Bun.Server<unknown> | null = null;
   private isClosed = false;
 
+  /** @internal */
   public constructor(
     public readonly path: string,
     private payloadLimit: number,

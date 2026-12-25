@@ -7,9 +7,9 @@ export type {
   SubscriptionServerOptions,
 } from './types/subscriptions.ts';
 
-export type { BunWsClient } from './adapters/bun-ws-client.ts';
+export { BunWsClient } from './adapters/bun-ws-client.ts';
 
-export type { BunWsServer } from './adapters/bun-ws-server.ts';
+export { BunWsServer } from './adapters/bun-ws-server.ts';
 
 export type {
   SendCallback,

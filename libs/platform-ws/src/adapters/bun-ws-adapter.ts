@@ -3,8 +3,9 @@ import type { INestApplicationContext, WsMessageHandler } from '@nestjs/common';
 import { normalizePath } from '@nestjs/common/internal';
 import { AbstractWsAdapter } from '@nestjs/websockets';
 
-import { BunAdapter, OriginPolicy } from '@nestjs-bun/platform';
+import { BunAdapter } from '@nestjs-bun/platform';
 import type { BunHttpServer } from '@nestjs-bun/platform';
+import { OriginPolicy } from '@nestjs-bun/platform/internal';
 
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
 import { GatewayPortError } from '../errors/gateway-port.error.ts';

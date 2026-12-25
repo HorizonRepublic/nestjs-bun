@@ -1,5 +1,5 @@
-import { OriginPolicy } from '@nestjs-bun/platform';
 import type { AllowedOrigins, BunHttpRequest, OriginCheck } from '@nestjs-bun/platform';
+import { OriginPolicy } from '@nestjs-bun/platform/internal';
 
 import { UnsupportedGatewayOptionError } from '../../errors/unsupported-gateway-option.error.ts';
 import type { CorsSettings, ReadCors } from '../../types/engine.ts';

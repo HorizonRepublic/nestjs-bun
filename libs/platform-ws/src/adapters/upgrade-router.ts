@@ -2,7 +2,8 @@ import type { EventEmitter } from 'node:events';
 
 import { HttpStatus, Logger } from '@nestjs/common';
 
-import type { BunHttpRequest, GatewayHandler, OriginPolicy } from '@nestjs-bun/platform';
+import type { BunHttpRequest } from '@nestjs-bun/platform';
+import type { GatewayHandler, OriginPolicy } from '@nestjs-bun/platform/internal';
 
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
 import { SocketClosedError } from '../errors/socket-closed.error.ts';

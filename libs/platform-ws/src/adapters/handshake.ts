@@ -2,7 +2,8 @@ import { STATUS_CODES } from 'node:http';
 
 import { HttpStatus, Logger } from '@nestjs/common';
 
-import type { BunHttpRequest, OriginPolicy } from '@nestjs-bun/platform';
+import type { BunHttpRequest } from '@nestjs-bun/platform';
+import type { OriginPolicy } from '@nestjs-bun/platform/internal';
 
 import type {
   BunGatewayOptions,

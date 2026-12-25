@@ -7,8 +7,6 @@ import { HttpHeader } from './http-header.ts';
  * Whether the page a request comes from may connect to a gateway.
  *
  * Why: browsers send cookies along with a WebSocket from any page, and CORS does not stop it.
- *
- * @publicApi
  */
 export class OriginPolicy {
   private static readonly anyOrigin = '*';
