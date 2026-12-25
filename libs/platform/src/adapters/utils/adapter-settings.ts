@@ -1,10 +1,10 @@
 import { InvalidAdapterOptionError } from '../../errors/invalid-adapter-option.error.ts';
-import { UnsupportedFeatureError } from '../../errors/unsupported-feature.error.ts';
 import { RouteLadder } from '../../router/route-ladder.ts';
 import { RouteTable } from '../../router/route-table.ts';
 import type { BunAdapterOptions, PlatformType, QueryParser } from '../../types/options.ts';
 import { BunHttpServer } from '../bun-http-server.ts';
 import { ProxyTrust } from '../proxy-trust.ts';
+import { OptionNames } from './option-names.ts';
 import { QueryString } from './query.ts';
 import { TimeLimits } from './time-limits.ts';
 
@@ -12,7 +12,7 @@ import { TimeLimits } from './time-limits.ts';
 export class AdapterSettings {
   private static readonly platformTypes: readonly unknown[] = ['bun', 'node', 'express'];
 
-  private static readonly knownOptions: Readonly<Record<keyof BunAdapterOptions, true>> = {
+  private static readonly names = new OptionNames<BunAdapterOptions>('BunAdapter', {
     querystringParser: true,
     maxParamLength: true,
     maxPathSegments: true,
@@ -22,7 +22,7 @@ export class AdapterSettings {
     trustProxy: true,
     platformType: true,
     fastRoutes: true,
-  };
+  });
 
   public readonly parseQuery: QueryParser;
   public readonly limits: TimeLimits;
@@ -34,7 +34,7 @@ export class AdapterSettings {
   public readonly fastRoutes: boolean;
 
   public constructor(options: BunAdapterOptions) {
-    AdapterSettings.assertKnown(options);
+    AdapterSettings.names.assertKnown(options);
 
     const {
       querystringParser = (query: string): Record<string, unknown> =>
@@ -96,15 +96,6 @@ export class AdapterSettings {
     const isSwitch = typeof fastRoutes === 'boolean';
 
     return AdapterSettings.check('fastRoutes', fastRoutes, isSwitch, 'true or false');
-  }
-
-  // Without types, or from NodeAdapter: a limit that does nothing would be a security hole
-  private static assertKnown(options: BunAdapterOptions): void {
-    for (const [name, value] of Object.entries(options)) {
-      if (value === undefined || Object.hasOwn(AdapterSettings.knownOptions, name)) continue;
-
-      throw new UnsupportedFeatureError(`The option "${name}"`);
-    }
   }
 
   private static check<Value>(

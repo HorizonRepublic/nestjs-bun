@@ -7,9 +7,10 @@ import type { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import type { BunHttpResponse } from '../adapters/bun-http-response.ts';
 import { CallbackOnce } from '../adapters/utils/callback-once.ts';
 import { HttpHeader } from '../adapters/utils/http-header.ts';
+import { OptionNames } from '../adapters/utils/option-names.ts';
 import { VaryHeader } from '../adapters/utils/vary-header.ts';
 import type { Callback } from '../types/callback.ts';
-import type { AllowedOrigin, FixedHeader } from '../types/cors.ts';
+import type { AllowedOrigin, FixedHeader, LegacyCorsOptions } from '../types/cors.ts';
 import type { NextFunction } from '../types/route.ts';
 
 /**
@@ -27,6 +28,18 @@ export class CorsPolicy {
     optionsSuccessStatus: HttpStatus.NO_CONTENT,
   };
 
+  private static readonly names = new OptionNames<CorsOptions & LegacyCorsOptions>('enableCors()', {
+    origin: true,
+    methods: true,
+    allowedHeaders: true,
+    headers: true,
+    exposedHeaders: true,
+    credentials: true,
+    maxAge: true,
+    preflightContinue: true,
+    optionsSuccessStatus: true,
+  });
+
   /** On every answer. */
   private readonly fixed: readonly FixedHeader[];
 
@@ -40,6 +53,10 @@ export class CorsPolicy {
     this.options = given ?? {};
 
     const { options } = this;
+
+    // A mistyped "origin" would let in the pages of every site
+    CorsPolicy.names.assertKnown(options);
+
     const { methods, optionsSuccessStatus } = { ...CorsPolicy.defaults, ...options };
 
     // The package still takes the older name, and ignoring it would allow every header

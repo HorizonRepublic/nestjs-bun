@@ -2,6 +2,7 @@ import { HttpStatus } from '@nestjs/common';
 
 import type { BunHttpRequest } from '../../adapters/bun-http-request.ts';
 import { InvalidAdapterOptionError } from '../../errors/invalid-adapter-option.error.ts';
+import { UnknownOptionError } from '../../errors/unknown-option.error.ts';
 import { UnsupportedFeatureError } from '../../errors/unsupported-feature.error.ts';
 import { TestingRequest } from '../../testing/testing-request.ts';
 import { BodyParsers } from '../body-parsers.ts';
@@ -201,6 +202,36 @@ describe('BodyParsers', () => {
       }).toThrow(UnsupportedFeatureError);
     },
   );
+
+  it.each(['json', 'text', 'raw', 'urlencoded'])(
+    'refuses an option the %s parser does not have',
+    (type) => {
+      const options: object = { limits: '1mb' };
+
+      expect(() => {
+        sut.add(type, options, false);
+      }).toThrow(`useBodyParser('${type}') has no option "limits"`);
+    },
+  );
+
+  it.each(['verify', 'limits'])(
+    'takes "%s" that is undefined, as a config may leave it',
+    (name) => {
+      const options: object = { [name]: undefined };
+
+      expect(() => {
+        sut.add('json', options, false);
+      }).not.toThrow();
+    },
+  );
+
+  it('refuses the option of another parser', () => {
+    const options: object = { strict: true };
+
+    expect(() => {
+      sut.add('text', options, false);
+    }).toThrow(UnknownOptionError);
+  });
 
   it('refuses a form parser for another type', () => {
     expect(() => {

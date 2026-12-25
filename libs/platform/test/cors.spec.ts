@@ -50,6 +50,7 @@ describe('CORS on BunAdapter', () => {
   // Also options the types refuse, as an unset variable gives them
   const start = async (cors: Options | { origin: unknown } | true): Promise<void> => {
     app = await NestFactory.create<NestBunApplication>(ItemsModule, new BunAdapter(), {
+      abortOnError: false,
       logger: false,
     });
 
@@ -269,6 +270,34 @@ describe('CORS on BunAdapter', () => {
 
       // Then
       expect(headers['access-control-allow-origin']).toBe(expected);
+    });
+
+    it('refuses an option it does not have, which could allow every origin', async () => {
+      // Given
+      await start(true);
+
+      const mistyped: object = { origins: [site] };
+
+      // Then
+      expect(() => {
+        app.enableCors(mistyped);
+      }).toThrow('enableCors() has no option "origins"');
+    });
+
+    it('allows no origin when a function chooses an option it does not have', async () => {
+      // Given
+      const mistyped: object = { origins: [site] };
+
+      await start((_incoming, callback) => {
+        callback(null, mistyped);
+      });
+
+      // When
+      const { status, headers } = await ask(other);
+
+      // Then
+      expect(status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+      expect(headers).not.toHaveProperty('access-control-allow-origin');
     });
 
     it('keeps to the older name of allowedHeaders', async () => {

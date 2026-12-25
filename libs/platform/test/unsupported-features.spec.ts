@@ -4,6 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import request from 'supertest';
 
 import { BunAdapter } from '../src/adapters/bun.adapter.ts';
+import { UnknownOptionError } from '../src/errors/unknown-option.error.ts';
 import { UnsupportedFeatureError } from '../src/errors/unsupported-feature.error.ts';
 import type { BunHttpRequest, BunHttpResponse, NestBunApplication } from '../src/index.ts';
 import type { NextFunction } from '../src/types/route.ts';
@@ -34,7 +35,7 @@ describe('Unsupported features on BunAdapter, at startup', () => {
     ['http2', { http2: true }],
     ['maxParamLenght', { maxParamLenght: 5 }],
   ])('refuses the unknown option %s', (_name, options: object) => {
-    expect(() => new BunAdapter({ ...options })).toThrow(UnsupportedFeatureError);
+    expect(() => new BunAdapter({ ...options })).toThrow(UnknownOptionError);
   });
 
   it('takes an unknown option that is undefined, as a config may leave it', () => {
