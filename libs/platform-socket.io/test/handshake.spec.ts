@@ -30,6 +30,7 @@ const cut = (text: string): ReadableStream =>
 describe('Handshake of BunIoAdapter', () => {
   let sut: TestingSockets;
   let seen: string[];
+  let atConnection: (socket: Socket) => void;
   let connected: PromiseWithResolvers<void>;
   let disconnected: PromiseWithResolvers<unknown>;
 
@@ -38,13 +39,15 @@ describe('Handshake of BunIoAdapter', () => {
     http?: BunAdapterOptions,
   ): Promise<void> => {
     seen = [];
+    atConnection = (): void => undefined;
     connected = Promise.withResolvers();
     disconnected = Promise.withResolvers();
 
     @WebSocketGateway(options)
     class SecretGateway implements OnGatewayConnection, OnGatewayDisconnect {
-      public handleConnection({ handshake }: Socket): void {
-        seen.push(handshake.address);
+      public handleConnection(socket: Socket): void {
+        seen.push(socket.handshake.address);
+        atConnection(socket);
         connected.resolve();
       }
 
@@ -140,7 +143,7 @@ describe('Handshake of BunIoAdapter', () => {
       [
         'for the request',
         ({ headers }, callback): void => {
-          callback(null, { origin: headers.origin });
+          callback(null, { origin: headers.origin ?? '' });
         },
       ],
     ])('lets every page in for a function %s that gives its origin back', async (_what, cors) => {
@@ -148,12 +151,18 @@ describe('Handshake of BunIoAdapter', () => {
       await start({ cors });
 
       // When
-      const answers = await Promise.all(
-        ['null', 'http://E.test', app].map((origin) => poll({ origin })),
-      );
+      const origins = ['null', 'http://E.test', app];
+      const polled = await Promise.all(origins.map((origin) => poll({ origin })));
+      const upgraded = await Promise.all(origins.map((origin) => upgrade({ origin })));
 
       // Then
-      expect(answers.map(({ status }) => status)).toEqual([200, 200, 200]);
+      expect(polled.map(({ headers }) => headers.get('access-control-allow-origin'))).toEqual(
+        origins,
+      );
+
+      expect(polled.map(({ status }) => status)).toEqual([200, 200, 200]);
+      expect(upgraded.map(({ status }) => status)).toEqual([101, 101, 101]);
+      expect((await poll()).status).toBe(200);
     });
 
     it('refuses as Node does what the function calls an error, also without an origin', async () => {
@@ -393,6 +402,48 @@ describe('Handshake of BunIoAdapter', () => {
 
     // Then
     expect(await disconnected.promise).toBe('transport error');
+  });
+
+  it('logs an error of a listener that hears of a client that left', async () => {
+    // Given
+    const errors = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const failure = new RangeError('the listener broke');
+
+    await start({});
+
+    atConnection = (socket): void => {
+      socket.on('disconnect', () => {
+        disconnected.resolve(undefined);
+
+        throw failure;
+      });
+    };
+
+    const sid = await openPolling();
+
+    await sut.ask(`transport=polling&sid=${sid}`, { method: 'POST', body: '40' });
+    await connected.promise;
+
+    const client = await Bun.connect({
+      hostname: '127.0.0.1',
+      port: sut.port,
+      socket: { data: (): void => undefined },
+    });
+
+    client.write(
+      `POST /socket.io/?EIO=4&transport=polling&sid=${sid} HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n1\r\n4\r\n`,
+    );
+
+    await Bun.sleep(20);
+
+    // When
+    client.terminate();
+    await disconnected.promise;
+    await Bun.sleep(1);
+
+    // Then
+    expect(errors).toHaveBeenCalledWith(failure);
+    errors.mockRestore();
   });
 
   it('writes nothing to the log when a client leaves in the middle of a message', async () => {

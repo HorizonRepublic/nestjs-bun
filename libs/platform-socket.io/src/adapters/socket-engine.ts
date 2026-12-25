@@ -168,9 +168,20 @@ export class SocketEngine {
       }
 
       // Any client could fill the log by leaving in the middle of a request
-      if (!webRequest.signal.aborted) this.logger.error(error);
+      if (webRequest.signal.aborted) this.forget(webRequest);
+      else this.logger.error(error);
 
       return new Response(null, { status: HttpStatus.INTERNAL_SERVER_ERROR });
+    }
+  }
+
+  // The engine notices only one that leaves while it reads the request itself
+  private forget(webRequest: Request): void {
+    try {
+      this.engine.loseClient(SocketEngine.readQuery(webRequest).get('sid'));
+    } catch (error) {
+      // Of a listener of the application
+      this.logger.error(error);
     }
   }
 
@@ -306,9 +317,7 @@ export class SocketEngine {
     if (webRequest.method !== 'POST' || webRequest.headers.has('content-length')) return webRequest;
 
     // The engine refuses it without a look at the body, which a stranger could make last
-    const sid = SocketEngine.readQuery(webRequest).get('sid');
-
-    if (!this.engine.hasClient(sid)) return webRequest;
+    if (!this.engine.hasClient(SocketEngine.readQuery(webRequest).get('sid'))) return webRequest;
 
     try {
       const body = await BodyReader.read(webRequest, null, this.settings.maxPayload);
@@ -316,8 +325,6 @@ export class SocketEngine {
       return new Request(webRequest, { method: 'POST', body });
     } catch (error) {
       if (error instanceof RequestBodyError) return SocketEngine.refuseBody();
-
-      this.engine.loseClient(sid);
 
       throw error;
     }
