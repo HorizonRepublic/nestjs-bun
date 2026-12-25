@@ -1,4 +1,8 @@
-/** What `app.listen()` takes in one object, as `net.Server` does. */
+/**
+ * What `app.listen()` takes in one object, as `net.Server` does.
+ *
+ * @publicApi
+ */
 export interface BunListenOptions {
   /** Any free one with 0, or without a port. */
   readonly port?: number | string;

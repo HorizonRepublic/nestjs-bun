@@ -1,4 +1,8 @@
-/** Thrown when code answers a request that already has its answer, or changes its headers. */
+/**
+ * Thrown when code answers a request that already has its answer, or changes its headers.
+ *
+ * @publicApi
+ */
 export class ResponseAlreadySentError extends Error {
   public override readonly name = 'ResponseAlreadySentError';
 

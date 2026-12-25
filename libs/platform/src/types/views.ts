@@ -1,4 +1,8 @@
-/** What `app.setViewEngine()` takes, as `@fastify/view` does. */
+/**
+ * What `app.setViewEngine()` takes, as `@fastify/view` does.
+ *
+ * @publicApi
+ */
 export interface ViewOptions {
   /** The engine by its name, which is also the extension of its views: `{ ejs }`. */
   readonly engine: Readonly<Record<string, unknown>>;

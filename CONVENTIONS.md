@@ -93,6 +93,7 @@ Code explains itself first; comments add what the code cannot say.
 
 - **Prefer** a short comment above each class and method: one or two sentences on what it is for, not how it works. Recommended for contributors, not required.
 - **Prefer** TSDoc on the public API: a summary, non-obvious parameters, and an `@example`.
+- **Do** end the TSDoc of everything an `index.ts` exports with `@publicApi`, as Nest does. What lacks it may change in any release.
 - **Do** state the reason in words or name the symbol you mean. **Never** point comments at plans, specs or other documents outside the repository's code; commit trailers and pull requests may link issues.
   Why: those references rot and mean nothing to a reader without access to them.
 - **Do** put the full link to the issue of another project next to code that works around its bug.

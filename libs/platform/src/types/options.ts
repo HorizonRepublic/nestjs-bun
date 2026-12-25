@@ -1,4 +1,8 @@
-/** Turns the query string of a URL, without the "?", into `req.query`. */
+/**
+ * Turns the query string of a URL, without the "?", into `req.query`.
+ *
+ * @publicApi
+ */
 export type QueryParser = (query: string) => Record<string, unknown>;
 
 /** How long a silent client may keep a connection; Bun looks for them every few seconds. */
@@ -20,7 +24,11 @@ export interface TimeLimitOptions {
 /** Decides for one address, and how many proxies lie before it: 0 for the peer of the socket. */
 export type ProxyTest = (address: string | undefined, hop: number) => boolean;
 
-/** Proxies that may speak for the client; no number of them, which a client could fake. */
+/**
+ * Proxies that may speak for the client; no number of them, which a client could fake.
+ *
+ * @publicApi
+ */
 export type TrustProxy =
   | boolean
   | string
@@ -30,7 +38,11 @@ export type TrustProxy =
 /** A platform whose request and response integrations can rely on here. */
 export type PlatformType = 'bun' | 'node' | 'express';
 
-/** Options of `new BunAdapter(options)`, named after NodeAdapter's. */
+/**
+ * Options of `new BunAdapter(options)`, named after NodeAdapter's.
+ *
+ * @publicApi
+ */
 export interface BunAdapterOptions extends TimeLimitOptions {
   /** Replaces the built-in flat parser, for example with `qs.parse` for nested keys. */
   querystringParser?: QueryParser;

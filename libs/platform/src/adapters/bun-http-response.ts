@@ -36,6 +36,8 @@ import { VaryHeader } from './utils/vary-header.ts';
  * and a writable stream for Node's libraries.
  *
  * Why: it only collects the status and headers; the first reply builds the one `Response`.
+ *
+ * @publicApi
  */
 export class BunHttpResponse extends ResponseStream {
   private static readonly defaultEncodings: ReadonlySet<string> = new Set(['utf8', 'utf-8']);

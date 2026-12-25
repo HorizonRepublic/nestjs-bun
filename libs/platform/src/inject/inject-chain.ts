@@ -16,6 +16,8 @@ import { InjectedResponse } from './injected-response.ts';
  * @example
  * await app.inject('/cats');
  * await app.inject().post('/cats').payload({ name: 'Tom' }).end();
+ *
+ * @publicApi
  */
 export class InjectChain implements Promise<InjectResponse> {
   public readonly [Symbol.toStringTag] = 'InjectChain';

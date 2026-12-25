@@ -1,4 +1,8 @@
-/** Thrown for a response header value that HTTP cannot carry; the value itself is not shown. */
+/**
+ * Thrown for a response header value that HTTP cannot carry; the value itself is not shown.
+ *
+ * @publicApi
+ */
 export class InvalidHeaderValueError extends Error {
   public override readonly name = 'InvalidHeaderValueError';
 
