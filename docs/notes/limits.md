@@ -20,6 +20,8 @@ Read a body to its end before you reply: Bun drops what is left of it with the a
 
 A client has `idleTimeout` to take an answer, too, and at least two minutes for a file or an answer above 64 KB. What waits in the buffers of the system counts as well, so a client that needs longer for the last megabytes is cut although it reads: raise `idleTimeout` for clients that slow.
 
+An application that has sent a file above 64 KB waits longer in `app.close()`: until all connections are done, up to `shutdownTimeout`, also for a browser that has connected but asked for nothing. Bun does not tell when a file is out, and would cut it.
+
 Bun looks at the time every few seconds, so a connection may live a little longer. Behind a load balancer, set `idleTimeout` higher than the idle timeout there.
 
 A path may have one empty segment inside or at its end, as in `/proxy/https://example.com`, up to 16 segments; a wildcard then gets an empty item for it. A path that begins with `//`, or has more of them, is a 404.

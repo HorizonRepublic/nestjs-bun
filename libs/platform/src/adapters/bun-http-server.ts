@@ -66,7 +66,7 @@ export class BunHttpServer extends EventEmitter {
   private server: BunServer | null = null;
   private gatewayHandler: GatewayHandler | null = null;
   private stopped: Promise<void> = Promise.resolve();
-  private lastFileAt: number | null = null;
+  private hasSentFile = false;
 
   /** @internal */
   public constructor(private readonly handlers: BunServeHandlers) {
@@ -299,20 +299,10 @@ export class BunHttpServer extends EventEmitter {
    * @internal
    */
   public noteFile(): void {
-    this.lastFileAt = performance.now();
+    this.hasSentFile = true;
   }
 
-  // Longer no client may take for one
-  private maySendFile(): boolean {
-    const longest = TimeLimits.toMilliseconds(this.handlers.limits.download);
-
-    return (
-      this.lastFileAt !== null &&
-      (longest === TimeLimits.none || performance.now() - this.lastFileAt < longest)
-    );
-  }
-
-  // stop() alone would also wait for connections that never sent a request
+  // stop() alone would also wait for connections that never sent a request, so it does only for files
   private async drain(server: BunServer): Promise<void> {
     const deadline = performance.now() + this.handlers.shutdownTimeout;
 
@@ -326,7 +316,7 @@ export class BunHttpServer extends EventEmitter {
 
     await BunHttpServer.waitForAnswers(server, deadline);
 
-    if (this.maySendFile()) await Promise.race([stopped, Bun.sleep(deadline - performance.now())]);
+    if (this.hasSentFile) await Promise.race([stopped, Bun.sleep(deadline - performance.now())]);
 
     if (server.pendingRequests > 0) {
       this.logger.warn(`Requests dropped after shutdownTimeout: ${server.pendingRequests}`);
