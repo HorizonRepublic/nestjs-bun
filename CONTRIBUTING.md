@@ -37,7 +37,7 @@ Every command runs through `bun run`. Per-project work (tests, builds, package c
 
 Before opening a pull request, `bun run verify` must pass.
 
-After an update of Nest, the `Conformance` job fails until the copied suite follows. On the branch of the update, run `bunx nx run nest-conformance:sync` and `bunx nx run nest-conformance:baseline:update`, then review which cases the baseline gained or lost.
+After an update of Nest, the `Conformance` job fails until the copied suite follows. On the branch of the update, run `bun install`, `bunx nx run nest-conformance:sync` and `bunx nx run nest-conformance:baseline:update`, then review which cases the baseline gained or lost.
 
 The `Lowest versions` job checks the types and runs the tests on the lowest version each `peerDependencies` range allows. If it fails, support that version or raise the range.
 
