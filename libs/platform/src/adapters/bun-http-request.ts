@@ -446,9 +446,10 @@ export class BunHttpRequest extends RequestStream {
    * @internal
    */
   public liftTimeout(): void {
-    if (this.awaitsPart) return;
+    const { body } = this.settings.limits;
 
-    this.server.timeout(this.webRequest, TimeLimits.none);
+    // The client has to send the next part in time, whatever the answer does
+    this.server.timeout(this.webRequest, this.awaitsPart ? body : TimeLimits.none);
   }
 
   /**
@@ -499,13 +500,10 @@ export class BunHttpRequest extends RequestStream {
 
     if (!this.isForgotten) this.readHeaders();
 
-    // It has the limit of the part already
-    if (this.awaitsPart) return;
+    // Many clients read the answer only once they have sent everything. Without a limit for bodies
+    // a connection would stay for good
+    const maySend = body !== TimeLimits.none && (this.awaitsPart || this.isSending);
 
-    // Many clients read the answer only once they have sent everything
-    this.server.timeout(
-      this.webRequest,
-      this.isSending ? TimeLimits.pickLonger(limit, body) : limit,
-    );
+    this.server.timeout(this.webRequest, maySend ? TimeLimits.pickLonger(limit, body) : limit);
   }
 }

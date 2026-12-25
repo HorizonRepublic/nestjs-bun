@@ -218,6 +218,7 @@ export abstract class RequestStream extends LazyReadable {
    */
   public lend(parsing: Promise<Uint8Array>): void {
     this.parsing = parsing;
+    this.awaitsPart = true;
   }
 
   /**
@@ -226,6 +227,8 @@ export abstract class RequestStream extends LazyReadable {
    * @internal
    */
   public finish(): void {
+    this.awaitsPart = false;
+
     if (this.isShared) {
       this.startIfIdle();
 

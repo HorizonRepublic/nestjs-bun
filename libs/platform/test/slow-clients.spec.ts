@@ -1,3 +1,5 @@
+import { once } from 'node:events';
+
 import type { BunHttpResponse } from '../src/index.ts';
 import { TestingRequest } from '../src/testing/testing-request.ts';
 
@@ -60,6 +62,31 @@ describe('The seconds a client has to take an answer', () => {
 
     // Then
     expect(limits.at(-1)).toBe(seconds);
+  });
+
+  it('are those of a large answer also while a part of the body is awaited', async () => {
+    // Given
+    const limits: number[] = [];
+
+    const silent = new ReadableStream({
+      start: (controller): void => {
+        controller.enqueue(new TextEncoder().encode('abc'));
+      },
+    });
+
+    const sut = TestingRequest.wrap(
+      new Request('http://localhost/', { method: 'POST', body: silent }),
+      { timeout: (_request, limit) => limits.push(limit) },
+    );
+
+    await once(sut, 'data');
+    await Bun.sleep(5);
+
+    // When
+    sut.res.send('x'.repeat(large));
+
+    // Then
+    expect(limits.at(-1)).toBe(120);
   });
 
   it.each<[string, Record<string, string>, number]>([
