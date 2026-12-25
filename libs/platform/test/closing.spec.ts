@@ -102,6 +102,7 @@ describe('A BunAdapter application that closes', () => {
 
       const late = await fetch(`${origin}/fast`);
       const lateText = await late.text();
+      const injected = await sut.inject('/fast');
 
       gates.request.resolve();
 
@@ -113,6 +114,7 @@ describe('A BunAdapter application that closes', () => {
 
       // Then
       expect([late.status, lateText]).toEqual([status, text]);
+      expect([injected.statusCode, injected.body]).toEqual([status, text]);
       expect(late.headers.get('connection')).toBe(connection);
       expect(earlyText).toBe('done');
     },
