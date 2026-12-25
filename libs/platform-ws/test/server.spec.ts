@@ -451,6 +451,36 @@ describe('BunWsServer and its clients', () => {
     stalled.destroy();
   });
 
+  it('drops a client that has stopped reading, but none that reads slowly', async () => {
+    // Given
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+    await start({ stalledBufferSize: mebibyte, stalledTimeout: 1000 });
+
+    const { server } = sut.app.get(RoomGateway);
+    const stalled = await TestingClient.openStalled(sut.port);
+    const slow = await TestingClient.openStalled(sut.port);
+    const isDropped = Promise.withResolvers<void>();
+    const [first] = server.clients;
+
+    first?.once('close', isDropped.resolve);
+
+    const reading = setInterval(() => slow.read(300_000) ?? slow.read(), 20);
+
+    // When
+    for (let count = 0; count < 40; count++) server.broadcast('x'.repeat(mebibyte));
+
+    await isDropped.promise;
+
+    // Then
+    expect(server.clients.size).toBe(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+    clearInterval(reading);
+    warn.mockRestore();
+    stalled.destroy();
+    slow.destroy();
+  });
+
   it('sends more at once than a client can read at once', async () => {
     // Given
     await start();

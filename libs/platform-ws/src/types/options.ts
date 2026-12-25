@@ -11,14 +11,26 @@ export interface BunWsAdapterOptions {
   /** Reads an event from a message; JSON like `{ "event": "chat", "data": 1 }` by default. */
   messageParser?: WsMessageParser;
 
-  /** Messages of one client handled at the same time, 1000 by default; the others wait. */
+  /**
+   * Messages of one client handled at the same time, 1000 by default; the others wait. An answer that
+   * is an Observable counts until it completes, and a message for several gateways once for each.
+   */
   maxConcurrentMessages?: number;
 
   /** Largest message a client may send, in bytes: 1 MiB by default. A gateway may set its own. */
   maxPayload?: number;
 
-  /** Bytes that may wait for a client before the next message drops it: 128 MiB by default. */
+  /** Bytes that may wait for a client before the next message drops it: 64 MiB by default. */
   maxSendBufferSize?: number;
+
+  /** Bytes that may wait for a client that has stopped reading: 8 MiB by default. */
+  stalledBufferSize?: number;
+
+  /**
+   * Milliseconds such a client has to read on before it is dropped: 10,000 by default,
+   * from 1000; 0 for never.
+   */
+  stalledTimeout?: number;
 
   /**
    * Milliseconds without a sign of a client before it is dropped, pings included:

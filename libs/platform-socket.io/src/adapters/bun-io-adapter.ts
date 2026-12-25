@@ -8,6 +8,7 @@ import { OptionNames, ProxyTrust } from '@nestjs-bun/platform/internal';
 
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
 import { MissingBunServerError } from '../errors/missing-bun-server.error.ts';
+import type { SendLimits } from '../types/engine.ts';
 import type { IoClient, IoMessageHandler } from '../types/messages.ts';
 import type { BunIoAdapterOptions, IoServer, IoServerOptions } from '../types/options.ts';
 import { ClientMessages } from './client-messages.ts';
@@ -40,7 +41,11 @@ export class BunIoAdapter extends IoAdapter {
   // Nest's port for "the one of the application"
   private static readonly sharedPort = 0;
 
-  private static readonly defaultSendBufferSize = 2 ** 27;
+  private static readonly defaultLimits: SendLimits = {
+    maxSendBufferSize: 2 ** 26,
+    stalledBufferSize: 2 ** 23,
+    stalledTimeout: 10_000,
+  };
 
   private static readonly gatewayOption = 'it is an option of the gateway';
 
@@ -50,6 +55,8 @@ export class BunIoAdapter extends IoAdapter {
       maxConcurrentMessages: true,
       maxWaitingMessages: true,
       maxSendBufferSize: true,
+      stalledBufferSize: true,
+      stalledTimeout: true,
       trustProxy: true,
     },
     {
@@ -66,7 +73,7 @@ export class BunIoAdapter extends IoAdapter {
   readonly #attachments = new WeakMap<object, Attachment>();
   readonly #messages = new WeakMap<IoClient, ClientMessages>();
   readonly #trustProxy: BunTrustProxy;
-  readonly #maxSendBufferSize: number;
+  readonly #limits: SendLimits;
   #sharedRouter: EngineRouter | null = null;
 
   public constructor(
@@ -81,10 +88,24 @@ export class BunIoAdapter extends IoAdapter {
 
     this.#trustProxy = options.trustProxy ?? false;
 
-    this.#maxSendBufferSize = EngineSettings.check(
-      'maxSendBufferSize',
-      options.maxSendBufferSize ?? BunIoAdapter.defaultSendBufferSize,
-    );
+    this.#limits = BunIoAdapter.#readLimits(options);
+  }
+
+  static #readLimits(options: BunIoAdapterOptions): SendLimits {
+    const {
+      maxSendBufferSize = BunIoAdapter.defaultLimits.maxSendBufferSize,
+      stalledBufferSize = BunIoAdapter.defaultLimits.stalledBufferSize,
+      stalledTimeout = BunIoAdapter.defaultLimits.stalledTimeout,
+    } = options;
+
+    return {
+      maxSendBufferSize: EngineSettings.check('maxSendBufferSize', maxSendBufferSize),
+      stalledBufferSize: EngineSettings.check('stalledBufferSize', stalledBufferSize),
+
+      // Zero switches it off
+      stalledTimeout:
+        stalledTimeout === 0 ? 0 : EngineSettings.check('stalledTimeout', stalledTimeout),
+    };
   }
 
   /** Subclasses may extend it as that of IoAdapter, such as for `server.adapter()`. */
@@ -115,7 +136,7 @@ export class BunIoAdapter extends IoAdapter {
 
       if (typeof server.handleGateways !== 'function') throw new MissingBunServerError();
 
-      const router = new EngineRouter(this.#maxSendBufferSize);
+      const router = new EngineRouter(this.#limits);
 
       server.handleGateways(router);
       this.#sharedRouter = router;
@@ -150,7 +171,7 @@ export class BunIoAdapter extends IoAdapter {
   }
 
   #openPort(port: number, engine: SocketEngine): EngineRouter {
-    const router = new EngineRouter(this.#maxSendBufferSize);
+    const router = new EngineRouter(this.#limits);
     const http = new BunAdapter({ trustProxy: this.#trustProxy });
 
     router.add(engine);
