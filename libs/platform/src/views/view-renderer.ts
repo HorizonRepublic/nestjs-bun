@@ -12,6 +12,7 @@ export class ViewRenderer {
 
   private static readonly extensions: ReadonlyMap<string, string> = new Map([
     ['handlebars', 'hbs'],
+    ['nunjucks', 'njk'],
     ['art-template', 'art'],
   ]);
 

@@ -1,6 +1,6 @@
 import { mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import type { ArgumentsHost, ExceptionFilter } from '@nestjs/common';
 import { Catch, Controller, Get, Header, HttpStatus, Module, Query, Render } from '@nestjs/common';
@@ -126,6 +126,12 @@ describe('@Render() on BunAdapter', () => {
       Bun.write(join(folder, 'secret.ejs'), 'secret'),
       Bun.write(join(views, 'page.ejs'), '<p><%= name %></p><%- include("parts/end") %>'),
       Bun.write(join(views, 'parts', 'end.ejs'), '<hr>'),
+      Bun.write(join(views, 'page.njk'), 'template'),
+      Bun.write(join(views, 'async', 'end.ejs'), '<%= await "" %><hr>'),
+      Bun.write(
+        join(views, 'async', 'page.ejs'),
+        '<p><%= await Promise.resolve(name) %></p><%- await include("end") %>',
+      ),
       Bun.write(join(views, 'page.tpl'), 'template'),
     ]);
   });
@@ -213,7 +219,12 @@ describe('@Render() on BunAdapter', () => {
     [
       'bytes to the callback',
       (_file: string, _data: object, callback: (error: null, html: Buffer) => void): void => {
-        callback(null, Buffer.from('<p>'));
+        const bytes = Buffer.from('<p>');
+
+        callback(null, bytes);
+
+        // It is the engine's again
+        bytes.fill(0);
       },
       '<p>',
     ],
@@ -547,15 +558,37 @@ describe('@Render() on BunAdapter', () => {
 
   it('renders a view of ejs with its option "async"', async () => {
     // Given
-    app.setViewEngine({ engine: { ejs }, options: { async: true }, root: views });
+    app.setViewEngine({ engine: { ejs }, options: { async: true }, root: join(views, 'async') });
     await app.init();
 
     // When
     const response = await app.inject('/page');
 
     // Then
-    expect(response.statusCode).toBe(200);
-    expect(response.body).toContain('Tom');
+    expect(response.body).toBe('<p>Tom</p><hr>');
+  });
+
+  it('answers 500 when a view of ejs with its option "async" fails', async () => {
+    // Given
+    app.setViewEngine({ engine: { ejs }, options: { async: true }, root: join(views, 'async') });
+    await app.init();
+
+    // When
+    const response = await app.inject('/bare');
+
+    // Then
+    expect(response.statusCode).toBe(500);
+  });
+
+  it('looks for views of nunjucks by the ending "njk"', async () => {
+    // Given
+    await useEngine({ engine: { nunjucks: (file: string): string => basename(file) } });
+
+    // When
+    const response = await app.inject('/page');
+
+    // Then
+    expect(response.body).toBe('page.njk');
   });
 
   it('waits for a promise given to the callback', async () => {
@@ -608,7 +641,7 @@ describe('@Render() on BunAdapter', () => {
 
   it('gives each request its own locals', async () => {
     // Given
-    app.setLocal('user', 'nobody');
+    app.setLocal('user', 'nobody').setLocal('unused', true);
 
     app.use(({ query }: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
       if (query['user'] !== undefined) response.locals['user'] = query['user'];

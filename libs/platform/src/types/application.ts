@@ -39,7 +39,7 @@ export interface NestBunApplication extends INestApplication {
   setBaseViewsDir(folders: string | readonly string[]): this;
 
   /** A value every view gets, unless `response.locals` or the handler give another. */
-  setLocal(name: string, value: unknown): void;
+  setLocal(name: string, value: unknown): this;
 
   /** Adds a body parser; it replaces the default one of the same name. */
   useBodyParser<Type extends BunBodyParserType>(

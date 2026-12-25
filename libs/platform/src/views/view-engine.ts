@@ -154,7 +154,7 @@ export abstract class ViewEngine {
     const wait = async (): Promise<void> => {
       const html = await render((error, text) => {
         if (error) reject(error);
-        else resolve(ViewEngine.readText(text));
+        else resolve(typeof text === 'string' ? text : ViewEngine.readText(text));
       });
 
       // Whatever else an engine returns says nothing, as long as it may still call back
