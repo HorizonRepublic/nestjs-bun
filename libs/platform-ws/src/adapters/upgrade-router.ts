@@ -177,7 +177,7 @@ export class UpgradeRouter implements GatewayHandler {
 
     const isUpgraded = bunServer.upgrade(webRequest, {
       data,
-      headers: { [UpgradeRouter.protocolHeader]: protocol },
+      headers: server.buildHeaders(request, { [UpgradeRouter.protocolHeader]: protocol }),
     });
 
     return isUpgraded ? undefined : Handshake.answer({ status: HttpStatus.BAD_REQUEST });

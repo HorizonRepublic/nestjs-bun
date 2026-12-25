@@ -10,6 +10,8 @@ import {
 } from '@nestjs/websockets';
 import type { OnGatewayConnection, OnGatewayDisconnect } from '@nestjs/websockets';
 
+import type { BunHttpRequest } from '@nestjs-bun/platform';
+
 import type { BunWsAdapterOptions, BunWsClient, BunWsServer } from '../src/index.ts';
 import { TestingClient } from '../src/testing/testing-client.ts';
 import { TestingGateways } from '../src/testing/testing-gateways.ts';
@@ -247,6 +249,79 @@ describe('BunWsServer and its clients', () => {
     expect(callback).not.toHaveBeenCalled();
     await Bun.sleep(5);
     expect(callback.mock.calls).toEqual([[expect.objectContaining({ name: 'SocketClosedError' })]]);
+  });
+
+  it('takes a message that waits for sent when the server itself closes the client after it', async () => {
+    // Given
+    await start();
+
+    const client = await open();
+    const size = 8 * mebibyte;
+    const callback = jest.fn();
+
+    const received = new Promise<number>((resolve) => {
+      client.socket.addEventListener('message', ({ data }) => {
+        resolve(String(data).length);
+      });
+    });
+
+    // When
+    RoomGateway.last?.send('x'.repeat(size), callback);
+    RoomGateway.last?.close(1000, 'done');
+
+    // Then
+    expect(callback).not.toHaveBeenCalled();
+    expect(await received).toBe(size);
+    await client.closed;
+    expect(callback.mock.calls).toEqual([[]]);
+  });
+
+  it('sends the headers that listeners of "headers" add to the handshake', async () => {
+    // Given
+    await start();
+
+    const { server } = sut.app.get(RoomGateway);
+
+    server.on('headers', (lines: string[], { url }: BunHttpRequest) => {
+      lines.push('Set-Cookie: a=1; Path=/', 'Set-Cookie: b=2', `X-Url: ${url}`);
+    });
+
+    // When
+    const { status, headers } = await fetch(sut.buildUrl().replace('ws:', 'http:'), {
+      headers: {
+        connection: 'Upgrade',
+        upgrade: 'websocket',
+        'sec-websocket-version': '13',
+        'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==',
+      },
+    });
+
+    // Then
+    expect(status).toBe(101);
+    expect(headers.getSetCookie()).toEqual(['a=1; Path=/', 'b=2']);
+    expect(headers.get('x-url')).toBe('/');
+  });
+
+  it('sends with null for no options, as "ws" does', async () => {
+    // Given
+    await start();
+
+    const client = await open();
+
+    const received = new Promise((resolve) => {
+      client.socket.addEventListener('message', ({ data }) => {
+        resolve(data);
+      });
+    });
+
+    // When
+    const send: unknown = RoomGateway.last?.send.bind(RoomGateway.last);
+
+    // JavaScript code may, as the types of "ws" do not
+    Reflect.apply(Object(send), undefined, ['hi', null]);
+
+    // Then
+    expect(await received).toBe('hi');
   });
 
   it('gives the messages, pings and pongs of a client as events', async () => {

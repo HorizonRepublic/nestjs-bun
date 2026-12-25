@@ -15,6 +15,13 @@ import { Payload } from './utils/payload.ts';
 export class BunWsServer extends EventEmitter {
   private static readonly connection = 'connection';
   private static readonly closeEvent = 'close';
+  private static readonly headersEvent = 'headers';
+
+  private static readonly handshakeLines: readonly string[] = [
+    'HTTP/1.1 101 Switching Protocols',
+    'Upgrade: websocket',
+    'Connection: Upgrade',
+  ];
 
   // Topics belong to the whole of Bun's server, which other paths may share
   private static nextId = 0;
@@ -77,6 +84,32 @@ export class BunWsServer extends EventEmitter {
     if (message.length * 3 <= this.maxPayload) return false;
 
     return Buffer.byteLength(message) > this.maxPayload;
+  }
+
+  /**
+   * The headers of the handshake, with the lines that listeners of "headers" have added, as "ws" has it.
+   *
+   * @internal
+   */
+  public buildHeaders(request: BunHttpRequest, own: Readonly<Record<string, string>>): Headers {
+    const headers = new Headers(own);
+
+    if (this.listenerCount(BunWsServer.headersEvent) === 0) return headers;
+
+    const lines = [...BunWsServer.handshakeLines];
+
+    this.emit(BunWsServer.headersEvent, lines, request);
+
+    // Bun writes the first ones itself
+    for (const line of lines) {
+      if (BunWsServer.handshakeLines.includes(line)) continue;
+
+      const nameEnd = line.indexOf(':');
+
+      headers.append(line.slice(0, nameEnd), line.slice(nameEnd + 1).trim());
+    }
+
+    return headers;
   }
 
   /** @internal */

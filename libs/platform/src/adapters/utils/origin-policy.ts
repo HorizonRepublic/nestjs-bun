@@ -19,7 +19,11 @@ export class OriginPolicy {
   private readonly check: OriginCheck | null;
   private readonly listed: readonly (string | RegExp)[];
 
-  public constructor(allowed: AllowedOrigins = []) {
+  /** The second is asked about a client without an origin, and refuses it by an error. */
+  public constructor(
+    allowed: AllowedOrigins = [],
+    private readonly askUnnamed: (() => Promise<unknown>) | null = null,
+  ) {
     this.isOpen = allowed === OriginPolicy.anyOrigin;
     this.check = typeof allowed === 'function' ? allowed : null;
     this.listed = this.isOpen || typeof allowed === 'function' ? [] : [allowed].flat();
@@ -50,7 +54,12 @@ export class OriginPolicy {
     const origin = request.readHeader(HttpHeader.origin);
 
     // Only browsers send it, and only their users can be tricked into connecting
-    if (origin === undefined) return true;
+    if (origin === undefined) {
+      await this.askUnnamed?.();
+
+      return true;
+    }
+
     if (OriginPolicy.isOwn(origin, request.hostname)) return true;
 
     if (this.check !== null) {

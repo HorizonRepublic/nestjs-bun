@@ -119,6 +119,35 @@ describe('Handshake of BunIoAdapter', () => {
       expect((await poll()).status).toBe(200);
     });
 
+    it('refuses as Node does what the function calls an error, also without an origin', async () => {
+      // Given
+      const errors = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+      await start({
+        cors: {
+          origin: (origin, callback): void => {
+            if (origin === app) callback(null, true);
+            else callback(new Error('Not allowed by CORS'));
+          },
+        },
+      });
+
+      // When
+      const answers = await Promise.all([
+        poll({ origin: app }),
+        poll({ origin: 'https://evil.test' }),
+        upgrade({ origin: 'https://evil.test' }),
+        poll(),
+        upgrade(),
+      ]);
+
+      // Then
+      expect(answers.map(({ status }) => status)).toEqual([200, 400, 400, 400, 400]);
+      expect(await answers[1].json()).toEqual({ code: 3, message: 'Bad request' });
+      expect(errors).not.toHaveBeenCalled();
+      errors.mockRestore();
+    });
+
     it.each<[string, () => never | Promise<never>]>([
       [
         'throws',

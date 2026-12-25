@@ -94,10 +94,12 @@ export class BunWsClient extends EventEmitter {
   public send(message: WsPayload, options: WsSendOptions, callback?: WsSendCallback): void;
   public send(
     message: WsPayload,
-    options: WsSendOptions | WsSendCallback = {},
+    options?: WsSendOptions | WsSendCallback | null,
     callback?: WsSendCallback,
   ): void {
-    const [settings, done] = typeof options === 'function' ? [{}, options] : [options, callback];
+    // "ws" takes null for no options too
+    const [settings, done] =
+      typeof options === 'function' ? [{}, options] : [options ?? {}, callback];
 
     if (!this.isOpen) {
       if (done !== undefined) this.callbacks.callSoon(done, new SocketClosedError());
@@ -212,6 +214,8 @@ export class BunWsClient extends EventEmitter {
       throw new InvalidCloseReasonError(BunWsClient.maxReasonLength);
     }
 
+    // Bun sends what waits before the goodbye, but no longer tells how much of it is left
+    this.callbacks.release();
     this.socket.close(code, reason);
   }
 
