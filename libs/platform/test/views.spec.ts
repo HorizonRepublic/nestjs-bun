@@ -197,6 +197,29 @@ describe('@Render() on BunAdapter', () => {
       },
       '<p>',
     ],
+    ['an ArrayBuffer', (): ArrayBuffer => new TextEncoder().encode('<p>').buffer, '<p>'],
+    [
+      'a timer before it calls back, with a default parameter',
+      (
+        _file: string,
+        _data: object = {},
+        callback?: (error: null, html: string) => void,
+      ): Promise<unknown> => Promise.resolve(setTimeout(() => callback?.(null, 'later'), 1)),
+      'later',
+    ],
+    [
+      'null before it calls back',
+      (
+        ...[, , callback]: [string, object, (error: null, html: string) => void]
+      ): Promise<unknown> => {
+        setTimeout(() => {
+          callback(null, 'later');
+        }, 1);
+
+        return Promise.resolve(null);
+      },
+      'later',
+    ],
     [
       'something else before it calls back',
       (_file: string, _data: object, callback: (error: null, html: string) => void): object => {
@@ -214,14 +237,6 @@ describe('@Render() on BunAdapter', () => {
 
     // When / Then
     expect((await app.inject('/page')).body).toBe(expected);
-  });
-
-  it('answers 500 for an engine that gives nothing and takes no callback', async () => {
-    // Given
-    await useEngine({ engine: { tpl: (_file: string): void => undefined } });
-
-    // When / Then
-    expect((await app.inject('/page')).statusCode).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
   });
 
   it('opens a package that gives a class, as eta does, on the folder of the views', async () => {
@@ -244,7 +259,7 @@ describe('@Render() on BunAdapter', () => {
     // Given
     await useEngine({
       engine: { tpl: { compile: () => greet } },
-      options: { helpers: { up: (text: string): string => text.toUpperCase() } },
+      options: { data: true, helpers: { up: (text: string): string => text.toUpperCase() } },
     });
 
     // When / Then
