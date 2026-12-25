@@ -329,6 +329,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     const excludedPaths = excludedRoutes.map(({ path }) => this.normalizePath(path));
 
     this.notFoundHandlers.add(handler, NotFoundScope.create(prefix, excludedPaths));
+    this.router.seal();
   }
 
   public override registerParserMiddleware(_prefix?: string, rawBody = false): void {

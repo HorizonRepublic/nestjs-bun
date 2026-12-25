@@ -20,6 +20,22 @@ class PagesController {
   }
 }
 
+@Controller()
+class FilesController {
+  @Get('files/*path/meta')
+  public describe(): string {
+    return 'meta';
+  }
+
+  @Get('cats/:id')
+  public find(): string {
+    return 'cat';
+  }
+}
+
+@Module({ controllers: [FilesController] })
+class FilesModule {}
+
 @Module({ controllers: [PagesController] })
 class PagesModule {}
 
@@ -56,7 +72,12 @@ const show = (_request: BunHttpRequest, response: BunHttpResponse): void => {
 };
 
 const prefixed: Setup = (app) => {
-  app.setGlobalPrefix('api', { exclude: [{ path: 'health', method: RequestMethod.GET }] });
+  app.setGlobalPrefix('api', {
+    exclude: [
+      { path: 'health', method: RequestMethod.GET },
+      { path: 'files/*path/meta', method: RequestMethod.GET },
+    ],
+  });
 };
 
 const tenanted: Setup = (app) => {
@@ -96,6 +117,7 @@ describe('A path without a route, as on NodeAdapter', () => {
     ['/health', 'GET'],
     ['/health', 'POST'],
     ['/health/x', 'GET'],
+    ['/files/a/b/meta', 'POST'],
   ])('answers %s to %s with a global prefix', async (path, method) => {
     // When
     const actual = await ask(new BunAdapter(), prefixed, path, method);
@@ -135,6 +157,37 @@ describe('A path without a route, as on NodeAdapter', () => {
     // Then
     expect(actual).toEqual(await ask(new NodeAdapter(), rewriting, '/api/none'));
   });
+});
+
+describe('A route added after init(), as on NodeAdapter', () => {
+  it.each(['/api/files/a/meta', '/api/cats/me', '/elsewhere'])(
+    'leaves %s to the controllers, if they have it',
+    async (path) => {
+      // Given
+      const askLate = async (adapter: BunAdapter | NodeAdapter): Promise<unknown[]> => {
+        const app = await NestFactory.create(FilesModule, adapter, { logger: false });
+
+        app.setGlobalPrefix('api');
+        await app.init();
+        app.getHttpAdapter().get('/api/cats/me', show);
+        app.getHttpAdapter().get('{*any}', show);
+        await app.listen(0, '127.0.0.1');
+
+        const response = await fetch(`${await app.getUrl()}${path}`);
+        const answer = [response.status, await response.text()];
+
+        await app.close();
+
+        return answer;
+      };
+
+      // When
+      const actual = await askLate(new BunAdapter());
+
+      // Then
+      expect(actual).toEqual(await askLate(new NodeAdapter()));
+    },
+  );
 });
 
 describe('A path without a route on BunAdapter', () => {

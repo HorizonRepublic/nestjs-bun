@@ -9,6 +9,7 @@ import { CallbackOnce } from '../adapters/utils/callback-once.ts';
 import { HttpHeader } from '../adapters/utils/http-header.ts';
 import { OptionNames } from '../adapters/utils/option-names.ts';
 import { VaryHeader } from '../adapters/utils/vary-header.ts';
+import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.error.ts';
 import type { Callback } from '../types/callback.ts';
 import type { AllowedOrigin, FixedHeader, LegacyCorsOptions } from '../types/cors.ts';
 import type { NextFunction } from '../types/route.ts';
@@ -50,6 +51,7 @@ export class CorsPolicy {
   private readonly options: CorsOptions;
 
   public constructor(given?: CorsOptions | null) {
+    CorsPolicy.assertObject(given);
     this.options = given ?? {};
 
     const { options } = this;
@@ -76,6 +78,13 @@ export class CorsPolicy {
       [HttpHeader.allowHeaders, allowedHeaders],
       [HttpHeader.maxAge, CorsPolicy.readMaxAge(options.maxAge)],
     ]);
+  }
+
+  // The "cors" package takes true and false for no options, which lets in every origin
+  private static assertObject(given: unknown): void {
+    if (typeof given === 'object' || given === undefined) return;
+
+    throw new InvalidAdapterOptionError('cors', given, 'an object, such as { origin: true }');
   }
 
   // Configuration often gives it as text

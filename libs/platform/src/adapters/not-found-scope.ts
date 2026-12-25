@@ -40,7 +40,8 @@ export class NotFoundScope {
   // Refused for middleware, which would protect nothing; here it only picks the kind of 404
   private static compile(path: string, coversSubPaths: boolean): PathMatcher[] {
     try {
-      return [new PathMatcher([path], coversSubPaths)];
+      // Nest gives them without the first "/"
+      return [new PathMatcher([path.startsWith('/') ? path : `/${path}`], coversSubPaths)];
     } catch (error) {
       if (error instanceof UnsupportedFeatureError) return [];
 

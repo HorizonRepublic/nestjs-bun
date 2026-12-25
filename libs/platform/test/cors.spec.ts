@@ -300,6 +300,20 @@ describe('CORS on BunAdapter', () => {
       expect(headers).not.toHaveProperty('access-control-allow-origin');
     });
 
+    it.each([true, false])('allows no origin when a function answers %j', async (answer) => {
+      // Given
+      await start((_incoming, callback) => {
+        Reflect.apply(callback, undefined, [null, answer]);
+      });
+
+      // When
+      const { status, headers } = await ask(other);
+
+      // Then
+      expect(status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+      expect(headers).not.toHaveProperty('access-control-allow-origin');
+    });
+
     it('keeps to the older name of allowedHeaders', async () => {
       // Given
       const older: object = { headers: ['x-a', 'x-b'] };
