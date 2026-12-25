@@ -43,7 +43,7 @@ export class InjectedResponse implements InjectResponse {
       const parts: Uint8Array[] = [];
 
       // Each copied at once: its writer may fill the same buffer again
-      for await (const part of response.body ?? []) parts.push(Uint8Array.from(part));
+      for await (const part of response.body ?? []) parts.push(Buffer.from(part));
 
       return Buffer.concat(parts);
     } catch (error) {

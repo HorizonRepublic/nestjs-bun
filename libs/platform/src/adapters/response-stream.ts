@@ -96,7 +96,7 @@ export abstract class ResponseStream extends WatchedEmitter {
   ): boolean {
     const isKnown = encoding !== undefined && Buffer.isEncoding(encoding);
     const bytes = Reply.isBinary(part) ? Reply.viewBytes(part) : part;
-    const done = callback && AsyncResource.bind(callback);
+    const done = typeof callback === 'function' ? AsyncResource.bind(callback) : undefined;
 
     parts.keepScope();
     this.refreshTimeout();
