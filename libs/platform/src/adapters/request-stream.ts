@@ -20,27 +20,6 @@ const LazyReadable: typeof Readable = LazyBase.skipConstructor(Readable);
  * It is set up at its first use, as most requests are never read this way.
  */
 export abstract class RequestStream extends LazyReadable {
-  private static readonly destroyedProperty = 'destroyed';
-
-  // By the signal too, as nobody may have listened for the client. Not a getter of the class, which
-  // the types of Node do not allow
-  static {
-    const own = Object.getOwnPropertyDescriptor(
-      Readable.prototype,
-      RequestStream.destroyedProperty,
-    );
-
-    Object.defineProperty(RequestStream.prototype, RequestStream.destroyedProperty, {
-      ...own,
-
-      get(this: RequestStream): boolean {
-        if (this.webRequest.signal.aborted) return true;
-
-        return this.isSetUp && own?.get?.call(this) === true;
-      },
-    });
-  }
-
   private static readonly logger = new Logger(RequestStream.name);
   private static readonly lostBody =
     'The rest of a request body was dropped, as its response was sent first; read it to the end before the reply.';
@@ -57,6 +36,7 @@ export abstract class RequestStream extends LazyReadable {
   private static readonly stateProperty = '_readableState';
 
   private static readonly endEvent = 'end';
+  private static readonly closeEvent = 'close';
 
   private parts: AsyncIterator<Uint8Array> | null = null;
   private isParsed = false;
@@ -120,6 +100,9 @@ export abstract class RequestStream extends LazyReadable {
     Reflect.apply(Readable, this, []);
 
     if (this.isParsed || (this.webRequest.bodyUsed && this.parsing === null)) this.markRead();
+
+    // Whoever asks "destroyed" or reads has to learn of a client that leaves, also without a listener
+    this.follow(RequestStream.closeEvent);
 
     // Our own property by now, no longer this getter
     return Reflect.get(this, RequestStream.stateProperty);
