@@ -3,19 +3,14 @@ import { HttpStatus } from '@nestjs/common';
 import * as qs from 'qs';
 
 import { InvalidAdapterOptionError } from '../../errors/invalid-adapter-option.error.ts';
-import type { BunUrlencodedParserOptions, FormParser } from '../../types/body-parser.ts';
+import type { BunUrlencodedParserOptions } from '../../types/body-parser.ts';
 import { UrlencodedBodyParser } from '../urlencoded-body-parser.ts';
 
 const utf8 = 'utf-8';
 const latin1 = 'iso-8859-1';
 
-const parse = (
-  text: string,
-  options: BunUrlencodedParserOptions = {},
-  charset = utf8,
-  parseForm?: FormParser,
-): unknown => {
-  const sut = new UrlencodedBodyParser(options, false, parseForm);
+const parse = (text: string, options: BunUrlencodedParserOptions = {}, charset = utf8): unknown => {
+  const sut = new UrlencodedBodyParser(options, false);
 
   return sut.parse(Buffer.from(text, charset === utf8 ? 'utf8' : 'latin1'), charset);
 };
@@ -41,21 +36,35 @@ describe('UrlencodedBodyParser', () => {
   });
 
   it('gives the decoded text to the parser of the application', () => {
-    expect(parse('user[name]=Jos%E9', {}, latin1, (text) => qs.parse(text))).toEqual({
+    expect(parse('user[name]=Jos%E9', { parser: (text) => qs.parse(text) }, latin1)).toEqual({
       user: { name: 'Jos\u00e9' },
     });
   });
 
+  it('calls the parser of the application alone, and never for a form with too many fields', () => {
+    // Given
+    const parser = jest.fn(function read(this: unknown, text: string) {
+      return [this, text];
+    });
+
+    const options = { parameterLimit: 1, parser };
+
+    // When / Then
+    expect(parse('a=1', options)).toEqual([undefined, 'a=1']);
+    expect(() => parse('a=1&b=2', options)).toThrow('parameters');
+    expect(parser).toHaveBeenCalledTimes(1);
+  });
+
   it.each([undefined, (text: string): unknown => qs.parse(text)])(
     'takes parameterLimit fields and refuses one more (%p)',
-    (parseForm) => {
+    (parser) => {
       // Given
-      const options = { parameterLimit: 2 };
+      const options = { parameterLimit: 2, ...(parser && { parser }) };
 
       // When / Then
-      expect(parse('a=1&b=2', options, utf8, parseForm)).toEqual({ a: '1', b: '2' });
+      expect(parse('a=1&b=2', options)).toEqual({ a: '1', b: '2' });
 
-      expect(() => parse('a=1&b=2&c=3', options, utf8, parseForm)).toThrow(
+      expect(() => parse('a=1&b=2&c=3', options)).toThrow(
         expect.objectContaining({ statusCode: HttpStatus.PAYLOAD_TOO_LARGE }),
       );
     },

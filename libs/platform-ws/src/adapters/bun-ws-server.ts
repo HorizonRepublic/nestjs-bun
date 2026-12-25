@@ -21,8 +21,10 @@ export class BunWsServer extends EventEmitter {
   private static readonly everyone = '*';
   private static readonly topicStart = ':';
 
+  readonly #clients = new Set<BunWsClient>();
+
   /** Those connected now. */
-  public readonly clients: Set<BunWsClient> = new Set();
+  public readonly clients: ReadonlySet<BunWsClient> = this.#clients;
 
   /** @internal */
   public readonly topicPrefix: string;
@@ -84,12 +86,17 @@ export class BunWsServer extends EventEmitter {
 
   /** @internal */
   public disconnect(client: BunWsClient): void {
-    this.clients.delete(client);
+    this.#clients.delete(client);
   }
 
   /** @internal */
   public connect(client: BunWsClient, request: BunHttpRequest): void {
-    this.clients.add(client);
+    this.#clients.add(client);
+    this.greet(client, request);
+  }
+
+  /** @internal */
+  protected greet(client: BunWsClient, request: BunHttpRequest): void {
     this.emit(BunWsServer.connection, client, request);
   }
 

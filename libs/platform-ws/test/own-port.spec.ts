@@ -137,6 +137,7 @@ describe('Gateways on a port of their own', () => {
     const adapter = new BunWsAdapter();
 
     expect(() => adapter.create(port, { host })).toThrow(GatewayPortError);
+    expect(() => adapter.create(port, { host })).toThrow(expect.objectContaining({ port }));
     await taken.stop(true);
 
     // When

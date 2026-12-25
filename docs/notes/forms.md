@@ -7,12 +7,12 @@ By default `@nestjs-bun/platform` parses `application/x-www-form-urlencoded` bod
 | `tag=a&tag=b`     | `{ tag: ['a', 'b'] }`      | `{ tag: ['a', 'b'] }`        |
 | `user[name]=John` | `{ 'user[name]': 'John' }` | `{ user: { name: 'John' } }` |
 
-For nested forms, install a parser such as `qs` and pass it as the third argument:
+For nested forms, install a parser such as `qs` and set it:
 
 ```ts
 import * as qs from 'qs';
 
-app.useBodyParser('urlencoded', {}, (text) => qs.parse(text));
+app.useBodyParser('urlencoded', { parser: (text) => qs.parse(text) });
 ```
 
 - This replaces `{ extended: true }` of the other adapters, which throws here.

@@ -19,6 +19,7 @@ export class UrlencodedBodyParser extends BodyParser {
       type: true,
       inflate: true,
       extended: true,
+      parser: true,
       parameterLimit: true,
       defaultCharset: true,
       charsetSentinel: true,
@@ -40,16 +41,13 @@ export class UrlencodedBodyParser extends BodyParser {
   private static readonly highestCodePoint = 0x10_ffff;
   private static readonly surrogate = /^[\ud800-\udfff]$/;
 
+  private readonly parseForm: FormParser;
   private readonly readsSentinel: boolean;
   private readonly readsEntities: boolean;
   private readonly parameterLimit: number;
   private readonly defaultCharset: string;
 
-  public constructor(
-    options: BunUrlencodedParserOptions,
-    keepsRawBody: boolean,
-    private readonly parseForm: FormParser = UrlencodedBodyParser.parseFlat,
-  ) {
+  public constructor(options: BunUrlencodedParserOptions, keepsRawBody: boolean) {
     super(options, UrlencodedBodyParser.defaultType, keepsRawBody);
     UrlencodedBodyParser.names.assertKnown(options);
     UrlencodedBodyParser.assertFlat(options.extended);
@@ -59,6 +57,7 @@ export class UrlencodedBodyParser extends BodyParser {
       defaultCharset = Charset.utf8,
       charsetSentinel = false,
       interpretNumericEntities = false,
+      parser = UrlencodedBodyParser.parseFlat,
     } = options;
 
     BodyParser.assertSwitch('charsetSentinel', charsetSentinel);
@@ -76,6 +75,12 @@ export class UrlencodedBodyParser extends BodyParser {
       );
     }
 
+    if (typeof parser !== 'function') {
+      throw new InvalidAdapterOptionError('parser', parser, 'a function that takes the text');
+    }
+
+    // Called alone, so that no object of the options becomes its "this"
+    this.parseForm = (text): unknown => parser(text);
     this.readsSentinel = charsetSentinel;
     this.readsEntities = interpretNumericEntities;
     this.parameterLimit = parameterLimit;
@@ -89,7 +94,7 @@ export class UrlencodedBodyParser extends BodyParser {
     throw new InvalidAdapterOptionError(
       'extended',
       extended,
-      'a parser as the third argument of useBodyParser(), such as (text) => qs.parse(text)',
+      'the option "parser" for nested forms, such as (text) => qs.parse(text)',
     );
   }
 

@@ -73,8 +73,11 @@ export type FormParser = (text: string) => unknown;
  * @publicApi
  */
 export interface BunUrlencodedParserOptions extends BunBodyParserOptions {
-  /** Only false: for nested forms, give `app.useBodyParser()` a parser such as `qs`. */
+  /** Only false: for nested forms, set `parser`. */
   extended?: boolean;
+
+  /** Parses forms with a function of yours, such as `(text) => qs.parse(text)`; flat by default. */
+  parser?: FormParser;
 
   /** Most fields a form may have, 1000 by default. */
   parameterLimit?: number;
