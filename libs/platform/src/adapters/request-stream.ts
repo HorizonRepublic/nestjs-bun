@@ -24,7 +24,12 @@ export abstract class RequestStream extends LazyReadable {
     'The rest of a request body was dropped, as its response was sent first; read it to the end before the reply.';
 
   // The events that also come when the client leaves while nobody reads the body
-  private static readonly lastEvents: ReadonlySet<unknown> = new Set(['close', 'aborted', 'error']);
+  private static readonly lastEvents: ReadonlySet<unknown> = new Set([
+    'end',
+    'close',
+    'aborted',
+    'error',
+  ]);
   private static readonly abortedEvent = 'aborted';
   private static readonly errorEvent = 'error';
   private static readonly stateProperty = '_readableState';
@@ -33,6 +38,9 @@ export abstract class RequestStream extends LazyReadable {
 
   private parts: AsyncIterator<Uint8Array> | null = null;
   private isParsed = false;
+
+  // What a parser reads by itself right now: one who listens late gets it as well
+  private parsing: Promise<Uint8Array | string> | null = null;
   private isFollowed = false;
   private isCut = false;
 
@@ -76,7 +84,7 @@ export abstract class RequestStream extends LazyReadable {
   public get _readableState(): unknown {
     Reflect.apply(Readable, this, []);
 
-    if (this.webRequest.bodyUsed) this.markRead();
+    if (this.webRequest.bodyUsed && this.parsing === null) this.markRead();
 
     // Our own property by now, no longer this getter
     return Reflect.get(this, RequestStream.stateProperty);
@@ -151,13 +159,31 @@ export abstract class RequestStream extends LazyReadable {
   }
 
   /**
-   * For a body that a parser has read by itself: libraries see a stream at its end.
+   * For a parser that reads the body by itself, until finish().
+   *
+   * @internal
+   */
+  public lend(parsing: Promise<Uint8Array | string>): void {
+    this.parsing = parsing;
+  }
+
+  /**
+   * The parser has read the body: libraries see a stream at its end.
    *
    * @internal
    */
   public finish(): void {
+    if (this.isShared) {
+      // Whoever only waits for the end starts nothing
+      if (this.readableFlowing === null && this.listenerCount('readable') === 0) this.resume();
+
+      return;
+    }
+
+    this.parsing = null;
+
     // One that nobody has used yet sees to it at its first use
-    if (Object.hasOwn(this, RequestStream.stateProperty) && !this.isStreamed) this.markRead();
+    if (Object.hasOwn(this, RequestStream.stateProperty)) this.markRead();
   }
 
   public override on(event: string | symbol, listener: AnyListener): this {
@@ -221,8 +247,19 @@ export abstract class RequestStream extends LazyReadable {
     this.isFollowed = true;
 
     this.res.once('close', () => {
-      this.destroy(this.res.writableFinished ? undefined : new RequestAbortedError());
+      const isLost = this.isStreamed && !this.readableEnded;
+
+      // Bun drops what is left of a body with the answer: whoever waits for the end must learn of it
+      if (isLost || !this.res.writableFinished) this.destroy(new RequestAbortedError());
+      else if (this.isParsed || this.isStreamed) this.destroy();
+      else this.dump();
     });
+  }
+
+  // As Node does with a body that nobody has read: it ends with the answer
+  private dump(): void {
+    this.push(null);
+    this.resume();
   }
 
   private async readPart(): Promise<void> {
@@ -278,8 +315,16 @@ export abstract class RequestStream extends LazyReadable {
 
   // Null without a body, or when a parser has read it
   private openBody(): AsyncIterator<Uint8Array> | null {
+    if (this.parsing !== null) return RequestStream.repeat(this.parsing);
+
     const { body, bodyUsed } = this.webRequest;
 
     return body === null || bodyUsed ? null : body[Symbol.asyncIterator]();
+  }
+
+  private static async *repeat(parsing: Promise<Uint8Array | string>): AsyncGenerator<Uint8Array> {
+    const body = await parsing;
+
+    if (body.length > 0) yield typeof body === 'string' ? Buffer.from(body) : body;
   }
 }

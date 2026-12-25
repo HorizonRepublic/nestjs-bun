@@ -105,6 +105,8 @@ export class BodyParsers {
     if (isUtf8Text && length !== null) {
       const text = BodyReader.readText(request.webRequest, length, limit);
 
+      request.lend(text);
+
       return BodyParsers.parse(text, match, request);
     }
 
@@ -123,9 +125,13 @@ export class BodyParsers {
     length: string | null,
     limit: number,
   ): Promise<Uint8Array> {
-    return request.isShared
-      ? BodyReader.readShared(request, length, limit)
-      : BodyReader.read(request.webRequest, length, limit);
+    if (request.isShared) return BodyReader.readShared(request, length, limit);
+
+    const bytes = BodyReader.read(request.webRequest, length, limit);
+
+    request.lend(bytes);
+
+    return bytes;
   }
 
   private static create(

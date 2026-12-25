@@ -74,6 +74,11 @@ class UploadsController {
     return { body, readable, complete, rest: (await incoming.toArray()).length };
   }
 
+  @Post('unread')
+  public skip(): string {
+    return 'ok';
+  }
+
   @Post('late')
   public late(): Promise<void> {
     isWaiting.resolve();
@@ -507,6 +512,82 @@ describe('BunHttpRequest as a stream', () => {
       expect(events).toEqual(['end', 'finished well']);
     });
 
+    it.each<[string, string, boolean]>([
+      ['at once', 'text', false],
+      ['in the next tick', 'text', true],
+      ['at once', 'bytes', false],
+    ])('gives the body to one who listens %s after next(), as %s', async (_when, kind, isLater) => {
+      // Given
+      const isDone = Promise.withResolvers<string>();
+
+      await app.close();
+
+      app = await NestFactory.create(UploadsModule, new BunAdapter(), {
+        logger: false,
+        rawBody: kind === 'bytes',
+      });
+
+      app.use((incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+        next();
+
+        const listen = (): void => {
+          let text = '';
+
+          incoming.on('data', (part: Buffer) => {
+            text += part.toString();
+          });
+
+          incoming.on('end', () => {
+            isDone.resolve(text);
+          });
+        };
+
+        if (isLater) process.nextTick(listen);
+        else listen();
+      });
+
+      await app.listen(0, Loopback.host);
+
+      // When
+      const { body } = await request(await app.getUrl())
+        .post('/finished')
+        .send({ a: 1 });
+
+      // Then
+      expect(body).toMatchObject({ body: { a: 1 } });
+      expect(await isDone.promise).toBe('{"a":1}');
+    });
+
+    it.each([
+      ['a GET', 'get', '/health'],
+      ['a body that nobody reads', 'post', '/unread'],
+    ] as const)('ends %s with its answer', async (_name, method, path) => {
+      // Given
+      const isDone = Promise.withResolvers<void>();
+      const events: string[] = [];
+
+      const url = await startBehind((incoming) => {
+        for (const name of ['end', 'close']) {
+          incoming.on(name, () => {
+            events.push(name);
+
+            if (name === 'close') isDone.resolve();
+          });
+        }
+      });
+
+      // When
+      const sending = request(url)[method](path);
+
+      if (method === 'post') sending.type('application/x-other').send('text');
+
+      await sending;
+      await isDone.promise;
+
+      // Then
+      expect(events).toEqual(['end', 'close']);
+    });
+
     it('goes on after an empty body that middleware has read', async () => {
       // Given
       await app.close();
@@ -786,6 +867,33 @@ describe('BunHttpRequest as a stream', () => {
 
     // Then
     expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+    client.destroy();
+  });
+
+  it('fails a body that is still read when its answer is out', async () => {
+    // Given
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const outcome = Promise.withResolvers<string>();
+
+    const port = await answerWith((incoming, response) => {
+      incoming.on('data', () => undefined);
+
+      incoming.on('end', () => {
+        outcome.resolve('end');
+      });
+
+      incoming.on('error', ({ name }) => {
+        outcome.resolve(name);
+      });
+
+      response.send('early');
+    });
+
+    const client = beginUpload(port);
+
+    // When / Then
+    expect(await outcome.promise).toBe('RequestAbortedError');
     warn.mockRestore();
     client.destroy();
   });
