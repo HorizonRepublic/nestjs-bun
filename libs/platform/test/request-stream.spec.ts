@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { connect } from 'node:net';
 import type { Socket } from 'node:net';
 import { pipeline, Readable, Writable } from 'node:stream';
@@ -33,6 +34,13 @@ interface UploadedText {
   readonly originalname: string;
   readonly buffer: Buffer;
 }
+
+// Without a length, as nobody knows it before the end
+const sendInParts = async function* sendInParts(text: string): AsyncGenerator<string> {
+  yield text.slice(0, 5);
+  await wait(5);
+  yield text.slice(5);
+};
 
 const createSlowParts = async function* createSlowParts(): AsyncGenerator<string> {
   for (let index = 0; index < 6; index++) {
@@ -360,6 +368,71 @@ describe('BunHttpRequest as a stream', () => {
       // Then
       expect(status).toBe(HttpStatus.CREATED);
       expect(body.body).toEqual(expected);
+    });
+
+    it.each<[string, Act, number, unknown]>([
+      [
+        'answers 400 when middleware has kept a part of the body',
+        async (incoming): Promise<void> => {
+          await once(incoming, 'readable');
+          incoming.read(2);
+        },
+        HttpStatus.BAD_REQUEST,
+        undefined,
+      ],
+      [
+        'parses a body that middleware has paused and put back',
+        async (incoming): Promise<void> => {
+          const [part] = await once(incoming, 'data');
+
+          incoming.pause();
+          incoming.unshift(part);
+        },
+        HttpStatus.CREATED,
+        { a: 1 },
+      ],
+      [
+        'parses a body that middleware has looked at and put back',
+        async (incoming): Promise<void> => {
+          await once(incoming, 'readable');
+          incoming.unshift(incoming.read());
+        },
+        HttpStatus.CREATED,
+        { a: 1 },
+      ],
+    ])('%s, also in chunks', async (_what, act, status, expected) => {
+      // Given
+      await app.close();
+      app = await NestFactory.create(UploadsModule, new BunAdapter(), { logger: false });
+
+      app.use(async (incoming: BunHttpRequest, response: BunHttpResponse, next: () => void) => {
+        await act(incoming, response);
+        next();
+      });
+
+      await app.listen(0, Loopback.host);
+
+      const url = `${await app.getUrl()}/parsed`;
+      const headers = { 'content-type': 'application/json' };
+
+      // The rest is JSON as well, so only its size tells
+      const text = '  {"a":1}';
+
+      // When: with its length, and in chunks without one
+      const answers = await Promise.all(
+        [text, new Response(sendInParts(text)).body].map(async (body) => {
+          const response = await fetch(url, { method: 'POST', headers, body });
+          const parsed: { body?: unknown } = Object(await response.json());
+
+          return [response.status, parsed.body];
+        }),
+      );
+
+      // Then
+      expect(answers).toEqual([
+        [status, expected],
+        [status, expected],
+      ]);
     });
 
     it('keeps the limit of a parser that shares the body', async () => {

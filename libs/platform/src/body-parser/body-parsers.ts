@@ -124,7 +124,7 @@ export class BodyParsers {
     limit: number,
   ): Promise<Uint8Array> {
     return request.isShared
-      ? BodyReader.readShared(request, limit)
+      ? BodyReader.readShared(request, length, limit)
       : BodyReader.read(request.webRequest, length, limit);
   }
 

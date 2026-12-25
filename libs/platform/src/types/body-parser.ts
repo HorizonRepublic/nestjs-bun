@@ -1,3 +1,5 @@
+import type { Readable } from 'node:stream';
+
 import type { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import type { BodyParser } from '../body-parser/body-parser.ts';
 
@@ -110,6 +112,9 @@ export interface BunBodyParserOptionsMap {
  * @publicApi
  */
 export type BunBodyParserType = keyof BunBodyParserOptionsMap;
+
+/** A body that middleware may read as well, and how many bytes of it have come so far. */
+export type SharedBody = Readable & { readonly receivedSize: number };
 
 /** The parser a Content-Type leads to, with the charset it names. */
 export interface BodyMatch {

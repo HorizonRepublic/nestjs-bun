@@ -33,6 +33,13 @@ export abstract class RequestStream extends LazyReadable {
   private isFollowed = false;
   private isCut = false;
 
+  /**
+   * The bytes of the body that have come, whoever has read them.
+   *
+   * @internal
+   */
+  public receivedSize = 0;
+
   // Left by Node's streams, so its answer still goes out
   protected isDetached = false;
 
@@ -87,15 +94,12 @@ export abstract class RequestStream extends LazyReadable {
   }
 
   /**
-   * Whether nothing is left for a parser: middleware or a library has read from the body.
+   * Whether nothing is left for a parser: middleware or a library has read the body to its end.
    *
    * @internal
    */
   public get isTaken(): boolean {
-    // One that only listens has not read yet, and a parser gets the same parts
-    return this.isStreamed
-      ? this.readableDidRead || this.readableEnded || this.destroyed
-      : this.webRequest.bodyUsed;
+    return this.isStreamed ? this.readableEnded || this.destroyed : this.webRequest.bodyUsed;
   }
 
   /**
@@ -206,6 +210,7 @@ export abstract class RequestStream extends LazyReadable {
 
     // Outside of the wait: a listener that throws must not look like a client that left
     if (part !== undefined) {
+      this.receivedSize += part.value?.length ?? 0;
       this.push(part.done === true ? null : BodyReader.viewAsBuffer(part.value));
     }
   }
