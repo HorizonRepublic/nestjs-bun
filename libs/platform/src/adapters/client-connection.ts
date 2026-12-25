@@ -18,14 +18,21 @@ export class ClientConnection extends WatchedEmitter {
   private cachedAddress: Bun.SocketAddress | null = null;
   private isFollowed = false;
 
+  // Out of sight of JSON and logs, which would print the whole application with a request
+  readonly #server: BunHttpServer | null;
+
   public constructor(
     private readonly request: Request,
     private readonly bunServer: RequestServer,
-
-    /** The server of the application, by which libraries tell applications apart. */
-    public readonly server: BunHttpServer | null,
+    server: BunHttpServer | null,
   ) {
     super();
+    this.#server = server;
+  }
+
+  /** That of the adapter which took the request: libraries tell applications apart by it. */
+  public get server(): BunHttpServer | null {
+    return this.#server;
   }
 
   // Kept, as Bun forgets it once the request is answered

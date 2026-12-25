@@ -2,7 +2,7 @@
 
 Most packages of the Nest ecosystem need nothing special: GraphQL with Apollo, Passport, the throttler, Terminus, Swagger, `@nestjs/serve-static`, `@nestjs/storage` and the validation pipes work as they are. GraphQL subscriptions need one more step, see below. Two things to know:
 
-- Some packages ask `getType()` of the adapter for the platform. It answers "node", as requests and responses follow Nest's Node adapter. An older package that knows only Express may need `new BunAdapter({ platformType: 'express' })`; with `'bun'` your own code can tell this adapter apart, but `@nestjs/apollo` does not start.
+- Some packages ask `getType()` of the adapter for the platform. It answers "node", as requests and responses follow Nest's Node adapter. A package that refuses "node", or knows only Express, may work with `new BunAdapter({ platformType: 'express' })`; with `'bun'` your own code can tell this adapter apart, but `@nestjs/apollo` does not start.
 
 - The HTTP server emits `request` for tools that watch requests. Listeners only watch: the route runs for every request, also when a listener answers it or the other listeners are removed. Requests that a WebSocket gateway takes, and those refused while the application closes, are not among them.
 

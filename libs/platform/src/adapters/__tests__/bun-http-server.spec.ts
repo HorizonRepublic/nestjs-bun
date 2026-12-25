@@ -5,7 +5,7 @@ import { BunHttpServer } from '../bun-http-server.ts';
 import { TimeLimits } from '../utils/time-limits.ts';
 
 const handlers: BunServeHandlers = {
-  tls: null,
+  readTls: () => null,
   limits: new TimeLimits(),
   shutdownTimeout: BunHttpServer.defaultShutdownTimeout,
   readMaxBodySize: () => 0,

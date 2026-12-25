@@ -1,6 +1,7 @@
 import { constants } from 'node:crypto';
 import type { ConnectionOptions } from 'node:tls';
 import { connect, DEFAULT_CIPHERS } from 'node:tls';
+import { inspect } from 'node:util';
 
 import type { NestApplicationOptions } from '@nestjs/common';
 import { Controller, Get, Module, Req } from '@nestjs/common';
@@ -92,6 +93,36 @@ describe('HTTPS on BunAdapter', () => {
 
     return cipher;
   };
+
+  it('shows no private key in logs of the server, the adapter or a request', async () => {
+    // Given
+    const { key, cert } = certificates.server;
+    const shown: string[] = [];
+
+    const sut = await NestFactory.create<NestBunApplication>(SeenModule, new BunAdapter(), {
+      httpsOptions: { key, cert },
+      logger: false,
+    });
+
+    app = sut;
+
+    sut.use((incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+      const seen = [incoming, incoming.socket, sut.getHttpServer(), sut.getHttpAdapter()];
+
+      shown.push(...seen.map((value) => inspect(value, { depth: 20 })));
+      shown.push(JSON.stringify(incoming.socket), JSON.stringify(sut.getHttpServer()));
+      next();
+    });
+
+    await sut.listen(0, '127.0.0.1');
+
+    // When
+    await fetch(await sut.getUrl(), { tls: { ca: certificates.ca } });
+
+    // Then
+    expect(shown).toHaveLength(6);
+    expect(shown.filter((text) => text.includes('PRIVATE KEY'))).toEqual([]);
+  });
 
   it('serves over TLS and tells the application', async () => {
     // Given

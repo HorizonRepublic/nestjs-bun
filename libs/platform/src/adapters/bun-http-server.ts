@@ -224,11 +224,12 @@ export class BunHttpServer extends EventEmitter {
 
   private serve(target: ListenTarget): BunServer {
     const handlers = this.handlers;
+    const tls = handlers.readTls();
 
     return Bun.serve({
       ...target,
       websocket: this.gatewayHandler?.websocket ?? {},
-      ...(handlers.tls === null ? {} : { tls: handlers.tls }),
+      ...(tls === null ? {} : { tls }),
       development: false,
       idleTimeout: handlers.limits.idle,
       maxRequestBodySize: Math.max(BunHttpServer.defaultMaxBodySize, handlers.readMaxBodySize()),
