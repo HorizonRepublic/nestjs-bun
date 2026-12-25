@@ -111,8 +111,13 @@ export abstract class FileOptions {
     return immutable ? `${text}, immutable` : text;
   }
 
+  // As by an empty variable of the environment
+  private static isUnset(value: unknown): boolean {
+    return value === null || value === '';
+  }
+
   private static readMs(maxAge: unknown): number {
-    if (maxAge === null) return 0;
+    if (FileOptions.isUnset(maxAge)) return 0;
     if (typeof maxAge === 'number' && !Number.isNaN(maxAge)) return maxAge;
 
     const text = typeof maxAge === 'string' ? maxAge : '';

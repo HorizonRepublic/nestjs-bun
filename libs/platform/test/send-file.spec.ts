@@ -163,6 +163,7 @@ describe('response.sendFile() on BunAdapter', () => {
     [{ maxAge: '1d', immutable: true }, 'public, max-age=86400, immutable'],
     [{ maxAge: Infinity }, 'public, max-age=31536000'],
     [{ maxAge: -1 }, 'public, max-age=0'],
+    [{ maxAge: '' }, 'public, max-age=0'],
     [{ maxAge: '1500' }, 'public, max-age=1'],
     [{ maxAge: '1500 msecs' }, 'public, max-age=1'],
     [{ maxAge: '3000 milliseconds' }, 'public, max-age=3'],
