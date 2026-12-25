@@ -484,6 +484,8 @@ export class BunHttpResponse extends ResponseStream {
     const last = typeof body === 'function' ? null : (body ?? null);
     const lastEncoding = typeof encoding === 'function' ? undefined : encoding;
 
+    if (last !== null) Reply.assertChunk(last);
+
     if (this.isStreaming) this.endParts(last, lastEncoding);
     else this.sendLast(last, lastEncoding);
 
@@ -590,7 +592,8 @@ export class BunHttpResponse extends ResponseStream {
     if (note === null) {
       this.sendEmpty();
     } else {
-      this.setHeader(HttpHeader.contentType, note.contentType).send(note.body);
+      // Not send(), which middleware may have replaced to wrap what handlers send
+      this.setHeader(HttpHeader.contentType, note.contentType).end(note.body);
     }
   }
 
