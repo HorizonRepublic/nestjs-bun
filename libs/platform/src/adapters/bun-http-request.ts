@@ -155,7 +155,7 @@ export class BunHttpRequest extends RequestStream {
 
   /**
    * The URL as sent, or as a request hook left it, whatever middleware did to url; Bun escapes
-   * characters such as "<" in it.
+   * characters such as "<" in it. As on Node, not set yet within a request hook: use url there.
    */
   public get originalUrl(): string {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as on Node, nobody has set it yet
@@ -281,8 +281,11 @@ export class BunHttpRequest extends RequestStream {
 
     const own: unknown = this.originalUrl;
 
-    // One without a value would hide ours from who comes next
-    if (own === undefined) Reflect.deleteProperty(this, 'originalUrl');
+    // Set again, as on Node, also for a server in front, which shares it
+    if (own === undefined) {
+      if (this.bunServer.frontUrl === undefined) Reflect.deleteProperty(this, 'originalUrl');
+      else this.originalUrl = this.url;
+    }
 
     const kept: unknown = (this.isUrlNamed ? named : null) ?? this.url;
 

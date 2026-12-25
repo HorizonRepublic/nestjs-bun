@@ -123,8 +123,8 @@ const askBehind = async (adapter: BunAdapter | NodeAdapter, hook: Hook): Promise
 
   const server = createServer((incoming, outgoing) => {
     Object.assign(incoming, {
-      originalUrl: incoming.url,
-      url: incoming.url?.slice('/front'.length),
+      originalUrl: '/front/public',
+      url: '/public',
     });
 
     // Of NodeAdapter only the server runs the hook, not its instance
@@ -314,6 +314,37 @@ describe('The URL behind a hook of setOnRequestHook()', () => {
     // Then
     expect(seen).toEqual(['/front/public', '/front/public']);
     await Promise.all([mounted.close(), outer.close()]);
+  });
+
+  it('is set again for a server in front when a hook has taken it away', async () => {
+    // Given
+    const inner = new BunAdapter();
+    const mounted = await NestFactory.create(PagesModule, inner, { logger: false });
+    const seen: unknown[] = [];
+
+    inner.setOnRequestHook((incoming, _response, done) => {
+      Reflect.set(incoming, 'originalUrl', undefined);
+      done();
+    });
+
+    await mounted.init();
+
+    const server = createServer((incoming, outgoing) => {
+      Object.assign(incoming, { originalUrl: '/front/public', url: '/public' });
+
+      outgoing.once('finish', () => {
+        seen.push(Reflect.get(incoming, 'originalUrl'));
+      });
+
+      inner.getInstance<NodeListener>()(incoming, outgoing);
+    });
+
+    // When
+    await request(server).get('/front/public');
+
+    // Then
+    expect(seen).toEqual(['/public']);
+    await mounted.close();
   });
 
   it('is also what a listener of the server has left', async () => {
