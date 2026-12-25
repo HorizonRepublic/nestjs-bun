@@ -15,6 +15,8 @@ import type { BunHttpRequest, NestBunApplication } from '../src/index.ts';
 import { BunAdapter } from '../src/index.ts';
 import { TestCertificates } from '../src/testing/test-certificates.ts';
 
+const largeSize = 20 * 2 ** 20;
+
 @Controller()
 class SeenController {
   @Get()
@@ -22,6 +24,11 @@ class SeenController {
     const { protocol, secure, socket } = request;
 
     return { protocol, secure, encrypted: socket.encrypted };
+  }
+
+  @Get('large')
+  public sendLarge(): string {
+    return 'x'.repeat(largeSize);
   }
 }
 
@@ -123,6 +130,38 @@ describe('HTTPS on BunAdapter', () => {
     expect(shown).toHaveLength(6);
     expect(shown.filter((text) => text.includes('PRIVATE KEY'))).toEqual([]);
   });
+
+  // Without the wait of the server the end is lost now and then only, and on Linux: a failure here
+  // is real, though a run that passes proves little
+  it('sends a large answer to its end to a slow client while the application closes', async () => {
+    // Given
+    const { port } = new URL(await listen(certificates.server));
+    const client = connect({ port: Number(port), host: '127.0.0.1', ca: certificates.ca });
+    let received = 0;
+
+    client.on('error', () => undefined);
+    client.write('GET /large HTTP/1.1\r\nHost: x\r\n\r\n');
+
+    client.on('data', ({ length }) => {
+      received += length;
+      client.pause();
+      setTimeout(() => client.resume(), length / 8000);
+    });
+
+    const isClosed = new Promise((resolve) => {
+      client.once('close', resolve);
+    });
+
+    await Bun.sleep(300);
+
+    // When
+    await app?.close();
+    app = undefined;
+    await isClosed;
+
+    // Then
+    expect(received).toBeGreaterThan(largeSize);
+  }, 20_000);
 
   it('serves over TLS and tells the application', async () => {
     // Given

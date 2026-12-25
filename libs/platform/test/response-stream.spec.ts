@@ -489,6 +489,31 @@ describe('BunHttpResponse as a stream', () => {
       client.destroy();
     }, 20_000);
 
+    it.each([
+      ['whole', "res.send('ok');"],
+      ['in parts', "res.write('a'); res.end('b');"],
+    ])('tells of its close also when a listener of "finish" throws, sent %s', (_how, answer) => {
+      // Given: a process of its own, as the test runner takes such an error for its own
+      const script = `
+        import { TestingRequest } from '${import.meta.dir}/../src/testing/testing-request.ts';
+
+        process.on('uncaughtException', ({ message }) => console.log(message));
+
+        const { res } = TestingRequest.create();
+
+        res.on('finish', () => { throw new RangeError('uncaught'); });
+        res.on('close', () => console.log('closed'));
+        res.takeResult().then((answer) => answer.text());
+        ${answer}
+      `;
+
+      // When
+      const { stdout } = Bun.spawnSync([process.execPath, '-e', script]);
+
+      // Then
+      expect(stdout.toString().trim().split('\n').toSorted()).toEqual(['closed', 'uncaught']);
+    });
+
     it('goes on after a callback of write() that throws', () => {
       // Given: a process of its own, as the test runner takes such an error for its own
       const script = `
@@ -692,6 +717,54 @@ describe('BunHttpResponse as a stream', () => {
       expect(await ended.promise).toBe(false);
     });
   });
+
+  it.each<[string, (response: BunHttpResponse, part: string | Buffer) => void]>([
+    [
+      'write()',
+      (response, part): void => {
+        response.write(part);
+        response.end();
+      },
+    ],
+    [
+      'end()',
+      (response, part): void => {
+        response.write('a');
+        response.end(part);
+      },
+    ],
+  ])(
+    'sends a large part of %s whole to a client that reads, whatever the time limit',
+    async (_name, send) => {
+      // Given: it takes several times longer than the limit
+      const size = 24 * 2 ** 20;
+
+      await answerWith((response) => {
+        response.setTimeout(400);
+        send(response, 'z'.repeat(size));
+      });
+
+      const client = connect(readPort(), Loopback.host);
+      let received = 0;
+
+      client.on('data', ({ length }) => {
+        received += length;
+        client.pause();
+        setTimeout(() => client.resume(), length / 12_000);
+      });
+
+      // When
+      client.write('GET /stream HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n');
+
+      await new Promise((resolve) => {
+        client.on('error', () => undefined).on('close', resolve);
+      });
+
+      // Then
+      expect(received).toBeGreaterThan(size);
+    },
+    20_000,
+  );
 
   describe('a source piped into it', () => {
     it('sends all of it, also when that starts in a later callback', async () => {
