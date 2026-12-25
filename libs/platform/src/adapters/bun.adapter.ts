@@ -65,8 +65,8 @@ import type {
   VersionedHandler,
 } from '../types/route.ts';
 import type { FirstHandler, LadderRung, RungParams } from '../types/router.ts';
-import type { StaticAssetsOptions } from '../types/static-assets.ts';
-import type { ViewData, ViewOptions } from '../types/views.ts';
+import type { BunStaticAssetsOptions } from '../types/static-assets.ts';
+import type { ViewData, BunViewOptions } from '../types/views.ts';
 import { ViewRenderer } from '../views/view-renderer.ts';
 import { BunHttpRequest } from './bun-http-request.ts';
 import { BunHttpResponse } from './bun-http-response.ts';
@@ -536,7 +536,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   /** Serves the files of a folder: `app.useStaticAssets('public', { prefix: '/assets' })`. */
-  public override useStaticAssets(folder: string, options: StaticAssetsOptions = {}): this {
+  public override useStaticAssets(folder: string, options: BunStaticAssetsOptions = {}): this {
     const assets = new StaticAssets(folder, options);
 
     this.use(options.prefix ?? BunAdapter.rootPath, assets.handle.bind(assets));
@@ -545,7 +545,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   /** Chooses the engine of `@Render()`: `'ejs'`, or `{ engine: { ejs }, root: 'views' }`. */
-  public override setViewEngine(engine: string | ViewOptions): this {
+  public override setViewEngine(engine: string | BunViewOptions): this {
     this.views.setEngine(engine);
 
     return this;

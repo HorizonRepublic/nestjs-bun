@@ -16,7 +16,7 @@ import type {
   BunHttpRequest,
   BunHttpResponse,
   NestBunApplication,
-  StaticAssetsOptions,
+  BunStaticAssetsOptions,
 } from '../src/index.ts';
 import { BunAdapter } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
@@ -125,7 +125,7 @@ describe('app.useStaticAssets()', () => {
     await Promise.all([bun.close(), node.close()]);
   });
 
-  const listen = async (options: StaticAssetsOptions): Promise<void> => {
+  const listen = async (options: BunStaticAssetsOptions): Promise<void> => {
     bun.useStaticAssets(folder, options);
 
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the same options by another type
@@ -133,7 +133,7 @@ describe('app.useStaticAssets()', () => {
     await Promise.all([bun.listen(0, Loopback.host), node.listen(0, Loopback.host)]);
   };
 
-  it.each<[string, StaticAssetsOptions, RequestInit]>([
+  it.each<[string, BunStaticAssetsOptions, RequestInit]>([
     ['/app.js', {}, {}],
     ['/app.js?v=1', {}, {}],
     ['/a%20b.txt', {}, {}],
@@ -185,7 +185,7 @@ describe('app.useStaticAssets()', () => {
     expect(actual).toEqual(await ask(node, path, init));
   });
 
-  it.each<[string, StaticAssetsOptions, RequestInit, number]>([
+  it.each<[string, BunStaticAssetsOptions, RequestInit, number]>([
     ['/app.js', {}, { headers: { range: 'bytes=99-' } }, 416],
     ['/assets/app.js', { prefix: 'assets' }, {}, 200],
   ])('answers %s with %j and %j by itself', async (path, options, init, status) => {
@@ -445,7 +445,7 @@ describe('app.useStaticAssets()', () => {
     expect(seen).toEqual([failure]);
   });
 
-  it.each<[Partial<StaticAssetsOptions>, Record<string, string>, string]>([
+  it.each<[Partial<BunStaticAssetsOptions>, Record<string, string>, string]>([
     [{}, { range: 'bytes=0-' }, 'bytes 0-3/4'],
     [{ start: 0, end: 3 }, {}, 'null'],
   ])(

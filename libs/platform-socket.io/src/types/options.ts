@@ -1,6 +1,6 @@
 import type { IoAdapter } from '@nestjs/platform-socket.io';
 
-import type { TrustProxy } from '@nestjs-bun/platform';
+import type { BunTrustProxy } from '@nestjs-bun/platform';
 
 /**
  * The server of the `socket.io` package that Nest's adapter creates.
@@ -29,5 +29,5 @@ export interface BunIoAdapterOptions extends NestIoAdapterOptions {
   maxSendBufferSize?: number;
 
   /** For gateways on a port of their own; the others follow BunAdapter. */
-  trustProxy?: TrustProxy;
+  trustProxy?: BunTrustProxy;
 }

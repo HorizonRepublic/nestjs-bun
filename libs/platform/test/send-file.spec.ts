@@ -14,7 +14,7 @@ import type {
   BunHttpRequest,
   BunHttpResponse,
   NestBunApplication,
-  SendFileOptions,
+  BunSendFileOptions,
 } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 import type { NextFunction } from '../src/types/route.ts';
@@ -57,7 +57,7 @@ describe('response.sendFile() on BunAdapter', () => {
     ask({ method, headers });
 
   const sendDigits =
-    (options?: SendFileOptions): Handler =>
+    (options?: BunSendFileOptions): Handler =>
     (response) => {
       response.sendFile('digits.txt', { root, ...options });
     };
@@ -158,7 +158,7 @@ describe('response.sendFile() on BunAdapter', () => {
     });
   });
 
-  it.each<[SendFileOptions, string | null]>([
+  it.each<[BunSendFileOptions, string | null]>([
     [{ maxAge: 5999 }, 'public, max-age=5'],
     [{ maxAge: '1d', immutable: true }, 'public, max-age=86400, immutable'],
     [{ maxAge: Infinity }, 'public, max-age=31536000'],
@@ -296,7 +296,7 @@ describe('response.sendFile() on BunAdapter', () => {
     },
   );
 
-  it.each<[SendFileOptions, Record<string, string>, number, string, string | null]>([
+  it.each<[BunSendFileOptions, Record<string, string>, number, string, string | null]>([
     [{ start: 2, end: 6 }, {}, 200, '23456', null],
     [{ start: 7 }, {}, 200, '789', null],
     [{ end: 0 }, {}, 200, '0', null],
@@ -331,7 +331,7 @@ describe('response.sendFile() on BunAdapter', () => {
     expect([status, headers.get('content-range')]).toEqual([416, 'bytes */5']);
   });
 
-  it.each<[string, SendFileOptions, number]>([
+  it.each<[string, BunSendFileOptions, number]>([
     ['page', { extensions: ['txt', 'html'] }, 200],
     ['page', { extensions: 'html' }, 200],
     ['page', { extensions: ['txt'] }, 404],
@@ -411,7 +411,7 @@ describe('response.sendFile() on BunAdapter', () => {
     expect([response.status, await response.text()]).toEqual([200, body]);
   });
 
-  it.each<[string, SendFileOptions, number]>([
+  it.each<[string, BunSendFileOptions, number]>([
     ['../secret.txt', {}, 403],
     ['docs/../../secret.txt', {}, 403],
     ['/../secret.txt', {}, 403],

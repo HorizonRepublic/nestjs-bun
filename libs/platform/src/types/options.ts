@@ -29,7 +29,7 @@ export type ProxyTest = (address: string | undefined, hop: number) => boolean;
  *
  * @publicApi
  */
-export type TrustProxy =
+export type BunTrustProxy =
   | boolean
   | string
   | readonly string[]
@@ -58,7 +58,7 @@ export interface BunAdapterOptions extends TimeLimitOptions {
    * `req.hostname`: addresses, subnets or "loopback", comma-separated or in an array, or a function.
    * None by default. `true` trusts everyone, so use it only where clients cannot reach the server.
    */
-  trustProxy?: TrustProxy;
+  trustProxy?: BunTrustProxy;
 
   /**
    * Milliseconds `app.close()` waits for running requests before it drops them, 10,000 by default;

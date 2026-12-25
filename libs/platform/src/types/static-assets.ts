@@ -1,14 +1,14 @@
 import type { Stats } from 'node:fs';
 
 import type { BunHttpResponse } from '../adapters/bun-http-response.ts';
-import type { SendFileOptions } from './send-file.ts';
+import type { BunSendFileOptions } from './send-file.ts';
 
 /**
  * Options of `app.useStaticAssets()`, by the names of `serve-static`.
  *
  * @publicApi
  */
-export interface StaticAssetsOptions extends Omit<SendFileOptions, 'root' | 'headers'> {
+export interface BunStaticAssetsOptions extends Omit<BunSendFileOptions, 'root' | 'headers'> {
   /** The path the files are served below; "/" by default. */
   prefix?: string;
 

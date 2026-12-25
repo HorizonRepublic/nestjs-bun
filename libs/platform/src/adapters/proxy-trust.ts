@@ -1,5 +1,5 @@
 import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.error.ts';
-import type { ProxyTest, TrustProxy } from '../types/options.ts';
+import type { ProxyTest, BunTrustProxy } from '../types/options.ts';
 import type { RequestApp } from '../types/request.ts';
 import { AddressList } from './utils/address-list.ts';
 
@@ -18,7 +18,7 @@ export class ProxyTrust {
   public readonly app: RequestApp;
 
   private constructor(
-    setting: TrustProxy,
+    setting: BunTrustProxy,
     private readonly test: ProxyTest | null,
   ) {
     this.app = Object.freeze({
@@ -30,12 +30,12 @@ export class ProxyTrust {
     });
   }
 
-  public static fromOption(option: TrustProxy = false): ProxyTrust {
+  public static fromOption(option: BunTrustProxy = false): ProxyTrust {
     return new ProxyTrust(option, ProxyTrust.compile(option, 'BunAdapter'));
   }
 
   /** For the options of another adapter, which hands them over only once it opens a port. */
-  public static assertValid(option: TrustProxy = false, owner: string): void {
+  public static assertValid(option: BunTrustProxy = false, owner: string): void {
     ProxyTrust.compile(option, owner);
   }
 

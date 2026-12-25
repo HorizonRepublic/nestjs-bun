@@ -3,7 +3,7 @@
  *
  * @publicApi
  */
-export interface ViewOptions {
+export interface BunViewOptions {
   /** The engine by its name, which is also the extension of its views: `{ ejs }`. */
   readonly engine: Readonly<Record<string, unknown>>;
 

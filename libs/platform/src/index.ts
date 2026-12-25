@@ -6,11 +6,11 @@ export { BunHttpResponse } from './adapters/bun-http-response.ts';
 
 export { BunHttpServer } from './adapters/bun-http-server.ts';
 
-export type { BunAdapterOptions, QueryParser, TrustProxy } from './types/options.ts';
+export type { BunAdapterOptions, QueryParser, BunTrustProxy } from './types/options.ts';
 
-export type { CookieOptions } from './types/cookie.ts';
+export type { BunCookieOptions } from './types/cookie.ts';
 
-export type { DotfilesRule, SendFileCallback, SendFileOptions } from './types/send-file.ts';
+export type { DotfilesRule, BunSendFileCallback, BunSendFileOptions } from './types/send-file.ts';
 
 export type { AllowedOrigins, OriginCheck } from './types/origin.ts';
 
@@ -26,9 +26,9 @@ export type {
   InjectUrl,
 } from './types/inject.ts';
 
-export type { StaticAssetsOptions } from './types/static-assets.ts';
+export type { BunStaticAssetsOptions } from './types/static-assets.ts';
 
-export type { ViewOptions } from './types/views.ts';
+export type { BunViewOptions } from './types/views.ts';
 
 export type { BunListenOptions } from './types/listen.ts';
 

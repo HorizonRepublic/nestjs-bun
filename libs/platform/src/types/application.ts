@@ -10,8 +10,8 @@ import type {
 } from './body-parser.ts';
 import type { InjectOptions } from './inject.ts';
 import type { BunListenOptions } from './listen.ts';
-import type { StaticAssetsOptions } from './static-assets.ts';
-import type { ViewOptions } from './views.ts';
+import type { BunStaticAssetsOptions } from './static-assets.ts';
+import type { BunViewOptions } from './views.ts';
 
 /**
  * An application on BunAdapter.
@@ -31,10 +31,10 @@ export interface NestBunApplication extends INestApplication {
   inject(options?: string | InjectOptions): InjectChain;
 
   /** Serves the files of a folder: `app.useStaticAssets('public', { prefix: '/assets' })`. */
-  useStaticAssets(folder: string, options?: StaticAssetsOptions): this;
+  useStaticAssets(folder: string, options?: BunStaticAssetsOptions): this;
 
   /** Chooses the engine of `@Render()`: `'ejs'`, or `{ engine: { ejs }, root: 'views' }`. */
-  setViewEngine(engine: string | ViewOptions): this;
+  setViewEngine(engine: string | BunViewOptions): this;
 
   /** The folder of the views, or several. */
   setBaseViewsDir(folders: string | readonly string[]): this;

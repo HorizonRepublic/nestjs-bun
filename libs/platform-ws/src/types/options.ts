@@ -1,4 +1,4 @@
-import type { AllowedOrigins, BunHttpRequest, TrustProxy } from '@nestjs-bun/platform';
+import type { AllowedOrigins, BunHttpRequest, BunTrustProxy } from '@nestjs-bun/platform';
 
 import type { WsMessageParser } from './message.ts';
 
@@ -43,7 +43,7 @@ export interface BunWsAdapterOptions {
   gracePeriod?: number;
 
   /** For gateways on a port of their own; the others follow BunAdapter. */
-  trustProxy?: TrustProxy;
+  trustProxy?: BunTrustProxy;
 }
 
 /**

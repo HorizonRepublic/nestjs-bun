@@ -12,7 +12,7 @@ export type DotfilesRule = 'allow' | 'deny' | 'ignore';
  *
  * @publicApi
  */
-export interface SendFileOptions {
+export interface BunSendFileOptions {
   /** The folder a relative path starts from, and cannot leave. */
   root?: string;
 
@@ -54,7 +54,7 @@ export interface SendFileOptions {
  *
  * @publicApi
  */
-export type SendFileCallback = (error?: Error) => unknown;
+export type BunSendFileCallback = (error?: Error) => unknown;
 
 /** The options with their defaults. */
 export interface SendFileSettings {

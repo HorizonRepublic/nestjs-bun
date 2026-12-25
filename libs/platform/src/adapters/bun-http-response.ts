@@ -6,7 +6,7 @@ import { InvalidHeaderValueError } from '../errors/invalid-header-value.error.ts
 import { InvalidStatusCodeError } from '../errors/invalid-status-code.error.ts';
 import { ResponseAlreadySentError } from '../errors/response-already-sent.error.ts';
 import { SendFileError } from '../errors/send-file.error.ts';
-import type { CookieOptions } from '../types/cookie.ts';
+import type { BunCookieOptions } from '../types/cookie.ts';
 import type {
   BinaryBody,
   EndCallback,
@@ -14,7 +14,7 @@ import type {
   HeaderList,
   HeaderValue,
 } from '../types/response.ts';
-import type { SendFileCallback, SendFileOptions } from '../types/send-file.ts';
+import type { BunSendFileCallback, BunSendFileOptions } from '../types/send-file.ts';
 import { FileReply } from './file-reply.ts';
 import { ResponseStream } from './response-stream.ts';
 import { SentFile } from './sent-file.ts';
@@ -135,7 +135,7 @@ export class BunHttpResponse extends ResponseStream {
   }
 
   /** Sets a cookie as Express does; an object goes as "j:" and its JSON. */
-  public cookie(name: string, value: unknown, given?: CookieOptions | null): this {
+  public cookie(name: string, value: unknown, given?: BunCookieOptions | null): this {
     const options = given ?? {};
     // oxlint-disable-next-line typescript/no-base-to-string -- no object gets there
     const text = typeof value === 'object' ? `j:${JSON.stringify(value)}` : String(value);
@@ -147,7 +147,7 @@ export class BunHttpResponse extends ResponseStream {
   }
 
   /** Path and domain have to be those the cookie was set with. */
-  public clearCookie(name: string, options?: CookieOptions | null): this {
+  public clearCookie(name: string, options?: BunCookieOptions | null): this {
     return this.cookie(name, '', { ...options, maxAge: null, expires: new Date(1) });
   }
 
@@ -280,16 +280,16 @@ export class BunHttpResponse extends ResponseStream {
    *
    * Without a callback, a missing file reaches the exception filters as a 404.
    */
-  public sendFile(path: string, callback?: SendFileCallback): void;
+  public sendFile(path: string, callback?: BunSendFileCallback): void;
   public sendFile(
     path: string,
-    options?: SendFileOptions | null,
-    callback?: SendFileCallback,
+    options?: BunSendFileOptions | null,
+    callback?: BunSendFileCallback,
   ): void;
   public sendFile(
     path: string,
-    given?: SendFileOptions | SendFileCallback | null,
-    callback?: SendFileCallback,
+    given?: BunSendFileOptions | BunSendFileCallback | null,
+    callback?: BunSendFileCallback,
   ): void {
     const isCallback = typeof given === 'function';
     const settings = FileOptions.read(isCallback ? {} : (given ?? {}));

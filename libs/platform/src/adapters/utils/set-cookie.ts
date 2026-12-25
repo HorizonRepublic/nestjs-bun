@@ -1,5 +1,5 @@
 import { InvalidCookieError } from '../../errors/invalid-cookie.error.ts';
-import type { CookieOptions } from '../../types/cookie.ts';
+import type { BunCookieOptions } from '../../types/cookie.ts';
 
 /**
  * Writes the value of a Set-Cookie header.
@@ -29,7 +29,7 @@ export abstract class SetCookie {
     ['none', 'None'],
   ]);
 
-  public static serialize(name: string, value: string, options: CookieOptions): string {
+  public static serialize(name: string, value: string, options: BunCookieOptions): string {
     const checkedName = SetCookie.check('name', SetCookie.name, name);
 
     const checkedValue = SetCookie.check(
@@ -46,7 +46,7 @@ export abstract class SetCookie {
     ].join('; ');
   }
 
-  private static *listLifetime({ maxAge, expires }: CookieOptions): Generator<string> {
+  private static *listLifetime({ maxAge, expires }: BunCookieOptions): Generator<string> {
     if (maxAge !== undefined && maxAge !== null) {
       const milliseconds = SetCookie.readNumber(maxAge);
 
@@ -64,12 +64,12 @@ export abstract class SetCookie {
     return Number(value);
   }
 
-  private static *listScope({ domain, path }: CookieOptions): Generator<string> {
+  private static *listScope({ domain, path }: BunCookieOptions): Generator<string> {
     if (domain) yield `Domain=${SetCookie.check('domain', SetCookie.domain, domain)}`;
     if (path !== '') yield `Path=${SetCookie.check('path', SetCookie.path, path ?? '/')}`;
   }
 
-  private static *listRules(options: CookieOptions): Generator<string> {
+  private static *listRules(options: BunCookieOptions): Generator<string> {
     const { httpOnly, secure, partitioned, priority, sameSite } = options;
 
     if (httpOnly) yield 'HttpOnly';
