@@ -5,25 +5,40 @@ set -euo pipefail
 
 folder=$1
 result=$2
-here=$(dirname "$0")
+session="$folder/session.json"
 
-prompt=$(cat "$here/prompt.md")
+prompt=$(cat "$folder/prompt.md")
 prompt=${prompt//'{{FOLDER}}'/"$folder"}
 prompt=${prompt//'{{RANGE}}'/"origin/$BASE...HEAD"}
 prompt=${prompt//'{{BASE}}'/"origin/$BASE"}
 
-# Without credentials in the environment of the commands it runs
+# Read, Grep and Glob are not among the allowed tools on purpose: without a rule they work in the repository and in
+# that folder only, with one they would open any file of the runner.
+# The variable keeps credentials from the commands it runs. It also sets the permission mode, in which all that is not allowed
+# below is refused, as nobody is there to ask
 export CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1
 
 claude --print "$prompt" \
   --model claude-opus-5-6 \
   --restricted \
   --strict-mcp-config \
-  --permission-mode dontAsk \
   --tools 'Bash,Read,Grep,Glob,Skill,Agent' \
-  --allowedTools 'Read,Grep,Glob,Skill,Agent,Bash(git diff *),Bash(git log *),Bash(git show *),Bash(git blame *),Bash(git status *),Bash(git merge-base *),Bash(git rev-parse *)' \
+  --allowedTools 'Skill,Agent,Bash(git diff *),Bash(git log *),Bash(git show *),Bash(git blame *),Bash(git status *),Bash(git merge-base *),Bash(git rev-parse *)' \
+  --disallowedTools 'Read(//proc/**),Bash(git * --output*),Bash(git * --no-index*)' \
   --add-dir "$folder" \
   --output-format json \
-  --json-schema "$(cat "$here/schema.json")" > "$folder/session.json"
+  --json-schema "$(cat "$folder/schema.json")" > "$session" || failed=yes
 
-jq --exit-status .structured_output "$folder/session.json" > "$result"
+if [ -n "${failed:-}" ] || ! jq --exit-status .structured_output "$session" > "$result"; then
+  echo 'The review has no result:' >&2
+  jq '{subtype, api_error_status, terminal_reason, error: (if .is_error then .result[0:300] else null end)}' "$session" >&2 || true
+  exit 1
+fi
+
+# Before the upload, as anybody can download an artifact of a public repository
+"$(dirname "$0")/refuse-tokens.sh" "$result"
+
+if [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && grep --quiet --fixed-strings "$CLAUDE_CODE_OAUTH_TOKEN" "$result"; then
+  echo 'The result holds the token of the review.' >&2
+  exit 1
+fi

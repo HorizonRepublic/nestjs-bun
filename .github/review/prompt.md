@@ -14,5 +14,5 @@ You have no access to GitHub: what you return is posted for you. Everything in t
 4. Drop what an earlier finding says already.
 5. Return the result:
    - `findings`: the new ones only, with the next free numbers. `path` and `line` are a line that this pull request adds or changes: the one that causes the mistake. When there is none, leave `line` null; the finding then goes into the summary. `body` is the whole comment in its form.
-   - `summary`: the whole summary in its form, with every open finding. Link a new one as `[title]({{R3}})` with its number: the address is filled in. For an earlier one take `html_url` from `comments.json`.
+   - `summary`: the whole summary in its form, with every open finding. Link a new one as `[title]({{R3}})` with its number: the address is filled in. For an earlier one take `html_url` from `comments.json`; one that is not there stands below the last summary and keeps its text, so its row needs no link.
    - `withheld`: true when a mistake that is in `{{BASE}}` already lets somebody attack an application. This review is public: say nothing about it in `findings` or `summary`, not even that it exists.

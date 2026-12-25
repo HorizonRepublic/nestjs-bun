@@ -49,18 +49,20 @@ jobs:
       # The packages that ours replace, to compare with
       - run: bun install --frozen-lockfile --ignore-scripts
 
-      - run: .github/review/collect.sh "$RUNNER_TEMP/review"
-        env:
-          GH_TOKEN: ${{ github.token }}
-
       # With bubblewrap, the commands of the review cannot read the token from the memory of other processes
       - name: Install Claude Code
+        shell: bash # with pipefail, so a failed download fails the step
         run: |
           sudo apt-get update -qq
           sudo apt-get install --yes --no-install-recommends bubblewrap socat
           sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
           curl --fail --silent --show-error --location https://claude.ai/install.sh | bash -s -- 2.1.358
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # As late as possible: the comments of the last review may still be on their way
+      - run: .github/review/collect.sh "$RUNNER_TEMP/review"
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - run: .github/review/run.sh "$RUNNER_TEMP/review" "$RUNNER_TEMP/result.json"
         env:
