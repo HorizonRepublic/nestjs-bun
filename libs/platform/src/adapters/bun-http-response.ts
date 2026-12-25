@@ -29,6 +29,7 @@ import { RedirectNote } from './utils/redirect-note.ts';
 import { RedirectUrl } from './utils/redirect-url.ts';
 import { Reply } from './utils/reply.ts';
 import { SetCookie } from './utils/set-cookie.ts';
+import { TimeLimits } from './utils/time-limits.ts';
 import { VaryHeader } from './utils/vary-header.ts';
 
 /**
@@ -343,8 +344,13 @@ export class BunHttpResponse extends ResponseStream {
     if (BunHttpResponse.isPlainJson(value) && !this.isSendReplaced() && this.isUntouched()) {
       this.assertStatus();
 
-      // Bun's own type has no space before the charset, unlike all of Node's
-      this.finish(Response.json(JsonDates.write(value), this.common.getJsonHead(this.statusCode)));
+      // Not Response.json(), which hides how much there is for the client to take
+      const text = JSON.stringify(JsonDates.write(value));
+
+      this.finish(
+        new Response(text, this.common.getJsonHead(this.statusCode)),
+        TimeLimits.isLarge(text),
+      );
     } else if (this.isSendReplaced() && !this.hasJsonPassedSend && !this.forbidsBody()) {
       this.jsonThroughSend(value);
     } else {
@@ -378,7 +384,10 @@ export class BunHttpResponse extends ResponseStream {
   private finishText(text: string): void {
     this.assertStatus();
 
-    this.finish(new Response(text, this.common.getTextHead(this.statusCode)));
+    this.finish(
+      new Response(text, this.common.getTextHead(this.statusCode)),
+      TimeLimits.isLarge(text),
+    );
   }
 
   /**
@@ -419,7 +428,7 @@ export class BunHttpResponse extends ResponseStream {
       this.setHeader(HttpHeader.contentDisposition, BunHttpResponse.unnamedFile);
     }
 
-    this.finish(new Response(file, this.prepareHead()), true);
+    this.finish(new Response(file, this.prepareHead()), true, true);
   }
 
   /** Sends the name of the status as text: 404 gives "Not Found". */
@@ -678,7 +687,7 @@ export class BunHttpResponse extends ResponseStream {
     // A listener of the headers may have changed the status
     const isBodiless = body !== null && this.forbidsBody();
 
-    this.finish(new Response(isBodiless ? null : body, head));
+    this.finish(new Response(isBodiless ? null : body, head), TimeLimits.isLarge(body));
   }
 
   // Libraries add their headers in a writeHead() of their own

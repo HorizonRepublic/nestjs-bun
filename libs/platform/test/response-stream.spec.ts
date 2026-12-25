@@ -8,6 +8,7 @@ import { Controller, Get, HttpStatus, Logger, Module, Res } from '@nestjs/common
 import { NestFactory } from '@nestjs/core';
 
 import { BunAdapter } from '../src/adapters/bun.adapter.ts';
+import { TimeLimits } from '../src/adapters/utils/time-limits.ts';
 import type { BunHttpRequest, BunHttpResponse, NestBunApplication } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 import { RawHttp } from '../src/testing/raw-http.ts';
@@ -464,14 +465,7 @@ describe('BunHttpResponse as a stream', () => {
     it('cuts a client that reads no more after the last part', async () => {
       // Given
       const isClosed = Promise.withResolvers<boolean>();
-
-      await app.close();
-
-      app = await NestFactory.create<NestBunApplication>(
-        RepliesModule,
-        new BunAdapter({ idleTimeout: 1000 }),
-        { logger: false },
-      );
+      const limit = jest.spyOn(TimeLimits.prototype, 'download', 'get').mockReturnValue(1);
 
       await answerWith((response) => {
         response.once('close', () => {
@@ -491,6 +485,7 @@ describe('BunHttpResponse as a stream', () => {
 
       // Then
       expect(await isClosed.promise).toBe(false);
+      limit.mockRestore();
       client.destroy();
     }, 20_000);
 

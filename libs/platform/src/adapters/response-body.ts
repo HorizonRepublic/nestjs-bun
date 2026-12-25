@@ -1,6 +1,7 @@
 import { Writable } from 'node:stream';
 
 import { StreamClosedError } from '../errors/stream-closed.error.ts';
+import { TimeLimits } from './utils/time-limits.ts';
 
 /**
  * The body of an answer sent in parts, as Bun reads it.
@@ -17,11 +18,16 @@ export class ResponseBody extends Writable {
   public readonly stream: ReadableStream<Uint8Array> | null;
   private controller: ReadableStreamDefaultController<Uint8Array> | null = null;
   private takeNext: ((error?: Error) => void) | null = null;
-  private hasParts = false;
+  private size = 0;
 
   public constructor(isSent: boolean) {
     super();
     this.stream = isSent ? this.openStream() : null;
+  }
+
+  /** Whether a client may take long for what has been written so far. */
+  public get isLarge(): boolean {
+    return TimeLimits.isLargeSize(this.size + this.writableLength);
   }
 
   public override _write(
@@ -32,7 +38,7 @@ export class ResponseBody extends Writable {
     const { controller } = this;
 
     controller?.enqueue(part);
-    this.hasParts = true;
+    this.size += part.byteLength;
 
     // A client that reads slowly holds back the source, not our memory
     if (controller !== null && (controller.desiredSize ?? 0) <= 0) {
@@ -67,7 +73,7 @@ export class ResponseBody extends Writable {
       controller.error();
     };
 
-    if (this.hasParts) setTimeout(error, ResponseBody.lastPartMs);
+    if (this.size > 0) setTimeout(error, ResponseBody.lastPartMs);
     else error();
   }
 

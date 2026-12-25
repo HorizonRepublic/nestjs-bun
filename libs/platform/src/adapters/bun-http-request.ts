@@ -412,11 +412,11 @@ export class BunHttpRequest extends RequestStream {
    *
    * @internal
    */
-  public settle(isFile = false): void {
+  public settle(isLarge = false): void {
     const { idle, download } = this.settings.limits;
 
     if (!this.isForgotten) this.readHeaders();
 
-    this.server.timeout(this.webRequest, isFile ? download : idle);
+    this.server.timeout(this.webRequest, isLarge ? download : idle);
   }
 }
