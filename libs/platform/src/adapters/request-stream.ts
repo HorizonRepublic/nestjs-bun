@@ -38,7 +38,7 @@ export abstract class RequestStream extends LazyReadable {
   private static readonly endEvent = 'end';
   private static readonly closeEvent = 'close';
 
-  private parts: AsyncIterator<Uint8Array> | null = null;
+  private bodyParts: AsyncIterator<Uint8Array> | null = null;
   private isParsed = false;
 
   // By a parser, whose error still has to go out as the answer
@@ -74,8 +74,8 @@ export abstract class RequestStream extends LazyReadable {
   /** @internal */
   public constructor(
     public readonly webRequest: Request,
-    protected readonly server: RequestServer,
-    protected readonly settings: RequestSettings,
+    protected readonly bunServer: RequestServer,
+    protected readonly adapterSettings: RequestSettings,
   ) {
     super();
   }
@@ -119,7 +119,7 @@ export abstract class RequestStream extends LazyReadable {
    * @internal
    */
   public get isStreamed(): boolean {
-    return this.parts !== null;
+    return this.bodyParts !== null;
   }
 
   /**
@@ -149,7 +149,7 @@ export abstract class RequestStream extends LazyReadable {
    * @internal
    */
   public callOnceSent(announce: (isSent: boolean) => void): void {
-    const { whenRead } = this.server;
+    const { whenRead } = this.bunServer;
 
     // Bun.serve opens it right after it has got the answer
     if (whenRead === undefined) setImmediate(announce, true);
@@ -214,7 +214,7 @@ export abstract class RequestStream extends LazyReadable {
     this.awaitsPart = true;
 
     // An answer that has begun already has lifted the limit
-    if (this.res.headersSent) this.limitTime(this.settings.limits.body);
+    if (this.res.headersSent) this.limitTime(this.adapterSettings.limits.body);
   }
 
   /**
@@ -374,15 +374,15 @@ export abstract class RequestStream extends LazyReadable {
   }
 
   private async readPart(): Promise<void> {
-    this.parts ??= this.openBody();
+    this.bodyParts ??= this.openBody();
 
-    if (this.parts === null) {
+    if (this.bodyParts === null) {
       this.push(null);
 
       return;
     }
 
-    const part = await this.waitForPart(this.parts);
+    const part = await this.waitForPart(this.bodyParts);
 
     // Outside of the wait: a listener that throws must not look like a client that left
     if (part !== undefined) {
@@ -399,7 +399,7 @@ export abstract class RequestStream extends LazyReadable {
     if (this.parsing !== null) return this.waitForParser(parts);
 
     // A limit for each part: a large upload may take long, a silent client may not
-    this.limitTime(this.settings.limits.body);
+    this.limitTime(this.adapterSettings.limits.body);
     this.awaitsPart = true;
 
     try {
@@ -438,7 +438,7 @@ export abstract class RequestStream extends LazyReadable {
 
   // Once the answer is out, its own limit holds: a client may need long for a large one
   private limitTime(seconds: number): void {
-    if (!this.res.writableEnded) this.server.timeout(this.webRequest, seconds);
+    if (!this.res.writableEnded) this.bunServer.timeout(this.webRequest, seconds);
   }
 
   // Null without a body, or when a parser has read it

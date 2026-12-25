@@ -325,6 +325,112 @@ describe('What code for Node reads from a request and a response', () => {
     expect(await sut.text()).toBe('Found. Redirecting to /login');
   });
 
+  it.each<[string, Act]>([
+    ['json()', (_request, response): unknown => response.json({ a: 1 })],
+    ['send()', (_request, response): unknown => response.send('text')],
+    ['bytes', (_request, response): unknown => response.send(Buffer.from('b'))],
+    [
+      'parts',
+      (_request, response): unknown => {
+        response.write('a');
+
+        return response.end('b');
+      },
+    ],
+  ])('still has the headers of %s once a slow answer has left', async (_name, act) => {
+    // Given
+    const seen = Promise.withResolvers<unknown[]>();
+
+    const url = await start(async (request, response) => {
+      response.on('finish', () => {
+        setTimeout(() => {
+          seen.resolve([
+            response.getHeader('x-request-id'),
+            response.getHeader('set-cookie'),
+            response.getHeaderNames().includes('x-request-id'),
+          ]);
+        }, 5);
+      });
+
+      response.setHeader('x-request-id', 'r1').cookie('a', '1');
+      await Bun.sleep(5);
+      act(request, response);
+    });
+
+    // When
+    await (await fetch(url)).text();
+
+    // Then
+    expect(await seen.promise).toEqual(['r1', ['a=1; Path=/'], true]);
+  });
+
+  it('has the type of an answer without headers of its own after it has left', async () => {
+    // Given
+    const seen = Promise.withResolvers<unknown>();
+
+    const url = await start(async (_request, response) => {
+      response.on('finish', () => {
+        setTimeout(() => {
+          seen.resolve(response.getHeader('content-type'));
+        }, 5);
+      });
+
+      await Bun.sleep(5);
+      response.json({ a: 1 });
+    });
+
+    // When
+    await (await fetch(url)).text();
+
+    // Then
+    expect(await seen.promise).toBe('application/json; charset=utf-8');
+  });
+
+  it('keeps answering when code hangs data of its own on the request and the response', async () => {
+    // Given
+    const own = { a: 1 };
+    const names = ['result', 'parts', 'timer', 'headers', 'common', 'finish', 'settings', 'server'];
+    const mark = Object.fromEntries(names.map((name) => [name, own]));
+
+    const url = await start((request, response) => {
+      Object.assign(response, mark);
+      Object.assign(request, { settings: own, server: own, parts: own, result: own });
+      response.setHeader('x-ip', String(request.ip)).write(JSON.stringify(request.query));
+      response.end();
+    });
+
+    // When
+    const sut = await fetch(`${url}?a=1`);
+
+    // Then
+    expect([await sut.text(), sut.headers.get('x-ip')]).toEqual(['{"a":"1"}', '127.0.0.1']);
+  });
+
+  it('tells of the answer that was sent, not of a second one that was refused', async () => {
+    // Given
+    const { res: sut } = TestingRequest.create();
+
+    sut.json({ a: 1 });
+
+    // When / Then
+    expect(() => sut.send('text')).toThrow('already sent');
+    expect(sut.getHeader('content-type')).toBe('application/json; charset=utf-8');
+  });
+
+  it('takes a URL for a redirect, and has the older name of the socket', () => {
+    // Given
+    const { res: sut } = TestingRequest.create();
+
+    // Then
+    expect(sut.connection).toBe(sut.socket);
+
+    // When
+    sut.redirect(Object(new URL('http://h.test/a b')));
+
+    // Then
+    expect(sut.getHeader('location')).toBe('http://h.test/a%20b');
+  });
+
   it('leaves early hints out, and says that it has no trailers', async () => {
     // Given
     const { res: sut } = TestingRequest.create();

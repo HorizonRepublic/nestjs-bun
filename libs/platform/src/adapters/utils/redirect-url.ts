@@ -6,6 +6,7 @@ export abstract class RedirectUrl {
 
   /** Percent-encodes unsafe characters; escapes already there stay as they are. */
   public static encode(url: string): string {
-    return url.toWellFormed().replace(RedirectUrl.unsafe, encodeURI);
+    // oxlint-disable-next-line typescript/no-unnecessary-type-conversion -- it may be a URL, as Node takes one
+    return String(url).toWellFormed().replace(RedirectUrl.unsafe, encodeURI);
   }
 }
