@@ -1,7 +1,12 @@
+import { once } from 'node:events';
+import { createReadStream } from 'node:fs';
 import { connect } from 'node:net';
+import type { Socket } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import type { BeforeApplicationShutdown } from '@nestjs/common';
-import { Controller, Get, HttpStatus, Module } from '@nestjs/common';
+import { Controller, Get, HttpStatus, Module, StreamableFile } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
 import type { NestBunApplication } from '../src/index.ts';
@@ -19,6 +24,25 @@ const gates: Record<'arrival' | 'request' | 'shutdown', Gate> = {
   shutdown: Promise.withResolvers<void>(),
 };
 
+const largeFile = join(tmpdir(), `closing-${process.pid}.bin`);
+const largeSize = 2 ** 20;
+
+// Its size, as a slow client gets it
+const readSlowly = async (client: Socket): Promise<number> => {
+  let size = 0;
+
+  client.on('data', (part: Buffer) => {
+    size += part.length;
+    client.pause();
+    setTimeout(() => client.resume(), 5);
+  });
+
+  client.resume();
+  await once(client, 'close').catch(() => undefined);
+
+  return size;
+};
+
 @Controller()
 class SlowController implements BeforeApplicationShutdown {
   @Get('slow')
@@ -32,6 +56,11 @@ class SlowController implements BeforeApplicationShutdown {
   @Get('fast')
   public answerAtOnce(): string {
     return 'ok';
+  }
+
+  @Get('file')
+  public sendFile(): StreamableFile {
+    return new StreamableFile(createReadStream(largeFile));
   }
 
   public async beforeApplicationShutdown(): Promise<void> {
@@ -88,6 +117,41 @@ describe('A BunAdapter application that closes', () => {
       expect(earlyText).toBe('done');
     },
   );
+
+  // Several times, as the end of the file gets into the buffers of the system now and then
+  it.each([1, 2, 3, 4, 5, 6])('sends a file to its end to a slow client, %d', async () => {
+    // Given
+    gates.shutdown = Promise.withResolvers<void>();
+    gates.shutdown.resolve();
+    await Bun.write(largeFile, new Uint8Array(largeSize));
+
+    const sut = await NestFactory.create<NestBunApplication>(SlowModule, new BunAdapter(), {
+      logger: false,
+    });
+
+    await sut.listen(0, Loopback.host);
+
+    const port = Loopback.readPort(sut.getHttpServer());
+
+    // Nothing is read yet, so the end of the file has to wait
+    const client = connect(port, Loopback.host).pause();
+
+    client.write('GET /file HTTP/1.1\r\nHost: x\r\n\r\n');
+    await Bun.sleep(100);
+
+    // When
+    const closed = sut.close();
+
+    await Bun.sleep(100);
+
+    const size = await readSlowly(client);
+
+    await closed;
+    await Bun.file(largeFile).delete();
+
+    // Then
+    expect(size).toBeGreaterThan(largeSize);
+  });
 
   it('answers 503 to a request that waited for the connection of a running one', async () => {
     // Given
