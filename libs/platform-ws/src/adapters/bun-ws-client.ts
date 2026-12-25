@@ -208,7 +208,7 @@ export class BunWsClient extends EventEmitter {
     if (code !== undefined && !BunWsClient.isCloseCode(code)) throw new InvalidCloseCodeError(code);
 
     // Bun would cut it without a word
-    if (reason !== undefined && Buffer.byteLength(reason) > BunWsClient.maxReasonLength) {
+    if (code !== undefined && Buffer.byteLength(reason ?? '') > BunWsClient.maxReasonLength) {
       throw new InvalidCloseReasonError(BunWsClient.maxReasonLength);
     }
 

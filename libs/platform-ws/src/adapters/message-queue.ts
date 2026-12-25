@@ -184,7 +184,7 @@ export class MessageQueue {
     this.stalledMs = isOver ? this.stalledMs + MessageQueue.pingMs : MessageQueue.notStalled;
 
     if (idleSeconds > 0 && this.stalledMs >= idleSeconds * MessageQueue.second) {
-      this.socket.terminate();
+      this.dropClient();
     } else {
       this.socket.ping();
     }
