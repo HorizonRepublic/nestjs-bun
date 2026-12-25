@@ -3,7 +3,7 @@
  *
  * @publicApi
  */
-export interface CookieOptions {
+export interface BunCookieOptions {
   /** Milliseconds the client keeps it. */
   maxAge?: number | null;
   expires?: Date | null;

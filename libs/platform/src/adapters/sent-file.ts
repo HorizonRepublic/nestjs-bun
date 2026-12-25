@@ -11,7 +11,7 @@ import type { HeaderValue } from '../types/response.ts';
 import type {
   ByteRange,
   FileVersion,
-  SendFileCallback,
+  BunSendFileCallback,
   SendFileSettings,
 } from '../types/send-file.ts';
 import type { BunHttpResponse } from './bun-http-response.ts';
@@ -51,7 +51,7 @@ export class SentFile {
     private readonly response: BunHttpResponse,
     private readonly path: string,
     private readonly settings: SendFileSettings,
-    private readonly callback: SendFileCallback | null,
+    private readonly callback: BunSendFileCallback | null,
   ) {}
 
   public async send(): Promise<void> {
@@ -302,7 +302,7 @@ export class SentFile {
     else if (error !== undefined) this.report(error);
   }
 
-  private async runCallback(callback: SendFileCallback, error: unknown): Promise<void> {
+  private async runCallback(callback: BunSendFileCallback, error: unknown): Promise<void> {
     try {
       await (error instanceof Error ? callback(error) : callback());
     } catch (failure) {

@@ -7,7 +7,7 @@ import { RequestTarget } from '../router/request-target.ts';
 import type { FoundFile } from '../types/found-file.ts';
 import type { NextFunction } from '../types/route.ts';
 import type { SendFileSettings } from '../types/send-file.ts';
-import type { StaticAssetsOptions } from '../types/static-assets.ts';
+import type { BunStaticAssetsOptions } from '../types/static-assets.ts';
 import type { BunHttpRequest } from './bun-http-request.ts';
 import type { BunHttpResponse } from './bun-http-response.ts';
 import { SentFile } from './sent-file.ts';
@@ -19,7 +19,7 @@ import { HttpMethod } from './utils/http-method.ts';
 import { MediaType } from './utils/media-type.ts';
 import { RedirectUrl } from './utils/redirect-url.ts';
 
-type SetHeadersArguments = Parameters<NonNullable<StaticAssetsOptions['setHeaders']>>;
+type SetHeadersArguments = Parameters<NonNullable<BunStaticAssetsOptions['setHeaders']>>;
 
 /**
  * Middleware that serves the files of a folder, as `serve-static` does.
@@ -40,7 +40,7 @@ export class StaticAssets {
   private readonly setHeaders: ((...args: SetHeadersArguments) => unknown) | undefined;
   private readonly logger = new Logger(StaticAssets.name);
 
-  public constructor(folder: string, options: StaticAssetsOptions) {
+  public constructor(folder: string, options: BunStaticAssetsOptions) {
     const {
       prefix: _prefix,
       fallthrough = true,

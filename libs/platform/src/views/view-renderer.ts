@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import { ViewError } from '../errors/view.error.ts';
-import type { RenderView, ViewData, ViewOptions } from '../types/views.ts';
+import type { RenderView, ViewData, BunViewOptions } from '../types/views.ts';
 import { ViewEngine } from './view-engine.ts';
 import { ViewFiles } from './view-files.ts';
 
@@ -15,7 +15,7 @@ export class ViewRenderer {
     ['art-template', 'art'],
   ]);
 
-  private static readonly knownOptions: Readonly<Record<keyof ViewOptions, true>> = {
+  private static readonly knownOptions: Readonly<Record<keyof BunViewOptions, true>> = {
     engine: true,
     root: true,
     templates: true,
@@ -28,10 +28,10 @@ export class ViewRenderer {
   private readonly locals: Record<string, unknown> = {};
   private readonly compiled = new Map<string, RenderView>();
   private roots: readonly string[] = [resolve(ViewRenderer.defaultFolder)];
-  private options: ViewOptions | null = null;
+  private options: BunViewOptions | null = null;
 
   /** Takes the name of an installed engine, or the engine itself with its options. */
-  public setEngine(engine: string | ViewOptions): void {
+  public setEngine(engine: string | BunViewOptions): void {
     const options = typeof engine === 'string' ? { engine: { [engine]: undefined } } : engine;
 
     ViewRenderer.assertUsable(options);
@@ -68,7 +68,7 @@ export class ViewRenderer {
     }
   }
 
-  private async compile(view: string, options: ViewOptions): Promise<RenderView> {
+  private async compile(view: string, options: BunViewOptions): Promise<RenderView> {
     const [name = '', given] = ViewRenderer.readEngine(options);
     const extension = options.viewExt ?? ViewRenderer.extensions.get(name) ?? name;
     const isProduction = options.production ?? process.env['NODE_ENV'] === 'production';
@@ -99,7 +99,7 @@ export class ViewRenderer {
     return isSent ? new ViewError('The view failed with an HTTP error', { cause: error }) : error;
   }
 
-  private static assertUsable(options: ViewOptions): void {
+  private static assertUsable(options: BunViewOptions): void {
     for (const name of Object.keys(options)) {
       if (Object.hasOwn(ViewRenderer.knownOptions, name)) continue;
 
@@ -115,7 +115,9 @@ export class ViewRenderer {
     ViewEngine.assertSupported(name, engine);
   }
 
-  private static readEngine({ engine }: Partial<ViewOptions>): [name?: string, engine?: unknown] {
+  private static readEngine({
+    engine,
+  }: Partial<BunViewOptions>): [name?: string, engine?: unknown] {
     return Object.entries(engine ?? {})[0] ?? [];
   }
 }

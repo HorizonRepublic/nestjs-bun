@@ -4,7 +4,7 @@ import { InvalidSendFileError } from '../../errors/invalid-send-file.error.ts';
 import type {
   ByteRange,
   DotfilesRule,
-  SendFileOptions,
+  BunSendFileOptions,
   SendFileSettings,
 } from '../../types/send-file.ts';
 
@@ -12,7 +12,7 @@ import type {
 export abstract class FileOptions {
   private static readonly dotfilesRules: readonly DotfilesRule[] = ['allow', 'deny', 'ignore'];
 
-  private static readonly known: Readonly<Record<keyof SendFileOptions, true>> = {
+  private static readonly known: Readonly<Record<keyof BunSendFileOptions, true>> = {
     root: true,
     dotfiles: true,
     headers: true,
@@ -42,7 +42,7 @@ export abstract class FileOptions {
     y: 31_557_600_000,
   };
 
-  public static read(options: SendFileOptions): SendFileSettings {
+  public static read(options: BunSendFileOptions): SendFileSettings {
     FileOptions.assertKnown(options);
 
     const { root, dotfiles = 'ignore', headers = {}, index = 'index.html' } = options;
@@ -74,7 +74,7 @@ export abstract class FileOptions {
     throw new InvalidSendFileError('option "extensions"', 'a list of names, or false');
   }
 
-  private static readPart({ start = 0, end = Infinity }: SendFileOptions): ByteRange {
+  private static readPart({ start = 0, end = Infinity }: BunSendFileOptions): ByteRange {
     const isStart = Number.isSafeInteger(start) && start >= 0;
     const isEnd = end === Infinity || Number.isSafeInteger(end);
 
@@ -84,7 +84,7 @@ export abstract class FileOptions {
   }
 
   // A mistyped "root" or "dotfiles" would open more than was meant
-  private static assertKnown(options: SendFileOptions): void {
+  private static assertKnown(options: BunSendFileOptions): void {
     for (const [name, value] of Object.entries(options)) {
       if (value === undefined || Object.hasOwn(FileOptions.known, name)) continue;
 
@@ -93,7 +93,7 @@ export abstract class FileOptions {
   }
 
   // Checked while the handler can still catch it, and copied, so that this is what is sent
-  private static copyHeaders(given: NonNullable<SendFileOptions['headers']>): typeof given {
+  private static copyHeaders(given: NonNullable<BunSendFileOptions['headers']>): typeof given {
     const headers = { ...given };
     const probe = new Headers();
 
@@ -102,7 +102,7 @@ export abstract class FileOptions {
     return headers;
   }
 
-  private static describeCache({ maxAge = 0, immutable = false }: SendFileOptions): string {
+  private static describeCache({ maxAge = 0, immutable = false }: BunSendFileOptions): string {
     const seconds = Math.floor(FileOptions.readMs(maxAge) / 1000);
     const text = `public, max-age=${Math.min(seconds, FileOptions.longestSeconds)}`;
 

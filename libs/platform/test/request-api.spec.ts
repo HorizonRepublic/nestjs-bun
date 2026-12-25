@@ -5,7 +5,7 @@ import { BunAdapter } from '../src/index.ts';
 import type {
   BunHttpRequest,
   BunHttpResponse,
-  CookieOptions,
+  BunCookieOptions,
   NestBunApplication,
 } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
@@ -282,7 +282,11 @@ describe('request.is()', () => {
   });
 });
 
-const write = (value: unknown, options?: CookieOptions, secret?: unknown): string | undefined => {
+const write = (
+  value: unknown,
+  options?: BunCookieOptions,
+  secret?: unknown,
+): string | undefined => {
   const { res } = TestingRequest.create();
 
   Object.assign(res.req, { secret });
@@ -292,7 +296,7 @@ const write = (value: unknown, options?: CookieOptions, secret?: unknown): strin
 };
 
 describe('response.cookie()', () => {
-  it.each<[unknown, CookieOptions, string]>([
+  it.each<[unknown, BunCookieOptions, string]>([
     ['a b;\u00e9', {}, 'sid=a%20b%3B%C3%A9; Path=/'],
     [undefined, { path: '' }, 'sid=undefined'],
     [
@@ -328,7 +332,7 @@ describe('response.cookie()', () => {
     expect(() => write('v', { signed: true }, secret)).toThrow('secret');
   });
 
-  it.each<[string, CookieOptions]>([
+  it.each<[string, BunCookieOptions]>([
     ['path', { path: '/a; Domain=evil.test' }],
     ['path', { path: '/a\r\nX: 1' }],
     ['domain', { domain: 'x;y' }],

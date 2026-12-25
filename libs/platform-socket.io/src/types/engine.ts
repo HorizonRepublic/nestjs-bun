@@ -4,7 +4,7 @@ import type {
   AllowedOrigins,
   BunHttpRequest,
   BunHttpResponse,
-  CookieOptions,
+  BunCookieOptions,
 } from '@nestjs-bun/platform';
 import type { OriginPolicy } from '@nestjs-bun/platform/internal';
 
@@ -37,7 +37,7 @@ export type TransportName = 'polling' | 'websocket';
 /** The `cookie` option: names the client for load balancers. */
 export interface EngineCookie {
   readonly name: string;
-  readonly options: CookieOptions;
+  readonly options: BunCookieOptions;
 }
 
 /** The `perMessageDeflate` option. */

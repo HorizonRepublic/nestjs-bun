@@ -13,7 +13,7 @@ import type {
   BunHttpRequest,
   BunHttpResponse,
   NestBunApplication,
-  ViewOptions,
+  BunViewOptions,
 } from '../src/index.ts';
 import { BunAdapter } from '../src/index.ts';
 import { TestingRequest } from '../src/testing/testing-request.ts';
@@ -119,7 +119,7 @@ describe('@Render() on BunAdapter', () => {
     await app.close();
   });
 
-  const useEngine = async (options: string | ViewOptions): Promise<void> => {
+  const useEngine = async (options: string | BunViewOptions): Promise<void> => {
     app.setBaseViewsDir(views).setViewEngine(options);
     await app.init();
   };
