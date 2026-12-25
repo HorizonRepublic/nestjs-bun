@@ -45,6 +45,13 @@ class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect, OnGateway
     events.push('disconnect');
   }
 
+  /** Whether all clients use this transport for good, and the server could send to them now. */
+  public isSettled(transport: string | undefined): boolean {
+    return [...this.server.sockets.sockets.values()].every(
+      ({ conn }) => conn.transport.name === transport && conn.transport.writable,
+    );
+  }
+
   @SubscribeMessage('echo')
   public echo(@MessageBody() data: unknown): unknown {
     return data;
@@ -250,8 +257,8 @@ describe.each([[['polling']], [['websocket']], [['polling', 'websocket']]])(
       const client = await sut.open('/', { transports });
       const reason = TestingSockets.once(client, 'disconnect');
 
-      // Between two polls nobody could tell it
-      await Bun.sleep(20);
+      // Between two polls, or in the move to WebSocket, nobody could tell it
+      await TestingSockets.until(() => sut.app.get(ChatGateway).isSettled(transports.at(-1)));
 
       // When
       await sut.app.close();
