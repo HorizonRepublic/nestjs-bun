@@ -1,3 +1,7 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+import { Logger } from '@nestjs/common';
+
 import { BacklogWatch } from '../backlog-watch.ts';
 import { Outbox } from '../outbox.ts';
 
@@ -87,5 +91,37 @@ describe('Outbox', () => {
     expect(callback).not.toHaveBeenCalled();
     await nextRound();
     expect(callback).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs a callback that fails outside of the context of another client', async () => {
+    // Given
+    const context = new AsyncLocalStorage<string>();
+    const watch = new BacklogWatch();
+    const seen = Promise.withResolvers<unknown>();
+
+    const errors = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => {
+      seen.resolve(context.getStore());
+    });
+
+    socket.size = 1000;
+
+    // When
+    context.run('first', () => {
+      new Outbox({ ...socket, getBufferedAmount: (): number => 1000 }, watch).callOnceRead(
+        () => undefined,
+      );
+    });
+
+    context.run('second', () => {
+      new Outbox(socket, watch).callOnceRead(() => {
+        throw new RangeError('the callback broke');
+      });
+    });
+
+    socket.size = 0;
+
+    // Then
+    expect(await seen.promise).toBeUndefined();
+    errors.mockRestore();
   });
 });

@@ -89,6 +89,22 @@ describe('MessageQueue', () => {
       sut.catchUp();
       expect(socket.resume).toHaveBeenCalledTimes(1);
     });
+
+    it('reads on also when Bun does not tell that the client has read', async () => {
+      // Given
+      const isResumed = new Promise((resolve) => {
+        socket.resume.mockImplementationOnce(() => {
+          resolve(undefined);
+        });
+      });
+
+      // When
+      socket.getBufferedAmount.mockReturnValue(mebibyte);
+
+      // Then
+      await isResumed;
+      expect(socket.resume).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe.each([
@@ -159,6 +175,17 @@ describe('MessageQueue', () => {
       // When
       socket.getBufferedAmount.mockReturnValue(waiting);
       jest.advanceTimersByTime(19_900);
+
+      // Then
+      expect(socket.terminate).not.toHaveBeenCalled();
+    });
+
+    it('keeps one of which Bun tells that it reads', () => {
+      // When
+      for (let count = 0; count < 5; count++) {
+        jest.advanceTimersByTime(15_000);
+        sut.catchUp();
+      }
 
       // Then
       expect(socket.terminate).not.toHaveBeenCalled();
