@@ -96,7 +96,7 @@ jobs:
       group: publish-review-${{ github.event.pull_request.number }}
       cancel-in-progress: false
     permissions:
-      contents: read
+      contents: write # GitHub wants it for resolving a thread; no model runs here
       pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

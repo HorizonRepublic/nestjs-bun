@@ -7,6 +7,7 @@ set -euo pipefail
 
 result=$1
 marker='<!-- review-summary -->'
+closing='<!-- finding closed -->'
 pull="repos/$REPOSITORY/pulls/$PULL_REQUEST"
 issue="repos/$REPOSITORY/issues/$PULL_REQUEST"
 
@@ -51,14 +52,18 @@ close_thread() {
   local comment thread
 
   comment=$(jq --raw-output --arg id "\"id\":\"$1\"" \
-    '[.[] | select(.body | contains("<!-- finding ") and contains($id)) | .id] | last // empty' <<< "$posted")
+    '[.[] | select(.body | contains("<!-- finding {") and contains($id)) | .id] | last // empty' <<< "$posted")
 
   thread=$(jq --raw-output --argjson comment "${comment:-0}" \
     '.[] | select(.isResolved | not) | select(.comments.nodes[0].databaseId == $comment) | .id' <<< "$threads")
 
   if [ -z "$thread" ]; then return; fi
 
-  jq --null-input --arg body "$2" '{body: $body}' | post POST "$pull/comments/$comment/replies"
+  # A run before this one may have come as far as the reply
+  if jq --exit-status --argjson comment "$comment" --arg closing "$closing" \
+    'any(.[]; .in_reply_to_id == $comment and (.body | contains($closing))) | not' <<< "$posted" > /dev/null; then
+    jq --null-input --arg body "$2"$'\n\n'"$closing" '{body: $body}' | post POST "$pull/comments/$comment/replies"
+  fi
 
   if [ -z "${DRY_RUN:-}" ]; then
     # The variable is one of GraphQL
@@ -117,6 +122,13 @@ elsewhere+=$(jq --raw-output --arg summary "$summary" --argjson new "$(jq '[.fin
 
 if [ -n "$elsewhere" ]; then summary+=$'\n\n**Outside of the changed lines**'"$elsewhere"; fi
 
+# Before the summary: when this fails, the old one still has these findings as open, and the next review closes them
+while IFS= read -r closed; do
+  close_thread "$(jq --raw-output .id <<< "$closed")" \
+    "$(jq --raw-output --arg commit "${COMMIT:0:7}" \
+      '(if .state == "fixed" then "Fixed in `\($commit)`: " else "Declined: " end) + .note' <<< "$closed")"
+done < <(jq --compact-output '.closed[]' "$result")
+
 body=$(jq --null-input --arg body "$marker"$'\n'"<!-- reviewed $COMMIT -->"$'\n'"$summary" '{body: $body}')
 id=$(jq --raw-output '.id // empty' <<< "$last")
 
@@ -125,10 +137,3 @@ if [ -n "$id" ]; then
 else
   post POST "$issue/comments" <<< "$body"
 fi
-
-# Last, so that a finding is closed only when the summary says so too
-while IFS= read -r closed; do
-  close_thread "$(jq --raw-output .id <<< "$closed")" \
-    "$(jq --raw-output --arg commit "${COMMIT:0:7}" \
-      '(if .state == "fixed" then "Fixed in `\($commit)`: " else "Declined: " end) + .note' <<< "$closed")"
-done < <(jq --compact-output '.closed[]' "$result")

@@ -25,7 +25,7 @@ claude --print "$prompt" \
   --strict-mcp-config \
   --tools 'Bash,Read,Grep,Glob,Skill,Agent' \
   --allowedTools 'Skill,Agent,Bash(git diff *),Bash(git log *),Bash(git show *),Bash(git blame *),Bash(git status *),Bash(git merge-base *),Bash(git rev-parse *)' \
-  --disallowedTools 'Read(//proc/**),Bash(git * --ou*),Bash(git * --no-i*),Bash(git * --cont*),Bash(git * /*),Bash(git * ~*),Bash(git * *../*)' \
+  --disallowedTools 'Read(//proc/**),Bash(git * --ou*),Bash(git * --no-i*),Bash(git * --con*),Bash(git * -*=/*),Bash(git * -*=~*),Bash(git * -O*),Bash(git * -S/*),Bash(git * /*),Bash(git * ~*),Bash(git * *../*)' \
   --add-dir "$folder" \
   --output-format json \
   --json-schema "$(cat "$folder/schema.json")" > "$session" || failed=yes
@@ -35,6 +35,8 @@ if [ -n "${failed:-}" ] || ! jq --exit-status .structured_output "$session" > "$
   jq '{subtype, api_error_status, terminal_reason, error: (if .is_error then .result[0:300] else null end)}' "$session" >&2 || true
   exit 1
 fi
+
+jq --raw-output '"Cost at API prices: \(.total_cost_usd) USD, turns: \(.num_turns)"' "$session"
 
 # Before the upload, as anybody can download an artifact of a public repository
 "$(dirname "$0")/refuse-tokens.sh" "$result"

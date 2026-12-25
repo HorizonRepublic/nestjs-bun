@@ -40,15 +40,22 @@ jq --raw-output '[.[][]
 
 # After a push only what is new, if the last review saw a commit that this one builds on. All of it for a first
 # review, a rewritten history, a pull request that was opened again, and new commits mixed with those of the base
-last=$(sed -nE 's/^<!-- reviewed ([0-9a-f]{40}) -->$/\1/p' "$folder/summary.md" | tail -1)
+last=$(sed -nE '2s/^<!-- reviewed ([0-9a-f]{40}) -->$/\1/p' "$folder/summary.md")
 range="origin/$BASE...HEAD"
 skip=false
 
+# What the merges between two commits have changed by hand, as in a conflict
+show_own_merges() {
+  git rev-list --merges "$1..HEAD" "^origin/$BASE" | while read -r merge; do
+    git show --remerge-diff --format= "$merge"
+  done
+}
+
 if [ "$EVENT" = synchronize ] && [ -n "$last" ] && git merge-base --is-ancestor "$last" HEAD 2> /dev/null; then
-  if [ -z "$(git rev-list --no-merges "$last..HEAD" "^origin/$BASE")" ]; then
-    skip=true
-  elif [ -z "$(git rev-list --merges "$last..HEAD")" ]; then
+  if [ -z "$(git rev-list --merges "$last..HEAD")" ]; then
     range="$last...HEAD"
+  elif [ -z "$(git rev-list --no-merges "$last..HEAD" "^origin/$BASE")" ] && [ -z "$(show_own_merges "$last")" ]; then
+    skip=true
   fi
 fi
 
