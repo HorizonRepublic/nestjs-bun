@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Writable } from 'node:stream';
 
 import { StreamClosedError } from '../errors/stream-closed.error.ts';
@@ -20,6 +21,9 @@ export class ResponseBody extends Writable {
   private takeNext: ((error?: Error) => void) | null = null;
   private size = 0;
 
+  // Of the last write() or end(): Bun asks for more in the context that opened the stream
+  private runInScope: ReturnType<typeof AsyncLocalStorage.snapshot> = AsyncLocalStorage.snapshot();
+
   public constructor(isSent: boolean) {
     super();
     this.stream = isSent ? this.openStream() : null;
@@ -28,6 +32,11 @@ export class ResponseBody extends Writable {
   /** Whether a client may take long for what has been written so far. */
   public get isLarge(): boolean {
     return TimeLimits.isLargeSize(this.size + this.writableLength);
+  }
+
+  /** What follows from this call, such as "drain" and "finish", sees the store of its caller. */
+  public keepScope(): void {
+    this.runInScope = AsyncLocalStorage.snapshot();
   }
 
   public override _write(
@@ -92,7 +101,9 @@ export class ResponseBody extends Writable {
         },
         pull: (): void => {
           try {
-            this.releaseNext();
+            this.runInScope(() => {
+              this.releaseNext();
+            });
           } catch (error) {
             // An error of the application: here it would end this stream without a trace
             queueMicrotask(() => {

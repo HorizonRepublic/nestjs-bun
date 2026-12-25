@@ -11,6 +11,7 @@ import type {
   NodeOutgoing,
 } from '../types/node-listener.ts';
 import type { RequestServer } from '../types/request.ts';
+import type { BunHttpRequest } from './bun-http-request.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { HttpMethod } from './utils/http-method.ts';
 
@@ -31,6 +32,33 @@ export abstract class NodeBridge {
   private static readonly framing: ReadonlySet<string> = new Set([
     HttpHeader.contentLength,
     HttpHeader.transferEncoding,
+  ]);
+
+  // What every message of Node has; the rest was set by the server in front
+  private static readonly ownNames: ReadonlySet<string> = new Set([
+    '_closed',
+    '_consuming',
+    '_dumped',
+    '_events',
+    '_eventsCount',
+    '_maxListeners',
+    '_readableState',
+    'aborted',
+    'client',
+    'httpVersionMajor',
+    'httpVersionMinor',
+    'joinDuplicateHeaders',
+    'rawTrailers',
+    'statusCode',
+    'statusMessage',
+    'upgrade',
+  ]);
+
+  // Ours too, but what the server in front has made of them counts, as on Node
+  private static readonly takenNames: ReadonlySet<string> = new Set([
+    'body',
+    'originalUrl',
+    'rawBody',
   ]);
 
   public static createListener(dispatch: NodeDispatch): NodeListener {
@@ -63,6 +91,9 @@ export abstract class NodeBridge {
               request,
               NodeBridge.buildServer(incoming, whenRead),
               RequestTarget.cutQuery(target),
+              (ours) => {
+                NodeBridge.handOver(incoming, ours);
+              },
             );
 
       await NodeBridge.send(response, outgoing, incoming.method);
@@ -75,6 +106,19 @@ export abstract class NodeBridge {
       outgoing.destroy();
     } finally {
       resolve(false);
+    }
+  }
+
+  /** Such as a body that is parsed already, or a user. */
+  private static handOver(incoming: NodeIncoming, request: BunHttpRequest): void {
+    for (const name of Object.keys(incoming)) {
+      const isGiven =
+        NodeBridge.takenNames.has(name) || !(name in request || NodeBridge.ownNames.has(name));
+
+      const property = isGiven ? Object.getOwnPropertyDescriptor(incoming, name) : undefined;
+
+      // Not its value: some platforms parse the body only when it is asked for
+      if (property !== undefined) Object.defineProperty(request, name, property);
     }
   }
 

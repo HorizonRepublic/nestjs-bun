@@ -2,6 +2,8 @@ import { once } from 'node:events';
 import { unlink } from 'node:fs/promises';
 // oxlint-disable-next-line no-restricted-imports -- the server of others that the adapter is mounted on
 import { createServer } from 'node:http';
+// oxlint-disable-next-line no-restricted-imports -- see above
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,6 +25,7 @@ import {
   StreamableFile,
 } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { NodeAdapter } from '@nestjs/platform-node';
 
 import type { BunHttpRequest, BunHttpResponse, NestBunApplication } from '../src/index.ts';
 import { BunAdapter } from '../src/index.ts';
@@ -45,6 +48,20 @@ class ItemsController {
   @Post('items')
   public add(@Body() body: unknown): unknown {
     return body;
+  }
+
+  @Post('given')
+  public tell(@Req() request: BunHttpRequest): object {
+    const { body, rawBody, originalUrl, url, method } = request;
+
+    return {
+      body,
+      raw: rawBody?.toString(),
+      originalUrl,
+      url,
+      method,
+      user: Reflect.get(request, 'user'),
+    };
   }
 
   @Get('cookies')
@@ -121,6 +138,27 @@ class ItemsController {
 @Module({ controllers: [ItemsController] })
 class ItemsModule {}
 
+const readFirst = async (request: IncomingMessage): Promise<void> => {
+  const parts: Uint8Array[] = [];
+
+  for await (const part of request) parts.push(part);
+
+  Object.assign(request, {
+    body: { parsed: true },
+    rawBody: Buffer.concat(parts),
+    originalUrl: '/front/given',
+    user: { id: 7 },
+  });
+};
+
+const parseLater = (request: IncomingMessage): void => {
+  Object.defineProperty(request, 'body', {
+    configurable: true,
+    enumerable: true,
+    get: () => ({ parsed: 'when asked for' }),
+  });
+};
+
 const nameFilter = (name: string): ExceptionFilter => ({
   catch: (error: Error, host: ArgumentsHost): void => {
     const response: BunHttpResponse = host.switchToHttp().getResponse();
@@ -133,7 +171,10 @@ describe('BunAdapter mounted on a server of node:http', () => {
   const apps: NestBunApplication[] = [];
   const servers: ReturnType<typeof createServer>[] = [];
 
-  const createApp = async (adapter: BunAdapter, prefix?: string): Promise<NestBunApplication> => {
+  const createApp = async (
+    adapter: BunAdapter | NodeAdapter,
+    prefix?: string,
+  ): Promise<NestBunApplication> => {
     const app = await NestFactory.create<NestBunApplication>(ItemsModule, adapter, {
       logger: false,
     });
@@ -144,9 +185,18 @@ describe('BunAdapter mounted on a server of node:http', () => {
     return app;
   };
 
-  const serve = async (adapter: BunAdapter): Promise<number> => {
-    const listener: NodeListener = adapter.getInstance();
-    const server = createServer(listener);
+  const serve = async (
+    adapter: BunAdapter | NodeAdapter,
+    prepare?: (request: IncomingMessage) => void | Promise<void>,
+  ): Promise<number> => {
+    const answer: NodeListener = adapter.getInstance();
+
+    const listener = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
+      await prepare?.(request);
+      answer(request, response);
+    };
+
+    const server = createServer((request, response) => void listener(request, response));
 
     servers.push(server);
 
@@ -217,6 +267,39 @@ describe('BunAdapter mounted on a server of node:http', () => {
 
     // Then
     expect([response.status, await response.json()]).toEqual([HttpStatus.CREATED, { name: 'Tom' }]);
+  });
+
+  describe('with a request the server in front has prepared', () => {
+    const text = '{"name":"Tom"}';
+
+    it.each([
+      ['its body, bytes, URL and user', readFirst],
+      ['a body that is parsed when somebody asks', parseLater],
+      ['nothing', undefined],
+    ])('gives the handler %s, as NodeAdapter does', async (_case, prepare) => {
+      // Given
+      const ask = async (adapter: BunAdapter | NodeAdapter): Promise<unknown> => {
+        await (await createApp(adapter)).init();
+
+        const response = await fetch(
+          `http://${Loopback.host}:${await serve(adapter, prepare)}/given`,
+          {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: text,
+          },
+        );
+
+        return response.json();
+      };
+
+      // When
+      const actual = await ask(new BunAdapter());
+
+      // Then
+      expect(actual).toEqual(await ask(new NodeAdapter()));
+      expect(actual).toHaveProperty('body');
+    });
   });
 
   it('refuses a body past the limit', async () => {
