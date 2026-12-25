@@ -64,6 +64,11 @@ describe('A global exception filter that fails itself', () => {
   it.each([
     ['with an HttpException, which gives the status', new BadGatewayException('secret'), 502],
     ['with another error, which gives a 500', new RangeError('secret'), 500],
+    [
+      'with a status that does not exist, which gives a 500',
+      new HttpException('secret', 1000),
+      500,
+    ],
   ])('%s', async (_what, failure, status) => {
     // Given
     @Controller()
