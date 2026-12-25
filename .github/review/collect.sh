@@ -20,13 +20,18 @@ gh api "repos/$REPOSITORY/pulls/$PULL_REQUEST" --jq '{title, body, author: .user
 
 author=$(jq --raw-output .author "$folder/pull-request.json")
 
+# shellcheck source=.github/review/threads.sh
+source "$(dirname "$0")/threads.sh"
+resolved=$(list_threads | jq '[.[] | select(.isResolved) | .comments.nodes[0].databaseId]')
+
 # Anybody may comment here, so strangers are left out: they could turn down a finding or invent one.
 # The author has pushed to this repository, though GitHub may hide that they are a member
 gh api --paginate --slurp "repos/$REPOSITORY/pulls/$PULL_REQUEST/comments?per_page=100" |
-  jq --arg author "$author" '[.[][]
+  jq --arg author "$author" --argjson resolved "$resolved" '[.[][]
     | select((.user.login | IN("github-actions[bot]", $author))
         or (.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")))
-    | {id, in_reply_to_id, author: .user.login, path, line, html_url, body}]' > "$folder/comments.json"
+    | {id, in_reply_to_id, author: .user.login, path, line, html_url, body,
+        resolved: ((.in_reply_to_id // .id) | IN($resolved[]))}]' > "$folder/comments.json"
 
 conversation=$(gh api --paginate --slurp "repos/$REPOSITORY/issues/$PULL_REQUEST/comments?per_page=100")
 
@@ -52,7 +57,9 @@ show_own_merges() {
 }
 
 if [ "$EVENT" = synchronize ] && [ -n "$last" ] && git merge-base --is-ancestor "$last" HEAD 2> /dev/null; then
-  if [ -z "$(git rev-list --merges "$last..HEAD")" ]; then
+  if [ "$last" = "$(git rev-parse HEAD)" ]; then
+    skip=true
+  elif [ -z "$(git rev-list --merges "$last..HEAD")" ]; then
     range="$last...HEAD"
   elif [ -z "$(git rev-list --no-merges "$last..HEAD" "^origin/$BASE")" ] && [ -z "$(show_own_merges "$last")" ]; then
     skip=true

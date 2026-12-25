@@ -3,7 +3,7 @@ Review a pull request of this repository. Its commit is checked out, and all tha
 - `rules.md`: what to look for and what counts. Read it first and follow it.
 - `forms.md`: how a finding and the summary look. Follow it to the letter.
 - `pull-request.json`: title, description and author.
-- `comments.json`: the findings of earlier reviews, with the replies of maintainers. A finding begins with its number, such as R3.
+- `comments.json`: the findings of earlier reviews, with the replies of maintainers, and whether their thread is resolved. A finding begins with its number, such as R3.
 - `conversation.json`: what maintainers have written below the pull request.
 - `summary.md`: the summary of the last review; empty in the first one.
 
@@ -17,7 +17,7 @@ This review covers `{{RANGE}}`. When it does not begin with `{{BASE}}`, the comm
 4. Drop what an earlier finding says already.
 5. Return the result:
    - `findings`: the new ones only, with the next free numbers. `path` and `line` are a line that this pull request adds or changes: the one that causes the mistake; so is `startLine`, when there are several. When there is none, leave `line` null; the finding then goes into the summary. `body` is the whole comment in its form.
-   - `closed`: the earlier findings that are fixed or declined and were still open in the last summary. `note` is one short sentence: what fixes it, or the reason it was declined for. Their threads are resolved, so close one only when the code shows it, never on a doubt.
+   - `closed`: the earlier findings that are fixed or declined and whose thread is not resolved, also when the last summary has them as fixed already. `note` is one short sentence: what fixes it, or the reason it was declined for. Their threads are resolved, so close one only when the code shows it, never on a doubt.
    - `summary`: the whole summary in its form, about the whole pull request, with every open finding. Link a new one as `[title]({{R3}})` with its number: the address is filled in. For an earlier one take `html_url` from `comments.json`; one that is not there stands below the last summary and keeps its text, so its row needs no link.
 
 This review is public. Leave out a mistake that is in `{{BASE}}` already and lets somebody attack an application, and do not hint at it.

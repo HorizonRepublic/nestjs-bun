@@ -7,9 +7,12 @@ set -euo pipefail
 
 result=$1
 marker='<!-- review-summary -->'
-closing='<!-- finding closed -->'
+closing="<!-- finding closed $COMMIT -->"
 pull="repos/$REPOSITORY/pulls/$PULL_REQUEST"
 issue="repos/$REPOSITORY/issues/$PULL_REQUEST"
+
+# shellcheck source=.github/review/threads.sh
+source "$(dirname "$0")/threads.sh"
 
 "$(dirname "$0")/refuse-tokens.sh" "$result"
 
@@ -75,16 +78,7 @@ close_thread() {
 
 posted=$(list_own "$pull")
 
-# The variables are those of GraphQL
-# shellcheck disable=SC2016
-threads=$(gh api graphql --paginate --slurp --field owner="${REPOSITORY%/*}" --field name="${REPOSITORY#*/}" \
-  --field number="$PULL_REQUEST" --raw-field query='
-    query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
-      repository(owner: $owner, name: $name) { pullRequest(number: $number) {
-        reviewThreads(first: 100, after: $endCursor) {
-          pageInfo { hasNextPage endCursor }
-          nodes { id isResolved comments(first: 1) { nodes { databaseId } } } } } } }' |
-  jq '[.[].data.repository.pullRequest.reviewThreads.nodes[]]')
+threads=$(list_threads)
 
 last=$(list_own "$issue" | jq --arg marker "$marker" '[.[] | select(.body | startswith($marker))] | last // {}')
 summary=$(jq --raw-output .summary "$result")
@@ -122,13 +116,6 @@ elsewhere+=$(jq --raw-output --arg summary "$summary" --argjson new "$(jq '[.fin
 
 if [ -n "$elsewhere" ]; then summary+=$'\n\n**Outside of the changed lines**'"$elsewhere"; fi
 
-# Before the summary: when this fails, the old one still has these findings as open, and the next review closes them
-while IFS= read -r closed; do
-  close_thread "$(jq --raw-output .id <<< "$closed")" \
-    "$(jq --raw-output --arg commit "${COMMIT:0:7}" \
-      '(if .state == "fixed" then "Fixed in `\($commit)`: " else "Declined: " end) + .note' <<< "$closed")"
-done < <(jq --compact-output '.closed[]' "$result")
-
 body=$(jq --null-input --arg body "$marker"$'\n'"<!-- reviewed $COMMIT -->"$'\n'"$summary" '{body: $body}')
 id=$(jq --raw-output '.id // empty' <<< "$last")
 
@@ -137,3 +124,14 @@ if [ -n "$id" ]; then
 else
   post POST "$issue/comments" <<< "$body"
 fi
+
+# A thread that stays open is tried again by the next review, which sees that it is
+failed=0
+
+while IFS= read -r closed; do
+  close_thread "$(jq --raw-output .id <<< "$closed")" \
+    "$(jq --raw-output --arg commit "${COMMIT:0:7}" \
+      '(if .state == "fixed" then "Fixed in `\($commit)`: " else "Declined: " end) + .note' <<< "$closed")" || failed=1
+done < <(jq --compact-output '.closed[]' "$result")
+
+exit "$failed"
