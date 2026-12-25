@@ -10,6 +10,8 @@ import { HttpHeader } from './http-header.ts';
  */
 export class OriginPolicy {
   private static readonly anyOrigin = '*';
+  private static readonly siteHeader = 'sec-fetch-site';
+  private static readonly sameOrigin = 'same-origin';
   private static readonly webProtocols: ReadonlySet<string> = new Set(['http:', 'https:']);
 
   // Of applications in a web view, such as "capacitor://localhost"
@@ -55,7 +57,10 @@ export class OriginPolicy {
 
     // Only browsers send it, and only their users can be tricked into connecting
     if (origin === undefined) {
-      await this.askUnnamed?.();
+      // A browser that asks for its own host by GET does not tell the page, but says this
+      const isOwnPage = request.readHeader(OriginPolicy.siteHeader) === OriginPolicy.sameOrigin;
+
+      if (!isOwnPage) await this.askUnnamed?.();
 
       return true;
     }

@@ -517,7 +517,8 @@ describe('BunWsServer and its clients', () => {
 
     RoomGateway.last?.once('close', isDropped.resolve);
 
-    for (let count = 0; count < 16; count++) server.broadcast(part);
+    // As many as it takes: the system holds more or less of them itself
+    for (let count = 0; count < 200 && server.clients.size > 0; count++) server.broadcast(part);
 
     await isDropped.promise;
 

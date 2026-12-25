@@ -139,10 +139,11 @@ describe('Handshake of BunIoAdapter', () => {
         upgrade({ origin: 'https://evil.test' }),
         poll(),
         upgrade(),
+        poll({ 'sec-fetch-site': 'same-origin' }),
       ]);
 
       // Then
-      expect(answers.map(({ status }) => status)).toEqual([200, 400, 400, 400, 400]);
+      expect(answers.map(({ status }) => status)).toEqual([200, 400, 400, 400, 400, 200]);
       expect(await answers[1].json()).toEqual({ code: 3, message: 'Bad request' });
       expect(errors).not.toHaveBeenCalled();
       errors.mockRestore();

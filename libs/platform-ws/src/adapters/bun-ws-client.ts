@@ -219,6 +219,15 @@ export class BunWsClient extends EventEmitter {
     this.socket.close(code, reason);
   }
 
+  /**
+   * For a server that closes and will not wait for the client: what is not out yet may be lost.
+   *
+   * @internal
+   */
+  public dismiss(): void {
+    this.socket.close(BunWsClient.goingAway, 'Going Away');
+  }
+
   private static isCloseCode(code: number): boolean {
     const { standardCodes, freeCodes, silentCodes } = BunWsClient;
 
