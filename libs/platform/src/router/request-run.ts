@@ -24,7 +24,6 @@ export class RequestRun implements MiddlewareExits {
   // Whether nothing of the application may run any more but the filters
   private isDone = false;
   private hasFailed = false;
-  private failure: unknown;
 
   private stage: RouteStage;
   private middlewareRun: MiddlewareRun | null = null;
@@ -90,12 +89,15 @@ export class RequestRun implements MiddlewareExits {
   }
 
   public raise(error: unknown): void {
+    // It has been answered for, as one failure often brings others
+    if (this.isDone) return;
+
     this.turn++;
 
     // One without a reason must not pass for none
     const reason = RequestRun.explain(error);
 
-    if (this.isDone || !this.offerSafely(reason)) this.end(reason);
+    if (!this.offerSafely(reason)) this.end(reason);
   }
 
   public refuse(error: unknown): void {
@@ -327,12 +329,18 @@ export class RequestRun implements MiddlewareExits {
 
       if (returned instanceof Promise) {
         returned.then(undefined, (error) => {
-          this.raise(error);
+          this.failRoute(error);
         });
       } else if (returned !== undefined) void this.watch(returned);
     } catch (error) {
-      this.raise(error);
+      this.failRoute(error);
     }
+  }
+
+  // Of the last handler, the one for unknown paths, too
+  private failRoute(error: unknown): void {
+    if (this.isDone) this.end(RequestRun.explain(error));
+    else this.raise(error);
   }
 
   // A handler may give a promise of another library
@@ -340,21 +348,20 @@ export class RequestRun implements MiddlewareExits {
     try {
       await returned;
     } catch (error) {
-      this.raise(error);
+      this.failRoute(error);
     }
   }
 
   // Exception filters answer once; a second failure can only be logged
   private end(error: unknown): void {
     if (this.hasFailed) {
-      if (error !== this.failure) this.router.actions.logError(error);
+      this.router.actions.logError(error);
 
       return;
     }
 
     this.hasFailed = true;
     this.isDone = true;
-    this.failure = error;
     void this.router.actions.handleError(error, this.request, this.request.res);
   }
 }
