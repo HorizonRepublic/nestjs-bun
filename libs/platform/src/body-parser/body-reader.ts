@@ -4,6 +4,7 @@ import { HttpStatus, RequestMethod } from '@nestjs/common';
 
 import { HttpHeader } from '../adapters/utils/http-header.ts';
 import { RequestBodyError } from '../errors/request-body.error.ts';
+import type { SharedBody } from '../types/body-parser.ts';
 
 /**
  * Reads a whole request body, up to a limit in bytes.
@@ -71,7 +72,7 @@ export abstract class BodyReader {
    * they have read a part of, or half of it would be parsed as the whole.
    */
   public static async readShared(
-    source: Readable,
+    source: SharedBody,
     length: string | null,
     limit: number,
   ): Promise<Uint8Array> {
@@ -80,7 +81,8 @@ export abstract class BodyReader {
     const isBegun = source.readableDidRead;
     const bytes = await BodyReader.readRest(source, limit);
 
-    if (isBegun && bytes.length !== Number(length ?? Number.NaN)) {
+    // Not by the header, which a body in chunks does not have
+    if (isBegun && bytes.length !== source.receivedSize) {
       throw new RequestBodyError(HttpStatus.BAD_REQUEST, 'a part of the body was read before');
     }
 

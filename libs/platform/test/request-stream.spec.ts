@@ -35,6 +35,13 @@ interface UploadedText {
   readonly buffer: Buffer;
 }
 
+// Without a length, as nobody knows it before the end
+const sendInParts = async function* sendInParts(text: string): AsyncGenerator<string> {
+  yield text.slice(0, 5);
+  await wait(5);
+  yield text.slice(5);
+};
+
 const createSlowParts = async function* createSlowParts(): AsyncGenerator<string> {
   for (let index = 0; index < 6; index++) {
     yield '.';
@@ -382,7 +389,7 @@ describe('BunHttpRequest as a stream', () => {
         HttpStatus.CREATED,
         { a: 1 },
       ],
-    ])('%s', async (_what, act, status, expected) => {
+    ])('%s, also in chunks', async (_what, act, status, expected) => {
       // Given
       await app.close();
       app = await NestFactory.create(UploadsModule, new BunAdapter(), { logger: false });
@@ -392,15 +399,29 @@ describe('BunHttpRequest as a stream', () => {
         next();
       });
 
-      await app.init();
+      await app.listen(0, Loopback.host);
 
-      // When
-      // The rest is JSON as well, so only its length tells
-      const sut = await request(app.getHttpServer()).post('/parsed').type('json').send('  {"a":1}');
+      const url = `${await app.getUrl()}/parsed`;
+      const headers = { 'content-type': 'application/json' };
+
+      // The rest is JSON as well, so only its size tells
+      const text = '  {"a":1}';
+
+      // When: with its length, and in chunks without one
+      const answers = await Promise.all(
+        [text, new Response(sendInParts(text)).body].map(async (body) => {
+          const response = await fetch(url, { method: 'POST', headers, body });
+          const parsed: { body?: unknown } = Object(await response.json());
+
+          return [response.status, parsed.body];
+        }),
+      );
 
       // Then
-      expect(sut.status).toBe(status);
-      expect(sut.body.body).toEqual(expected);
+      expect(answers).toEqual([
+        [status, expected],
+        [status, expected],
+      ]);
     });
 
     it('keeps the limit of a parser that shares the body', async () => {

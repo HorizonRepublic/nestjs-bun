@@ -33,6 +33,13 @@ export abstract class RequestStream extends LazyReadable {
   private isFollowed = false;
   private isCut = false;
 
+  /**
+   * The bytes of the body that have come, whoever has read them.
+   *
+   * @internal
+   */
+  public receivedSize = 0;
+
   // Left by Node's streams, so its answer still goes out
   protected isDetached = false;
 
@@ -203,6 +210,7 @@ export abstract class RequestStream extends LazyReadable {
 
     // Outside of the wait: a listener that throws must not look like a client that left
     if (part !== undefined) {
+      this.receivedSize += part.value?.length ?? 0;
       this.push(part.done === true ? null : BodyReader.viewAsBuffer(part.value));
     }
   }
