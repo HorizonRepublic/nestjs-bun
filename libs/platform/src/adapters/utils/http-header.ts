@@ -1,5 +1,8 @@
-/** Header names the adapter reads or writes, lower-case as Headers stores them. */
+/** Header names, lower-case as Headers stores them: those the adapter knows, and which are valid. */
 export abstract class HttpHeader {
+  // RFC 9110: a token
+  private static readonly token = /^[\w!#$%&'*+.^`|~-]+$/;
+
   public static readonly contentType = 'content-type';
   public static readonly contentLength = 'content-length';
   public static readonly contentTypeOptions = 'x-content-type-options';
@@ -34,4 +37,11 @@ export abstract class HttpHeader {
   public static readonly forwardedProto = 'x-forwarded-proto';
   public static readonly referer = 'referer';
   public static readonly referrer = 'referrer';
+  public static readonly range = 'range';
+  public static readonly ifRange = 'if-range';
+
+  /** Whether a text can be the name of a header. */
+  public static isName(text: string): boolean {
+    return HttpHeader.token.test(text);
+  }
 }

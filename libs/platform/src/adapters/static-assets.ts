@@ -13,6 +13,7 @@ import type { BunHttpResponse } from './bun-http-response.ts';
 import { SentFile } from './sent-file.ts';
 import { FileFinder } from './utils/file-finder.ts';
 import { FileOptions } from './utils/file-options.ts';
+import { HttpErrors } from './utils/http-errors.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { HttpMethod } from './utils/http-method.ts';
 import { MediaType } from './utils/media-type.ts';
@@ -27,8 +28,6 @@ type SetHeadersArguments = Parameters<NonNullable<StaticAssetsOptions['setHeader
  */
 export class StaticAssets {
   private static readonly folderEnd = '/';
-
-  private static readonly lowestServerError: number = HttpStatus.INTERNAL_SERVER_ERROR;
 
   private static readonly hiddenSeparator = /\\|%2f/i;
 
@@ -181,7 +180,7 @@ export class StaticAssets {
   private static isServerError(error: unknown): boolean {
     const status: number = error instanceof SendFileError ? error.statusCode : 0;
 
-    return status >= StaticAssets.lowestServerError;
+    return status >= HttpErrors.lowestServerError;
   }
 
   private static redirectToFolder({ originalUrl, res }: BunHttpRequest): void {

@@ -1,6 +1,7 @@
 import { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import type { BunHttpResponse } from '../adapters/bun-http-response.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
+import { NextSignal } from '../router/next-signal.ts';
 import type { PathMatcher } from '../router/path-matcher.ts';
 import { RequestTarget } from '../router/request-target.ts';
 import type { ErrorLayer, MiddlewareExits, MiddlewareLayer } from '../types/middleware.ts';
@@ -15,9 +16,6 @@ import type { MiddlewareStack } from './middleware-stack.ts';
  * so `storage.run(store, next)` of AsyncLocalStorage covers the route too.
  */
 export class MiddlewareRun {
-  private static readonly skipRoute = 'route';
-  private static readonly skipRouter = 'router';
-
   private layers: readonly MiddlewareLayer[];
   private url: string;
   private path: string;
@@ -145,9 +143,9 @@ export class MiddlewareRun {
     let hasPassed = false;
 
     return (error) => {
-      const isPlain = !error || error === MiddlewareRun.skipRoute;
+      const isPlain = NextSignal.isPlain(error);
 
-      if (!isPlain && error !== MiddlewareRun.skipRouter) {
+      if (!isPlain && error !== NextSignal.router) {
         hasPassed = true;
         this.exits.raise(error);
 

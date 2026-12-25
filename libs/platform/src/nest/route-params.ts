@@ -44,8 +44,6 @@ interface Failure {
 
 /** Reads the parameters of a handler and runs their pipes. */
 export class RouteParams implements ParamReader {
-  private static readonly headerName = /^[\w!#$%&'*+.^`|~-]+$/;
-
   // These give more than a value of the request
   private static readonly showing: ReadonlySet<ParamKind> = new Set([
     'request',
@@ -110,7 +108,7 @@ export class RouteParams implements ParamReader {
     const name = data.toLowerCase();
 
     // A list, or a name that no header can have
-    const isPlain = name !== HttpHeader.setCookie && RouteParams.headerName.test(name);
+    const isPlain = name !== HttpHeader.setCookie && HttpHeader.isName(name);
 
     return isPlain ? { kind, key: name } : { kind: 'other', key: '' };
   }

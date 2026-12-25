@@ -2,7 +2,8 @@ import { MalformedPathError } from '../errors/malformed-path.error.ts';
 
 /** Decodes request paths in the forms the router of platform-node compares. */
 export abstract class PathDecoder {
-  private static readonly encodedPercent = '%25';
+  /** "%" as a path spells it. */
+  public static readonly encodedPercent = '%25';
 
   // "%25" as it must reach decodeURI() to come out as "%25"
   private static readonly protectedPercent = '%2525';

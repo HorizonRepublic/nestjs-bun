@@ -1,4 +1,4 @@
-import type { LadderRung, RungParams } from '../types/router.ts';
+import type { LadderRung, RungMatch, RungParams } from '../types/router.ts';
 
 /**
  * The fixed Bun.serve routes that hand every request to the route table.
@@ -71,10 +71,7 @@ export abstract class RouteLadder {
   }
 
   /** The rung Bun.serve would pick for a path, for requests that do not come through it. */
-  public static matchPath(
-    path: string,
-    maxSegments: number,
-  ): { readonly rung: LadderRung | null; readonly params: RungParams } {
+  public static matchPath(path: string, maxSegments: number): RungMatch {
     const segments = path.split(RouteLadder.separator).slice(1);
     const endsWithSlash = segments.at(-1) === '';
 

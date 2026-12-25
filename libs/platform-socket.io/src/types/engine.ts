@@ -18,6 +18,12 @@ export interface SocketData extends WebSocketData {
   isProbed: boolean;
 }
 
+/** What the engine hands over with a request that becomes a WebSocket. */
+export interface UpgradeOptions {
+  readonly headers: Headers;
+  readonly data: WebSocketData;
+}
+
 /** Express middleware for `server.engine.use()`. */
 export type EngineHandler = (
   request: BunHttpRequest,

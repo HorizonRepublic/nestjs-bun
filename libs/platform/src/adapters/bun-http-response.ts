@@ -21,6 +21,7 @@ import { SentFile } from './sent-file.ts';
 import { FileOptions } from './utils/file-options.ts';
 import { FilePath } from './utils/file-path.ts';
 import { HeaderSet } from './utils/header-set.ts';
+import { HttpErrors } from './utils/http-errors.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { JsonDates } from './utils/json-dates.ts';
 import { MediaType } from './utils/media-type.ts';
@@ -41,7 +42,6 @@ export class BunHttpResponse extends ResponseStream {
 
   private static readonly lowestStatus: number = HttpStatus.OK;
   private static readonly highestStatus = 599;
-  private static readonly lowestError = 400;
 
   // RFC 9110: these carry no body
   private static readonly bodilessStatuses: ReadonlySet<number> = new Set([
@@ -325,7 +325,7 @@ export class BunHttpResponse extends ResponseStream {
     const status = isDirectory ? HttpStatus.NOT_FOUND : Reply.readStatus(error);
 
     response.statusCode =
-      status >= BunHttpResponse.lowestError && status <= BunHttpResponse.highestStatus
+      status >= HttpErrors.lowest && status <= BunHttpResponse.highestStatus
         ? status
         : HttpStatus.INTERNAL_SERVER_ERROR;
 

@@ -3,13 +3,13 @@ import type { Token, TokenData } from 'path-to-regexp';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import type { RouteStep } from '../types/router.ts';
 import { RouteStepKind } from '../types/router.ts';
+import { PathDecoder } from './path-decoder.ts';
 import { RoutePath } from './route-path.ts';
 
 /** A group-free route path taken apart into the steps the route trie holds. */
 export class RoutePattern {
   private static readonly separator = '/';
   private static readonly percent = '%';
-  private static readonly encodedPercent = '%25';
 
   /** The whole path when no part of it varies, else null. */
   public readonly staticPath: string | null;
@@ -61,7 +61,7 @@ export class RoutePattern {
 
   /** Text as the table holds it: a "%" arrives as "%25", which lookup() keeps undecoded. */
   public static encodeText(text: string): string {
-    return text.replaceAll(RoutePattern.percent, RoutePattern.encodedPercent);
+    return text.replaceAll(RoutePattern.percent, PathDecoder.encodedPercent);
   }
 
   private static areDifferentTexts(own: RouteStep, theirs: RouteStep): boolean {

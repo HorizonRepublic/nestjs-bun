@@ -4,7 +4,7 @@ import { Readable } from 'node:stream';
 import { StreamableFile } from '@nestjs/common';
 
 import { UnsupportedFeatureError } from '../../errors/unsupported-feature.error.ts';
-import type { BinaryBody } from '../../types/response.ts';
+import type { BinaryBody, StatusBody } from '../../types/response.ts';
 import { MediaType } from './media-type.ts';
 
 /** What kind of value a Nest handler returned, which decides how the reply is encoded. */
@@ -87,7 +87,7 @@ export abstract class Reply {
   }
 
   /** What replaces an Error: its fields may hold secrets, such as a failed call's config. */
-  public static describeStatus(statusCode: number): { statusCode: number; message: string } {
+  public static describeStatus(statusCode: number): StatusBody {
     return { statusCode, message: STATUS_CODES[statusCode] ?? Reply.unknownStatus };
   }
 }
