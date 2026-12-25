@@ -26,6 +26,9 @@
       "path": "./libs/platform-socket.io"
     },
     {
+      "path": "./libs/platform-socket.io/bench"
+    },
+    {
       "path": "./libs/platform-socket.io/test"
     },
     {
