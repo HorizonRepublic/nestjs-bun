@@ -25,8 +25,17 @@ type NestIoAdapterOptions = NonNullable<ConstructorParameters<typeof IoAdapter>[
  * @publicApi
  */
 export interface BunIoAdapterOptions extends NestIoAdapterOptions {
-  /** Bytes that may wait for a client before the next message drops it: 128 MiB by default. */
+  /** Bytes that may wait for a client before the next message drops it: 64 MiB by default. */
   maxSendBufferSize?: number;
+
+  /** Bytes that may wait for a WebSocket client that does not catch up: 8 MiB by default. */
+  stalledBufferSize?: number;
+
+  /**
+   * Milliseconds in which less has to wait for such a client than before, or it is dropped:
+   * 10,000 by default, from 1000; 0 for never.
+   */
+  stalledTimeout?: number;
 
   /** For gateways on a port of their own; the others follow BunAdapter. */
   trustProxy?: BunTrustProxy;

@@ -19,6 +19,7 @@ export class EngineSettings {
 
   // The longest delay a timer takes
   private static readonly most = 2 ** 31 - 1;
+  private static readonly second = 1000;
 
   private static readonly defaultThreshold = 1024;
 
@@ -148,6 +149,13 @@ export class EngineSettings {
     if (typeof given === 'object' && given !== null) return { ...given };
 
     throw new InvalidIoOptionError(option, given, 'an object with its options');
+  }
+
+  /** Milliseconds; zero switches off what waits so long. */
+  public static checkTime(option: string, value: unknown): number {
+    if (typeof value === 'number' && (value === 0 || value >= EngineSettings.second)) return value;
+
+    throw new InvalidIoOptionError(option, value, 'milliseconds from 1000, or 0 to switch it off');
   }
 
   public static check(option: string, value: unknown): number {

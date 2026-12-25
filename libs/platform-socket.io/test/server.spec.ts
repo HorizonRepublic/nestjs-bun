@@ -540,6 +540,52 @@ describe('Servers of BunIoAdapter', () => {
     await sut.close();
   });
 
+  it('drops a client that has stopped reading, long before maxSendBufferSize', async () => {
+    // Given
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const reasons: string[] = [];
+
+    @WebSocketGateway()
+    class NewsGateway implements OnGatewayConnection {
+      @WebSocketServer()
+      private readonly server!: Server;
+
+      public handleConnection(client: Socket): void {
+        client.on('disconnect', (reason) => reasons.push(reason));
+      }
+
+      @SubscribeMessage('slow')
+      public join(): number {
+        return 1;
+      }
+
+      public tell(): void {
+        for (let sent = 0; sent < 60; sent += 1) this.server.emit('data', 'a'.repeat(1e5));
+      }
+    }
+
+    const sut = await TestingSockets.start(
+      { providers: [NewsGateway] },
+      { stalledBufferSize: 1e5, stalledTimeout: 1000 },
+    );
+
+    const good = await sut.open('/', { transports: ['websocket'] });
+    const slow = await openSlow(sut.port);
+
+    // When
+    sut.app.get(NewsGateway).tell();
+    await TestingSockets.until(() => reasons.length > 0);
+
+    // Then
+    expect(good.connected).toBe(true);
+    expect(reasons).toEqual(['transport close']);
+    expect(warn).toHaveBeenCalledTimes(1);
+
+    warn.mockRestore();
+    slow.end();
+    await sut.close();
+  });
+
   it('drops a client that does not read, and only that one', async () => {
     // Given
     const reasons: string[] = [];

@@ -3,6 +3,7 @@ import type { EventEmitter } from 'node:events';
 import { HttpStatus, Logger } from '@nestjs/common';
 
 import type { BunHttpRequest } from '@nestjs-bun/platform';
+import { StalledClients } from '@nestjs-bun/platform/internal';
 import type { GatewayHandler, OriginPolicy } from '@nestjs-bun/platform/internal';
 
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
@@ -26,12 +27,23 @@ export class UpgradeRouter implements GatewayHandler {
   private readonly logger = new Logger(UpgradeRouter.name);
   private readonly servers = new Map<string, BunWsServer>();
 
+  private readonly stalled: StalledClients<BunSocket>;
   private upgrades: EventEmitter | null = null;
 
   public constructor(
     private readonly limits: WsLimits,
     private readonly origins: OriginPolicy,
-  ) {}
+  ) {
+    const { stalledBufferSize, stalledTimeout } = limits;
+
+    this.stalled = new StalledClients(stalledBufferSize, stalledTimeout, (socket) => {
+      this.logger.warn(
+        `A client was dropped, as more than ${stalledBufferSize} bytes waited for it, and did not become less for ${stalledTimeout} ms.`,
+      );
+
+      socket.terminate();
+    });
+  }
 
   // One for all paths, as Bun has it; a smaller one is checked for each message
   public get maxPayload(): number {
@@ -66,7 +78,11 @@ export class UpgradeRouter implements GatewayHandler {
         data.client?.queue.checkBuffer();
         data.client?.settle();
       },
-      close: ({ data: { server, client } }, code, reason): void => {
+      close: (socket, code, reason): void => {
+        const { server, client } = socket.data;
+
+        this.stalled.remove(socket);
+
         if (client === null) return;
 
         server.disconnect(client);
@@ -192,6 +208,7 @@ export class UpgradeRouter implements GatewayHandler {
     const client = new BunWsClient(socket, server.topicPrefix, queue, protocol);
 
     data.client = client;
+    this.stalled.add(socket);
     socket.subscribe(server.everyoneTopic);
 
     try {

@@ -4,6 +4,8 @@ import { InvalidWsOptionError } from '../../errors/invalid-ws-option.error.ts';
 import type { WsMessage, WsMessageParser } from '../../types/message.ts';
 import type { BunWsAdapterOptions } from '../../types/options.ts';
 
+type SendLimits = Pick<WsLimits, 'maxSendBufferSize' | 'stalledBufferSize' | 'stalledTimeout'>;
+
 /** The adapter's options, checked and with their defaults. */
 export class WsLimits {
   private static readonly names = new OptionNames<BunWsAdapterOptions>(
@@ -13,6 +15,8 @@ export class WsLimits {
       maxConcurrentMessages: true,
       maxPayload: true,
       maxSendBufferSize: true,
+      stalledBufferSize: true,
+      stalledTimeout: true,
       idleTimeout: true,
       perMessageDeflate: true,
       allowedOrigins: true,
@@ -38,6 +42,8 @@ export class WsLimits {
   public readonly maxConcurrentMessages: number;
   public readonly maxPayload: number;
   public readonly maxSendBufferSize: number;
+  public readonly stalledBufferSize: number;
+  public readonly stalledTimeout: number;
   public readonly idleSeconds: number;
   public readonly isCompressed: boolean;
 
@@ -51,7 +57,6 @@ export class WsLimits {
       messageParser,
       maxConcurrentMessages = 1000,
       maxPayload = WsLimits.defaultMaxPayload,
-      maxSendBufferSize = 2 ** 27,
       idleTimeout = 120_000,
       perMessageDeflate = false,
       gracefulShutdown,
@@ -61,7 +66,13 @@ export class WsLimits {
     this.parser = WsLimits.checkParser(messageParser ?? WsLimits.parseJson);
     this.maxConcurrentMessages = WsLimits.checkCount(maxConcurrentMessages);
     this.maxPayload = WsLimits.checkPayload(maxPayload);
-    this.maxSendBufferSize = WsLimits.checkBytes('maxSendBufferSize', maxSendBufferSize);
+
+    const { maxSendBufferSize, stalledBufferSize, stalledTimeout } =
+      WsLimits.readSendLimits(options);
+
+    this.maxSendBufferSize = maxSendBufferSize;
+    this.stalledBufferSize = stalledBufferSize;
+    this.stalledTimeout = stalledTimeout;
     this.idleSeconds = WsLimits.readIdle(idleTimeout);
     this.isCompressed = WsLimits.checkSwitch('perMessageDeflate', perMessageDeflate);
 
@@ -71,6 +82,18 @@ export class WsLimits {
     this.gracePeriod = isGraceful
       ? WsLimits.check('gracePeriod', gracePeriod ?? WsLimits.defaultGracePeriod)
       : null;
+  }
+
+  private static readSendLimits({
+    maxSendBufferSize = 2 ** 26,
+    stalledBufferSize = 2 ** 23,
+    stalledTimeout = 10_000,
+  }: BunWsAdapterOptions): SendLimits {
+    return {
+      maxSendBufferSize: WsLimits.checkBytes('maxSendBufferSize', maxSendBufferSize),
+      stalledBufferSize: WsLimits.checkBytes('stalledBufferSize', stalledBufferSize),
+      stalledTimeout: WsLimits.checkTime('stalledTimeout', stalledTimeout),
+    };
   }
 
   public get parse(): WsMessageParser {
@@ -118,6 +141,12 @@ export class WsLimits {
     if (typeof value === 'number' && value > 0) return value;
 
     throw new InvalidWsOptionError(option, value, WsLimits.aboveZero);
+  }
+
+  private static checkTime(option: string, value: unknown): number {
+    if (typeof value === 'number' && (value === 0 || value >= WsLimits.second)) return value;
+
+    throw new InvalidWsOptionError(option, value, 'milliseconds from 1000, or 0 to switch it off');
   }
 
   private static readIdle(milliseconds: unknown): number {

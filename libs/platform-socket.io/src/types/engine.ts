@@ -76,3 +76,10 @@ export interface CorsSettings {
 export interface ReadCors extends Omit<CorsSettings, 'allowed'> {
   readonly origins: OriginPolicy;
 }
+
+/** How much may wait for a WebSocket client, and how long for one that has stopped reading. */
+export interface SendLimits {
+  readonly maxSendBufferSize: number;
+  readonly stalledBufferSize: number;
+  readonly stalledTimeout: number;
+}

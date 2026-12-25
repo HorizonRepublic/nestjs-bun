@@ -1,10 +1,11 @@
 import { HttpStatus, Logger } from '@nestjs/common';
 
 import type { BunHttpRequest } from '@nestjs-bun/platform';
+import { StalledClients } from '@nestjs-bun/platform/internal';
 import type { GatewayHandler } from '@nestjs-bun/platform/internal';
 
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
-import type { SocketData } from '../types/engine.ts';
+import type { SendLimits, SocketData } from '../types/engine.ts';
 import { SocketEngine } from './socket-engine.ts';
 
 /** The Socket.IO servers on one port: brings each request to the server of its path. */
@@ -16,7 +17,19 @@ export class EngineRouter implements GatewayHandler {
   private readonly logger = new Logger(EngineRouter.name);
   private readonly engines = new Map<string, SocketEngine>();
 
-  public constructor(private readonly maxSendBufferSize: number) {}
+  private readonly stalled: StalledClients<Bun.ServerWebSocket<SocketData>>;
+
+  public constructor(private readonly limits: SendLimits) {
+    const { stalledBufferSize, stalledTimeout } = limits;
+
+    this.stalled = new StalledClients(stalledBufferSize, stalledTimeout, (socket) => {
+      this.logger.warn(
+        `A client was dropped, as more than ${stalledBufferSize} bytes waited for it, and did not become less for ${stalledTimeout} ms.`,
+      );
+
+      socket.terminate();
+    });
+  }
 
   // One for all paths, as Bun has it; a smaller one is checked for each message
   public get maxPayload(): number {
@@ -32,17 +45,19 @@ export class EngineRouter implements GatewayHandler {
       sendPings: false,
 
       // Without the second, Bun would silently leave messages out
-      backpressureLimit: this.maxSendBufferSize,
+      backpressureLimit: this.limits.maxSendBufferSize,
       closeOnBackpressureLimit: true,
       perMessageDeflate: this.engines.values().some(({ compression }) => compression !== null),
 
       open: (socket): void => {
+        this.stalled.add(socket);
         socket.data.engine.open(socket);
       },
       message: (socket, message): void => {
         EngineRouter.receive(socket, message);
       },
       close: (socket, code, reason): void => {
+        this.stalled.remove(socket);
         socket.data.engine.engine.onWebSocketClose(socket, code, reason);
       },
 

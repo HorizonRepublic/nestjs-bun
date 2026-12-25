@@ -52,3 +52,8 @@ export interface BunServeHandlers {
 
 /** Called once the server listens; a failure emits "error" instead. */
 export type ListenCallback = () => void;
+
+/** What tells how far a WebSocket client is behind. */
+export interface WatchedSocket {
+  getBufferedAmount(): number;
+}

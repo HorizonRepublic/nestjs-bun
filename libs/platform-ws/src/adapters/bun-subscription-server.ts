@@ -37,7 +37,14 @@ export class BunSubscriptionServer extends BunWsServer {
 
   private static readonly attachNames = new OptionNames<SubscriptionAttachOptions>(
     'BunSubscriptionServer.attach()',
-    { allowedOrigins: true, maxPayload: true, maxSendBufferSize: true, perMessageDeflate: true },
+    {
+      allowedOrigins: true,
+      maxPayload: true,
+      maxSendBufferSize: true,
+      stalledBufferSize: true,
+      stalledTimeout: true,
+      perMessageDeflate: true,
+    },
   );
 
   private readonly callbacks = new WeakMap<BunHttpRequest, UpgradeCallback>();

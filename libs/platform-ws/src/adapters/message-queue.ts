@@ -27,6 +27,8 @@ export class MessageQueue {
   private static readonly fullBuffer = 2 ** 20;
   private static readonly open = 1;
 
+  private static readonly ignore = (): void => undefined;
+
   // Without reading, only a failed write tells that the client has left
   private static readonly pingMs = 5000;
   private static readonly second = 1000;
@@ -288,7 +290,13 @@ export class MessageQueue {
   private startWaiting(): void {
     if (!this.hasWaiting()) return;
 
-    while (this.active < this.limit && this.hasWaiting()) this.waiting[this.nextWaiting++]?.();
+    while (this.active < this.limit && this.hasWaiting()) {
+      const handle = this.waiting[this.nextWaiting];
+
+      // Or its message would stay in memory until all the others are handled
+      this.waiting[this.nextWaiting++] = MessageQueue.ignore;
+      handle?.();
+    }
 
     if (!this.hasWaiting()) {
       this.waiting = [];

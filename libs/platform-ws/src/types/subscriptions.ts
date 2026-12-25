@@ -28,7 +28,12 @@ export interface SubscriptionServerOptions {
  */
 export type SubscriptionAttachOptions = Pick<
   BunWsAdapterOptions,
-  'allowedOrigins' | 'maxPayload' | 'maxSendBufferSize' | 'perMessageDeflate'
+  | 'allowedOrigins'
+  | 'maxPayload'
+  | 'maxSendBufferSize'
+  | 'stalledBufferSize'
+  | 'stalledTimeout'
+  | 'perMessageDeflate'
 >;
 
 /**
