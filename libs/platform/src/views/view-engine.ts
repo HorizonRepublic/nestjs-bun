@@ -154,7 +154,7 @@ export abstract class ViewEngine {
     const wait = async (): Promise<void> => {
       const html = await render((error, text) => {
         if (error) reject(error);
-        else resolve(ViewEngine.toText(text));
+        else resolve(typeof text === 'string' ? text : ViewEngine.readText(text));
       });
 
       // Whatever else an engine returns says nothing, as long as it may still call back
@@ -164,6 +164,23 @@ export abstract class ViewEngine {
     wait().catch(reject);
 
     return promise;
+  }
+
+  // Nothing may be thrown into the callback of an engine: that would end the process
+  private static readText(html: unknown): Promise<string> {
+    const reading = ViewEngine.waitForText(html);
+
+    // One that comes when the answer is settled already is nobody's, and may still fail
+    reading.catch(() => undefined);
+
+    return reading;
+  }
+
+  // Bytes are read at once, as an engine may use them again; ejs can give a promise
+  private static async waitForText(html: unknown): Promise<string> {
+    const isLate = ViewEngine.isFunction(ViewEngine.readMembers(html)['then']);
+
+    return ViewEngine.toText(isLate ? await html : html);
   }
 
   // Nothing else: a function that still calls back may return whatever it likes, such as a timer

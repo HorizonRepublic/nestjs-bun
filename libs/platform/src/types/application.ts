@@ -12,6 +12,9 @@ import type { BunViewOptions } from './views.ts';
 /**
  * An application on BunAdapter.
  *
+ * `setLocal()` returns the adapter, as on Node: only another `setLocal()` should follow it in a
+ * chain. Call `listen()`, `useBodyParser()` and everything else on `app` itself.
+ *
  * @example
  * const app = await NestFactory.create<NestBunApplication>(AppModule, new BunAdapter());
  * app.useBodyParser('json', { limit: '1mb' });
@@ -39,7 +42,7 @@ export interface NestBunApplication extends INestApplication {
   setBaseViewsDir(folders: string | readonly string[]): this;
 
   /** A value every view gets, unless `response.locals` or the handler give another. */
-  setLocal(name: string, value: unknown): void;
+  setLocal(name: string, value: unknown): this;
 
   /** Adds a body parser; it replaces the default one of the same name. */
   useBodyParser<Type extends BunBodyParserType>(

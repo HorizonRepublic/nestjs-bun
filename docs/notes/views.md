@@ -13,6 +13,8 @@ app.setViewEngine({
 });
 ```
 
+An engine that is called with a callback has to call it, give the text, or throw: with none of these the request stays open, as on Node.
+
 What a view gets, the later winning: `defaultContext`, `app.setLocal()`, `response.locals`, what the handler returns.
 
 ## Data from a request

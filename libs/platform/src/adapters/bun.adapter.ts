@@ -577,8 +577,10 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   /** A value every view gets, unless `response.locals` or the handler give another. */
-  public setLocal(name: string, value: unknown): void {
+  public setLocal(name: string, value: unknown): this {
     this.views.setLocal(name, value);
+
+    return this;
   }
 
   public override async render(

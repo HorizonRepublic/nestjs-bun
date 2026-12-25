@@ -4,7 +4,7 @@
  * @publicApi
  */
 export interface BunViewOptions {
-  /** The engine by its name, which is also the extension of its views: `{ ejs }`. */
+  /** The engine by its name, which decides the extension of its views too: `{ ejs }`. */
   readonly engine: Readonly<Record<string, unknown>>;
 
   /** The folder of the views, or several; "views" unless given. */
@@ -13,7 +13,10 @@ export interface BunViewOptions {
   /** Same as `root`. */
   readonly templates?: string | readonly string[];
 
-  /** The extension of a view named without one. */
+  /**
+   * The extension of a view named without one: the name of the engine, but "hbs" for handlebars,
+   * "njk" for nunjucks and "art" for art-template.
+   */
   readonly viewExt?: string;
 
   /** What every view gets; `app.setLocal()` wins over it. */

@@ -12,6 +12,7 @@ export class ViewRenderer {
 
   private static readonly extensions: ReadonlyMap<string, string> = new Map([
     ['handlebars', 'hbs'],
+    ['nunjucks', 'njk'],
     ['art-template', 'art'],
   ]);
 
@@ -40,7 +41,8 @@ export class ViewRenderer {
 
     const root = options.root ?? options.templates;
 
-    if (root !== undefined) this.setFolders(root);
+    // An empty text would mean the folder of the process; Nest keeps the default too
+    if (root !== undefined && root !== '') this.setFolders(root);
   }
 
   public setFolders(folders: string | readonly string[]): void {
