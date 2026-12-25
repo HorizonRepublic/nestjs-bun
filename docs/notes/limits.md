@@ -16,7 +16,7 @@ What the adapter refuses with its default options. All of it can be changed, exc
 
 Read a body to its end before you reply: Bun drops what is left of it with the answer. The stream then fails with a `RequestAbortedError`, where Node would go on.
 
-For a parsed body `bodyTimeout` counts from the first byte to the last, also while middleware that listens to it has paused the request.
+For a parsed body `bodyTimeout` counts until the parser has read its end. When middleware listens to the body and pauses the request, that time counts too, also if the client has sent everything.
 
 `bodyTimeout` also counts while your code has not begun to read: a body of more than about 1 MB waits at the client then. Start to read an upload in time, or raise the limit when a guard or middleware before it is slow.
 
