@@ -20,6 +20,10 @@ export class TimeLimits {
   // A player pauses the download of a video, which a short answer never needs
   private static readonly shortestDownload = 120;
 
+  /** How long a client may take the end of a large answer when nothing else limits it. */
+  public static readonly longestTakeMs: number =
+    TimeLimits.shortestDownload * TimeLimits.msPerSecond;
+
   // Up to here the system takes an answer whole, and any client reads it in time
   private static readonly smallAnswer = 2 ** 16;
   private static readonly bytesPerCharacter = 3;

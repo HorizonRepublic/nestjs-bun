@@ -500,6 +500,9 @@ export class BunHttpRequest extends RequestStream {
     const { body, idle, download } = this.adapterSettings.limits;
     const limit = isLarge ? download : idle;
 
+    // Over TLS Bun counts also an answer sent whole as over before its last bytes are out
+    if (isLarge && this.bunServer.protocol === BunHttpRequest.https) this.noteLargeAnswer();
+
     if (!this.isForgotten) this.readHeaders();
 
     // Many clients read the answer only once they have sent everything. Without a limit for bodies

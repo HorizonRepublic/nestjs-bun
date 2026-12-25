@@ -5,6 +5,7 @@ import { Loopback } from '../../testing/loopback.ts';
 import { RawHttp } from '../../testing/raw-http.ts';
 import type { RouteHandler } from '../../types/route.ts';
 import { BunAdapter } from '../bun.adapter.ts';
+import { TimeLimits } from '../utils/time-limits.ts';
 
 // Keeps the connection alive after the answer, unlike RawHttp.send()
 const connect = async (port: number, text: string): Promise<{ closed: Promise<string> }> => {
@@ -380,5 +381,30 @@ describe('BunAdapter lifecycle', () => {
 
     // Then
     expect(await thrown.promise).toBeInstanceOf(UnsupportedFeatureError);
+  });
+
+  it('closes at last without any limit, although a connection never sends a request', async () => {
+    // Given
+    const { longestTakeMs } = TimeLimits;
+
+    sut = new BunAdapter({ idleTimeout: 0, shutdownTimeout: Infinity });
+
+    const origin = await listen((_request, response) => {
+      response.write(Buffer.alloc(100_000));
+      response.end();
+    });
+
+    await (await fetch(origin)).bytes();
+
+    const silent = await connect(Loopback.readPort(sut.getHttpServer()), '');
+
+    Reflect.set(TimeLimits, 'longestTakeMs', 50);
+
+    // When
+    await sut.close();
+    Reflect.set(TimeLimits, 'longestTakeMs', longestTakeMs);
+
+    // Then
+    expect(await silent.closed).toBe('');
   });
 });

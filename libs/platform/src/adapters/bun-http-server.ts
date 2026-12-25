@@ -330,6 +330,13 @@ export class BunHttpServer extends EventEmitter {
     clearTimeout(timer);
   }
 
+  // Without any limit a connection that never sends a request would hold close() for good
+  private limitWait(deadline: number): number {
+    const isEndless = this.handlers.limits.idle === TimeLimits.none;
+
+    return isEndless ? Math.min(deadline, performance.now() + TimeLimits.longestTakeMs) : deadline;
+  }
+
   // stop() alone would also wait for connections that never sent a request, so it does only after large answers
   private async drain(server: BunServer): Promise<void> {
     const deadline = performance.now() + this.handlers.shutdownTimeout;
@@ -344,7 +351,7 @@ export class BunHttpServer extends EventEmitter {
 
     await BunHttpServer.waitForAnswers(server, deadline);
 
-    if (this.hasSentLarge) await BunHttpServer.waitUntil(stopped, deadline);
+    if (this.hasSentLarge) await BunHttpServer.waitUntil(stopped, this.limitWait(deadline));
 
     if (server.pendingRequests > 0) {
       this.logger.warn(`Requests dropped after shutdownTimeout: ${server.pendingRequests}`);
