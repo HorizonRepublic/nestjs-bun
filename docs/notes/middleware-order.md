@@ -5,6 +5,7 @@ Middleware and routes run in the order they were added, as in Express and on Nes
 For the routes of controllers that is nearly always so: `app.use()`, `app.enableCors()` and `consumer.apply()` come before them, as Nest adds the routes when the application starts. Two cases to watch:
 
 - **Swagger**. `SwaggerModule.setup()` adds its routes at once. Middleware added later, also that of `consumer.apply()`, does not run for the documentation. To protect it, call `app.use('/docs', check)` first.
+- **Routes added before the start** through `app.getHttpAdapter()` are always asked before the controllers, whatever else is set. A catch-all such as `/{*any}` there hides every controller, so add it after `app.init()`.
 - **`app.use()` after `app.init()` or `app.listen()`** does not run for the routes that are there already.
 
 - **Routes added after `app.init()`** through `app.getHttpAdapter()` take what the controllers leave, whatever comes first by its path. On Node they are never asked for a path that Nest itself answers with a 404; here they are, so let a fallback such as `{*any}` leave out the paths of your API.
