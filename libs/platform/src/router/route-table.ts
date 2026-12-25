@@ -65,7 +65,8 @@ export class RouteTable {
   // Routes that also end with "/" ("/admin/" of "/admin/{*path}"), which only such a path takes
   private readonly bareRoutes: BareRoute[] = [];
 
-  // Routes with a wildcard before their end, tried once nothing in the trie matches
+  // Routes that the trie cannot hold, tried once nothing in it matches: a wildcard before their end,
+  // or a "/" at their end that is part of a group
   private readonly looseRoutes: LooseRoute[] = [];
 
   // All entries behind each slot, as a slot itself holds only the first per method
@@ -527,7 +528,9 @@ export class RouteTable {
   }
 
   private insert(route: Route, variants: readonly TokenData[]): void {
-    const loose = variants.find((variant) => LoosePattern.isNeeded(variant));
+    const loose =
+      variants.find((variant) => LoosePattern.isNeeded(variant)) ??
+      (this.endsWithGroup(variants) ? variants[0] : undefined);
 
     if (loose !== undefined) {
       this.insertLoose(route, variants, loose);
@@ -560,6 +563,18 @@ export class RouteTable {
     for (const [index, pattern] of patterns.entries()) {
       this.insertPattern(route, pattern, index > 0 && pattern.hasMixedSegment);
     }
+  }
+
+  // "/a/{:id/}" always ends with "/", so NodeAdapter tries it after the routes of its trie;
+  // a "/" at the end of the whole path, as of "/a/", may be left out. A middleware asks TrieWay instead
+  private endsWithGroup(variants: readonly TokenData[]): boolean {
+    return (
+      this.use !== TableUse.Middleware &&
+      variants.every(
+        (variant) =>
+          variant.originalPath?.endsWith('}') === true && RoutePath.endsWithSlash(variant),
+      )
+    );
   }
 
   private insertLoose(route: Route, variants: readonly TokenData[], loose: TokenData): void {

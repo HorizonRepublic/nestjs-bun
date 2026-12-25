@@ -224,6 +224,11 @@ export abstract class ResponseStream extends WatchedEmitter {
     return this.parts?.writableLength ?? 0;
   }
 
+  /** By it `stream.finished()` knows that "close" does not come any more. */
+  public get closed(): boolean {
+    return this.isClosed;
+  }
+
   public get destroyed(): boolean {
     if (this.parts !== null) return this.parts.destroyed;
 

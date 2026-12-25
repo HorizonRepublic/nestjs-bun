@@ -5,7 +5,17 @@ import type { HttpError } from '../../types/response.ts';
 /** Errors shaped like those of the `http-errors` package, which most middleware throws. */
 export abstract class HttpErrors {
   public static readonly lowest: number = HttpStatus.BAD_REQUEST;
+  private static readonly highest = 599;
   public static readonly lowestServerError: number = HttpStatus.INTERNAL_SERVER_ERROR;
+
+  /** Whether it is the status of an error: any other would make a success of one, or cannot be sent. */
+  public static isStatus(status: unknown): boolean {
+    return (
+      Number.isInteger(status) &&
+      Number(status) >= HttpErrors.lowest &&
+      Number(status) <= HttpErrors.highest
+    );
+  }
 
   /** A 5xx one is a server fault: it stays as it is, so Nest logs it. */
   public static isClientError(error: unknown): error is HttpError {

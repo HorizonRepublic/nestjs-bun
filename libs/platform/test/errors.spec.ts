@@ -1,5 +1,13 @@
 import type { ExceptionFilter } from '@nestjs/common';
-import { Controller, Get, HttpException, Module, Render, Res } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  HttpException,
+  Module,
+  Render,
+  Res,
+  BadGatewayException,
+} from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
 import {
@@ -51,6 +59,94 @@ class FailingController {
 
 @Module({ controllers: [FailingController] })
 class FailingModule {}
+
+describe('A global exception filter that fails itself', () => {
+  it.each([
+    ['with an HttpException, which gives the status', new BadGatewayException('secret'), 502],
+    ['with another error, which gives a 500', new RangeError('secret'), 500],
+    [
+      'with a status that does not exist, which gives a 500',
+      new HttpException('secret', 1000),
+      500,
+    ],
+    ['with the status of a success, which gives a 500', new HttpException('secret', 204), 500],
+    [
+      'with an exception that is broken itself, which gives a 500',
+      Object.assign(new HttpException('secret', 400), {
+        getStatus: () => {
+          throw new TypeError('no status');
+        },
+      }),
+      500,
+    ],
+  ])('%s', async (_what, failure, status) => {
+    // Given
+    @Controller()
+    class FailingController {
+      @Get()
+      public fail(): never {
+        throw new TypeError('first');
+      }
+    }
+
+    @Module({ controllers: [FailingController] })
+    class FailingModule {}
+
+    const app = await NestFactory.create<NestBunApplication>(FailingModule, new BunAdapter(), {
+      logger: false,
+    });
+
+    app.useGlobalFilters({
+      catch: () => {
+        throw failure;
+      },
+    });
+
+    await app.init();
+
+    // When
+    const sut = await app.inject('/');
+
+    // Then
+    expect(sut.statusCode).toBe(status);
+    expect(sut.body).not.toContain('secret');
+    await app.close();
+  });
+});
+
+describe('A filter that answers and then fails', () => {
+  it('keeps its answer, and the process', async () => {
+    // Given
+    const rejected = jest.fn();
+
+    process.on('unhandledRejection', rejected);
+
+    const app = await NestFactory.create<NestBunApplication>(FailingModule, new BunAdapter(), {
+      logger: false,
+    });
+
+    app.useGlobalFilters({
+      catch: (_error, host) => {
+        host.switchToHttp().getResponse<BunHttpResponse>().status(418).send('mine');
+
+        throw new BadGatewayException();
+      },
+    });
+
+    await app.init();
+
+    // When
+    const sut = await app.inject('/view');
+
+    await Bun.sleep(5);
+    process.off('unhandledRejection', rejected);
+
+    // Then
+    expect([sut.statusCode, sut.body]).toEqual([418, 'mine']);
+    expect(rejected).not.toHaveBeenCalled();
+    await app.close();
+  });
+});
 
 describe('Errors an application can catch', () => {
   let app: NestBunApplication;
