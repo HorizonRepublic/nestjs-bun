@@ -87,15 +87,12 @@ export abstract class RequestStream extends LazyReadable {
   }
 
   /**
-   * Whether nothing is left for a parser: middleware or a library has read from the body.
+   * Whether nothing is left for a parser: middleware or a library has read the body to its end.
    *
    * @internal
    */
   public get isTaken(): boolean {
-    // One that only listens has not read yet, and a parser gets the same parts
-    return this.isStreamed
-      ? this.readableDidRead || this.readableEnded || this.destroyed
-      : this.webRequest.bodyUsed;
+    return this.isStreamed ? this.readableEnded || this.destroyed : this.webRequest.bodyUsed;
   }
 
   /**

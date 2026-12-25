@@ -66,8 +66,28 @@ export abstract class BodyReader {
     if (size > limit) throw BodyReader.buildTooLargeError();
   }
 
-  /** Reads a body that others listen to as well; throws a 413 past the limit. */
-  public static readShared(source: Readable, limit: number): Promise<Uint8Array> {
+  /**
+   * Reads a body that others listen to as well; throws a 413 past the limit, and a 400 for one that
+   * they have read a part of, or half of it would be parsed as the whole.
+   */
+  public static async readShared(
+    source: Readable,
+    length: string | null,
+    limit: number,
+  ): Promise<Uint8Array> {
+    if (length !== null) BodyReader.assertLength(length, limit);
+
+    const isBegun = source.readableDidRead;
+    const bytes = await BodyReader.readRest(source, limit);
+
+    if (isBegun && bytes.length !== Number(length ?? Number.NaN)) {
+      throw new RequestBodyError(HttpStatus.BAD_REQUEST, 'a part of the body was read before');
+    }
+
+    return bytes;
+  }
+
+  private static readRest(source: Readable, limit: number): Promise<Uint8Array> {
     return new Promise((resolve, reject) => {
       const parts: Buffer[] = [];
       let size = 0;

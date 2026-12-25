@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { connect } from 'node:net';
 import type { Socket } from 'node:net';
 import { pipeline, Readable, Writable } from 'node:stream';
@@ -360,6 +361,46 @@ describe('BunHttpRequest as a stream', () => {
       // Then
       expect(status).toBe(HttpStatus.CREATED);
       expect(body.body).toEqual(expected);
+    });
+
+    it.each<[string, Act, number, unknown]>([
+      [
+        'answers 400 when middleware has kept a part of the body',
+        async (incoming): Promise<void> => {
+          await once(incoming, 'readable');
+          incoming.read(2);
+        },
+        HttpStatus.BAD_REQUEST,
+        undefined,
+      ],
+      [
+        'parses a body that middleware has looked at and put back',
+        async (incoming): Promise<void> => {
+          await once(incoming, 'readable');
+          incoming.unshift(incoming.read());
+        },
+        HttpStatus.CREATED,
+        { a: 1 },
+      ],
+    ])('%s', async (_what, act, status, expected) => {
+      // Given
+      await app.close();
+      app = await NestFactory.create(UploadsModule, new BunAdapter(), { logger: false });
+
+      app.use(async (incoming: BunHttpRequest, response: BunHttpResponse, next: () => void) => {
+        await act(incoming, response);
+        next();
+      });
+
+      await app.init();
+
+      // When
+      // The rest is JSON as well, so only its length tells
+      const sut = await request(app.getHttpServer()).post('/parsed').type('json').send('  {"a":1}');
+
+      // Then
+      expect(sut.status).toBe(status);
+      expect(sut.body.body).toEqual(expected);
     });
 
     it('keeps the limit of a parser that shares the body', async () => {
