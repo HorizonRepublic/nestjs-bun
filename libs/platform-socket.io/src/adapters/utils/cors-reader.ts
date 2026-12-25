@@ -34,13 +34,13 @@ export abstract class CorsReader {
         Reflect.apply(cors, undefined, [request, callback]),
       );
 
-      const { origin }: { origin?: unknown } = Object(given);
+      const { origin = true }: { origin?: unknown } = Object(given);
+      const isNamed = CorsReader.names(origin, request.readHeader(CorsReader.originHeader));
 
-      return CorsReader.complete(
-        CorsReader.names(origin, request.readHeader(CorsReader.originHeader))
-          ? { ...Object(given), origin: true }
-          : given,
-      );
+      // An empty one, as of a client that has sent none, is no mistake here either
+      if (isNamed || !origin) return CorsReader.complete({ ...Object(given), origin: isNamed });
+
+      return CorsReader.complete(given);
     };
   }
 
@@ -89,8 +89,7 @@ export abstract class CorsReader {
       throw new UnsupportedGatewayOptionError('cors.preflightContinue', 'nothing comes after it');
     }
 
-    // Such as false, or that of a client that has sent none
-    if (!origin) return CorsReader.ownHostOnly;
+    if (origin === false) return CorsReader.ownHostOnly;
 
     return {
       allowed: CorsReader.readOrigin(origin),
