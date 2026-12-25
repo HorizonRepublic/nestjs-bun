@@ -663,6 +663,37 @@ describe('@Render() on BunAdapter', () => {
     expect(responses.map(({ body }) => body)).toEqual(['1 none', 'nobody none', '2 none']);
   });
 
+  it('answers 500 when the send() of middleware fails late', async () => {
+    // Given
+    let isFirst = true;
+
+    app.use((_request: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
+      const send = response.send.bind(response);
+
+      Object.assign(response, {
+        send: async (body: string): Promise<unknown> => {
+          await Promise.resolve();
+
+          if (!isFirst) return send(body);
+
+          isFirst = false;
+
+          throw new TypeError('not stored');
+        },
+      });
+
+      next();
+    });
+
+    await useEngine({ engine: { tpl: (): string => 'x' } });
+
+    // When
+    const response = await app.inject('/page');
+
+    // Then
+    expect(response.statusCode).toBe(500);
+  });
+
   it('sends through a send() that middleware replaced', async () => {
     // Given
     app.use((_request: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {

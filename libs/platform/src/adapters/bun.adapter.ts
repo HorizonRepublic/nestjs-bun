@@ -600,7 +600,10 @@ export class BunAdapter extends AbstractHttpAdapter<
       response.setHeader(HttpHeader.contentType, MediaType.html);
     }
 
-    response.send(html);
+    const sending: unknown = response.send(html);
+
+    // Of middleware that has made it async, and may fail
+    if (sending instanceof Promise) await sending;
   }
 
   public override applyVersionFilter(
