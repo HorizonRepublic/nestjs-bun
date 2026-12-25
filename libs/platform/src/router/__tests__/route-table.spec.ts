@@ -59,6 +59,25 @@ describe('RouteTable.lookup', () => {
     expect(describeLookup([['GET', route]], 'GET', path)).toEqual(expected);
   });
 
+  it.each<[string, string, string, Outcome]>([
+    ['/a/{:id/}', '/a/b', '/a/b/', [2, {}]],
+    ['/a/{:id/}', '/a/b', '/a/b', [2, {}]],
+    ['/a/{:id/}', '/a/b', '/a/c/', [1, { id: 'c' }]],
+    ['/:x/{b/}', '/a/{*s}', '/a/b/', [2, { s: ['b', ''] }]],
+    ['/a/:id', '/a/{b/}', '/a/b', [1, { id: 'b' }]],
+  ])('ranks %s and %s for %s as NodeAdapter does', (first, second, path, expected) => {
+    expect(
+      describeLookup(
+        [
+          ['GET', first],
+          ['GET', second],
+        ],
+        'GET',
+        path,
+      ),
+    ).toEqual(expected);
+  });
+
   it.each<[string, Outcome]>([
     ['/files/public', [2, {}]],
     ['/files/public/', [2, {}]],

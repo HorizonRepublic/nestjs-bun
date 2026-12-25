@@ -69,6 +69,7 @@ describe('A global exception filter that fails itself', () => {
       new HttpException('secret', 1000),
       500,
     ],
+    ['with the status of a success, which gives a 500', new HttpException('secret', 204), 500],
   ])('%s', async (_what, failure, status) => {
     // Given
     @Controller()
@@ -100,6 +101,40 @@ describe('A global exception filter that fails itself', () => {
     // Then
     expect(sut.statusCode).toBe(status);
     expect(sut.body).not.toContain('secret');
+    await app.close();
+  });
+});
+
+describe('A filter that answers and then fails', () => {
+  it('keeps its answer, and the process', async () => {
+    // Given
+    const rejected = jest.fn();
+
+    process.on('unhandledRejection', rejected);
+
+    const app = await NestFactory.create<NestBunApplication>(FailingModule, new BunAdapter(), {
+      logger: false,
+    });
+
+    app.useGlobalFilters({
+      catch: (_error, host) => {
+        host.switchToHttp().getResponse<BunHttpResponse>().status(418).send('mine');
+
+        throw new BadGatewayException();
+      },
+    });
+
+    await app.init();
+
+    // When
+    const sut = await app.inject('/view');
+
+    await Bun.sleep(5);
+    process.off('unhandledRejection', rejected);
+
+    // Then
+    expect([sut.statusCode, sut.body]).toEqual([418, 'mine']);
+    expect(rejected).not.toHaveBeenCalled();
     await app.close();
   });
 });

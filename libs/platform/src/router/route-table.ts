@@ -65,6 +65,10 @@ export class RouteTable {
   // Routes that also end with "/" ("/admin/" of "/admin/{*path}"), which only such a path takes
   private readonly bareRoutes: BareRoute[] = [];
 
+  // For a path without a final "/" once there is a route like "/a/{:id/}", which has one always:
+  // the same routes, but none of those
+  private slashless: RouteTable | null = null;
+
   // Routes with a wildcard before their end, tried once nothing in the trie matches
   private readonly looseRoutes: LooseRoute[] = [];
 
@@ -120,6 +124,10 @@ export class RouteTable {
 
   /** Matches a request path without its query; null when no route does. */
   public lookup(method: string, path: string): RouteMatch | typeof RouteTable.paramTooLong | null {
+    if (this.slashless !== null && !path.endsWith(RouteTable.separator)) {
+      return this.slashless.lookup(method, path);
+    }
+
     let found = this.search(method, path);
 
     if (found !== null && found !== RouteTable.paramTooLong) {
@@ -240,6 +248,12 @@ export class RouteTable {
     entry: RouteEntry,
     foundMethod: string = request.method,
   ): Generator<RouteMatch> {
+    if (this.slashless !== null && !path.endsWith(RouteTable.separator)) {
+      yield* this.slashless.listRest(request, path, entry, foundMethod);
+
+      return;
+    }
+
     // First those behind the same slot, then every other one as registered
     const sharing = RouteTable.selectActive(
       this.entriesBySlots.get(entry.slots) ?? [],
@@ -527,6 +541,8 @@ export class RouteTable {
   }
 
   private insert(route: Route, variants: readonly TokenData[]): void {
+    this.insertSlashless(route, variants);
+
     const loose = variants.find((variant) => LoosePattern.isNeeded(variant));
 
     if (loose !== undefined) {
@@ -541,12 +557,12 @@ export class RouteTable {
       .filter((variant) => RoutePath.endsWithSlash(variant))
       .map((variant) => RoutePath.trimSlash(variant));
 
-    const needsSlash = closed.length > 0 || this.endsWithGroup(variants);
-
     // Compiled first: a path that cannot be served throws before anything is stored
-    const patterns = (needsSlash ? closed : bare).map((variant) => RoutePattern.compile(variant));
+    const patterns = (closed.length > 0 ? closed : bare).map((variant) =>
+      RoutePattern.compile(variant),
+    );
 
-    if (needsSlash && bare.length > 0) {
+    if (closed.length > 0 && bare.length > 0) {
       const table = new RouteTable(this.maxParamLength, TableUse.OneRoute);
 
       table.insert(route, bare);
@@ -562,12 +578,25 @@ export class RouteTable {
     }
   }
 
-  // "/a/{:id/}" always ends with "/", as a request then has to; "/a/" by itself leaves it open.
+  private insertSlashless(route: Route, variants: readonly TokenData[]): void {
+    if (!this.endsWithGroup(variants)) {
+      this.slashless?.insert(route, variants);
+    } else if (this.slashless === null) {
+      this.slashless = new RouteTable(this.maxParamLength, this.use);
+
+      for (const known of this.routes) this.slashless.insert(known, known.variants);
+    }
+  }
+
+  // "/a/{:id/}" always ends with "/"; a "/" at the end of the whole path, as of "/a/", may be left out.
   // A middleware asks TrieWay for that instead
   private endsWithGroup(variants: readonly TokenData[]): boolean {
     return (
       this.use !== TableUse.Middleware &&
-      variants.every(({ originalPath }) => originalPath?.endsWith('}') === true)
+      variants.every(
+        (variant) =>
+          variant.originalPath?.endsWith('}') === true && RoutePath.endsWithSlash(variant),
+      )
     );
   }
 
