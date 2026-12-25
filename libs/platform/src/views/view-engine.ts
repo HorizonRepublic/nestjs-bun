@@ -1,4 +1,5 @@
 import { dirname } from 'node:path';
+import { isAnyArrayBuffer } from 'node:util/types';
 
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import { ViewError } from '../errors/view.error.ts';
@@ -30,7 +31,20 @@ export abstract class ViewEngine {
     }
   }
 
-  public static async compile(
+  public static compile(given: unknown, file: string, settings: ViewSettings): Promise<RenderView> {
+    return ViewEngine.compileWith(ViewEngine.open(given, settings), file, settings);
+  }
+
+  // The "eta" package gives a class, not an engine
+  private static open(engine: unknown, { roots, options, isProduction }: ViewSettings): unknown {
+    const { Eta: eta } = ViewEngine.readMembers(engine);
+
+    return ViewEngine.isFunction(eta)
+      ? Reflect.construct(eta, [{ views: roots[0], cache: isProduction, ...options }])
+      : engine;
+  }
+
+  private static async compileWith(
     engine: unknown,
     file: string,
     settings: ViewSettings,
@@ -56,7 +70,8 @@ export abstract class ViewEngine {
       // An Eta template runs with its instance as "this"
       if (ViewEngine.isFunction(template)) {
         return async (data) => {
-          const html = await template.call(engine, data, { filepath: file });
+          // Handlebars reads its helpers and partials here, not in compile()
+          const html = await template.call(engine, data, ViewEngine.readRuntime(file, settings));
 
           return ViewEngine.toText(html);
         };
@@ -68,6 +83,13 @@ export abstract class ViewEngine {
     }
 
     throw new ViewError('The view engine has no __express(), compile() or renderFile()');
+  }
+
+  // "data: true" is for compile(); at run time Handlebars wants an object there
+  private static readRuntime(file: string, { options }: ViewSettings): ViewData {
+    const { data, ...others } = options;
+
+    return { ...others, ...(typeof data === 'object' ? { data } : {}), filepath: file };
   }
 
   /** Throws at startup for an engine that would only fail with the first view. */
@@ -125,17 +147,18 @@ export abstract class ViewEngine {
 
   // An engine calls back, gives the text, or a promise of it
   private static call(
-    render: (callback: (error: unknown, html?: string) => void) => unknown,
+    render: (callback: (error: unknown, html?: unknown) => void) => unknown,
   ): Promise<string> {
     const { promise, resolve, reject } = Promise.withResolvers<string>();
 
     const wait = async (): Promise<void> => {
       const html = await render((error, text) => {
         if (error) reject(error);
-        else resolve(text ?? '');
+        else resolve(ViewEngine.toText(text));
       });
 
-      if (typeof html === 'string') resolve(html);
+      // Whatever else an engine returns says nothing, as long as it may still call back
+      if (ViewEngine.isText(html)) resolve(ViewEngine.toText(html));
     };
 
     wait().catch(reject);
@@ -143,8 +166,27 @@ export abstract class ViewEngine {
     return promise;
   }
 
+  // Nothing else: a function that still calls back may return whatever it likes, such as a timer
+  private static isText(html: unknown): boolean {
+    if (typeof html !== 'object' || html === null) return typeof html === 'string';
+    if (Array.isArray(html) || html instanceof Error) return false;
+    if (typeof html.toString !== 'function') return false;
+
+    return ViewEngine.isBytes(html) || html.toString !== Object.prototype.toString;
+  }
+
+  private static isBytes(html: unknown): html is ArrayBufferView | ArrayBufferLike {
+    return ArrayBuffer.isView(html) || isAnyArrayBuffer(html);
+  }
+
   // Some engines give an object that stands for a text
   private static toText(html: unknown): string {
+    if (ArrayBuffer.isView(html)) {
+      return Buffer.from(html.buffer, html.byteOffset, html.byteLength).toString();
+    }
+
+    if (isAnyArrayBuffer(html)) return Buffer.from(html).toString();
+
     // oxlint-disable-next-line typescript/no-base-to-string -- the engine means it as a text
     return html === undefined || html === null ? '' : String(html);
   }
