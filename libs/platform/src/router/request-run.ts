@@ -63,6 +63,15 @@ export class RequestRun implements MiddlewareExits {
   public startFailed(error: unknown): void {
     const { current, request, stage } = this;
 
+    // First as always: middleware behind the one that takes the error may answer by itself
+    try {
+      this.checkSecurity();
+    } catch (refusal) {
+      this.refuse(refusal);
+
+      return;
+    }
+
     // raise() goes on from here, or it would look behind the first stage only
     if (
       stage.middleware.handlesErrors &&

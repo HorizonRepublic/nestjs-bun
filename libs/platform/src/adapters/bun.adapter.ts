@@ -409,7 +409,10 @@ export class BunAdapter extends AbstractHttpAdapter<
     response.statusCode = statusCode;
   }
 
-  /** Gives a promise only for a `send()` or `json()` that middleware has made async: it may fail. */
+  /**
+   * Gives a promise only for a `send()` or `json()` that middleware has made async: it may fail.
+   * One of `send()` is lost for an object, which goes through `json()` first, as on Node.
+   */
   public override reply(response: BunHttpResponse, body: unknown, statusCode?: number): unknown {
     const outcome = this.answerWith(response, body, statusCode);
 
@@ -425,12 +428,7 @@ export class BunAdapter extends AbstractHttpAdapter<
       return undefined;
     }
 
-    if (body === null || body === undefined) {
-      response.replyEmpty();
-
-      return undefined;
-    }
-
+    if (body === null || body === undefined) return response.replyEmpty();
     if (Reply.isBinary(body)) return response.send(body);
     if (Reply.isScalar(body)) return response.send(String(body));
 

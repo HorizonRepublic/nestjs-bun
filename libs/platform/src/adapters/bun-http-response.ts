@@ -431,11 +431,10 @@ export class BunHttpResponse extends ResponseStream {
    *
    * @internal
    */
-  public replyEmpty(): void {
+  public replyEmpty(): unknown {
     const isUnsent = this.sentResponse === null;
 
-    if (isUnsent && this.isSendReplaced()) this.send();
-    else this.end();
+    return isUnsent && this.isSendReplaced() ? this.send() : this.end();
   }
 
   // Middleware replaces it to log or change every body, as Express passes them all through it

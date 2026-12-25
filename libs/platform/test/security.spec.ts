@@ -5,7 +5,7 @@ import { NestFactory } from '@nestjs/core';
 import request from 'supertest';
 
 import { BunAdapter } from '../src/adapters/bun.adapter.ts';
-import type { BunHttpRequest, NestBunApplication } from '../src/index.ts';
+import type { BunHttpRequest, BunHttpResponse, NestBunApplication } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 import { RawHttp } from '../src/testing/raw-http.ts';
 import type { NextFunction } from '../src/types/route.ts';
@@ -41,12 +41,15 @@ const turnIntoPost: RequestHandler<BunHttpRequest> = (incoming, _response, next)
 };
 
 describe('Security features of Nest on BunAdapter', () => {
+  let adapter: BunAdapter;
   let app: NestBunApplication;
 
   beforeEach(async () => {
     handled.mockReset();
 
-    app = await NestFactory.create<NestBunApplication>(OrdersModule, new BunAdapter(), {
+    adapter = new BunAdapter();
+
+    app = await NestFactory.create<NestBunApplication>(OrdersModule, adapter, {
       logger: false,
     });
   });
@@ -102,6 +105,38 @@ describe('Security features of Nest on BunAdapter', () => {
       expect(sut.headers).toHaveProperty('x-content-type-options', 'nosniff');
       expect(onRequest).not.toHaveBeenCalled();
       expect(handled).not.toHaveBeenCalled();
+    });
+
+    it('comes before middleware also for a request whose hook has failed', async () => {
+      // Given
+      const onRequest = jest.fn();
+
+      adapter.setOnRequestHook((_incoming, _response, done) => {
+        done(new TypeError('the hook'));
+      });
+
+      app.use((_error: Error, _incoming: unknown, _response: unknown, next: NextFunction) => {
+        next();
+      });
+
+      app.use((_incoming: unknown, response: BunHttpResponse) => {
+        onRequest();
+        response.send('proxied');
+      });
+
+      app.useSecurityHeaders();
+      app.enableCsrfProtection();
+      await app.init();
+
+      // When
+      const sut = await request(app.getHttpServer())
+        .post('/orders')
+        .set('sec-fetch-site', 'cross-site');
+
+      // Then
+      expect(sut.status).toBe(HttpStatus.FORBIDDEN);
+      expect(sut.headers).toHaveProperty('x-content-type-options', 'nosniff');
+      expect(onRequest).not.toHaveBeenCalled();
     });
 
     it.each([

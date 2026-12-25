@@ -57,6 +57,9 @@ class CatsController {
     return { name: 'Tom' };
   }
 
+  @Get('cats/nothing')
+  public doNothing(): void {}
+
   @Get('cats/intercepted')
   @UseInterceptors(PassInterceptor)
   public intercept(): object {
@@ -83,19 +86,23 @@ const failRoute = (_request: unknown, _response: unknown, next: unknown): void =
 
 // As a tool that signs or stores each answer before it leaves
 const failFirstAnswer: Middleware = (_request, response, next) => {
-  const json = response.json.bind(response);
   let isFirst = true;
 
-  Object.assign(response, {
-    json: async (body: unknown): Promise<unknown> => {
+  const failFirst =
+    (answer: (body: unknown) => unknown) =>
+    async (body: unknown): Promise<unknown> => {
       await Promise.resolve();
 
-      if (!isFirst) return json(body);
+      if (!isFirst) return answer(body);
 
       isFirst = false;
 
-      throw new ConflictException('from json()');
-    },
+      throw new ConflictException('from the tool');
+    };
+
+  Object.assign(response, {
+    json: failFirst(response.json.bind(response)),
+    send: failFirst((body) => response.end(typeof body === 'string' ? body : JSON.stringify(body))),
   });
 
   next();
@@ -171,7 +178,7 @@ describe.each(adapters)('Error middleware on %s', (_name, createAdapter) => {
     expect(await ask('/cats')).toBe(expected);
   });
 
-  it.each(['/cats/first', '/cats/intercepted'])(
+  it.each(['/cats/first', '/cats/intercepted', '/cats/nothing', '/cats'])(
     'leaves an answer of %s that fails late to the filters',
     async (path) => {
       // Given
