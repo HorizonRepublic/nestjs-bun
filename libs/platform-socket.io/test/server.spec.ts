@@ -554,6 +554,11 @@ describe('Servers of BunIoAdapter', () => {
         client.on('disconnect', (reason) => reasons.push(reason));
       }
 
+      @SubscribeMessage('slow')
+      public join(): number {
+        return 1;
+      }
+
       public tell(): void {
         for (let sent = 0; sent < 60; sent += 1) this.server.emit('data', 'a'.repeat(1e5));
       }
