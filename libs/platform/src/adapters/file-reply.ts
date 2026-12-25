@@ -106,9 +106,11 @@ export class FileReply {
       this.fail(error);
     });
 
-    // Closed early without an error, it would leave the client waiting
+    // Closed early without an error, it would leave the client waiting, unless that has left first
     source.once('close', () => {
-      if (!source.readableEnded && !source.errored && !response.writableEnded) {
+      const isAwaited = !response.writableEnded && !response.destroyed;
+
+      if (isAwaited && !source.readableEnded && !source.errored) {
         this.fail(new StreamClosedError());
       }
     });
