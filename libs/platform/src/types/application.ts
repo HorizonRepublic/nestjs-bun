@@ -12,8 +12,8 @@ import type { BunViewOptions } from './views.ts';
 /**
  * An application on BunAdapter.
  *
- * What returns `this` gives the adapter, as on Node: a chain of such calls must not go on with
- * `listen()`, `useGlobalPipes()` or other methods of the application.
+ * `setLocal()` returns the adapter, as on Node: only another `setLocal()` should follow it in a
+ * chain. Call `listen()`, `useBodyParser()` and everything else on `app` itself.
  *
  * @example
  * const app = await NestFactory.create<NestBunApplication>(AppModule, new BunAdapter());
