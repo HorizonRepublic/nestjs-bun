@@ -50,6 +50,7 @@ export abstract class RequestStream extends LazyReadable {
 
   // Then the time limit is that of the client, whatever the answer does
   protected awaitsPart = false;
+  private isLimitedWhole = false;
   private isCut = false;
 
   /**
@@ -218,6 +219,39 @@ export abstract class RequestStream extends LazyReadable {
   }
 
   /**
+   * For a parser that reads along with others: the body has one time limit as a whole, as for a
+   * parser that reads by itself. With one for each part a client could take for ever.
+   *
+   * @internal
+   */
+  public async limitWhole<Body>(read: () => Promise<Body>): Promise<Body> {
+    this.isLimitedWhole = true;
+    this.awaitsPart = true;
+    this.limitTime(this.adapterSettings.limits.body);
+
+    // First of all: another listener may throw, and the parser would never hear of the end. The limit
+    // then stays for one that nobody answers, but not for an answer under way
+    this.prependOnceListener(RequestStream.endEvent, () => {
+      this.isLimitedWhole = false;
+      this.giveUp();
+    });
+
+    try {
+      return await read();
+    } finally {
+      this.endLimit();
+    }
+  }
+
+  private endLimit(): void {
+    this.isLimitedWhole = false;
+
+    // The rest of a refused body still goes to who listens, part by part
+    this.awaitsPart = !this.readableEnded && !this.destroyed;
+    this.limitTime(this.awaitsPart ? this.adapterSettings.limits.body : TimeLimits.none);
+  }
+
+  /**
    * The parser has refused the body, or lost it: nobody waits for more of it.
    *
    * @internal
@@ -276,7 +310,17 @@ export abstract class RequestStream extends LazyReadable {
   }
 
   public override _read(): void {
-    void this.readPart();
+    this.readPart().catch((error: unknown) => {
+      // A listener has thrown. As on Node nothing more is read, and an answer may still come from
+      // elsewhere; without one the connection must not stay for good
+      this.isLimitedWhole = false;
+      this.awaitsPart = false;
+      this.limitTime(this.res.headersSent ? TimeLimits.none : this.adapterSettings.limits.body);
+
+      process.nextTick(() => {
+        throw error;
+      });
+    });
   }
 
   public override _destroy(error: Error | null, callback: (error?: Error | null) => void): void {
@@ -399,13 +443,15 @@ export abstract class RequestStream extends LazyReadable {
     if (this.parsing !== null) return this.waitForParser(parts);
 
     // A limit for each part: a large upload may take long, a silent client may not
-    this.limitTime(this.adapterSettings.limits.body);
+    if (!this.isLimitedWhole) this.limitTime(this.adapterSettings.limits.body);
+
     this.awaitsPart = true;
 
     try {
       const part = await parts.next();
 
-      this.limitTime(TimeLimits.none);
+      if (!this.isLimitedWhole) this.limitTime(TimeLimits.none);
+
       this.res.refreshTimeout();
 
       return part;
@@ -419,7 +465,7 @@ export abstract class RequestStream extends LazyReadable {
 
       return undefined;
     } finally {
-      this.awaitsPart = false;
+      this.awaitsPart = this.isLimitedWhole;
     }
   }
 

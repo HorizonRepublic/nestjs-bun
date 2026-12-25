@@ -98,7 +98,7 @@ export abstract class BodyReader {
 
   private static readRest(source: Readable, limit: number): Promise<Uint8Array> {
     return new Promise((resolve, reject) => {
-      const parts: Buffer[] = [];
+      const sink = BodyReader.openSink();
       let size = 0;
 
       source.on('data', (part: Buffer | string) => {
@@ -108,11 +108,11 @@ export abstract class BodyReader {
         size += bytes.length;
 
         if (size > limit) reject(BodyReader.buildTooLargeError({ limit, received: size }));
-        else parts.push(bytes);
+        else sink.write(bytes);
       });
 
       source.once('end', () => {
-        resolve(Buffer.concat(parts));
+        resolve(new Uint8Array(sink.end()));
       });
 
       source.once('error', reject);
@@ -127,12 +127,18 @@ export abstract class BodyReader {
     return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   }
 
-  private static async readStream(request: Request, limit: number): Promise<Uint8Array> {
-    // One buffer, as the client may cut the body into chunks of a byte
+  // One buffer, as the client may cut the body into chunks of a byte
+  private static openSink(): Bun.ArrayBufferSink {
     const sink = new Bun.ArrayBufferSink();
-    let size = 0;
 
     sink.start({ asUint8Array: true });
+
+    return sink;
+  }
+
+  private static async readStream(request: Request, limit: number): Promise<Uint8Array> {
+    const sink = BodyReader.openSink();
+    let size = 0;
 
     for await (const chunk of request.body ?? []) {
       size += chunk.length;
