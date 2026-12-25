@@ -84,7 +84,8 @@ export abstract class FileFinder {
     try {
       const stats = await Bun.file(path).stat();
 
-      await FileAccess.assertReadable(path, stats);
+      // Nobody reads a folder, and one that cannot be listed may still be entered
+      if (stats.isFile()) await FileAccess.assertReadable(path, stats);
 
       return stats;
     } catch (error) {

@@ -324,8 +324,9 @@ describe('HTTPS on BunAdapter', () => {
     await expect(listen(options)).rejects.toBeInstanceOf(UnsupportedFeatureError);
   });
 
-  it.each([DEFAULT_CIPHERS, 'HIGH:!aNULL', 'TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384'])(
-    'starts with the ciphers %s',
+  // An empty text, as of a variable that is not set, means the default
+  it.each([DEFAULT_CIPHERS, 'HIGH:!aNULL', 'TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384', ''])(
+    'starts with the ciphers %p',
     async (ciphers) => {
       // Given
       const origin = await listen({ ...certificates.server, ciphers });

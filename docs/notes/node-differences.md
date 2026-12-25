@@ -9,6 +9,8 @@ What an application that moves from `@nestjs/platform-node` may notice in its re
 - **A path with dot segments** (`/a/../b`, `/a/%2e`) or a backslash is a 404. No middleware runs for it, and it carries no CORS headers.
 - **A header sent twice is joined with a comma**, also `User-Agent`, `Referer` and `Content-Type`, of which Node takes the first.
 - **`httpVersion` is always `1.1`**, and `trailers` are empty: Bun does not tell.
+- **`complete`** is false for a body that nobody has read, also when all of it has come.
+- **A URL with a host**, as clients send it to a proxy (`GET http://host/path`), has lost the host in `url` and `originalUrl`.
 - **A GET or HEAD has no body**, whatever the client sends.
 - **Reading a body after the reply** fails, as Bun drops the rest of it with the answer: read it to its end first.
 - **Paths whose text after a param begins with neither `-` nor `.`**, as in `/:user@:host`, do not always win or lose against the same paths as on Node when a request matches several. `/user-:id@:host/edit` wins against `/user-:id/edit` here, `/user-:id/:tab` against `/u:id@:host/:tab`, and `/user-:id{@:host}` against `/us:name`; on Node it is the other way round, as it also looks at how the whole path ends and at the other forms of the route. Where the order matters, give such a param a segment of its own.
@@ -25,5 +27,6 @@ What an application that moves from `@nestjs/platform-node` may notice in its re
 - **`flushHeaders()` on a HEAD request** sends nothing until the answer ends.
 - **`writeEarlyHints()`, `writeContinue()` and `writeProcessing()`** send nothing, and `addTrailers()` throws. A client that asks with `Expect: 100-continue` hears from Bun itself.
 - **A `content-length` set for an answer in parts**, by `write()` or `pipe()`, is not sent unless the parts are all there at once: the answer goes out chunked, so a client cannot tell how much is still to come.
+- **"close" of `request.socket`** does not come after a complete answer, only when the client leaves before that or the answer is cut: listen to that of the response.
 - **`socket.destroy()` after an answer** leaves the connection open for the next request.
 - **A `toJSON()` that changes its neighbours** in the same object comes too late: they have been read by then.

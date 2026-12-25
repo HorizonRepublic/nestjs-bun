@@ -26,6 +26,7 @@ export interface InjectUrl {
   readonly protocol?: string;
   readonly hostname?: string;
   readonly port?: string | number;
+  readonly search?: string;
   readonly query?: InjectQuery;
 }
 
