@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { once } from 'node:events';
 
 import { Logger } from '@nestjs/common';
 import {
@@ -17,6 +18,11 @@ import { TestingClient } from '../src/testing/testing-client.ts';
 import { TestingGateways } from '../src/testing/testing-gateways.ts';
 
 const mebibyte = 2 ** 20;
+
+const waitUntil = async (isDone: () => boolean): Promise<void> => {
+  // oxlint-disable-next-line no-await-in-loop -- looks again after a pause
+  while (!isDone()) await Bun.sleep(1);
+};
 
 const buildText = (length: number): string =>
   JSON.stringify({ event: 'join', data: 'x'.repeat(length - 26) });
@@ -76,6 +82,11 @@ class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
         resolve({ event: 'next', data: String(data) });
       });
     });
+  }
+
+  @SubscribeMessage('large')
+  public sendLarge(): object {
+    return { event: 'large', data: 'x'.repeat(mebibyte) };
   }
 
   @SubscribeMessage('wait')
@@ -1035,15 +1046,55 @@ describe('BunWsServer and its clients', () => {
     const stalled = await TestingClient.openStalled(sut.port);
 
     // When
-    for (let count = 0; count < 4; count++) RoomGateway.last?.send('x'.repeat(mebibyte));
+    for (let count = 0; count < 8; count++) stalled.write(TestingClient.frame('{"event":"large"}'));
 
     // Then
-    expect(RoomGateway.last?.isPaused).toBe(true);
+    await waitUntil(() => RoomGateway.last?.isPaused === true);
     stalled.resume();
-    await Bun.sleep(50);
-    expect(RoomGateway.last?.isPaused).toBe(false);
+    await waitUntil(() => RoomGateway.last?.isPaused === false);
+    expect(RoomGateway.last?.isOpen).toBe(true);
     stalled.destroy();
   });
+
+  it('hears a client that wants to stop what the application sends', async () => {
+    // Given
+    await start();
+
+    const slow = await TestingClient.openStalled(sut.port);
+
+    for (let count = 0; count < 6; count++) RoomGateway.last?.send('x'.repeat(mebibyte));
+
+    // When
+    slow.write(TestingClient.frame('{"event":"wait"}'));
+
+    // Then
+    await waitUntil(() => RoomGateway.running === 1);
+    expect(RoomGateway.last?.isPaused).toBe(false);
+    slow.destroy();
+  });
+
+  it('forgets a client that has left while its messages wait', async () => {
+    // Given
+    await start({ maxConcurrentMessages: 1, idleTimeout: 1000 });
+
+    const leaving = await TestingClient.openStalled(sut.port);
+
+    for (let count = 0; count < 3; count++) leaving.write(TestingClient.frame('{"event":"wait"}'));
+
+    await waitUntil(() => RoomGateway.last?.isPaused === true);
+    leaving.destroy();
+    await once(leaving, 'close');
+
+    // When: the first may still leave, the second waits
+    await new Promise<unknown>((resolve) => {
+      RoomGateway.last?.send('a');
+      RoomGateway.last?.send('b', resolve);
+    });
+
+    // Then
+    await waitUntil(() => RoomGateway.left.length > 0);
+    expect(RoomGateway.last?.isOpen).toBe(false);
+  }, 20_000);
 
   it('stops reading while the application asks it to', async () => {
     // Given

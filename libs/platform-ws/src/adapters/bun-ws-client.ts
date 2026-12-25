@@ -12,7 +12,7 @@ import type {
 } from '../types/message.ts';
 import type { BunSocket, CodeRange } from '../types/socket.ts';
 import type { MessageQueue } from './message-queue.ts';
-import { SendCallbacks } from './send-callbacks.ts';
+import type { Outbox } from './outbox.ts';
 import { Payload } from './utils/payload.ts';
 
 /**
@@ -55,12 +55,11 @@ export class BunWsClient extends EventEmitter {
   /** For the application, such as the user the handshake found. */
   public readonly data: Record<string, unknown> = {};
 
-  private readonly callbacks = new SendCallbacks();
-
   /** @internal */
   public constructor(
     private readonly socket: BunSocket,
     private readonly topicPrefix: string,
+    private readonly outbox: Outbox,
 
     /** @internal */
     public readonly queue: MessageQueue,
@@ -82,7 +81,7 @@ export class BunWsClient extends EventEmitter {
 
   /** Bytes that wait until the client reads. */
   public get bufferedAmount(): number {
-    return this.socket.getBufferedAmount();
+    return this.outbox.size;
   }
 
   public get isPaused(): boolean {
@@ -102,7 +101,7 @@ export class BunWsClient extends EventEmitter {
       typeof options === 'function' ? [{}, options] : [options ?? {}, callback];
 
     if (!this.isOpen) {
-      if (done !== undefined) this.callbacks.callSoon(done, new SocketClosedError());
+      if (done !== undefined) this.outbox.callSoon(done, new SocketClosedError());
 
       return;
     }
@@ -121,12 +120,12 @@ export class BunWsClient extends EventEmitter {
 
     // Whoever waits for it then sends no faster than the client reads, as with "ws"
     if (status < 0) {
-      this.callbacks.callOnceRead(done, this.bufferedAmount);
+      this.outbox.callOnceRead(done);
 
       return;
     }
 
-    this.callbacks.callSoon(
+    this.outbox.callSoon(
       done,
       BunWsClient.isDropped(status, payload) ? new SocketClosedError() : undefined,
     );
@@ -134,9 +133,7 @@ export class BunWsClient extends EventEmitter {
 
   // Bun may close the connection within it, and tell so at once
   private handOver(payload: ReturnType<typeof Payload.encode>, compress?: boolean): number {
-    const status = this.socket.send(payload, compress);
-
-    if (status < 0) this.queue.checkBuffer();
+    const status = this.outbox.send(payload, compress);
 
     if (BunWsClient.isDropped(status, payload)) this.queue.dropClient();
 
@@ -154,8 +151,8 @@ export class BunWsClient extends EventEmitter {
    * @internal
    */
   public settle(error?: Error): void {
-    if (error === undefined) this.callbacks.settle(this.bufferedAmount);
-    else this.callbacks.release(error);
+    if (error === undefined) this.outbox.settle();
+    else this.outbox.release(error);
   }
 
   /** Takes the arguments of the "ws" package: data, whether to mask, and a callback. */
@@ -175,7 +172,7 @@ export class BunWsClient extends EventEmitter {
     if (isOpen) send(BunWsClient.readProbeData(data));
 
     if (done !== undefined) {
-      this.callbacks.callSoon(() => {
+      this.outbox.callSoon(() => {
         Reflect.apply(done, undefined, isOpen ? [] : [new SocketClosedError()]);
       });
     }
@@ -209,7 +206,7 @@ export class BunWsClient extends EventEmitter {
     }
 
     // Bun sends what waits before the goodbye, but no longer tells how much of it is left
-    this.callbacks.release();
+    this.outbox.release();
     this.socket.close(code, reason);
   }
 

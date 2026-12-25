@@ -14,6 +14,7 @@ import { BunWsClient } from './bun-ws-client.ts';
 import { BunWsServer } from './bun-ws-server.ts';
 import { Handshake } from './handshake.ts';
 import { MessageQueue } from './message-queue.ts';
+import { Outbox } from './outbox.ts';
 import { UpgradeSocket } from './upgrade-socket.ts';
 import type { WsLimits } from './utils/ws-limits.ts';
 
@@ -75,8 +76,8 @@ export class UpgradeRouter implements GatewayHandler {
         UpgradeRouter.receive(socket, message);
       },
       drain: ({ data }): void => {
-        data.client?.queue.checkBuffer();
         data.client?.settle();
+        data.client?.queue.catchUp();
       },
       close: (socket, code, reason): void => {
         const { server, client } = socket.data;
@@ -204,8 +205,9 @@ export class UpgradeRouter implements GatewayHandler {
 
     data.request = null;
 
-    const queue = new MessageQueue(socket, this.limits);
-    const client = new BunWsClient(socket, server.topicPrefix, queue, protocol);
+    const outbox = new Outbox(socket);
+    const queue = new MessageQueue(socket, this.limits, outbox);
+    const client = new BunWsClient(socket, server.topicPrefix, outbox, queue, protocol);
 
     data.client = client;
     this.stalled.add(socket);

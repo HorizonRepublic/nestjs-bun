@@ -2,8 +2,10 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { Subject } from 'rxjs';
 
+import type { BunWsAdapterOptions } from '../../types/options.ts';
 import type { QueueSocket } from '../../types/socket.ts';
 import { MessageQueue } from '../message-queue.ts';
+import { Outbox } from '../outbox.ts';
 import { WsLimits } from '../utils/ws-limits.ts';
 
 describe('MessageQueue', () => {
@@ -19,10 +21,13 @@ describe('MessageQueue', () => {
 
   let sut: MessageQueue;
 
+  const create = (options: BunWsAdapterOptions, client: QueueSocket = socket): MessageQueue =>
+    new MessageQueue(client, new WsLimits(options), new Outbox(client));
+
   beforeEach(() => {
     jest.useFakeTimers();
     jest.clearAllMocks();
-    sut = new MessageQueue(socket, new WsLimits({ maxConcurrentMessages: 1, idleTimeout: 20_000 }));
+    sut = create({ maxConcurrentMessages: 1, idleTimeout: 20_000 });
   });
 
   afterEach(() => {
@@ -53,28 +58,45 @@ describe('MessageQueue', () => {
     expect(socket.ping).not.toHaveBeenCalled();
   });
 
-  it('reads on only when a client has read most of what waits for it', () => {
-    // Given
-    sut.bind(new Map());
+  describe('with an answer the client has not read', () => {
     const mebibyte = 2 ** 20;
 
-    socket.getBufferedAmount.mockReturnValueOnce(3 * mebibyte).mockReturnValueOnce(2 * mebibyte);
-    sut.checkBuffer();
+    beforeEach(async () => {
+      jest.useRealTimers();
+      socket.send.mockReturnValueOnce(-1);
+      socket.getBufferedAmount.mockReturnValue(3 * mebibyte);
 
-    // When: a part of it is out
-    sut.checkBuffer();
+      sut.bind(new Map([['ask', (): Promise<string> => Promise.resolve('answer')]]));
+      sut.push('{"event":"ask"}');
+      await Bun.sleep(1);
+    });
 
-    // Then
-    expect(socket.pause).toHaveBeenCalledTimes(1);
-    expect(socket.resume).not.toHaveBeenCalled();
-    sut.checkBuffer();
-    expect(socket.resume).toHaveBeenCalledTimes(1);
+    afterEach(() => {
+      sut.abandon();
+      socket.getBufferedAmount.mockReturnValue(0);
+    });
+
+    it('reads on only when the client has read most of what waits for it', () => {
+      // When: a part of it is out
+      socket.getBufferedAmount.mockReturnValue(2 * mebibyte);
+      sut.catchUp();
+
+      // Then
+      expect(socket.pause).toHaveBeenCalledTimes(1);
+      expect(socket.resume).not.toHaveBeenCalled();
+      socket.getBufferedAmount.mockReturnValue(mebibyte);
+      sut.catchUp();
+      expect(socket.resume).toHaveBeenCalledTimes(1);
+    });
   });
 
-  describe('with more than maxSendBufferSize waiting for a client', () => {
+  describe.each([
+    ['little', 100],
+    ['more than maxSendBufferSize', 2 ** 28],
+  ])('with %s waiting for a client', (_size, waiting) => {
     beforeEach(() => {
       sut.hold();
-      socket.getBufferedAmount.mockReturnValue(2 ** 28);
+      socket.getBufferedAmount.mockReturnValue(waiting);
     });
 
     afterEach(() => {
@@ -92,7 +114,7 @@ describe('MessageQueue', () => {
       // When
       for (let count = 0; count < 5; count++) {
         jest.advanceTimersByTime(15_000);
-        sut.checkBuffer();
+        socket.getBufferedAmount.mockReturnValue(waiting - count - 1);
       }
 
       // Then
@@ -104,7 +126,7 @@ describe('MessageQueue', () => {
       [
         'has read just before a check',
         (): void => {
-          sut.checkBuffer();
+          socket.getBufferedAmount.mockReturnValue(waiting - 1);
         },
       ],
       [
@@ -134,7 +156,7 @@ describe('MessageQueue', () => {
       jest.advanceTimersByTime(64_900);
 
       // When
-      socket.getBufferedAmount.mockReturnValue(2 ** 28);
+      socket.getBufferedAmount.mockReturnValue(waiting);
       jest.advanceTimersByTime(19_900);
 
       // Then
@@ -144,7 +166,7 @@ describe('MessageQueue', () => {
     it('drops nobody without an idleTimeout', () => {
       // Given
       sut.abandon();
-      sut = new MessageQueue(socket, new WsLimits({ idleTimeout: 0 }));
+      sut = create({ idleTimeout: 0 });
       sut.hold();
 
       // When
@@ -210,10 +232,7 @@ describe('MessageQueue', () => {
 
     Object.defineProperty(leaving, 'readyState', { get: () => (leaving.isGone ? 3 : 1) });
 
-    sut = new MessageQueue(
-      leaving,
-      new WsLimits({ maxConcurrentMessages: 1, idleTimeout: 20_000 }),
-    );
+    sut = create({ maxConcurrentMessages: 1, idleTimeout: 20_000 }, leaving);
 
     sut.bind(new Map([['a', (): Promise<Subject<unknown>> => handler.promise]]));
     sut.push('{"event":"a"}');

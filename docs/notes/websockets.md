@@ -56,7 +56,7 @@ Topics belong to one path of one process. For several processes, pass messages o
 
 A client over `maxSendBufferSize` misses new messages, so its connection ends: at once, when it reads again, or once `idleTimeout` has passed without a sign that it reads. The system hides small reads, so on Linux such a client has to read about 1 MB in that time to stay. This counts for a client that reads, too: send large data in steps, each from the callback of the one before.
 
-A client over `maxConcurrentMessages` is not read from, so its close is noticed only once one of its handlers has finished; `handleDisconnect()` waits as long.
+A client over `maxConcurrentMessages` is not read from, so its close is noticed only once one of its handlers has finished; `handleDisconnect()` waits as long. When messages wait for the client and it takes none of them, it is dropped after `idleTimeout`.
 
 Bun looks for idle clients every few seconds, so a short `idleTimeout` may take about ten seconds longer.
 
