@@ -2,6 +2,7 @@ import type { BunHttpRequest } from '@nestjs-bun/platform';
 
 import type { BunWsClient } from '../adapters/bun-ws-client.ts';
 import type { BunWsServer } from '../adapters/bun-ws-server.ts';
+import type { WsSendCallback } from './message.ts';
 
 /** What Bun keeps with each connection. */
 export interface SocketData {
@@ -11,6 +12,12 @@ export interface SocketData {
   request: BunHttpRequest | null;
   readonly protocol: string;
   client: BunWsClient | null;
+}
+
+/** What to call once the client has read so many of the bytes that waited for it. */
+export interface WaitingCallback {
+  readonly callback: WsSendCallback;
+  readonly end: number;
 }
 
 /** Bun's side of a connection. */

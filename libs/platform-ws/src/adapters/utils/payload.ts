@@ -2,6 +2,8 @@ import type { WsPayload } from '../../types/message.ts';
 
 /** Writes what an application sends the way Bun takes it. */
 export abstract class Payload {
+  private static readonly empty: Bun.BufferSource = new Uint8Array(0);
+
   /** Text goes out as text and bytes as bytes, unless told otherwise. */
   public static encode(message: WsPayload, isBinary?: boolean): string | Bun.BufferSource {
     if (typeof message === 'string') return isBinary ? Buffer.from(message) : message;
@@ -11,7 +13,16 @@ export abstract class Payload {
       return isBinary === false ? Payload.decode(new Uint8Array(message)) : message;
     }
 
-    return Payload.encode(JSON.stringify(message), isBinary);
+    return Payload.encodeJson(message, isBinary);
+  }
+
+  // JSON has nothing for undefined or a function; the "ws" package sends an empty message then
+  private static encodeJson(message: unknown, isBinary?: boolean): string | Bun.BufferSource {
+    const text: unknown = JSON.stringify(message);
+
+    if (typeof text === 'string') return isBinary ? Buffer.from(text) : text;
+
+    return isBinary === false ? '' : Payload.empty;
   }
 
   public static measure(payload: string | Bun.BufferSource): number {

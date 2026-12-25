@@ -233,6 +233,8 @@ describe('BunWsServer and its clients', () => {
     RoomGateway.last?.send('late', callback);
 
     // Then
+    expect(callback).not.toHaveBeenCalled();
+    await Bun.sleep(5);
     expect(callback.mock.calls).toEqual([[expect.objectContaining({ name: 'SocketClosedError' })]]);
   });
 
@@ -452,6 +454,7 @@ describe('BunWsServer and its clients', () => {
     RoomGateway.last?.send('', (error) => results.push(error?.name));
 
     await closed;
+    await Bun.sleep(5);
 
     // Then: also those that still waited for the client to read
     expect(results).toHaveLength(21);
@@ -512,6 +515,78 @@ describe('BunWsServer and its clients', () => {
     stalled.destroy();
   });
 
+  it('lets a callback send the next message, however many there are', async () => {
+    // Given
+    await start();
+
+    const client = await open();
+    const done = Promise.withResolvers<number>();
+    const count = 20_000;
+
+    const sendNext = (sent: number): void => {
+      if (sent === count) done.resolve(sent);
+      else {
+        RoomGateway.last?.send('1', () => {
+          sendNext(sent + 1);
+        });
+      }
+    };
+
+    // When
+    sendNext(0);
+
+    // Then
+    expect(await done.promise).toBe(count);
+    expect(await client.take(count)).toHaveLength(count);
+  });
+
+  it('calls back for what a client has read while more still waits for it', async () => {
+    // Given
+    await start();
+
+    const slow = await TestingClient.openStalled(sut.port);
+    const { last } = RoomGateway;
+    const [count, header] = [12, 14];
+    const waiting: number[] = [];
+    const done = Promise.withResolvers<void>();
+
+    for (let index = 0; index < count; index++) {
+      last?.send('x'.repeat(mebibyte), () => {
+        waiting.push(last.bufferedAmount);
+        if (waiting.length === count) done.resolve();
+      });
+    }
+
+    // When
+    slow.resume();
+    await done.promise;
+
+    // Then: never before its own message has left, but also not only once nothing waits
+    const early = waiting.filter(
+      (bytes, index) => bytes > (count - 1 - index) * (mebibyte + header),
+    );
+
+    expect(early).toEqual([]);
+    expect(waiting.filter((bytes) => bytes > 0).length).toBeGreaterThan(count / 2);
+    slow.destroy();
+  });
+
+  it('goes on after a value that JSON has no text for', async () => {
+    // Given
+    await start();
+
+    const client = await open();
+    const found: { [name: string]: string } = {};
+
+    // When
+    // @ts-expect-error -- as a missing entry of a Map may bring it
+    RoomGateway.last?.send(found['none']);
+    RoomGateway.last?.send({ event: 'next', data: 1 });
+
+    // Then
+    expect(await client.take(2)).toEqual([expect.anything(), { event: 'next', data: 1 }]);
+  });
+
   it('tells no error for an empty message', async () => {
     // Given
     await start();
@@ -521,6 +596,7 @@ describe('BunWsServer and its clients', () => {
 
     // When
     RoomGateway.last?.send('', callback);
+    await Bun.sleep(5);
 
     // Then
     expect(callback.mock.calls).toEqual([[]]);

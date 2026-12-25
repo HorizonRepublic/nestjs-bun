@@ -1,11 +1,10 @@
 import { EventEmitter } from 'node:events';
 
-import { Logger } from '@nestjs/common';
-
 import { SocketClosedError } from '../errors/socket-closed.error.ts';
 import type { WsSendCallback, WsSendOptions, WsPayload } from '../types/message.ts';
 import type { BunSocket } from '../types/socket.ts';
 import type { MessageQueue } from './message-queue.ts';
+import { SendCallbacks } from './send-callbacks.ts';
 import { Payload } from './utils/payload.ts';
 
 /**
@@ -24,8 +23,6 @@ export class BunWsClient extends EventEmitter {
     pong: 'pong',
   } as const;
 
-  private static readonly logger = new Logger(BunWsClient.name);
-
   // The states, which code for the "ws" package reads from a client
   public readonly CONNECTING = 0;
   public readonly OPEN = 1;
@@ -42,8 +39,7 @@ export class BunWsClient extends EventEmitter {
   /** For the application, such as the user the handshake found. */
   public readonly data: Record<string, unknown> = {};
 
-  // Callbacks of messages that still wait for the client to read
-  private unsent: WsSendCallback[] = [];
+  private readonly callbacks = new SendCallbacks();
 
   /** @internal */
   public constructor(
@@ -88,7 +84,7 @@ export class BunWsClient extends EventEmitter {
     const [settings, done] = typeof options === 'function' ? [{}, options] : [options, callback];
 
     if (!this.isOpen) {
-      done?.(new SocketClosedError());
+      if (done !== undefined) this.callbacks.callSoon(done, new SocketClosedError());
 
       return;
     }
@@ -113,12 +109,12 @@ export class BunWsClient extends EventEmitter {
 
     // Whoever waits for it then sends no faster than the client reads, as with "ws"
     if (status < 0) {
-      this.unsent.push(done);
+      this.callbacks.callOnceRead(done, this.bufferedAmount);
 
       return;
     }
 
-    done(...(isDropped ? [new SocketClosedError()] : []));
+    this.callbacks.callSoon(done, isDropped ? new SocketClosedError() : undefined);
   }
 
   /**
@@ -127,22 +123,8 @@ export class BunWsClient extends EventEmitter {
    * @internal
    */
   public settle(error?: Error): void {
-    if (this.unsent.length === 0 || (error === undefined && this.bufferedAmount > 0)) return;
-
-    const callbacks = this.unsent;
-
-    this.unsent = [];
-
-    for (const callback of callbacks) this.callBack(callback, error);
-  }
-
-  // One that throws must not keep the others, or the "close" event, from coming
-  private callBack(callback: WsSendCallback, error: Error | undefined): void {
-    try {
-      callback(...(error === undefined ? [] : [error]));
-    } catch (failure) {
-      BunWsClient.logger.error(failure);
-    }
+    if (error === undefined) this.callbacks.settle(this.bufferedAmount);
+    else this.callbacks.fail(error);
   }
 
   public ping(data?: string | Bun.BufferSource): void {
