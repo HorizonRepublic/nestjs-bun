@@ -42,6 +42,12 @@ export type EngineHandler = (
   next: (error?: unknown) => void,
 ) => unknown;
 
+/** Why a client may not connect, numbered as in engine.io. */
+export interface EngineRefusal {
+  readonly code: number;
+  readonly message: string;
+}
+
 /** The two ways a client reaches the server. */
 export type TransportName = 'polling' | 'websocket';
 

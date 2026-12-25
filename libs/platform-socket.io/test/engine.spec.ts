@@ -57,7 +57,7 @@ describe('The engine of BunIoAdapter', () => {
   let users: unknown[];
 
   const start = async (
-    use: (engine: Server['engine']) => void,
+    use: (engine: Server['engine'], server: Server) => void,
     options: object = {},
   ): Promise<void> => {
     users = [];
@@ -65,7 +65,7 @@ describe('The engine of BunIoAdapter', () => {
     @WebSocketGateway(options)
     class UserGateway implements OnGatewayInit, OnGatewayConnection {
       public afterInit(server: Server): void {
-        use(server.engine);
+        use(server.engine, server);
       }
 
       public handleConnection({ request }: Socket): void {
@@ -236,6 +236,64 @@ describe('The engine of BunIoAdapter', () => {
     // Then
     expect(new Set(answers.map(({ status }) => status))).toEqual(new Set([401]));
     expect(users).toEqual([]);
+  });
+
+  it('tells listeners of "connection_error" whom it refuses, and why', async () => {
+    // Given
+    const refused: unknown[] = [];
+
+    await start((engine) => {
+      engine.on('connection_error', ({ code, req }: { code: number; req: BunHttpRequest }) => {
+        refused.push([code, req.headers['x-from']]);
+      });
+    });
+
+    // When
+    const headers = { 'x-from': 'test' };
+
+    await sut.ask('transport=pigeon', { headers });
+    await sut.ask('transport=polling&sid=unknown', { headers });
+    await sut.ask('transport=polling', { headers: { ...headers, origin: 'https://evil.test' } });
+
+    // Then
+    expect(refused).toEqual([
+      [0, 'test'],
+      [1, 'test'],
+      [4, 'test'],
+    ]);
+  });
+
+  it('takes no client once the application has closed the server', async () => {
+    // Given
+    let closed: Promise<void> | undefined;
+
+    await start((_engine, server) => {
+      setTimeout(() => {
+        closed = server.close();
+      }, 0);
+    });
+
+    await Bun.sleep(5);
+    await closed;
+
+    // Then
+    expect((await sut.ask('transport=polling')).status).toBe(503);
+  });
+
+  it('refuses ids of the application, which it would not use', async () => {
+    // Given
+    let failure: unknown;
+
+    await start((engine) => {
+      try {
+        Object.assign(engine, { generateId: () => 'mine' });
+      } catch (error) {
+        failure = error;
+      }
+    });
+
+    // Then
+    expect(failure).toHaveProperty('name', 'UnsupportedGatewayOptionError');
   });
 
   it('runs middleware for each request of a client that is known', async () => {

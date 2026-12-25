@@ -12,6 +12,7 @@ import { OriginPolicy, ProxyTrust } from '@nestjs-bun/platform/internal';
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
 import { MissingBunServerError } from '../errors/missing-bun-server.error.ts';
 import { UnsupportedGatewayOptionError } from '../errors/unsupported-gateway-option.error.ts';
+import type { WsMessageParser } from '../types/message.ts';
 import type { BunGatewayOptions, BunWsAdapterOptions } from '../types/options.ts';
 import { BunWsClient } from './bun-ws-client.ts';
 import { BunWsServer } from './bun-ws-server.ts';
@@ -182,6 +183,11 @@ export class BunWsAdapter extends AbstractWsAdapter {
     if (!httpServer.listening) throw new GatewayPortError(port);
 
     this.ownPorts.set(port, { host, router, http });
+  }
+
+  /** Reads the messages of the clients that connect from now on. */
+  public setMessageParser(parser: WsMessageParser): void {
+    this.limits.setParser(parser);
   }
 
   public override bindClientDisconnect(client: BunWsClient, callback: () => void): void {

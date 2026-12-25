@@ -34,7 +34,7 @@ export class WsLimits {
   private static readonly defaultGracePeriod = 10_000;
   private static readonly aboveZero = 'a number above 0';
 
-  public readonly parse: WsMessageParser;
+  public parse: WsMessageParser;
   public readonly maxConcurrentMessages: number;
   public readonly maxPayload: number;
   public readonly maxSendBufferSize: number;
@@ -71,6 +71,10 @@ export class WsLimits {
     this.gracePeriod = isGraceful
       ? WsLimits.check('gracePeriod', gracePeriod ?? WsLimits.defaultGracePeriod)
       : null;
+  }
+
+  public setParser(parser: unknown): void {
+    this.parse = WsLimits.checkParser(parser);
   }
 
   private static checkParser(parser: unknown): WsMessageParser {

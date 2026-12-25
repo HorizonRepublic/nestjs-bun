@@ -1,8 +1,15 @@
 import { EventEmitter } from 'node:events';
 
+import { InvalidCloseCodeError } from '../errors/invalid-close-code.error.ts';
 import { SocketClosedError } from '../errors/socket-closed.error.ts';
-import type { WsSendCallback, WsSendOptions, WsPayload } from '../types/message.ts';
-import type { BunSocket } from '../types/socket.ts';
+import type {
+  WsSendCallback,
+  WsSendOptions,
+  WsPayload,
+  ProbeArguments,
+  ProbeData,
+} from '../types/message.ts';
+import type { BunSocket, CodeRange } from '../types/socket.ts';
 import type { MessageQueue } from './message-queue.ts';
 import { SendCallbacks } from './send-callbacks.ts';
 import { Payload } from './utils/payload.ts';
@@ -22,6 +29,11 @@ export class BunWsClient extends EventEmitter {
     ping: 'ping',
     pong: 'pong',
   } as const;
+
+  // Of the standard, but the silent ones only tell of a lost connection; and free for applications
+  private static readonly standardCodes: CodeRange = { first: 1000, last: 1014 };
+  private static readonly silentCodes: ReadonlySet<number> = new Set([1004, 1005, 1006]);
+  private static readonly freeCodes: CodeRange = { first: 3000, last: 4999 };
 
   // The states, which code for the "ws" package reads from a client
   public readonly CONNECTING = 0;
@@ -97,18 +109,7 @@ export class BunWsClient extends EventEmitter {
     compress: boolean | undefined,
     done: WsSendCallback | undefined,
   ): void {
-    this.callbacks.isSending = true;
-
-    const status = this.socket.send(payload, compress);
-
-    const isDropped = status === 0 && Payload.measure(payload) > 0;
-
-    if (status < 0) this.queue.checkBuffer();
-
-    // Bun drops the client too, but not while its socket is paused
-    if (isDropped) this.terminate();
-
-    this.callbacks.isSending = false;
+    const status = this.handOver(payload, compress);
 
     if (done === undefined) return;
 
@@ -119,7 +120,33 @@ export class BunWsClient extends EventEmitter {
       return;
     }
 
-    this.callbacks.callSoon(done, isDropped ? new SocketClosedError() : undefined);
+    this.callbacks.callSoon(
+      done,
+      BunWsClient.isDropped(status, payload) ? new SocketClosedError() : undefined,
+    );
+  }
+
+  // Bun may close the connection within it, and tell so at once
+  private handOver(payload: ReturnType<typeof Payload.encode>, compress?: boolean): number {
+    this.callbacks.isSending = true;
+
+    try {
+      const status = this.socket.send(payload, compress);
+
+      if (status < 0) this.queue.checkBuffer();
+
+      // Bun drops the client too, but not while its socket is paused
+      if (BunWsClient.isDropped(status, payload)) this.terminate();
+
+      return status;
+    } finally {
+      this.callbacks.isSending = false;
+    }
+  }
+
+  // An empty message gives 0 as well
+  private static isDropped(status: number, payload: ReturnType<typeof Payload.encode>): boolean {
+    return status === 0 && Payload.measure(payload) > 0;
   }
 
   /**
@@ -132,12 +159,31 @@ export class BunWsClient extends EventEmitter {
     else this.callbacks.fail(error);
   }
 
-  public ping(data?: string | Bun.BufferSource): void {
-    this.socket.ping(data);
+  /** Takes the arguments of the "ws" package: data, whether to mask, and a callback. */
+  public ping(data?: ProbeData | WsSendCallback, ...rest: ProbeArguments): void {
+    this.probe((bytes) => this.socket.ping(bytes), [data, ...rest]);
   }
 
-  public pong(data?: string | Bun.BufferSource): void {
-    this.socket.pong(data);
+  public pong(data?: ProbeData | WsSendCallback, ...rest: ProbeArguments): void {
+    this.probe((bytes) => this.socket.pong(bytes), [data, ...rest]);
+  }
+
+  private probe(send: (data?: ProbeData) => void, given: readonly unknown[]): void {
+    const [data] = given;
+    const done = given.find((value) => typeof value === 'function');
+    const { isOpen } = this;
+
+    if (isOpen) send(BunWsClient.isProbeData(data) ? data : undefined);
+
+    if (done !== undefined) {
+      this.callbacks.callSoon(() => {
+        Reflect.apply(done, undefined, isOpen ? [] : [new SocketClosedError()]);
+      });
+    }
+  }
+
+  private static isProbeData(data: unknown): data is ProbeData {
+    return typeof data === 'string' || ArrayBuffer.isView(data) || data instanceof ArrayBuffer;
   }
 
   /** Reads no more from the client until `resume()`. */
@@ -150,7 +196,24 @@ export class BunWsClient extends EventEmitter {
   }
 
   public close(code?: number, reason?: string): void {
+    if (!this.isOpen) return;
+
+    if (code !== undefined && !BunWsClient.isCloseCode(code)) throw new InvalidCloseCodeError(code);
+
     this.socket.close(code, reason);
+  }
+
+  private static isCloseCode(code: number): boolean {
+    const { standardCodes, freeCodes, silentCodes } = BunWsClient;
+
+    return (
+      (BunWsClient.isWithin(code, standardCodes) && !silentCodes.has(code)) ||
+      BunWsClient.isWithin(code, freeCodes)
+    );
+  }
+
+  private static isWithin(code: number, { first, last }: CodeRange): boolean {
+    return Number.isInteger(code) && code >= first && code <= last;
   }
 
   /** Drops the connection without a goodbye. */

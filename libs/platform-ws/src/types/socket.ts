@@ -32,3 +32,9 @@ export type QueueSocket = Pick<
   BunSocket,
   'getBufferedAmount' | 'pause' | 'ping' | 'readyState' | 'resume' | 'send' | 'terminate'
 >;
+
+/** Close codes from the first to the last. */
+export interface CodeRange {
+  readonly first: number;
+  readonly last: number;
+}
