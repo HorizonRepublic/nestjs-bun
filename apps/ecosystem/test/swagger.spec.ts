@@ -39,7 +39,14 @@ describe.each(TestApp.adapters)('Swagger on %s', (_name, createAdapter) => {
 
     // When
     const parts = await Promise.all(
-      links.map(async ([, link = '']) => fetch(new URL(link, page.url))),
+      links.map(async ([, link = '']) => {
+        const part = await fetch(new URL(link, page.url));
+
+        // To its end, or a server that waits for its answers would not close
+        await part.arrayBuffer();
+
+        return part;
+      }),
     );
 
     // Then
