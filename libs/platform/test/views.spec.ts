@@ -19,6 +19,7 @@ import { BunAdapter } from '../src/index.ts';
 import { TestingRequest } from '../src/testing/testing-request.ts';
 import type { NextFunction } from '../src/types/route.ts';
 import { ViewEngine } from '../src/views/view-engine.ts';
+import { ViewRenderer } from '../src/views/view-renderer.ts';
 
 @Controller()
 class PagesController {
@@ -84,6 +85,25 @@ const showMark = function showMark(
   { filepath }: { filepath: string },
 ): string {
   return `${this.mark}${filepath}`;
+};
+
+type ViewCallback = (error: null, html: unknown) => void;
+
+const failToRead = (): never => {
+  throw new TypeError('broken');
+};
+
+const callLate =
+  (build: () => unknown) =>
+  (_file: string, _data: unknown, callback: ViewCallback): void => {
+    setImmediate(() => {
+      callback(null, build());
+    });
+  };
+
+const callTwice = (_file: string, _data: unknown, callback: ViewCallback): void => {
+  callback(null, 'first');
+  callback(null, Promise.reject(new TypeError('broken')));
 };
 
 interface Helpers {
@@ -511,31 +531,64 @@ describe('@Render() on BunAdapter', () => {
     expect(response.body).toBe('safe');
   });
 
-  it('answers 500 for a late text that cannot be read', async () => {
+  it.each<[string, () => unknown]>([
+    ['a text that cannot be read', (): object => ({ toString: failToRead })],
+    ['a promise that fails', (): Promise<never> => Promise.reject(new TypeError('broken'))],
+  ])('answers 500 when an engine calls back late with %s', async (_kind, build) => {
     // Given
-    const broken = {
-      toString: (): string => {
-        throw new TypeError('broken');
-      },
-    };
-
-    const render = (
-      _file: string,
-      _data: unknown,
-      callback: (error: null, html: unknown) => void,
-    ): void => {
-      setImmediate(() => {
-        callback(null, broken);
-      });
-    };
-
-    await useEngine({ engine: { tpl: render } });
+    await useEngine({ engine: { tpl: callLate(build) } });
 
     // When
     const response = await app.inject('/page');
 
     // Then
     expect(response.statusCode).toBe(500);
+  });
+
+  it('renders a view of ejs with its option "async"', async () => {
+    // Given
+    app.setViewEngine({ engine: { ejs }, options: { async: true }, root: views });
+    await app.init();
+
+    // When
+    const response = await app.inject('/page');
+
+    // Then
+    expect(response.statusCode).toBe(200);
+    expect(response.body).toContain('Tom');
+  });
+
+  it('waits for a promise given to the callback', async () => {
+    // Given
+    await useEngine({ engine: { tpl: callLate(() => Promise.resolve('late')) } });
+
+    // When
+    const response = await app.inject('/page');
+
+    // Then
+    expect(response.body).toBe('late');
+  });
+
+  it('keeps the first text of an engine that calls back again and fails', async () => {
+    // Given
+    await useEngine({ engine: { tpl: callTwice } });
+
+    // When
+    const response = await app.inject('/page');
+
+    // Then
+    expect(response.body).toBe('first');
+  });
+
+  it('keeps the default folder for an empty root', async () => {
+    // Given
+    const sut = new ViewRenderer();
+
+    // When
+    sut.setEngine({ engine: { ejs }, root: '' });
+
+    // Then
+    expect(Reflect.get(sut, 'roots')).toEqual([join(process.cwd(), 'views')]);
   });
 
   it('takes a function under the name of nunjucks', async () => {
