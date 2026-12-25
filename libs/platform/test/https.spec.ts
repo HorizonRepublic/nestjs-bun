@@ -201,7 +201,8 @@ describe('HTTPS on BunAdapter', () => {
 
   it('cuts a client that never sends the body a parser waits for', async () => {
     // Given
-    const { port } = new URL(await listen(certificates.server, { bodyTimeout: 1000 }));
+    const limits = { bodyTimeout: 1000, idleTimeout: 0 };
+    const { port } = new URL(await listen(certificates.server, limits));
     const client = connect({ port: Number(port), host: '127.0.0.1', ca: certificates.ca });
 
     // When

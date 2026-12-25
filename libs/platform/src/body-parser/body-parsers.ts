@@ -87,12 +87,15 @@ export class BodyParsers {
     return (request.isTaken && !request.isLost) || request.isSet(request.body);
   }
 
-  private static readMatch(...args: Parameters<typeof BodyParsers.readChecked>): Promise<unknown> {
+  private static readMatch(
+    match: BodyMatch,
+    request: BunHttpRequest,
+    length: string | null,
+    encoding: string | null,
+  ): Promise<unknown> {
     try {
-      return BodyParsers.readChecked(...args);
+      return BodyParsers.readChecked(match, request, length, encoding);
     } catch (error) {
-      const [, request] = args;
-
       // Refused before anything was read of it, such as for its length
       request.liftLimit();
 
@@ -232,8 +235,10 @@ export class BodyParsers {
     try {
       body = await reading;
     } catch (error) {
+      // Of a shared body the rest may still be on its way to who listens
+      if (!request.isShared) request.liftLimit();
+
       request.giveUp();
-      request.liftLimit();
 
       if (RequestBodyError.isOne(error)) throw error;
 

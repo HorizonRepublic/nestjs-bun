@@ -111,6 +111,56 @@ describe('The seconds a client has to take an answer', () => {
     expect(limits.at(-1)).toBe(seconds);
   });
 
+  it.each<[string, string, Record<string, string>, boolean, number]>([
+    ['refused for its length', 'https', { 'content-length': '2000000' }, false, 0],
+    ['refused for its encoding', 'https', { 'content-encoding': 'foo' }, false, 0],
+    ['broken', 'https', { 'content-encoding': 'gzip' }, false, 0],
+    ['read', 'https', {}, false, 0],
+    ['read', 'http', {}, false, 60],
+    ['too large, with its rest on the way to a listener', 'https', {}, true, 60],
+  ])(
+    'are none for a slow handler once a body is %s over %s, %j',
+    async (_what, protocol, headers, isShared, seconds) => {
+      // Given
+      const limits: number[] = [60];
+      const parsers = new BodyParsers();
+
+      parsers.add('json', isShared ? { limit: 1 } : {}, false);
+
+      const endless = new ReadableStream({
+        start: (controller): void => {
+          controller.enqueue(new TextEncoder().encode('{}'));
+        },
+      });
+
+      const sut = TestingRequest.wrap(
+        new Request('http://localhost/', {
+          method: 'POST',
+          body: isShared ? endless : '{}',
+          headers: { 'content-type': 'application/json', 'content-length': '2', ...headers },
+        }),
+        {
+          protocol: protocol === 'https' ? 'https' : 'http',
+          timeout: (_request, limit) => limits.push(limit),
+        },
+      );
+
+      if (isShared) {
+        sut.show();
+        sut.on('data', () => undefined);
+      }
+
+      // When
+      await Promise.try(() => parsers.read(sut)).catch(() => undefined);
+
+      // A listener may still have to take the part that has come
+      await Bun.sleep(5);
+
+      // Then
+      expect(limits.at(-1)).toBe(seconds);
+    },
+  );
+
   it('are lifted for an answer in parts again once a parser has refused the body', async () => {
     // Given
     const limits: number[] = [];
