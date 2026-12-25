@@ -179,7 +179,7 @@ export abstract class ResponseStream extends WatchedEmitter {
     if (milliseconds > 0 && !this.isClosed && !this.hasFile) {
       this.timer = setTimeout(
         () => {
-          this.expire();
+          ResponseStream.expire(this);
         },
         Math.min(milliseconds, ResponseStream.longestMs),
       ).unref();
@@ -188,15 +188,16 @@ export abstract class ResponseStream extends WatchedEmitter {
     return this;
   }
 
-  private expire(): void {
-    const { socket } = this;
-    const isHeard = this.emit(ResponseStream.events.timeout, socket);
+  // Not a method: Express replaces the prototype of the response, and that of the request
+  private static expire(response: ResponseStream): void {
+    const { socket, writableEnded: wasEnded } = response;
+    const isHeard = response.emit(ResponseStream.events.timeout, socket);
 
     try {
-      // Express replaces the prototype of the request, and with it the socket
       if (socket instanceof ClientConnection) socket.announceTimeout();
     } finally {
-      if (!isHeard && !this.writableEnded) this.destroy();
+      // What the callback has sent goes out whole
+      if (!isHeard && (wasEnded || !response.writableEnded)) response.destroy();
     }
   }
 

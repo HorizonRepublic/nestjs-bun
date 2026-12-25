@@ -148,6 +148,29 @@ describe('What code for Node reads from a request and a response', () => {
     client.destroy();
   });
 
+  it('cuts an answer that has ended, but waits for a slow client', async () => {
+    // Given
+    const isOver = Promise.withResolvers<boolean>();
+
+    const url = await start((_request, response) => {
+      response.on('close', () => {
+        isOver.resolve(response.writableFinished);
+      });
+
+      response.setTimeout(30).write('first');
+      response.end(Buffer.alloc(2 ** 26));
+    });
+
+    const client = connect(Number(new URL(url).port), Loopback.host);
+
+    // When
+    client.write('GET /act HTTP/1.1\r\nHost: x\r\n\r\n');
+
+    // Then
+    expect(await isOver.promise).toBe(false);
+    client.destroy();
+  });
+
   it('takes a callback back with 0', async () => {
     // Given
     const onTimeout = jest.fn();
