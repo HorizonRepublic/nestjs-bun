@@ -19,18 +19,19 @@ Code should read like a description of what it does.
 - **Do** use plain developer words. Methods are verbs that name the action: `buildHeaders`, `fromConfig`.
 - **Do** name implementations by what distinguishes them: `SomeService` and `BunSomeService`.
 - **Do** end file names with their role, for example `*.module.ts`, `*.service.ts`, `*.adapter.ts`, `*.error.ts`, `*.spec.ts`. Files in `types/` are named by topic without a suffix.
-- **Do** use camelCase for values and properties and PascalCase for classes and `as const` objects.
+- **Do** use camelCase for values and properties, static constants too, and PascalCase for classes and `as const` objects.
+- **Do** name a string that carries meaning, such as an event, a header or a mode, also when it is used once. A shared one lives in the class that owns the fact, such as `HttpHeader` or `MediaType`. `typeof` checks and values the compiler checks stay literal.
+  Why: the name can be found, and a typo in it does not compile.
 
 ## Types
 
 - **Do** keep exported types out of implementation files. Each module has a `types/` folder with one file per topic, such as `types/options.ts` or `types/events.ts`, and no `index.ts`.
   Why: a class file shows behavior only, and the folder stays small without one huge types file.
-- **Do** name types instead of writing them inline in signatures and fields.
+- **Do** name object types instead of writing them inline in signatures and fields. A short function type, such as `() => void`, gets a name on its second use.
   Why: a named type is documented once, reused and easy to find.
 - **Do** model an internal finite set (states, protocol codes, dispatch kinds) as an `as const` object with numeric values and a type of the same name, kept together in one `types/` file.
 - **Do** type values that users write in options by hand as a named union of string literals: `type Compression = 'gzip' | 'none'`.
   Why: readable in configs, JSON and logs; option parsing is not a hot path. Map the string to an internal numeric value once, at startup.
-
 - **Do** derive types that describe Bun's values from Bun's own declarations (`Bun.SocketAddress`, `Pick<Bun.Server<undefined>, 'requestIP'>`, `ReturnType<Headers['toJSON']>`) instead of declaring look-alikes.
   Why: when Bun changes a type, the type check fails at once instead of our copy drifting silently.
 
@@ -62,6 +63,7 @@ DRY is about knowledge, not similar-looking lines: every fact, rule and decision
 - **Do** encapsulate state: members are `private` and `readonly` unless something outside needs them; no public mutable fields.
 - **Do** talk to direct collaborators only; avoid reaching through chains such as `a.b.c.do()`.
 - **Do** validate configuration in the constructor or at startup and fail fast.
+- **Do** group stateless helpers of one domain as static methods of an abstract class named after it: `MediaType.resolve(type)`. Outside of tests and entry scripts, a module holds classes and types only.
 - **Avoid** static mutable state and singletons outside dependency injection.
 
 ## Services and dependency injection
@@ -184,6 +186,8 @@ Bun ships current ECMAScript, and newer is not automatically faster: measure.
 - **Do** test behaviour through the public contract: inputs, returned values, HTTP responses, thrown errors. Never assert private state or the order of internal calls.
   Why: such tests survive refactoring and fail only when behaviour breaks.
 - **Do** make sure a test can fail: break the code it covers once and watch it go red. A test that asserts only that a mock was called proves nothing.
+- **Do** wait for what happens, such as an event or the call of a handler, not for a time. Listen on `127.0.0.1` with port 0.
+  Why: a slow machine makes a fixed pause too short, and on all addresses another program may answer on the same port.
 - **Prefer** real objects and small fakes over mocks; mock only boundaries such as the network, time and the file system.
 - **Do** apply [DRY](#dont-repeat-yourself) to tests: on the second occurrence, move setup, fixtures, builders and fakes into the project's `src/testing/` folder; helpers that several projects need go into a shared private package in `tools/`.
   Why: test helpers grow fast, and a copy that drifts makes tests disagree about what valid input is.
