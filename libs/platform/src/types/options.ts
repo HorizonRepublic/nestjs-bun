@@ -10,7 +10,7 @@ export interface TimeLimitOptions {
   /**
    * Milliseconds a connection may wait between requests, or for its client to take an answer:
    * 10,000 by default, from 1000 to 255,000; 0 for no limit. Behind a load balancer, set it higher than
-   * the idle timeout there, or to 0 for one that waits longer than Bun can count. A client that takes a file has at least two minutes.
+   * the idle timeout there, or to 0 for one that waits longer than Bun can count. A client that takes a file or a large answer has at least two minutes.
    */
   idleTimeout?: number;
 

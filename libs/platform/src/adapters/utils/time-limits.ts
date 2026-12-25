@@ -1,5 +1,6 @@
 import { InvalidAdapterOptionError } from '../../errors/invalid-adapter-option.error.ts';
 import type { TimeLimitOptions } from '../../types/options.ts';
+import type { BinaryBody } from '../../types/response.ts';
 
 /** How long the server waits for a client that sends or takes nothing, in the seconds Bun counts. */
 export class TimeLimits {
@@ -15,6 +16,9 @@ export class TimeLimits {
 
   // A player pauses the download of a video, which a short answer never needs
   private static readonly shortestDownload = 120;
+
+  // Up to here the system takes an answer whole, and any client reads it in time
+  private static readonly smallAnswer = 2 ** 16;
 
   private idleSeconds: number;
   private bodySeconds: number;
@@ -37,7 +41,19 @@ export class TimeLimits {
     return this.bodySeconds;
   }
 
-  /** For the client to take a file. */
+  /** Whether a client may need more than the idle limit to take an answer. */
+  public static isLarge(body: string | BinaryBody | null | undefined): boolean {
+    // JSON gives nothing for some values, whatever its type says
+    if (body === null || body === undefined) return false;
+
+    return TimeLimits.isLargeSize(typeof body === 'string' ? body.length : body.byteLength);
+  }
+
+  public static isLargeSize(size: number): boolean {
+    return size > TimeLimits.smallAnswer;
+  }
+
+  /** For the client to take a file, or another large answer. */
   public get download(): number {
     return this.idleSeconds === TimeLimits.none
       ? TimeLimits.none

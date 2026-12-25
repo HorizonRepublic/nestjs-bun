@@ -118,7 +118,7 @@ export abstract class ResponseStream extends WatchedEmitter {
     if (last !== null) this.writePart(this.parts, last, encoding);
 
     // Now, not once the last part is taken: a client that reads no more would never be cut
-    this.req.settle();
+    this.req.settle(this.parts.isLarge);
     this.parts.end();
   }
 
@@ -366,7 +366,7 @@ export abstract class ResponseStream extends WatchedEmitter {
   }
 
   /** Sends the one answer; a second is an error. */
-  protected finish(response: Response, hasFile = false): void {
+  protected finish(response: Response, isLarge = false, hasFile = false): void {
     if (this.isCut) return;
     if (this.result !== null) throw new ResponseAlreadySentError();
 
@@ -378,13 +378,17 @@ export abstract class ResponseStream extends WatchedEmitter {
     if (this.parts?.stream === null) this.answerAtEnd(this.parts, response);
     else this.resolveResult?.(response);
 
+    this.settleRequest(isLarge);
+
+    if (this.isWatched && this.parts === null) this.announceAnswer();
+  }
+
+  private settleRequest(isLarge: boolean): void {
     try {
-      this.req.settle(hasFile);
+      this.req.settle(isLarge);
     } catch {
       // Express replaced its prototype; the answer is out
     }
-
-    if (this.isWatched && this.parts === null) this.announceAnswer();
   }
 
   // Nobody counts the parts of a file, so a large one would seem to stand still
