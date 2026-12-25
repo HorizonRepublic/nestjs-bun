@@ -5,6 +5,7 @@
     "build": {},
     "test": {},
     "check-package": {},
+    "check-aot": {},
     "conformance": {
       "executor": "nx:run-commands",
       "cache": false,

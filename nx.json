@@ -37,6 +37,15 @@
         "command": "bun --tsconfig-override={projectRoot}/tsconfig.json test {projectRoot}/ --path-ignore-patterns='**/test/conformance/**' --coverage-dir=coverage/{projectRoot}"
       }
     },
+    "check-aot": {
+      "inputs": ["production", "^production"],
+      "cache": true,
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "bun check --aot src/index.ts"
+      }
+    },
     "check-package": {
       "dependsOn": ["build"],
       "inputs": ["production", "^production"],
