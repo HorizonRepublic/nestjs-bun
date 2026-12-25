@@ -109,7 +109,7 @@
       "peerDependencies": {
         "@nestjs/common": "^12.7.0",
         "@nestjs/core": "^12.7.0",
-        "rxjs": "^7.2.0",
+        "rxjs": "^7.5.5",
       },
     },
     "libs/platform-socket.io": {
@@ -134,7 +134,7 @@
         "@nestjs/common": "^12.7.0",
         "@nestjs/platform-socket.io": "^12.7.0",
         "@nestjs/websockets": "^12.7.0",
-        "rxjs": "^7.2.0",
+        "rxjs": "^7.5.5",
       },
     },
     "libs/platform-ws": {
@@ -154,7 +154,7 @@
         "@nestjs-bun/platform": "^0.0.0",
         "@nestjs/common": "^12.7.0",
         "@nestjs/websockets": "^12.7.0",
-        "rxjs": "^7.2.0",
+        "rxjs": "^7.5.5",
       },
     },
     "tools/http-bench": {
