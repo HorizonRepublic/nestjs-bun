@@ -104,6 +104,7 @@ describe('JsonBodyParser', () => {
     ],
     ['{}', HttpStatus.UNSUPPORTED_MEDIA_TYPE, { 'content-encoding': 'compress' }],
     ['{}', HttpStatus.BAD_REQUEST, { 'content-encoding': 'gzip' }],
+    [`${'['.repeat(5001)}${']'.repeat(5001)}`, HttpStatus.BAD_REQUEST, {}],
     ['{}', HttpStatus.BAD_REQUEST, { 'content-length': '2, 2' }],
   ])('refuses %j with %d', async (body, statusCode, headers) => {
     // When: some refusals come before the body is read, so they throw at once
@@ -199,9 +200,9 @@ describe('JsonBodyParser', () => {
     );
   });
 
-  it('reads a nesting too deep for recursion', async () => {
+  it('reads the deepest nesting there may be, and looks at all of it', async () => {
     // Given
-    const depth = 40_000;
+    const depth = 5000;
     const body = `${'['.repeat(depth)}"__proto__"${']'.repeat(depth)}`;
 
     // When / Then

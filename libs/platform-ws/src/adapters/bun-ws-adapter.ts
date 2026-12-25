@@ -222,7 +222,7 @@ export class BunWsAdapter extends AbstractWsAdapter {
       await BunWsAdapter.drain(server, this.limits.gracePeriod);
     }
 
-    for (const client of server.clients) client.close(BunWsClient.goingAway, 'Going Away');
+    for (const client of server.clients) client.dismiss();
 
     // Their "close" comes in the next tick: the shutdown hooks must not overtake handleDisconnect()
     await new Promise<void>((resolve) => {

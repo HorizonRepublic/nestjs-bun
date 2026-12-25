@@ -20,7 +20,7 @@ import type { WsLimits } from './utils/ws-limits.ts';
 /** The gateways on one port: brings each client to the server of its path. */
 export class UpgradeRouter implements GatewayHandler {
   private static readonly messageTooBig = 1009;
-  private static readonly protocolHeader = 'sec-websocket-protocol';
+  private static readonly protocolHeader = 'Sec-WebSocket-Protocol';
   private static readonly upgradeHeader = 'upgrade';
   private static readonly webSocket = 'websocket';
 
@@ -177,7 +177,7 @@ export class UpgradeRouter implements GatewayHandler {
 
     const isUpgraded = bunServer.upgrade(webRequest, {
       data,
-      headers: { [UpgradeRouter.protocolHeader]: protocol },
+      headers: server.buildHeaders(request, { [UpgradeRouter.protocolHeader]: protocol }),
     });
 
     return isUpgraded ? undefined : Handshake.answer({ status: HttpStatus.BAD_REQUEST });

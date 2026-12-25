@@ -30,10 +30,12 @@ export abstract class FileOptions {
 
   // A year, the most a cache should be told
   private static readonly longestSeconds = 31_536_000;
-  private static readonly duration = /^(\d+(?:\.\d+)?) ?(ms|s|m|h|d|w|y)?$/;
+
+  // The texts of the "ms" package, which Express reads them with: "1d", "7 days", "2 hrs"
+  private static readonly duration =
+    /^(-?(?:\d+(?:\.\d+)?|\.\d+)) *(milliseconds?|msecs?|ms|seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w|years?|yrs?|y)?$/i;
 
   private static readonly unitMs: Readonly<Record<string, number>> = {
-    ms: 1,
     s: 1000,
     m: 60_000,
     h: 3_600_000,
@@ -103,21 +105,32 @@ export abstract class FileOptions {
   }
 
   private static describeCache({ maxAge = 0, immutable = false }: BunSendFileOptions): string {
-    const seconds = Math.floor(FileOptions.readMs(maxAge) / 1000);
+    const seconds = Math.max(0, Math.floor(FileOptions.readMs(maxAge) / 1000));
     const text = `public, max-age=${Math.min(seconds, FileOptions.longestSeconds)}`;
 
     return immutable ? `${text}, immutable` : text;
   }
 
+  // As by an empty variable of the environment
+  private static isUnset(value: unknown): boolean {
+    return value === null || value === '';
+  }
+
   private static readMs(maxAge: unknown): number {
-    if (typeof maxAge === 'number' && maxAge >= 0) return maxAge;
+    if (FileOptions.isUnset(maxAge)) return 0;
+    if (typeof maxAge === 'number' && !Number.isNaN(maxAge)) return maxAge;
 
-    const [, amount, unit = 'ms'] = FileOptions.duration.exec(String(maxAge)) ?? [];
+    const text = typeof maxAge === 'string' ? maxAge : '';
+    const [, amount, unit = ''] = FileOptions.duration.exec(text) ?? [];
 
-    if (typeof maxAge !== 'string' || amount === undefined) {
+    if (amount === undefined) {
       throw new InvalidSendFileError('option "maxAge"', 'milliseconds, or a text such as "1d"');
     }
 
-    return Number(amount) * (FileOptions.unitMs[unit] ?? 1);
+    const name = unit.toLowerCase();
+
+    return /^m(?:s|illi)/.test(name)
+      ? Number(amount)
+      : Number(amount) * (FileOptions.unitMs[name.charAt(0)] ?? 1);
   }
 }
