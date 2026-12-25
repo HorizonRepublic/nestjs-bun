@@ -296,6 +296,21 @@ describe('response.sendFile() on BunAdapter', () => {
     },
   );
 
+  it('sends the whole file when middleware has taken the range away', async () => {
+    // Given
+    await start((response) => {
+      delete response.req.headers['range'];
+      response.sendFile('digits.txt', { root });
+    });
+
+    // When
+    const response = await askWith({ range: 'bytes=0-0' });
+
+    // Then
+    expect([response.status, await response.text()]).toEqual([200, '0123456789']);
+    expect(response.headers.get('content-range')).toBeNull();
+  });
+
   it.each<[BunSendFileOptions, Record<string, string>, number, string, string | null]>([
     [{ start: 2, end: 6 }, {}, 200, '23456', null],
     [{ start: 7 }, {}, 200, '789', null],

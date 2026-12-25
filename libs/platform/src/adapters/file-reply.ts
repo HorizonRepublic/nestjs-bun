@@ -123,11 +123,22 @@ export class FileReply {
     if (source.destroyed) return;
 
     try {
-      if (file === null || this.response.headersSent) this.sendParts();
+      if (file === null || this.response.headersSent || this.isUnsplit()) this.sendParts();
       else this.response.sendBlob(file);
     } catch (failure) {
       this.giveUp(failure);
     }
+  }
+
+  // Bun answers a Range by itself, also one that the application does not want
+  private isUnsplit(): boolean {
+    const { response } = this;
+    const { headers, webRequest } = response.req;
+
+    return (
+      webRequest.headers.has(HttpHeader.range) &&
+      (!headers[HttpHeader.range] || response.getHeader(HttpHeader.acceptRanges) === 'none')
+    );
   }
 
   private sendParts(): void {

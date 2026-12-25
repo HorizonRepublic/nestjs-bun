@@ -275,7 +275,7 @@ export abstract class ResponseStream extends WatchedEmitter {
     };
 
     // Later for a file: a listener may delete it, and Bun opens it only now
-    if (this.hasFile) setImmediate(announce);
+    if (this.hasFile) this.req.callOnceSent(announce);
     else queueMicrotask(announce);
   }
 

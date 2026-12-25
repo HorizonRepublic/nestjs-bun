@@ -250,11 +250,14 @@ export class SentFile {
 
   // Bun looks at the Range of a whole file itself, and knows nothing of our options and ETag
   private wouldBunSplit(): boolean {
-    const { headers } = this.response.req;
+    const { headers, webRequest } = this.response.req;
 
+    // Middleware may have taken it from the headers, but Bun goes by those that were sent
     return (
-      Boolean(headers[HttpHeader.range]) &&
-      (!this.settings.acceptsRanges || Boolean(headers[HttpHeader.ifRange]))
+      webRequest.headers.has(HttpHeader.range) &&
+      (!headers[HttpHeader.range] ||
+        !this.settings.acceptsRanges ||
+        Boolean(headers[HttpHeader.ifRange]))
     );
   }
 

@@ -14,7 +14,16 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { setTimeout as wait } from 'node:timers/promises';
 
-import { Controller, Get, HttpCode, HttpStatus, Logger, Res, StreamableFile } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Logger,
+  Res,
+  StreamableFile,
+  Header,
+} from '@nestjs/common';
 import type { INestApplication } from '@nestjs/common';
 
 import type { BunHttpResponse } from '../src/index.ts';
@@ -57,6 +66,12 @@ class FilesController {
   @Get('whole')
   public sendWhole(): StreamableFile {
     return new StreamableFile(createReadStream(findPath('server-name.txt')));
+  }
+
+  @Get('unsplit')
+  @Header('Accept-Ranges', 'none')
+  public sendUnsplit(): StreamableFile {
+    return this.sendWhole();
   }
 
   @Get('named')
@@ -348,6 +363,16 @@ describe('StreamableFile on BunAdapter', () => {
     expect(sut.status).toBe(HttpStatus.PARTIAL_CONTENT);
     expect(sut.headers.get('content-range')).toBe('bytes 7-9/10');
     expect(await sut.text()).toBe('789');
+  });
+
+  it('sends the whole file when the handler refuses ranges', async () => {
+    // When
+    const refused = await fetch(`${origin}/unsplit`, { headers: { range: 'bytes=7-' } });
+
+    // Then
+    expect(refused.status).toBe(HttpStatus.OK);
+    expect(refused.headers.get('accept-ranges')).toBe('none');
+    expect(await refused.text()).toBe(text);
   });
 
   it.each([

@@ -35,7 +35,10 @@ export interface RequestApp {
 }
 
 /** The part of the server a request needs. */
-export type RequestServer = Pick<BunServer, 'requestIP' | 'timeout' | 'protocol'>;
+export type RequestServer = Pick<BunServer, 'requestIP' | 'timeout' | 'protocol'> & {
+  /** For one that opens the file of an answer only while it reads the body: settles once that is over. */
+  readonly whenRead?: Promise<void>;
+};
 
 /**
  * What `request.route` tells, as in Express.

@@ -98,6 +98,19 @@ export abstract class RequestStream extends LazyReadable {
       : this.webRequest.bodyUsed;
   }
 
+  /**
+   * Runs once the file of the answer is open, so that it may be closed or deleted.
+   *
+   * @internal
+   */
+  public callOnceSent(announce: () => void): void {
+    const { whenRead } = this.server;
+
+    // Bun.serve opens it right after it has got the answer
+    if (whenRead === undefined) setImmediate(announce);
+    else void whenRead.then(announce);
+  }
+
   /** Whether the whole body is in. */
   public get complete(): boolean {
     const { webRequest } = this;

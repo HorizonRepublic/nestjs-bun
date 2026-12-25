@@ -71,7 +71,7 @@ export abstract class InjectedRequest {
   }
 
   /** The side of Bun.serve that a request asks about its client. */
-  public static buildServer(options: InjectOptions): RequestServer {
+  public static buildServer(options: InjectOptions, whenRead: Promise<void>): RequestServer {
     const address = options.remoteAddress ?? InjectedRequest.defaultAddress;
     const family = address.includes(InjectedRequest.ipv6Separator) ? 'IPv6' : 'IPv4';
 
@@ -79,6 +79,7 @@ export abstract class InjectedRequest {
       requestIP: () => ({ address, family, port: 0 }),
       timeout: () => undefined,
       protocol: 'http',
+      whenRead,
     };
   }
 
