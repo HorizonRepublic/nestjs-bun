@@ -144,6 +144,7 @@ describe('app.inject()', () => {
     'the path option': { path: '/seen/1' },
     'a full URL': { url: 'https://cats.example:8443/seen/1' },
     'a URL in parts': { url: { pathname: '/seen/1', query: { a: '1' } } },
+    'a URL in parts with a search': { url: { pathname: '/seen/1', search: '?a=1' } },
     'a full URL without a port': { url: 'https://cats.example/seen/1' },
     'a URL with a fragment': { url: '/seen/1?a=1#top' },
     'a query with a name of the URL': { url: '/seen/1?a=1&b=2', query: { a: '9' } },
@@ -199,6 +200,14 @@ describe('app.inject()', () => {
     });
 
     expect(pick(actual)).toEqual(pick(expected));
+  });
+
+  it('takes a URL object with its query', async () => {
+    // When
+    const response = await sut.inject({ url: new URL('https://cats.example/seen/1?a=1') });
+
+    // Then
+    expect(response.json()).toMatchObject({ url: '/seen/1?a=1', hostname: 'cats.example' });
   });
 
   it('sends a stream as the body', async () => {

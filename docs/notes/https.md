@@ -8,6 +8,8 @@ Anything else stops the start, such as `pfx`, `SNICallback`, commands of OpenSSL
 
 With `requestCert: true` a client without a valid certificate gets no connection. The certificate itself is not available to handlers yet, so `rejectUnauthorized: false` lets everybody in without a way to tell them apart.
 
+The server agrees on no protocol by ALPN and speaks HTTP/1.1 with everybody, which only clients that insist on ALPN notice.
+
 # Closing
 
 With `return503OnClosing: true` new requests get a 503 and a closed connection as soon as `app.close()` is called, while the shutdown hooks run. Requests that already run are answered and open WebSockets go on, but Socket.IO clients that poll get the 503 too.

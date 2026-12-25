@@ -42,7 +42,9 @@ export abstract class TlsSettings {
 
   public static read(given: object): Bun.TLSOptions {
     const options = Object.fromEntries(
-      Object.entries(given).filter(([, value]) => value !== undefined),
+      Object.entries(given).filter(
+        ([name, value]) => value !== undefined && !TlsSettings.isUnset(name, value),
+      ),
     );
 
     TlsSettings.assertUsable(options);
@@ -112,6 +114,11 @@ export abstract class TlsSettings {
     );
 
     return named.size > 0 && named.symmetricDifference(TlsSettings.fixedCiphers).size > 0;
+  }
+
+  // As by an empty variable of the environment; Bun would refuse all clients of TLS 1.2
+  private static isUnset(name: string, value: unknown): boolean {
+    return name === 'ciphers' && value === '';
   }
 
   private static isFlags(value: unknown): boolean {
