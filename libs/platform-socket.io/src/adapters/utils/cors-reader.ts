@@ -34,14 +34,25 @@ export abstract class CorsReader {
         Reflect.apply(cors, undefined, [request, callback]),
       );
 
-      const { origin = true }: { origin?: unknown } = Object(given);
-      const isNamed = CorsReader.names(origin, request.readHeader(CorsReader.originHeader));
-
-      // An empty one, as of a client that has sent none, is no mistake here either
-      if (isNamed || !origin) return CorsReader.complete({ ...Object(given), origin: isNamed });
-
-      return CorsReader.complete(given);
+      return CorsReader.complete(CorsReader.readAnswer(given, request));
     };
+  }
+
+  private static readAnswer(given: unknown, request: BunHttpRequest): unknown {
+    const settings: { origin?: unknown } = Object(given);
+
+    if (!given || !('origin' in settings)) return given;
+
+    const { origin } = settings;
+
+    if (CorsReader.names(origin, request.readHeader(CorsReader.originHeader))) {
+      return { ...settings, origin: true };
+    }
+
+    // An empty one, as of a client that has sent none, is no mistake here
+    const known = Array.isArray(origin) ? origin.filter(Boolean) : origin;
+
+    return { ...settings, origin: known === null || known === '' ? false : known };
   }
 
   // Many functions give back the origin of the page, which may be "null" or in capitals: that comes
@@ -82,7 +93,8 @@ export abstract class CorsReader {
   }
 
   private static readOptions(options: CorsOptions): CorsSettings {
-    const { origin = CorsReader.anyOrigin, methods, allowedHeaders, exposedHeaders } = options;
+    const { methods, allowedHeaders, exposedHeaders } = options;
+    const origin = CorsReader.pickOrigin(options);
     const { credentials, maxAge, optionsSuccessStatus, preflightContinue } = options;
 
     if (preflightContinue) {
@@ -104,6 +116,11 @@ export abstract class CorsReader {
         ...(maxAge === undefined ? {} : { maxAge }),
       },
     };
+  }
+
+  // Not a default: one that is there but undefined, as of a lookup that found nothing, lets nobody in
+  private static pickOrigin(options: CorsOptions): Origin {
+    return 'origin' in options ? (options.origin ?? false) : CorsReader.anyOrigin;
   }
 
   private static readOrigin(origin: Exclude<Origin, false>): AllowedOrigins {

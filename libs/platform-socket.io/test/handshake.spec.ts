@@ -165,6 +165,34 @@ describe('Handshake of BunIoAdapter', () => {
       expect((await poll()).status).toBe(200);
     });
 
+    it.each<[string, IoServerOptions['cors'] | undefined, number, number]>([
+      ['a setting that is undefined', { origin: undefined }, 403, 200],
+      [
+        'a function whose lookup finds nothing',
+        (_request, callback): void => {
+          callback(null, { origin: undefined });
+        },
+        403,
+        200,
+      ],
+      [
+        'a function with a list that names the page',
+        ({ headers }, callback): void => {
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- what JavaScript passes for a client without one
+          callback(null, { origin: [headers.origin as string, 'https://other.test'] });
+        },
+        200,
+        200,
+      ],
+    ])('for %s answers a page and a client without one', async (_what, cors, page, unnamed) => {
+      // Given
+      await start(cors === undefined ? {} : { cors });
+
+      // Then
+      expect((await poll({ origin: app })).status).toBe(page);
+      expect((await poll()).status).toBe(unnamed);
+    });
+
     it('refuses as Node does what the function calls an error, also without an origin', async () => {
       // Given
       const errors = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
