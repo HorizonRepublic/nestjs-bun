@@ -242,6 +242,8 @@ export class MessageQueue {
   ): Promise<void> {
     this.active++;
 
+    const joinedBefore = this.outbox.joinedSize;
+
     try {
       const answer: unknown = await callback(data, event);
 
@@ -253,7 +255,7 @@ export class MessageQueue {
     }
 
     // What a filter or the handler has sent counts as an answer too
-    if (this.unread === 0 && this.outbox.isBehind) this.checkUnread();
+    if (this.unread === 0 && this.outbox.joinedSize > joinedBefore) this.checkUnread();
 
     this.active--;
     this.startWaiting();

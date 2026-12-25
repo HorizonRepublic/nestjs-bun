@@ -14,7 +14,7 @@ export class Outbox {
   // Whose message has left, or is lost
   private readonly settled: [WsSendCallback, Error | undefined][] = [];
 
-  // All bytes that were seen to join those that wait. Some may be missed, which only makes a callback late
+  // Some may be missed, which only makes a callback late
   private joined = 0;
   private lastSize = 0;
 
@@ -30,15 +30,22 @@ export class Outbox {
     return this.lastSize > 0;
   }
 
+  /** All bytes that were seen to join those that wait. */
+  public get joinedSize(): number {
+    return this.joined;
+  }
+
   /** Gives the status of Bun: 0 for a message that is lost, below 0 for one that waits. */
   public send(payload: string | Bun.BufferSource, compress?: boolean): number {
+    const wasBehind = this.isBehind;
+
     // Before it too: with as much sent as is read, nothing would seem to leave
-    if (this.isBehind) this.look();
+    if (wasBehind) this.look();
 
     const status =
       compress === undefined ? this.socket.send(payload) : this.socket.send(payload, compress);
 
-    if (status < 0) this.look();
+    if (status < 0 || wasBehind) this.look();
     if (this.waiting.length > 0) this.settleSoon();
 
     return status;

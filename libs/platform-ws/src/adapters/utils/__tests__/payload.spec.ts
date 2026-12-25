@@ -3,6 +3,7 @@ import { Payload } from '../payload.ts';
 describe('Payload', () => {
   it.each([
     ['undefined', undefined],
+    ['null', null],
     ['a function', (): void => undefined],
     ['an object whose toJSON() gives nothing', { toJSON: (): undefined => undefined }],
   ])('writes %s as an empty message', (_kind, value: unknown) => {

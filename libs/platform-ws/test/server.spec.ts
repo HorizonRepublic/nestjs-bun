@@ -1064,7 +1064,8 @@ describe('BunWsServer and its clients', () => {
 
     for (let count = 0; count < 6; count++) RoomGateway.last?.send('x'.repeat(mebibyte));
 
-    // When
+    // When: the first gets no answer
+    slow.write(TestingClient.frame('{"event":"tell"}'));
     slow.write(TestingClient.frame('{"event":"wait"}'));
 
     // Then
