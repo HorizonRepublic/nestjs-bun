@@ -178,6 +178,17 @@ describe('Errors an application can catch', () => {
   });
 
   it.each([
+    ['header', 'ERR_INVALID_CHAR'],
+    ['twice', 'ERR_HTTP_HEADERS_SENT'],
+  ])('have the code of Node where it has one: %s', async (name, code) => {
+    // When
+    await app.inject(`/${name}`);
+
+    // Then
+    expect(caught).toMatchObject([{ code }]);
+  });
+
+  it.each([
     ['header', InvalidHeaderValueError],
     ['cookie', InvalidCookieError],
     ['twice', ResponseAlreadySentError],

@@ -714,6 +714,54 @@ describe('BunHttpResponse as a stream', () => {
     });
   });
 
+  it.each<[string, (response: BunHttpResponse, part: string | Buffer) => void]>([
+    [
+      'write()',
+      (response, part): void => {
+        response.write(part);
+        response.end();
+      },
+    ],
+    [
+      'end()',
+      (response, part): void => {
+        response.write('a');
+        response.end(part);
+      },
+    ],
+  ])(
+    'sends a large part of %s whole to a client that reads, whatever the time limit',
+    async (_name, send) => {
+      // Given: it takes several times longer than the limit
+      const size = 24 * 2 ** 20;
+
+      await answerWith((response) => {
+        response.setTimeout(400);
+        send(response, 'z'.repeat(size));
+      });
+
+      const client = connect(readPort(), Loopback.host);
+      let received = 0;
+
+      client.on('data', ({ length }) => {
+        received += length;
+        client.pause();
+        setTimeout(() => client.resume(), length / 12_000);
+      });
+
+      // When
+      client.write('GET /stream HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n');
+
+      await new Promise((resolve) => {
+        client.on('error', () => undefined).on('close', resolve);
+      });
+
+      // Then
+      expect(received).toBeGreaterThan(size);
+    },
+    20_000,
+  );
+
   describe('a source piped into it', () => {
     it('sends all of it, also when that starts in a later callback', async () => {
       // Given

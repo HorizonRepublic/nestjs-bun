@@ -26,6 +26,8 @@ export abstract class ResponseStream extends WatchedEmitter {
     timeout: 'timeout',
   } as const;
 
+  private static readonly pieceSize = 2 ** 16;
+
   protected sentResponse: Response | null = null;
   protected resolveResult: ((response: Response) => void) | null = null;
   private bodyParts: ResponseBody | null = null;
@@ -92,7 +94,28 @@ export abstract class ResponseStream extends WatchedEmitter {
 
     this.refreshTimeout();
 
+    if (this.limitTimer !== null && TimeLimits.isLarge(bytes)) {
+      const whole =
+        typeof bytes === 'string' ? Buffer.from(bytes, isKnown ? encoding : 'utf8') : bytes;
+
+      return this.writePieces(parts, whole, callback);
+    }
+
     return parts.write(bytes, isKnown ? encoding : 'utf8', callback);
+  }
+
+  // Under a time limit each piece the client has taken counts: whoever reads must not be cut
+  private writePieces(parts: ResponseBody, bytes: Uint8Array, callback?: WriteCallback): boolean {
+    const { pieceSize } = ResponseStream;
+    const lastStart = Math.floor((bytes.byteLength - 1) / pieceSize) * pieceSize;
+
+    for (let start = 0; start < lastStart; start += pieceSize) {
+      parts.write(bytes.subarray(start, start + pieceSize), () => {
+        this.refreshTimeout();
+      });
+    }
+
+    return parts.write(bytes.subarray(lastStart), callback);
   }
 
   // Often from a callback, where an error nobody listens for would end the process
