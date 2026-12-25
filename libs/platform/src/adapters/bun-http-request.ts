@@ -464,6 +464,15 @@ export class BunHttpRequest extends RequestStream {
   }
 
   /**
+   * For a large answer sent whole: only over TLS does Bun count it as over before its last bytes are out.
+   *
+   * @internal
+   */
+  public noteLargeWhole(): void {
+    if (this.bunServer.protocol === BunHttpRequest.https) this.noteLargeAnswer();
+  }
+
+  /**
    * Has to be called before code of the application gets the request in any way.
    *
    * @internal
@@ -500,8 +509,7 @@ export class BunHttpRequest extends RequestStream {
     const { body, idle, download } = this.adapterSettings.limits;
     const limit = isLarge ? download : idle;
 
-    // Over TLS Bun counts also an answer sent whole as over before its last bytes are out
-    if (isLarge && this.bunServer.protocol === BunHttpRequest.https) this.noteLargeAnswer();
+    if (isLarge) this.noteLargeWhole();
 
     if (!this.isForgotten) this.readHeaders();
 

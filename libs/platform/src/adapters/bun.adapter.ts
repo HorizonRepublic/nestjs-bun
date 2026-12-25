@@ -738,7 +738,10 @@ export class BunAdapter extends AbstractHttpAdapter<
       const response = await handler.handle(request, webRequest, server, path);
       const length = Number(response?.headers.get(HttpHeader.contentLength) ?? 0);
 
-      if (TimeLimits.isLargeSize(length)) limit = download;
+      if (TimeLimits.isLargeSize(length)) {
+        limit = download;
+        request.noteLargeWhole();
+      }
 
       return response;
     } finally {
