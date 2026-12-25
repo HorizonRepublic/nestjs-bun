@@ -422,6 +422,26 @@ describe('Handshake of BunIoAdapter', () => {
     expect(headers.get('cache-control')).toBe('no-store');
   });
 
+  it('refuses a client it does not know before the end of its body', async () => {
+    // Given
+    await start({});
+
+    const endless = new ReadableStream({
+      start: (controller): void => {
+        controller.enqueue('4');
+      },
+    });
+
+    // When
+    const { status } = await sut.ask('transport=polling&sid=none', {
+      method: 'POST',
+      body: endless,
+    });
+
+    // Then
+    expect(status).toBe(400);
+  });
+
   it('takes no body larger than maxHttpBufferSize, also one in chunks', async () => {
     // Given
     await start({ maxHttpBufferSize: 10 });

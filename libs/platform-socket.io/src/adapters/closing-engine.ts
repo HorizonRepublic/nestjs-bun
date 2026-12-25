@@ -14,7 +14,7 @@ export class ClosingEngine extends Engine {
 
   private static readonly refusalEvent = 'connection_error';
 
-  private readonly sockets = new Set<object>();
+  private readonly sockets = new Map<string, object>();
 
   /**
    * No client may come any more: the application has closed the server.
@@ -35,10 +35,10 @@ export class ClosingEngine extends Engine {
     super(options);
 
     this.on('connection', (socket): void => {
-      this.sockets.add(socket);
+      this.sockets.set(socket.id, socket);
 
       socket.once('close', () => {
-        this.sockets.delete(socket);
+        this.sockets.delete(socket.id);
       });
     });
   }
@@ -53,6 +53,11 @@ export class ClosingEngine extends Engine {
    */
   public use(handler: EngineHandler): void {
     this.middleware.add(handler);
+  }
+
+  /** @internal */
+  public hasClient(id: string | null): boolean {
+    return id !== null && this.sockets.has(id);
   }
 
   /**
@@ -127,6 +132,6 @@ export class ClosingEngine extends Engine {
 
     // The rest waits for a poll that cannot come any more, and would keep the process alive
     // oxlint-disable-next-line typescript/unbound-method -- applied to the socket, whose own is protected
-    for (const socket of this.sockets) Reflect.apply(super.emit, socket, ['drain']);
+    for (const socket of this.sockets.values()) Reflect.apply(super.emit, socket, ['drain']);
   }
 }

@@ -296,6 +296,9 @@ export class SocketEngine {
   private async readChunks(webRequest: Request): Promise<Request | Response> {
     if (webRequest.method !== 'POST' || webRequest.headers.has('content-length')) return webRequest;
 
+    // The engine refuses it without a look at the body, which a stranger could make last
+    if (!this.engine.hasClient(SocketEngine.readQuery(webRequest).get('sid'))) return webRequest;
+
     try {
       const body = await BodyReader.read(webRequest, null, this.settings.maxPayload);
 
