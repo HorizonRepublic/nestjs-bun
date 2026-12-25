@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { Logger } from '@nestjs/common';
 import {
   ConnectedSocket,
@@ -483,11 +485,42 @@ describe('BunWsServer and its clients', () => {
     // When
     stalled.destroy();
     await closed;
+    await Bun.sleep(5);
 
     // Then
     expect(callback).toHaveBeenCalledTimes(3);
     expect(errors).toHaveBeenCalledTimes(3);
     errors.mockRestore();
+  });
+
+  it('fails the callbacks that wait before it tells that the client has left', async () => {
+    // Given
+    await start();
+
+    const stalled = await TestingClient.openStalled(sut.port);
+    const { last } = RoomGateway;
+    const seen: unknown[] = [];
+
+    const isClosed = new Promise((resolve) => {
+      last?.once('close', () => {
+        seen.push('close');
+        resolve(null);
+      });
+    });
+
+    for (const index of [0, 1, 2]) {
+      last?.send('x'.repeat(4 * mebibyte), () => seen.push(index));
+    }
+
+    await Bun.sleep(5);
+
+    // When
+    last?.terminate();
+    await isClosed;
+
+    // Then
+    expect(seen).toEqual([0, 1, 2, 'close']);
+    stalled.destroy();
   });
 
   it('calls back only once a slow client has read the message', async () => {
@@ -548,14 +581,19 @@ describe('BunWsServer and its clients', () => {
     const { last } = RoomGateway;
     const [count, header] = [12, 14];
     const waiting: number[] = [];
+    const contexts = new Set<unknown>();
+    const storage = new AsyncLocalStorage<string>();
     const done = Promise.withResolvers<void>();
 
-    for (let index = 0; index < count; index++) {
-      last?.send('x'.repeat(mebibyte), () => {
-        waiting.push(last.bufferedAmount);
-        if (waiting.length === count) done.resolve();
-      });
-    }
+    storage.run('handler', () => {
+      for (let index = 0; index < count; index++) {
+        last?.send('x'.repeat(mebibyte), () => {
+          contexts.add(storage.getStore());
+          waiting.push(last.bufferedAmount);
+          if (waiting.length === count) done.resolve();
+        });
+      }
+    });
 
     // When
     slow.resume();
@@ -568,7 +606,39 @@ describe('BunWsServer and its clients', () => {
 
     expect(early).toEqual([]);
     expect(waiting.filter((bytes) => bytes > 0).length).toBeGreaterThan(count / 2);
+    expect([...contexts]).toEqual(['handler']);
     slow.destroy();
+  });
+
+  it('calls back in the context of the handler, and never within a send()', async () => {
+    // Given
+    await start({ maxSendBufferSize: 4 * mebibyte });
+
+    const stalled = await TestingClient.openStalled(sut.port);
+    const storage = new AsyncLocalStorage<string>();
+    const seen: unknown[] = [];
+    const { last } = RoomGateway;
+    let isSending = false;
+
+    const isClosed = new Promise((resolve) => {
+      last?.once('close', resolve);
+    });
+
+    // When: until the client is dropped for what waits
+    storage.run('handler', () => {
+      for (let count = 0; count < 12; count++) {
+        isSending = true;
+        last?.send('x'.repeat(mebibyte), () => seen.push([storage.getStore(), isSending]));
+        isSending = false;
+      }
+    });
+
+    await isClosed;
+    await Bun.sleep(5);
+
+    // Then
+    expect(seen).toEqual(Array.from({ length: 12 }, () => ['handler', false]));
+    stalled.destroy();
   });
 
   it('goes on after a value that JSON has no text for', async () => {

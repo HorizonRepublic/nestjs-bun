@@ -18,6 +18,17 @@ export interface SocketData extends WebSocketData {
   isProbed: boolean;
 }
 
+/** What "socket.io" says with each write: the same object for all parts of one message. */
+export interface WriteOptions {
+  readonly volatile?: boolean;
+}
+
+/** The part of the engine's client that messages go through. */
+export interface EngineClient {
+  readonly transport: { readonly socket?: Pick<Bun.ServerWebSocket, 'getBufferedAmount'> };
+  write(data: unknown, options?: WriteOptions): unknown;
+}
+
 /** What the engine hands over with a request that becomes a WebSocket. */
 export interface UpgradeOptions {
   readonly headers: Headers;

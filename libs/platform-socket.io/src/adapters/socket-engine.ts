@@ -4,10 +4,17 @@ import type { WebSocketData } from '@socket.io/bun-engine';
 
 import type { BunHttpRequest } from '@nestjs-bun/platform';
 
-import type { EngineCompression, ReadCors, SocketData, UpgradeOptions } from '../types/engine.ts';
+import type {
+  EngineClient,
+  EngineCompression,
+  ReadCors,
+  SocketData,
+  UpgradeOptions,
+} from '../types/engine.ts';
 import { ClosingEngine } from './closing-engine.ts';
 import { CorsHeaders } from './utils/cors-headers.ts';
 import type { EngineSettings } from './utils/engine-settings.ts';
+import { VolatileWrites } from './utils/volatile-writes.ts';
 
 /**
  * The transport of one Socket.IO server: polling and WebSocket on one path.
@@ -62,6 +69,9 @@ export class SocketEngine {
         // Until it has one, each "pong" a client makes up would start another timer
         pingTimeoutTimer: setTimeout(() => undefined, 0),
       });
+
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- its types hide the transport
+      VolatileWrites.dropFor(socket as unknown as EngineClient);
     });
   }
 
@@ -118,7 +128,8 @@ export class SocketEngine {
         (await this.pass(request, webRequest, server, cors))
       );
     } catch (error) {
-      this.logger.error(error);
+      // Any client could fill the log by leaving in the middle of a request
+      if (!webRequest.signal.aborted) this.logger.error(error);
 
       return new Response(null, { status: HttpStatus.INTERNAL_SERVER_ERROR });
     }

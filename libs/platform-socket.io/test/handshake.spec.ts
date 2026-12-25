@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { SubscribeMessage, WebSocketGateway } from '@nestjs/websockets';
 import type { OnGatewayConnection } from '@nestjs/websockets';
 
@@ -285,6 +286,34 @@ describe('Handshake of BunIoAdapter', () => {
 
     // Then
     expect(pings).toBe(1);
+  });
+
+  it('writes nothing to the log when a client leaves in the middle of a message', async () => {
+    // Given
+    const errors = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+    await start({});
+
+    const sid = await openPolling();
+
+    // When
+    const client = await Bun.connect({
+      hostname: '127.0.0.1',
+      port: sut.port,
+      socket: { data: (): void => undefined },
+    });
+
+    client.write(
+      `POST /socket.io/?EIO=4&transport=polling&sid=${sid} HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\n4`,
+    );
+
+    await Bun.sleep(20);
+    client.terminate();
+    await Bun.sleep(30);
+
+    // Then
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
   });
 
   it('takes only the transports it is told to', async () => {
