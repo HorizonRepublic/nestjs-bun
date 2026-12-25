@@ -3,6 +3,8 @@ import type { INestApplicationContext, WsMessageHandler } from '@nestjs/common';
 import { normalizePath } from '@nestjs/common/internal';
 import { AbstractWsAdapter } from '@nestjs/websockets';
 
+import type { Observable } from 'rxjs';
+
 import { BunAdapter, GatewayPortError } from '@nestjs-bun/platform';
 import type { BunHttpServer } from '@nestjs-bun/platform';
 import { OriginPolicy, ProxyTrust } from '@nestjs-bun/platform/internal';
@@ -186,8 +188,25 @@ export class BunWsAdapter extends AbstractWsAdapter {
     client.once(BunWsClient.events.close, callback);
   }
 
-  public override bindMessageHandlers(client: BunWsClient, handlers: WsMessageHandler[]): void {
-    client.queue.bind(new Map(handlers.map(({ message, callback }) => [message, callback])));
+  public override bindMessageHandlers(
+    client: BunWsClient,
+    handlers: WsMessageHandler[],
+    transform?: (data: unknown) => Observable<unknown>,
+  ): void {
+    // Nest's own transform does what the queue does faster; that of a subclass has to run
+    const isOverridden = this.bindMessageHandlers !== BunWsAdapter.prototype.bindMessageHandlers;
+
+    client.queue.bind(
+      new Map(
+        handlers.map(({ message, callback }) => [
+          message,
+          isOverridden && transform !== undefined
+            ? (...args: Parameters<typeof callback>): Observable<unknown> =>
+                transform(callback(...args))
+            : callback,
+        ]),
+      ),
+    );
   }
 
   public override async close(server: BunWsServer): Promise<void> {

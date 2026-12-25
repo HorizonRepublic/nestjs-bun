@@ -1,10 +1,16 @@
 import { EventEmitter } from 'node:events';
 
+import type { WsMessageHandler } from '@nestjs/common';
+
+import { from, lastValueFrom, map, of } from 'rxjs';
+import type { Observable } from 'rxjs';
+
 import { GatewayConflictError } from '../../errors/gateway-conflict.error.ts';
 import { InvalidWsOptionError } from '../../errors/invalid-ws-option.error.ts';
 import { MissingBunServerError } from '../../errors/missing-bun-server.error.ts';
 import { UnsupportedGatewayOptionError } from '../../errors/unsupported-gateway-option.error.ts';
 import { BunWsAdapter } from '../bun-ws-adapter.ts';
+import type { BunWsClient } from '../bun-ws-client.ts';
 
 describe('BunWsAdapter', () => {
   it.each([
@@ -94,6 +100,45 @@ describe('BunWsAdapter', () => {
 
     // Then
     expect(() => new BunWsAdapter(Object.assign(server)).create(0)).toThrow(MissingBunServerError);
+  });
+
+  it('runs the transform of a subclass on what a handler gives', async () => {
+    // Given
+    class MarkingAdapter extends BunWsAdapter {
+      public override bindMessageHandlers(
+        client: BunWsClient,
+        handlers: WsMessageHandler[],
+        transform: (data: unknown) => Observable<unknown>,
+      ): void {
+        super.bindMessageHandlers(client, handlers, (data) =>
+          transform(data).pipe(map((answer) => [answer, 'marked'])),
+        );
+      }
+    }
+
+    const bind = jest.fn(
+      (_handlers: ReadonlyMap<string, WsMessageHandler['callback']>) => undefined,
+    );
+
+    const client: object = { queue: { bind } };
+
+    // When
+    new MarkingAdapter().bindMessageHandlers(
+      Object.assign(client),
+      [
+        {
+          message: 'a',
+          isAckHandledManually: false,
+          callback: (): Observable<string> => of('b'),
+        },
+      ],
+      () => of('b'),
+    );
+
+    const answer = bind.mock.calls[0]?.[0].get('a')?.(null);
+
+    // Then
+    expect(await lastValueFrom(from(answer ?? []))).toEqual(['b', 'marked']);
   });
 
   it('refuses a second server on a path, which would take the clients of the first', () => {
