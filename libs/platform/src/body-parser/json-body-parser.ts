@@ -49,7 +49,7 @@ export class JsonBodyParser extends BodyParser {
     if (text === '') return {};
 
     if (this.isStrict) JsonBodyParser.assertObjectOrArray(text);
-    if (JsonDepth.isExceeded(text)) throw JsonBodyParser.buildInvalidError(JsonDepth.refusal);
+    if (JsonDepth.isExceeded(text)) throw new InvalidBodyError(JsonDepth.refusal, text);
 
     const value = JsonBodyParser.parseJson(text);
 

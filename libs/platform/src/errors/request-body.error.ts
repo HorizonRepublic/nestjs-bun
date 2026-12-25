@@ -20,6 +20,9 @@ export class RequestBodyError extends Error {
 
   public readonly type: string | undefined;
 
+  /** May be set, as error middleware often begins with `error.status = error.status || 500`. */
+  public status: HttpStatus;
+
   // As in errors of the http-errors package, which error middleware reads
   public readonly expose = true;
 
@@ -30,15 +33,12 @@ export class RequestBodyError extends Error {
   ) {
     super(message, options);
     this.type = type;
+    this.status = statusCode;
 
     // Not to be listed: they come from the client, and whatever logs an error would show them
     for (const [name, value] of Object.entries(details)) {
       Object.defineProperty(this, name, { value, writable: true, configurable: true });
     }
-  }
-
-  public get status(): HttpStatus {
-    return this.statusCode;
   }
 
   /** Whether an error is about the body of a request: this one, or one that is a SyntaxError. */

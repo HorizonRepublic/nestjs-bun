@@ -119,9 +119,27 @@ export class BodyParsers {
       return BodyParsers.parse(BodyParsers.readBytes(request, length, limit), match, request);
     }
 
-    const compressed = BodyParsers.readBytes(request, length, BodyInflater.widenLimit(limit));
+    const compressed = BodyParsers.readCompressed(request, length, limit);
 
     return BodyParsers.parse(BodyInflater.inflate(compressed, decompress, limit), match, request);
+  }
+
+  // It may take a little more than the limit as it is sent, but its error names the limit that is set
+  private static async readCompressed(
+    request: BunHttpRequest,
+    length: string | null,
+    limit: number,
+  ): Promise<Uint8Array> {
+    try {
+      return await BodyParsers.readBytes(request, length, BodyInflater.widenLimit(limit));
+    } catch (error) {
+      const isTooLarge =
+        error instanceof RequestBodyError && error.statusCode === HttpStatus.PAYLOAD_TOO_LARGE;
+
+      if (isTooLarge) Reflect.set(error, 'limit', limit);
+
+      throw error;
+    }
   }
 
   // Middleware that listens for the body as well gets the same bytes
@@ -143,6 +161,7 @@ export class BodyParsers {
     return new RequestBodyError(HttpStatus.BAD_REQUEST, 'request aborted', {
       cause,
       type: RequestBodyError.types.aborted,
+      details: { code: 'ECONNABORTED' },
     });
   }
 

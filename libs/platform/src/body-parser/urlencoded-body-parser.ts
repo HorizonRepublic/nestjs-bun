@@ -110,6 +110,15 @@ export class UrlencodedBodyParser extends BodyParser {
   public override parse(body: Uint8Array | string, charset: string): unknown {
     const text = Charset.decode(body, charset);
 
+    try {
+      return this.parseText(text, charset);
+    } catch (error) {
+      // With the text as it came, not as it was made ready for the parser
+      throw error instanceof InvalidBodyError ? new InvalidBodyError(error.message, text) : error;
+    }
+  }
+
+  private parseText(text: string, charset: string): unknown {
     this.assertParameterCount(text);
 
     if (!this.readsSentinel) return this.parseAs(text, charset);

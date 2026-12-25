@@ -35,6 +35,11 @@ const describeError = (error: Error & { type?: string; status?: number }): objec
   ),
 });
 
+// As error middleware for Express often begins
+const completeStatus = (error: Error & { status?: number }): void => {
+  error.status ||= 500;
+};
+
 describe.each(['BunAdapter', 'NodeAdapter'])('What error middleware on %s reads', (name) => {
   let app: NestBunApplication | NestNodeApplication;
   let errors: Error[];
@@ -98,6 +103,41 @@ describe.each(['BunAdapter', 'NodeAdapter'])('What error middleware on %s reads'
       ]);
     },
   );
+
+  it.each<[string, () => Bun.BodyInit]>([
+    ['with a length', (): Uint8Array => Buffer.alloc(200_000)],
+    ['in chunks', (): Bun.BodyInit => cut('x'.repeat(200_000))],
+  ])(
+    'names the limit that is set for a compressed body that is too large, %s',
+    async (_how, build) => {
+      // When
+      const seen = await send(json, build(), { 'content-encoding': 'gzip' });
+
+      // Then
+      expect(seen).toMatchObject([{ type: 'entity.too.large', limit: 20 }]);
+    },
+  );
+
+  it('has the text of a form as it came', async () => {
+    // Given
+    const type = `${form}; charset=iso-8859-1`;
+
+    // When
+    await send(type, '__proto__=%E9');
+
+    // Then
+    expect(errors.map((error) => Reflect.get(error, 'body'))).toEqual(['__proto__=%E9']);
+  });
+
+  it('lets middleware set the status', async () => {
+    // When
+    await send(json, '{');
+    await send(json, long);
+    for (const error of errors) completeStatus(error);
+
+    // Then
+    expect(errors).toMatchObject([{ status: 400 }, { status: 413 }]);
+  });
 
   it('has the limit of a body that is too large once it is unpacked', async () => {
     // When

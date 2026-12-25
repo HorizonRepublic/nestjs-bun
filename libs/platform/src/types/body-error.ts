@@ -6,6 +6,7 @@ export interface BodyErrorDetails {
   readonly received?: number;
   readonly charset?: string;
   readonly encoding?: string;
+  readonly code?: string;
 }
 
 export interface BodyErrorOptions extends ErrorOptions {
