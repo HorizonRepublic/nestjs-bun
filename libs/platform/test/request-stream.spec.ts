@@ -381,6 +381,17 @@ describe('BunHttpRequest as a stream', () => {
         undefined,
       ],
       [
+        'parses a body that middleware has paused and put back',
+        async (incoming): Promise<void> => {
+          const [part] = await once(incoming, 'data');
+
+          incoming.pause();
+          incoming.unshift(part);
+        },
+        HttpStatus.CREATED,
+        { a: 1 },
+      ],
+      [
         'parses a body that middleware has looked at and put back',
         async (incoming): Promise<void> => {
           await once(incoming, 'readable');

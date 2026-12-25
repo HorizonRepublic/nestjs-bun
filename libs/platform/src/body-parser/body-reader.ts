@@ -109,6 +109,9 @@ export abstract class BodyReader {
       });
 
       source.once('error', reject);
+
+      // Middleware may have paused it, and nobody else would go on
+      source.resume();
     });
   }
 
