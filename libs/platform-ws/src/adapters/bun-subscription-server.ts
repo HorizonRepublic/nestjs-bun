@@ -23,6 +23,8 @@ import { WsLimits } from './utils/ws-limits.ts';
  *
  * @example
  * subscriptions: { 'graphql-ws': { server: new BunSubscriptionServer() } }
+ *
+ * @publicApi
  */
 export class BunSubscriptionServer extends BunWsServer {
   /** `graphql-ws` sets its `handleProtocols` here. */

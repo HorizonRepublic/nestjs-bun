@@ -3,7 +3,11 @@ import type { BunHttpRequest } from '@nestjs-bun/platform';
 import type { BunWsClient } from '../adapters/bun-ws-client.ts';
 import type { BunWsAdapterOptions, HandleProtocols, VerifyClient } from './options.ts';
 
-/** Options of `new BunSubscriptionServer(options)`, by the names of the "ws" package. */
+/**
+ * Options of `new BunSubscriptionServer(options)`, by the names of the "ws" package.
+ *
+ * @publicApi
+ */
 export interface SubscriptionServerOptions {
   /** Where the subscriptions are; the path of GraphQL by default. */
   path?: string;
@@ -14,7 +18,11 @@ export interface SubscriptionServerOptions {
   handleProtocols?: HandleProtocols;
 }
 
-/** Options of `BunSubscriptionServer.attach(app, options)`; they mean what they do for BunWsAdapter. */
+/**
+ * Options of `BunSubscriptionServer.attach(app, options)`; they mean what they do for BunWsAdapter.
+ *
+ * @publicApi
+ */
 export type SubscriptionAttachOptions = Pick<
   BunWsAdapterOptions,
   'allowedOrigins' | 'maxPayload' | 'maxSendBufferSize' | 'perMessageDeflate'
