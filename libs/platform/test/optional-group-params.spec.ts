@@ -61,6 +61,18 @@ describe.each(adapters)('Paths that a request can match in two ways, on %s', (_n
     [['/user-:id', '/user-:id@:host'], '/user-5@x', '/user-:id', { id: '5@x' }],
     [['/us:id', '/user-:id@:host'], '/user-5@x', '/us:id', { id: 'er-5@x' }],
     [
+      ['/user-:id/:tab', '/user-:id@:host/:tab'],
+      '/user-5@x/posts',
+      '/user-:id@:host/:tab',
+      { id: '5', host: 'x', tab: 'posts' },
+    ],
+    [
+      ['/user-:id/*path', '/user-:id@:host/:tab'],
+      '/user-5@x/posts',
+      '/user-:id@:host/:tab',
+      { id: '5', host: 'x', tab: 'posts' },
+    ],
+    [
       ['/user-:id-:tab', '/user-:id@:host'],
       '/user-5@a-x',
       '/user-:id-:tab',
