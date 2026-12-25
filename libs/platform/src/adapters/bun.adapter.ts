@@ -797,15 +797,13 @@ export class BunAdapter extends AbstractHttpAdapter<
     return result;
   }
 
-  // Bun lifts the limit itself once a body is in; before that a silent client must not stay
+  // Bun lifts the limit itself once a body is in, over TLS not always; before that a silent client
+  // must not stay
   private limitTime(request: BunHttpRequest, server: RequestServer): void {
     const { webRequest } = request;
 
     request.expectsBody = BodyReader.isExpected(webRequest);
-
-    const isLimited = request.expectsBody && !request.isLimitedByReader;
-
-    server.timeout(webRequest, isLimited ? this.settings.limits.body : TimeLimits.none);
+    server.timeout(webRequest, request.expectsBody ? this.settings.limits.body : TimeLimits.none);
   }
 
   private runSecurityHook(request: BunHttpRequest, response: BunHttpResponse): void {

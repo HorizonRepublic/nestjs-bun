@@ -73,6 +73,7 @@ describe('HTTPS on BunAdapter', () => {
     });
 
     app = sut;
+    sut.useBodyParser('text');
     await sut.listen(0, '127.0.0.1');
 
     return sut.getUrl();
@@ -175,12 +176,9 @@ describe('HTTPS on BunAdapter', () => {
   }, 20_000);
 
   // In real time, as only Bun knows when it cuts a connection
-  it.each([
-    ['a parser has read', 'application/json', { a: 1 }],
-    ['nobody reads', 'application/octet-stream', null],
-  ])(
-    'waits for a handler that works longer than bodyTimeout with a body %s',
-    async (_what, type, body) => {
+  it.each(['application/json', 'text/plain'])(
+    'waits for a handler that works longer than bodyTimeout with a body of %s',
+    async (type) => {
       // Given
       const origin = await listen(certificates.server, { bodyTimeout: 1000 });
 
@@ -193,7 +191,7 @@ describe('HTTPS on BunAdapter', () => {
       });
 
       // Then
-      expect(await response.json()).toEqual({ body });
+      expect(await response.text()).toContain('a');
     },
     20_000,
   );

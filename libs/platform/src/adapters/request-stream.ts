@@ -206,25 +206,6 @@ export abstract class RequestStream extends LazyReadable {
   }
 
   /**
-   * Whether the time for the body counts only while it is read: over TLS Bun may not lift the limit
-   * when the body is in, and would cut a slow handler.
-   *
-   * @internal
-   */
-  public get isLimitedByReader(): boolean {
-    return this.bunServer.protocol === 'https';
-  }
-
-  /**
-   * A parser is about to read the body.
-   *
-   * @internal
-   */
-  public beginReading(): void {
-    if (this.isLimitedByReader) this.limitTime(this.adapterSettings.limits.body);
-  }
-
-  /**
    * For a parser that reads the body by itself, until finish().
    *
    * @internal
@@ -270,6 +251,11 @@ export abstract class RequestStream extends LazyReadable {
     this.limitTime(this.awaitsPart ? this.adapterSettings.limits.body : TimeLimits.none);
   }
 
+  // By the connection, whatever a proxy says of the client
+  private get isSecured(): boolean {
+    return this.bunServer.protocol === 'https';
+  }
+
   /**
    * The parser has refused the body, or lost it: nobody waits for more of it.
    *
@@ -278,8 +264,9 @@ export abstract class RequestStream extends LazyReadable {
   public giveUp(): void {
     this.awaitsPart = false;
 
-    // Or a quiet answer in parts would be cut by the limit of a body that is in
-    if (this.res.headersSent || this.isLimitedByReader) this.limitTime(TimeLimits.none);
+    // Or a quiet answer in parts would be cut by the limit of a body that is in. So would a slow
+    // handler over TLS, where Bun does not always lift the limit by itself
+    if (this.res.headersSent || this.isSecured) this.limitTime(TimeLimits.none);
   }
 
   /**
@@ -334,9 +321,7 @@ export abstract class RequestStream extends LazyReadable {
       // elsewhere; without one the connection must not stay for good
       this.isLimitedWhole = false;
       this.awaitsPart = false;
-      const isLifted = this.res.headersSent || this.isLimitedByReader;
-
-      this.limitTime(isLifted ? TimeLimits.none : this.adapterSettings.limits.body);
+      this.limitTime(this.res.headersSent ? TimeLimits.none : this.adapterSettings.limits.body);
 
       process.nextTick(() => {
         throw error;
