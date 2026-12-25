@@ -123,6 +123,10 @@ export class RequestRouter {
     new RequestRun(this, first, request).start();
   }
 
+  public fail(first: FirstHandler, request: BunHttpRequest, error: unknown): void {
+    new RequestRun(this, first, request).startFailed(error);
+  }
+
   /** What a stage answers a path with; without an entry it has no route for it. */
   public findRoute({ table }: RouteStage, method: string, path: string): FirstHandler {
     const match = table.lookup(method, path);

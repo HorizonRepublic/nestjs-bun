@@ -145,9 +145,13 @@ export class RouteCall {
 
         if (plan.adapterMethods?.isReplyOriginal(applicationRef)) request.forget();
 
-        applicationRef.reply(response, value);
+        const sending = applicationRef.reply(response, value);
 
-        return undefined;
+        if (!(sending instanceof Promise)) return undefined;
+
+        return sending.catch((error: unknown) => {
+          this.failAnswer(error, request, response, next);
+        });
       }
     } catch (error) {
       this.failAnswer(error, request, response, next);

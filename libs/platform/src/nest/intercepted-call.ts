@@ -288,7 +288,9 @@ export class InterceptedCall {
         });
       }
 
-      plan.router.applicationRef.reply(response, value);
+      const sending = plan.router.applicationRef.reply(response, value);
+
+      if (sending instanceof Promise) await sending;
 
       return;
     }

@@ -59,6 +59,22 @@ export class RequestRun implements MiddlewareExits {
     }
   }
 
+  /** For a request that a hook has refused: error middleware may still answer it, as on Node. */
+  public startFailed(error: unknown): void {
+    const { current, request, stage } = this;
+
+    // raise() goes on from here, or it would look behind the first stage only
+    if (
+      stage.middleware.handlesErrors &&
+      current.skipsMiddleware !== true &&
+      RequestTarget.isReadable(request.url)
+    ) {
+      this.jumpTo(stage);
+    }
+
+    this.raise(error);
+  }
+
   public pass(path: string): void {
     const { request } = this;
 

@@ -578,19 +578,13 @@ export class RouteTable {
     }
   }
 
-  // Whether two paths of a route may take the same segments under different names
+  // Whether a request may match two paths of a route: Node goes by the fullest, and so does the
+  // middleware of the route, while the trie may rank a shorter one above it
   private static isAmbiguous(patterns: readonly RoutePattern[]): boolean {
     if (!patterns.some(({ hasMixedSegment }) => hasMixedSegment)) return false;
 
     return patterns.some((one, index) =>
-      patterns.slice(index + 1).some((other) => {
-        const names = new Set(one.paramNames);
-
-        return (
-          one.steps.length === other.steps.length &&
-          other.paramNames.some((name) => !names.has(name))
-        );
-      }),
+      patterns.slice(index + 1).some((other) => one.mayOverlap(other)),
     );
   }
 
@@ -846,7 +840,7 @@ export class RouteTable {
       return found === RouteTable.noMatch ? this.matchText(mixed, decoded, count, true) : found;
     }
 
-    if (!routing.startsWith(mixed.texts[0] ?? '')) return RouteTable.noMatch;
+    if (!routing.startsWith(mixed.routingLead)) return RouteTable.noMatch;
 
     return mixed.comparesDecoded
       ? this.matchText(mixed, decoded, count, true)
