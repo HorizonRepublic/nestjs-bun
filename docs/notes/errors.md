@@ -14,6 +14,6 @@ The packages export the errors that data or bad luck can cause at run time:
 
 The callback of `sendFile()` gets a `SendFileError` with a `statusCode`. Without a callback, exception filters get an `HttpException` when the status is a 4xx, such as for a missing file, so `@Catch(SendFileError)` sees only files that cannot be read.
 
-An error inside a template that carries a `statusCode` becomes a `ViewError`, so it is answered with a 500: its message could show the source of the view. It is the `cause`.
+An error inside a template that Nest would answer with its message, as one of `http-errors` or any with a `statusCode` and a `code`, becomes a `ViewError` with a 500: the message could show the source of the view. The error itself is the `cause`.
 
 Other errors tell of a mistake in the code and are not exported. Wrong options of the adapters stop the start; wrong calls in a handler, such as `status(99)`, reach the exception filters.
