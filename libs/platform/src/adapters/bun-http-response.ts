@@ -458,6 +458,9 @@ export class BunHttpResponse extends ResponseStream {
       this.setHeader(HttpHeader.contentDisposition, BunHttpResponse.unnamedFile);
     }
 
+    // A small one leaves at once
+    if (TimeLimits.isLargeSize(file.size)) this.req.noteFile();
+
     this.finish(new Response(file, this.prepareHead()), true, true);
   }
 

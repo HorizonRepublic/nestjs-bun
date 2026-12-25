@@ -66,6 +66,7 @@ export class BunHttpServer extends EventEmitter {
   private server: BunServer | null = null;
   private gatewayHandler: GatewayHandler | null = null;
   private stopped: Promise<void> = Promise.resolve();
+  private hasSentFile = false;
 
   /** @internal */
   public constructor(private readonly handlers: BunServeHandlers) {
@@ -282,6 +283,12 @@ export class BunHttpServer extends EventEmitter {
     if (this.handlers.shutdownTimeout > 0) await this.drain(server);
 
     await server.stop(true);
+
+    // Clients of WebSocket hear of it in the next tick, and close() must not be over before that
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+
     this.emit(BunHttpServer.events.close);
   }
 
@@ -292,7 +299,29 @@ export class BunHttpServer extends EventEmitter {
     }
   }
 
-  // stop() alone would also wait for connections that never sent a request
+  /**
+   * A large file goes out: Bun counts its request as answered long before the last byte.
+   *
+   * @internal
+   */
+  public noteFile(): void {
+    this.hasSentFile = true;
+  }
+
+  // Not Bun.sleep(), which would keep the process for the rest of the time
+  private static async waitUntil(stopped: Promise<void>, deadline: number): Promise<void> {
+    const isOver = Promise.withResolvers<void>();
+    const left = Math.max(0, deadline - performance.now());
+
+    const timer = Number.isFinite(left)
+      ? setTimeout(isOver.resolve, Math.min(left, TimeLimits.longestTimer))
+      : undefined;
+
+    await Promise.race([stopped, isOver.promise]);
+    clearTimeout(timer);
+  }
+
+  // stop() alone would also wait for connections that never sent a request, so it does only for files
   private async drain(server: BunServer): Promise<void> {
     const deadline = performance.now() + this.handlers.shutdownTimeout;
 
@@ -302,8 +331,11 @@ export class BunHttpServer extends EventEmitter {
       await Bun.sleep(BunHttpServer.lastRequestMs);
     }
 
-    void server.stop();
+    const stopped = server.stop();
+
     await BunHttpServer.waitForAnswers(server, deadline);
+
+    if (this.hasSentFile) await BunHttpServer.waitUntil(stopped, deadline);
 
     if (server.pendingRequests > 0) {
       this.logger.warn(`Requests dropped after shutdownTimeout: ${server.pendingRequests}`);

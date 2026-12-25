@@ -450,6 +450,15 @@ export class BunHttpRequest extends RequestStream {
   }
 
   /**
+   * For a file, which a closing server has to wait for.
+   *
+   * @internal
+   */
+  public noteFile(): void {
+    this.settings.getServer()?.noteFile();
+  }
+
+  /**
    * Has to be called before code of the application gets the request in any way.
    *
    * @internal

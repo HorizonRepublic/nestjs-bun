@@ -6,6 +6,9 @@ import type { BinaryBody } from '../../types/response.ts';
 export class TimeLimits {
   public static readonly none = 0;
 
+  /** In milliseconds: a timer takes a longer time for none at all. */
+  public static readonly longestTimer: number = 2 ** 31 - 1;
+
   private static readonly msPerSecond = 1000;
 
   // Bun.serve takes no more
