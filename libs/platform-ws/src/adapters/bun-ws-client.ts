@@ -94,10 +94,12 @@ export class BunWsClient extends EventEmitter {
   public send(message: WsPayload, options: WsSendOptions, callback?: WsSendCallback): void;
   public send(
     message: WsPayload,
-    options: WsSendOptions | WsSendCallback = {},
+    options?: WsSendOptions | WsSendCallback | null,
     callback?: WsSendCallback,
   ): void {
-    const [settings, done] = typeof options === 'function' ? [{}, options] : [options, callback];
+    // "ws" takes null for no options too
+    const [settings, done] =
+      typeof options === 'function' ? [{}, options] : [options ?? {}, callback];
 
     if (!this.isOpen) {
       if (done !== undefined) this.callbacks.callSoon(done, new SocketClosedError());
@@ -132,19 +134,13 @@ export class BunWsClient extends EventEmitter {
 
   // Bun may close the connection within it, and tell so at once
   private handOver(payload: ReturnType<typeof Payload.encode>, compress?: boolean): number {
-    this.callbacks.isSending = true;
+    const status = this.socket.send(payload, compress);
 
-    try {
-      const status = this.socket.send(payload, compress);
+    if (status < 0) this.queue.checkBuffer();
 
-      if (status < 0) this.queue.checkBuffer();
+    if (BunWsClient.isDropped(status, payload)) this.queue.dropClient();
 
-      if (BunWsClient.isDropped(status, payload)) this.queue.dropClient();
-
-      return status;
-    } finally {
-      this.callbacks.isSending = false;
-    }
+    return status;
   }
 
   // An empty message gives 0 as well
@@ -159,7 +155,7 @@ export class BunWsClient extends EventEmitter {
    */
   public settle(error?: Error): void {
     if (error === undefined) this.callbacks.settle(this.bufferedAmount);
-    else this.callbacks.fail(error);
+    else this.callbacks.release(error);
   }
 
   /** Takes the arguments of the "ws" package: data, whether to mask, and a callback. */
@@ -212,7 +208,18 @@ export class BunWsClient extends EventEmitter {
       throw new InvalidCloseReasonError(BunWsClient.maxReasonLength);
     }
 
+    // Bun sends what waits before the goodbye, but no longer tells how much of it is left
+    this.callbacks.release();
     this.socket.close(code, reason);
+  }
+
+  /**
+   * For a server that closes and will not wait for the client: what is not out yet may be lost.
+   *
+   * @internal
+   */
+  public dismiss(): void {
+    this.socket.close(BunWsClient.goingAway, 'Going Away');
   }
 
   private static isCloseCode(code: number): boolean {

@@ -63,10 +63,11 @@ describe('app.close() with BunWsAdapter', () => {
     // Given
     await start();
 
+    const outcomes: unknown[] = [];
     const stalled = await TestingClient.openStalled(sut.port);
 
     for (const waiting of sut.app.get(SlowGateway).server.clients) {
-      waiting.send('x'.repeat(2 ** 23));
+      waiting.send('x'.repeat(2 ** 23), (error) => outcomes.push(error?.name));
     }
 
     const startedAt = performance.now();
@@ -76,6 +77,7 @@ describe('app.close() with BunWsAdapter', () => {
 
     // Then
     expect(performance.now() - startedAt).toBeLessThan(1000);
+    expect(outcomes).toContain('SocketClosedError');
     stalled.destroy();
   });
 

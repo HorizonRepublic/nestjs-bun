@@ -5,6 +5,7 @@ import type { WebSocketData } from '@socket.io/bun-engine';
 import type { BunHttpRequest } from '@nestjs-bun/platform';
 import { BodyReader, RequestBodyError } from '@nestjs-bun/platform/internal';
 
+import { CorsRefusalError } from '../errors/cors-refusal.error.ts';
 import type {
   EngineClient,
   EngineCompression,
@@ -158,6 +159,14 @@ export class SocketEngine {
         (await this.passWhole(request, webRequest, server, cors))
       );
     } catch (error) {
+      // An answer like any other, which must not fill the log
+      if (error instanceof CorsRefusalError) {
+        return this.refuseFor(request, SocketEngine.badRequest, {
+          name: SocketEngine.failedMiddleware,
+          error: error.cause,
+        });
+      }
+
       // Any client could fill the log by leaving in the middle of a request
       if (!webRequest.signal.aborted) this.logger.error(error);
 
