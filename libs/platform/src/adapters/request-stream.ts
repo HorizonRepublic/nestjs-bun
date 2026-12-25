@@ -302,7 +302,9 @@ export abstract class RequestStream extends LazyReadable {
     this.readPart().catch((error: unknown) => {
       // A listener has thrown. As on Node nothing more is read, and an answer may still come from
       // elsewhere; without one the connection must not stay for good
-      this.limitTime(this.adapterSettings.limits.body);
+      this.isLimitedWhole = false;
+      this.awaitsPart = false;
+      this.limitTime(this.res.headersSent ? TimeLimits.none : this.adapterSettings.limits.body);
 
       process.nextTick(() => {
         throw error;

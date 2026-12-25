@@ -45,6 +45,44 @@ describe('A listener for the body that throws', () => {
     expect(run(script)).toEqual(['answered', 'uncaught']);
   }, 15_000);
 
+  it.each([
+    ['has begun', "sut.res.write('a');", ''],
+    ['begins later', '', "sut.res.write('a');"],
+  ])(
+    'does not limit an answer in parts that %s',
+    (_when, before, after) => {
+      // Given
+      const script = `
+      import { BodyParsers } from '${sources}/body-parser/body-parsers.ts';
+      import { TestingRequest } from '${sources}/testing/testing-request.ts';
+
+      const limits = [];
+      const parsers = new BodyParsers();
+      const web = new Request('http://h/', {
+        method: 'POST',
+        body: '{}',
+        headers: { 'content-type': 'application/json', 'content-length': '2' },
+      });
+      const sut = TestingRequest.wrap(web, { timeout: (_request, limit) => limits.push(limit) });
+
+      process.on('uncaughtException', () => {
+        ${after}
+        console.log('limit ' + limits.at(-1));
+        process.exit();
+      });
+      parsers.add('json', {}, false);
+      sut.show();
+      sut.on('data', () => { throw new RangeError('uncaught'); });
+      ${before}
+      parsers.read(sut);
+    `;
+
+      // When / Then
+      expect(run(script)).toEqual(['limit 0']);
+    },
+    15_000,
+  );
+
   it('does not keep the connection for good', () => {
     // Given
     const script = `
