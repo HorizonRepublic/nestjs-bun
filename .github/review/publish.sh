@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Posts the result of a review: a comment on a line for each finding, and one summary that every review updates.
+# Resolves the threads of what is fixed or declined.
 # Needs GH_TOKEN, REPOSITORY, PULL_REQUEST and COMMIT. With DRY_RUN set, it prints what it would post.
 # It may run again after a failure: what is posted already stays as it is.
 set -euo pipefail
@@ -34,14 +35,52 @@ post_on_line() {
     <<< "$1" | post POST "$pull/comments" 2> "$errors"); then
     cat "$errors" >&2
     echo "$url"
-  elif ! grep --quiet 'HTTP 422' "$errors"; then
+  else
     cat "$errors" >&2
+    grep --quiet 'HTTP 422' "$errors" || return 1
 
-    return 1
+    # The end may be in the diff where the start is not
+    if jq --exit-status '.startLine != null' <<< "$1" > /dev/null; then
+      post_on_line "$(jq --compact-output '.startLine = null' <<< "$1")"
+    fi
+  fi
+}
+
+# Says why in the thread of a finding and resolves it; nothing when it has none or somebody has resolved it
+close_thread() {
+  local comment thread
+
+  comment=$(jq --raw-output --arg id "\"id\":\"$1\"" \
+    '[.[] | select(.body | contains("<!-- finding ") and contains($id)) | .id] | last // empty' <<< "$posted")
+
+  thread=$(jq --raw-output --argjson comment "${comment:-0}" \
+    '.[] | select(.isResolved | not) | select(.comments.nodes[0].databaseId == $comment) | .id' <<< "$threads")
+
+  if [ -z "$thread" ]; then return; fi
+
+  jq --null-input --arg body "$2" '{body: $body}' | post POST "$pull/comments/$comment/replies"
+
+  if [ -z "${DRY_RUN:-}" ]; then
+    # The variable is one of GraphQL
+    # shellcheck disable=SC2016
+    gh api graphql --field thread="$thread" --silent --raw-field query='
+      mutation($thread: ID!) { resolveReviewThread(input: {threadId: $thread}) { thread { isResolved } } }'
   fi
 }
 
 posted=$(list_own "$pull")
+
+# The variables are those of GraphQL
+# shellcheck disable=SC2016
+threads=$(gh api graphql --paginate --slurp --field owner="${REPOSITORY%/*}" --field name="${REPOSITORY#*/}" \
+  --field number="$PULL_REQUEST" --raw-field query='
+    query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
+      repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+        reviewThreads(first: 100, after: $endCursor) {
+          pageInfo { hasNextPage endCursor }
+          nodes { id isResolved comments(first: 1) { nodes { databaseId } } } } } } }' |
+  jq '[.[].data.repository.pullRequest.reviewThreads.nodes[]]')
+
 last=$(list_own "$issue" | jq --arg marker "$marker" '[.[] | select(.body | startswith($marker))] | last // {}')
 summary=$(jq --raw-output .summary "$result")
 elsewhere=''
@@ -71,18 +110,14 @@ while IFS= read -r finding; do
 done < <(jq --compact-output '.findings[]' "$result")
 
 # Findings without a comment of their own live only in the summary: those still in its table keep their text
-elsewhere+=$(jq --raw-output --arg summary "$summary" '[.body // "" | scan("<!-- outside (R[0-9]+) -->([\\s\\S]*?)<!-- /outside -->"; "")
+elsewhere+=$(jq --raw-output --arg summary "$summary" --argjson new "$(jq '[.findings[].id]' "$result")" '[.body // "" | scan("<!-- outside (R[0-9]+) -->([\\s\\S]*?)<!-- /outside -->"; "")
+  | select(.[0] | IN($new[]) | not)
   | select(.[0] as $id | $summary | test("\\| *\($id) *\\|"))
   | "\n\n<!-- outside \(.[0]) -->\(.[1])<!-- /outside -->"] | join("")' <<< "$last")
 
 if [ -n "$elsewhere" ]; then summary+=$'\n\n**Outside of the changed lines**'"$elsewhere"; fi
 
-# Says no more than that: a hint in public would show where to look
-if jq --exit-status .withheld "$result" > /dev/null; then
-  summary+=$'\n\n**Run the review locally before the merge.**'
-fi
-
-body=$(jq --null-input --arg body "$marker"$'\n'"$summary" '{body: $body}')
+body=$(jq --null-input --arg body "$marker"$'\n'"<!-- reviewed $COMMIT -->"$'\n'"$summary" '{body: $body}')
 id=$(jq --raw-output '.id // empty' <<< "$last")
 
 if [ -n "$id" ]; then
@@ -90,3 +125,10 @@ if [ -n "$id" ]; then
 else
   post POST "$issue/comments" <<< "$body"
 fi
+
+# Last, so that a finding is closed only when the summary says so too
+while IFS= read -r closed; do
+  close_thread "$(jq --raw-output .id <<< "$closed")" \
+    "$(jq --raw-output --arg commit "${COMMIT:0:7}" \
+      '(if .state == "fixed" then "Fixed in `\($commit)`: " else "Declined: " end) + .note' <<< "$closed")"
+done < <(jq --compact-output '.closed[]' "$result")

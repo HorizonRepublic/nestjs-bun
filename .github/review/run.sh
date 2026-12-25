@@ -9,11 +9,12 @@ session="$folder/session.json"
 
 prompt=$(cat "$folder/prompt.md")
 prompt=${prompt//'{{FOLDER}}'/"$folder"}
-prompt=${prompt//'{{RANGE}}'/"origin/$BASE...HEAD"}
+prompt=${prompt//'{{RANGE}}'/"$(cat "$folder/range")"}
 prompt=${prompt//'{{BASE}}'/"origin/$BASE"}
 
 # Read, Grep and Glob are not among the allowed tools on purpose: without a rule they work in the repository and in
 # that folder only, with one they would open any file of the runner.
+# The refused forms of git write a file, or read one outside of the repository; git also takes shortened options.
 # The variable keeps credentials from the commands it runs. It also sets the permission mode, in which all that is not allowed
 # below is refused, as nobody is there to ask
 export CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1
@@ -24,7 +25,7 @@ claude --print "$prompt" \
   --strict-mcp-config \
   --tools 'Bash,Read,Grep,Glob,Skill,Agent' \
   --allowedTools 'Skill,Agent,Bash(git diff *),Bash(git log *),Bash(git show *),Bash(git blame *),Bash(git status *),Bash(git merge-base *),Bash(git rev-parse *)' \
-  --disallowedTools 'Read(//proc/**),Bash(git * --output*),Bash(git * --no-index*)' \
+  --disallowedTools 'Read(//proc/**),Bash(git * --ou*),Bash(git * --no-i*),Bash(git * --cont*),Bash(git * /*),Bash(git * ~*),Bash(git * *../*)' \
   --add-dir "$folder" \
   --output-format json \
   --json-schema "$(cat "$folder/schema.json")" > "$session" || failed=yes

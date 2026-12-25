@@ -13,7 +13,8 @@ env:
   COMMIT: ${{ github.event.pull_request.head.sha }}
 
 jobs:
-  # After every push, as a fix may bring a mistake of its own. Not for forks, which get no secrets, nor for bots.
+  # After every push, of what is new in it: a fix may bring a mistake of its own. Not for forks, which get no secrets,
+  # nor for the pull requests of bots.
   # The variable is the switch
   review:
     name: Code review
@@ -21,7 +22,7 @@ jobs:
       vars.CODE_REVIEW == 'on' &&
       !github.event.pull_request.draft &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      !endsWith(github.actor, '[bot]')
+      github.event.pull_request.user.type != 'Bot'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # A new push makes the review of the last one useless
@@ -32,12 +33,17 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+    outputs:
+      skip: ${{ steps.collect.outputs.skip }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.COMMIT }}
           fetch-depth: 0 # the review compares with the base
           persist-credentials: false
+
+      # A branch from before this workflow has no scripts
+      - run: test -d .github/review || git checkout "origin/$BASE" -- .github/review
 
       # The review skill looks for REVIEW.md on the default branch
       - run: git remote set-head origin main
@@ -60,15 +66,20 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       # As late as possible: the comments of the last review may still be on their way
-      - run: .github/review/collect.sh "$RUNNER_TEMP/review"
+      - id: collect
+        run: .github/review/collect.sh "$RUNNER_TEMP/review"
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event.action }}
 
-      - run: .github/review/run.sh "$RUNNER_TEMP/review" "$RUNNER_TEMP/result.json"
+      # A push that only takes in the base has nothing to review
+      - if: steps.collect.outputs.skip != 'true'
+        run: .github/review/run.sh "$RUNNER_TEMP/review" "$RUNNER_TEMP/result.json"
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: steps.collect.outputs.skip != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: review
           path: ${{ runner.temp }}/result.json
@@ -77,6 +88,7 @@ jobs:
   publish:
     name: Publish the review
     needs: review
+    if: needs.review.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # One after the other and never cut off, or half of the comments would be there

@@ -121,6 +121,6 @@ JSON answers with a `toJSON` getter can differ from Node, and every route sends 
 - The table has every finding that is open, also those of earlier reviews, from the most to the least serious. A new one is linked with its number in double braces, as above; an earlier one with its address. Without any, "No findings." stands in its place.
 - A finding on lines that the pull request does not change has no comment of its own: it is added below the summary. Its number and state still stand in the table.
 - Changes is left out for a pull request that its title describes in full.
-- "Since the last review" is left out in the first one. A finding counts as fixed only when the code of this commit shows it, not because a reply or a commit message says so. One that was turned down with a good reason is "declined", and leaves the table.
+- "Since the last review" is left out in the first one. A finding counts as fixed only when the code of this commit shows it, not because a reply or a commit message says so. One that was turned down with a good reason is "declined". Both leave the table, and their threads are resolved.
 - Changes has at most six rows, by area and not by file, each in a few words.
 - Check by hand has at most five things: what no test covers, a serious doubt with what would settle it, and what could not be looked at. It names Linux where limits, sockets or streams change.

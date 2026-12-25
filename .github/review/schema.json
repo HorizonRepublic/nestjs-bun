@@ -1,7 +1,7 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["findings", "summary", "withheld"],
+  "required": ["findings", "closed", "summary"],
   "properties": {
     "findings": {
       "type": "array",
@@ -49,11 +49,28 @@
         }
       }
     },
+    "closed": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "state", "note"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^R[1-9][0-9]*$"
+          },
+          "state": {
+            "enum": ["fixed", "declined"]
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
+    },
     "summary": {
       "type": "string"
-    },
-    "withheld": {
-      "type": "boolean"
     }
   }
 }

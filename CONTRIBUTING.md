@@ -67,7 +67,7 @@ Do not bypass them with `--no-verify`; fix the reported issue instead (`bun run 
 
 ## Reviews of pull requests
 
-After each push to a pull request, an automated review by the rules of [REVIEW.md](REVIEW.md) comments on lines and keeps one summary up to date ([.github/review](.github/review)). It approves and blocks nothing itself, but every thread has to be resolved before a merge. A finding may be wrong: fix it, or say in its thread why it does not hold, then resolve the thread. Drafts and pull requests from forks or bots are left out.
+After each push to a pull request, an automated review by the rules of [REVIEW.md](REVIEW.md) comments on lines and keeps one summary up to date ([.github/review](.github/review)). It approves and blocks nothing itself, but every thread has to be resolved before a merge. A finding may be wrong: fix it, or say in its thread why it does not hold, and the next review resolves the thread. After the first review only new commits are looked at; closing and reopening the pull request asks for a whole one. Drafts and pull requests from forks or bots are left out.
 
 ## Performance work
 
