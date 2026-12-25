@@ -1,5 +1,7 @@
 import { Writable } from 'node:stream';
 
+import { StreamClosedError } from '../errors/stream-closed.error.ts';
+
 /**
  * The body of an answer sent in parts, as Bun reads it.
  *
@@ -14,7 +16,7 @@ export class ResponseBody extends Writable {
   /** Null when the client gets no body, as for HEAD: the parts are then dropped. */
   public readonly stream: ReadableStream<Uint8Array> | null;
   private controller: ReadableStreamDefaultController<Uint8Array> | null = null;
-  private takeNext: (() => void) | null = null;
+  private takeNext: ((error?: Error) => void) | null = null;
   private hasParts = false;
 
   public constructor(
@@ -25,7 +27,11 @@ export class ResponseBody extends Writable {
     this.stream = isSent ? this.openStream() : null;
   }
 
-  public override _write(part: Uint8Array, _encoding: string, callback: () => void): void {
+  public override _write(
+    part: Uint8Array,
+    _encoding: string,
+    callback: (error?: Error) => void,
+  ): void {
     const { controller } = this;
 
     controller?.enqueue(part);
@@ -49,6 +55,9 @@ export class ResponseBody extends Writable {
   public override _destroy(error: Error | null, callback: (error: Error | null) => void): void {
     if (!this.writableFinished) this.cut();
 
+    // Whoever waits to write the next part would wait for ever
+    this.releaseNext(error ?? new StreamClosedError());
+
     callback(error);
   }
 
@@ -66,17 +75,26 @@ export class ResponseBody extends Writable {
     else error();
   }
 
-  private openStream(): ReadableStream<Uint8Array> {
-    return new ReadableStream({
-      start: (controller): void => {
-        this.controller = controller;
-      },
-      pull: (): void => {
-        const { takeNext } = this;
+  private releaseNext(error?: Error): void {
+    const { takeNext } = this;
 
-        this.takeNext = null;
-        takeNext?.();
+    this.takeNext = null;
+    takeNext?.(error);
+  }
+
+  private openStream(): ReadableStream<Uint8Array> {
+    return new ReadableStream(
+      {
+        start: (controller): void => {
+          this.controller = controller;
+        },
+        pull: (): void => {
+          this.releaseNext();
+        },
       },
-    });
+
+      // Asks for the next part only once Bun is done with the last, whose bytes the writer may reuse
+      { highWaterMark: 0 },
+    );
   }
 }

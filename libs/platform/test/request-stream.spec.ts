@@ -162,6 +162,46 @@ describe('BunHttpRequest as a stream', () => {
       expect(await sut.text()).toBe(text);
     });
 
+    it.each<[string, Act]>([
+      [
+        'a loop that is left early',
+        async (incoming, response): Promise<void> => {
+          for await (const part of incoming) {
+            response.status(HttpStatus.PAYLOAD_TOO_LARGE).send(part.length > 0);
+
+            return;
+          }
+        },
+      ],
+      [
+        'a pipeline that fails',
+        (incoming, response): void => {
+          const refuse = new Writable({
+            write: (_part, _encoding, callback): void => {
+              callback(new RangeError('too large'));
+            },
+          });
+
+          pipeline(incoming, refuse, () => {
+            response.status(HttpStatus.PAYLOAD_TOO_LARGE).send(true);
+          });
+        },
+      ],
+    ])('still answers after %s', async (_way, act) => {
+      // Given
+      const port = await answerWith(act);
+
+      // When
+      const sut = await fetch(`http://${Loopback.host}:${port}/stream`, {
+        method: 'POST',
+        body: 'x'.repeat(300_000),
+      });
+
+      // Then
+      expect(sut.status).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
+      expect(await sut.json()).toBe(true);
+    });
+
     it('is a Readable that ends at once without a body', async () => {
       // Given
       const seen: unknown[] = [];

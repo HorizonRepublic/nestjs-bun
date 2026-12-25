@@ -193,8 +193,9 @@ export abstract class ResponseStream extends WatchedEmitter {
     return this.req.socket;
   }
 
+  /** Also true once the client has left, as in Node: `finished()` would else take it for a success. */
   public get writable(): boolean {
-    return !this.writableEnded && !this.destroyed;
+    return !this.writableEnded;
   }
 
   public get writableEnded(): boolean {
