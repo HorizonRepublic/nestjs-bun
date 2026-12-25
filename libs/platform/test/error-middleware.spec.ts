@@ -471,13 +471,18 @@ describe('Error middleware on BunAdapter', () => {
     expect(handled).toEqual([]);
   });
 
-  it('is not asked about an error for a URL that nobody can read', async () => {
+  it.each(['/%zz', '/cats#x', undefined])('is not asked about an error for %p', async (url) => {
     // Given
-    app.use((request: BunHttpRequest, _response: unknown, next: Next) => {
-      request.url = '/%zz';
-      next(new ConflictException('refused'));
+    app.use((request: { url: string | undefined }, _response: unknown, next: Next) => {
+      request.url = url;
+
+      setTimeout(() => {
+        next(new ConflictException('refused'));
+      }, 1);
     });
 
+    app.use(record);
+    app.getHttpAdapter().get('/raw', failRoute);
     app.use(record);
     await app.listen(0, '127.0.0.1');
 

@@ -56,10 +56,9 @@ export class MiddlewareRun {
 
     if (this.passedErrorLayers >= errorLayers.length) return false;
 
+    if (!RequestTarget.isReadable(this.request.url)) return false;
+
     const path = RequestTarget.cutQuery(this.request.url);
-
-    if (!RequestTarget.isDecodable(path)) return false;
-
     const position = this.measureProgress();
 
     while (this.passedErrorLayers < errorLayers.length) {

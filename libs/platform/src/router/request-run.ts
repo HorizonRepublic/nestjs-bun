@@ -95,7 +95,7 @@ export class RequestRun implements MiddlewareExits {
     // One without a reason must not pass for none
     const reason = RequestRun.explain(error);
 
-    if (this.isDone || !this.offer(reason)) this.end(reason);
+    if (this.isDone || !this.offerSafely(reason)) this.end(reason);
   }
 
   public refuse(error: unknown): void {
@@ -109,6 +109,15 @@ export class RequestRun implements MiddlewareExits {
     return new FailedCallbackError();
   }
 
+  // Called from promises and timers, where nobody would catch what it throws
+  private offerSafely(error: unknown): boolean {
+    try {
+      return this.offer(error);
+    } catch {
+      return false;
+    }
+  }
+
   // To error middleware behind the point the request has got to, here or in a later stage
   private offer(error: unknown): boolean {
     // Express swaps the prototype for its own when it is called inside middleware
@@ -118,10 +127,10 @@ export class RequestRun implements MiddlewareExits {
     if (this.current.skipsMiddleware === true) return false;
     if (this.middlewareRun?.take(error) === true) return true;
 
-    let { next } = this.stage;
+    // Nobody can tell which guard would have been in charge of it
+    if (!RequestTarget.isReadable(this.request.url)) return false;
 
-    // Nobody can tell what a path stands for that cannot be decoded
-    if (!RequestTarget.isDecodable(RequestTarget.cutQuery(this.request.url))) return false;
+    let { next } = this.stage;
 
     while (next !== null) {
       if (next.middleware.handlesErrors && this.jumpTo(next).take(error)) return true;
