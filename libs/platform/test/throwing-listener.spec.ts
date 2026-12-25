@@ -46,11 +46,13 @@ describe('A listener for the body that throws', () => {
   }, 15_000);
 
   it.each([
-    ['has begun', "sut.res.write('a');", ''],
-    ['begins later', '', "sut.res.write('a');"],
+    ['data', 'has begun', "sut.res.write('a');", ''],
+    ['data', 'begins later', '', "sut.res.write('a');"],
+    ['end', 'has begun', "sut.res.write('a');", ''],
+    ['end', 'begins later', '', "sut.res.write('a');"],
   ])(
-    'does not limit an answer in parts that %s',
-    (_when, before, after) => {
+    'of "%s" does not limit an answer in parts that %s',
+    (event, _when, before, after) => {
       // Given
       const script = `
       import { BodyParsers } from '${sources}/body-parser/body-parsers.ts';
@@ -72,7 +74,7 @@ describe('A listener for the body that throws', () => {
       });
       parsers.add('json', {}, false);
       sut.show();
-      sut.on('data', () => { throw new RangeError('uncaught'); });
+      sut.on('${event}', () => { throw new RangeError('uncaught'); });
       ${before}
       parsers.read(sut);
     `;

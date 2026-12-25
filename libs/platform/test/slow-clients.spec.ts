@@ -212,7 +212,7 @@ describe('The seconds a client has to take an answer', () => {
 
       // Then
       expect(body).toEqual({ name: 'Tom' });
-      expect(limits.slice(-2)).toEqual([60, 0]);
+      expect(limits.at(-1)).toBe(0);
       expect(limits.filter((limit) => limit === 60).length).toBeLessThanOrEqual(2);
     },
   );

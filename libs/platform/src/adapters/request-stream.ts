@@ -229,15 +229,24 @@ export abstract class RequestStream extends LazyReadable {
     this.awaitsPart = true;
     this.limitTime(this.adapterSettings.limits.body);
 
+    // First of all: another listener may throw, and the parser would never hear of the end
+    this.prependOnceListener(RequestStream.endEvent, () => {
+      this.endLimit();
+    });
+
     try {
       return await read();
     } finally {
-      this.isLimitedWhole = false;
-
-      // The rest of a refused body still goes to who listens, part by part
-      this.awaitsPart = !this.readableEnded && !this.destroyed;
-      this.limitTime(this.awaitsPart ? this.adapterSettings.limits.body : TimeLimits.none);
+      this.endLimit();
     }
+  }
+
+  private endLimit(): void {
+    this.isLimitedWhole = false;
+
+    // The rest of a refused body still goes to who listens, part by part
+    this.awaitsPart = !this.readableEnded && !this.destroyed;
+    this.limitTime(this.awaitsPart ? this.adapterSettings.limits.body : TimeLimits.none);
   }
 
   /**

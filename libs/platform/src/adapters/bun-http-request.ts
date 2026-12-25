@@ -99,6 +99,7 @@ export class BunHttpRequest extends RequestStream {
     this.cachedQuery = undefined;
     this.cachedHeaders = undefined;
     this.cachedSocket = undefined;
+    this.cachedSignal = undefined;
   }
 
   /** Path and query string, without the origin and the path of a mounted middleware. */
