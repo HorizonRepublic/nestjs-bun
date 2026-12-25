@@ -117,6 +117,8 @@ export abstract class ResponseStream extends WatchedEmitter {
     // Not this.write(): compression replaces it, and calls this end() when it is done
     if (last !== null) this.writePart(this.parts, last, encoding);
 
+    // Now, not once the last part is taken: a client that reads no more would never be cut
+    this.req.settle();
     this.parts.end();
   }
 
@@ -193,8 +195,9 @@ export abstract class ResponseStream extends WatchedEmitter {
     return this.req.socket;
   }
 
+  /** Also true once the client has left, as in Node: `finished()` would else take it for a success. */
   public get writable(): boolean {
-    return !this.writableEnded && !this.destroyed;
+    return !this.writableEnded;
   }
 
   public get writableEnded(): boolean {
@@ -300,9 +303,7 @@ export abstract class ResponseStream extends WatchedEmitter {
   }
 
   private openWith(head: ResponseInit, hasBody: boolean): ResponseBody {
-    const parts = new ResponseBody(hasBody, () => {
-      this.req.settle();
-    });
+    const parts = new ResponseBody(hasBody);
 
     this.parts = parts;
     this.forwardEvents(parts);

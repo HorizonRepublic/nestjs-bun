@@ -316,6 +316,11 @@ export class BunHttpRequest extends RequestStream {
     return this.cachedSocket;
   }
 
+  /** Node's streams set it to null, to destroy the request but not its connection. */
+  public set socket(value: ClientConnection | null) {
+    this.isDetached = value === null;
+  }
+
   /** Node's older name for the socket. */
   public get connection(): ClientConnection {
     return this.socket;

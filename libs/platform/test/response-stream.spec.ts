@@ -1,5 +1,6 @@
+import { once } from 'node:events';
 import { connect } from 'node:net';
-import { pipeline, Readable, Stream } from 'node:stream';
+import { finished, pipeline, Readable, Stream } from 'node:stream';
 import { setTimeout as wait } from 'node:timers/promises';
 
 import type { ArgumentsHost } from '@nestjs/common';
@@ -12,7 +13,7 @@ import { Loopback } from '../src/testing/loopback.ts';
 import { RawHttp } from '../src/testing/raw-http.ts';
 import type { NextFunction } from '../src/types/route.ts';
 
-type Act = (response: BunHttpResponse, request: BunHttpRequest) => void;
+type Act = (response: BunHttpResponse, request: BunHttpRequest) => void | Promise<void>;
 
 const partSize = 65_536;
 
@@ -81,7 +82,7 @@ describe('BunHttpResponse as a stream', () => {
 
   const answerWith = async (act: Act): Promise<void> => {
     app.use('/stream', (request: BunHttpRequest, response: BunHttpResponse) => {
-      act(response, request);
+      void act(response, request);
     });
 
     await listen();
@@ -426,6 +427,99 @@ describe('BunHttpResponse as a stream', () => {
       expect(seen).toEqual(['finish true', 'end', 'close']);
     });
 
+    it.each([
+      ['before the answer', (): void => undefined],
+      [
+        'in the middle of it',
+        (response: BunHttpResponse): void => {
+          response.write('part');
+        },
+      ],
+    ])('fails finished() when the client leaves %s', async (_when, begin) => {
+      // Given
+      const started = Promise.withResolvers<void>();
+      const ended = Promise.withResolvers<unknown>();
+
+      await answerWith((response) => {
+        finished(response, (error) => {
+          ended.resolve(error?.code);
+        });
+
+        begin(response);
+        started.resolve();
+      });
+
+      const client = connect(readPort(), Loopback.host);
+
+      client.write('GET /stream HTTP/1.1\r\nHost: x\r\n\r\n');
+      await started.promise;
+
+      // When
+      client.destroy();
+
+      // Then
+      expect(await ended.promise).toBe('ERR_STREAM_PREMATURE_CLOSE');
+    });
+
+    it('cuts a client that reads no more after the last part', async () => {
+      // Given
+      const isClosed = Promise.withResolvers<boolean>();
+
+      await app.close();
+
+      app = await NestFactory.create<NestBunApplication>(
+        RepliesModule,
+        new BunAdapter({ idleTimeout: 1000 }),
+        { logger: false },
+      );
+
+      await answerWith((response) => {
+        response.once('close', () => {
+          isClosed.resolve(response.writableFinished);
+        });
+
+        response.write('first');
+        response.end(Buffer.alloc(2 ** 25));
+      });
+
+      const client = connect(readPort(), Loopback.host);
+
+      client.write('GET /stream HTTP/1.1\r\nHost: x\r\n\r\n');
+      await once(client, 'readable');
+
+      // When: nothing is read, and Bun looks at the time every few seconds
+
+      // Then
+      expect(await isClosed.promise).toBe(false);
+      client.destroy();
+    }, 20_000);
+
+    it('fails the callback of a write() that waits when the client leaves', async () => {
+      // Given
+      const ended = Promise.withResolvers<unknown>();
+      const part = Buffer.alloc(2 ** 20);
+
+      await answerWith((response) => {
+        const writeNext = (error?: Error | null): void => {
+          if (error) ended.resolve(error);
+          else response.write(part, writeNext);
+        };
+
+        writeNext();
+      });
+
+      const client = connect(readPort(), Loopback.host);
+
+      client.write('GET /stream HTTP/1.1\r\nHost: x\r\n\r\n');
+      await once(client, 'readable');
+
+      // When
+      client.destroy();
+
+      // Then
+      expect(await ended.promise).toBeInstanceOf(Error);
+    });
+
     it('tells a listener that comes after the answer', async () => {
       // Given
       const isFinished = Promise.withResolvers<void>();
@@ -477,7 +571,7 @@ describe('BunHttpResponse as a stream', () => {
       client.destroy();
 
       // Then
-      expect(await ended.promise).toEqual([true, false, true]);
+      expect(await ended.promise).toEqual([true, true, true]);
       expect(onFinish).not.toHaveBeenCalled();
     });
 

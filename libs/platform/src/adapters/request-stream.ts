@@ -33,6 +33,9 @@ export abstract class RequestStream extends LazyReadable {
   private isFollowed = false;
   private isCut = false;
 
+  // Left by Node's streams, so its answer still goes out
+  protected isDetached = false;
+
   public abstract readonly res: BunHttpResponse;
 
   /** @internal */
@@ -42,6 +45,21 @@ export abstract class RequestStream extends LazyReadable {
     protected readonly settings: RequestSettings,
   ) {
     super();
+  }
+
+  /**
+   * By these two Node's streams know the request of a server. When a loop or a pipeline leaves it
+   * early, they take its socket away before they destroy it, so that the client still gets an answer.
+   *
+   * @internal
+   */
+  public get _consuming(): boolean {
+    return false;
+  }
+
+  /** @internal */
+  public get _dumped(): boolean {
+    return false;
   }
 
   /** Every method of a Readable asks for it first, which is when we become one. */
@@ -144,7 +162,7 @@ export abstract class RequestStream extends LazyReadable {
       this.emit(RequestStream.abortedEvent);
 
       // A response nobody waits for has closed by itself, and may still be written to
-      if (!this.res.destroyed) this.res.destroy();
+      if (!this.isDetached && !this.res.destroyed) this.res.destroy();
     }
 
     // As in Node: an error nobody listens for must not end the process
@@ -194,8 +212,10 @@ export abstract class RequestStream extends LazyReadable {
 
       return part;
     } catch {
-      // Bun drops the rest of a body once its request is answered
-      if (this.res.writableEnded) RequestStream.logger.warn(RequestStream.lostBody);
+      // Bun drops the rest of a body once its request is answered; one left early wants none of it
+      if (this.res.writableEnded && !this.isDetached) {
+        RequestStream.logger.warn(RequestStream.lostBody);
+      }
 
       this.destroy(new RequestAbortedError());
 
