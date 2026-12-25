@@ -3,6 +3,7 @@ import { HttpStatus } from '@nestjs/common';
 import { OptionNames } from '../adapters/utils/option-names.ts';
 import { QueryString } from '../adapters/utils/query.ts';
 import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.error.ts';
+import { InvalidBodyError } from '../errors/invalid-body.error.ts';
 import { RequestBodyError } from '../errors/request-body.error.ts';
 import type { BunUrlencodedParserOptions, FormParser } from '../types/body-parser.ts';
 import { BodyParser } from './body-parser.ts';
@@ -159,9 +160,7 @@ export class UrlencodedBodyParser extends BodyParser {
     const form = QueryString.parse(text);
 
     if (Object.hasOwn(form, JsonGuard.protoKey)) {
-      throw new RequestBodyError(HttpStatus.BAD_REQUEST, JsonGuard.refusal, {
-        type: RequestBodyError.types.invalid,
-      });
+      throw new InvalidBodyError(JsonGuard.refusal, text);
     }
 
     // A plain object, as NodeAdapter gives: handlers may call body.hasOwnProperty()

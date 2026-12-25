@@ -110,7 +110,7 @@ describe('JsonBodyParser', () => {
     const result = (async (): Promise<unknown> => read(buildRequest(body, headers)))();
 
     // Then
-    await expect(result).rejects.toBeInstanceOf(RequestBodyError);
+    expect(RequestBodyError.isOne(await result.catch((error: unknown) => error))).toBe(true);
     await expect(result).rejects.toHaveProperty('statusCode', statusCode);
   });
 
@@ -258,9 +258,7 @@ describe('JsonBodyParser', () => {
   it('takes any JSON value without strict', async () => {
     expect(await read(buildRequest('"text"'), { strict: false })).toBe('text');
 
-    await expect(read(buildRequest(' '), { strict: false })).rejects.toBeInstanceOf(
-      RequestBodyError,
-    );
+    await expect(read(buildRequest(' '), { strict: false })).rejects.toBeInstanceOf(SyntaxError);
   });
 
   it('refuses "__proto__" also when the reviver would copy it out of sight', async () => {

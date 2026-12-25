@@ -4,6 +4,7 @@ import { HttpStatus, RequestMethod } from '@nestjs/common';
 
 import { HttpHeader } from '../adapters/utils/http-header.ts';
 import { RequestBodyError } from '../errors/request-body.error.ts';
+import type { BodyErrorDetails } from '../types/body-error.ts';
 import type { SharedBody } from '../types/body-parser.ts';
 
 /**
@@ -66,7 +67,9 @@ export abstract class BodyReader {
       });
     }
 
-    if (size > limit) throw BodyReader.buildTooLargeError();
+    if (size > limit) {
+      throw BodyReader.buildTooLargeError({ limit, length: size, expected: size });
+    }
   }
 
   /**
@@ -104,7 +107,7 @@ export abstract class BodyReader {
 
         size += bytes.length;
 
-        if (size > limit) reject(BodyReader.buildTooLargeError());
+        if (size > limit) reject(BodyReader.buildTooLargeError({ limit, received: size }));
         else parts.push(bytes);
       });
 
@@ -134,7 +137,7 @@ export abstract class BodyReader {
     for await (const chunk of request.body ?? []) {
       size += chunk.length;
 
-      if (size > limit) throw BodyReader.buildTooLargeError();
+      if (size > limit) throw BodyReader.buildTooLargeError({ limit, received: size });
 
       sink.write(chunk);
     }
@@ -142,9 +145,10 @@ export abstract class BodyReader {
     return new Uint8Array(sink.end());
   }
 
-  public static buildTooLargeError(): RequestBodyError {
+  public static buildTooLargeError(details: BodyErrorDetails): RequestBodyError {
     return new RequestBodyError(HttpStatus.PAYLOAD_TOO_LARGE, 'request entity too large', {
       type: RequestBodyError.types.tooLarge,
+      details,
     });
   }
 }

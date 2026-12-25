@@ -199,7 +199,7 @@ export class BodyParsers {
     } catch (error) {
       request.giveUp();
 
-      if (error instanceof RequestBodyError) throw error;
+      if (RequestBodyError.isOne(error)) throw error;
 
       throw BodyParsers.buildAbortedError(error);
     }
