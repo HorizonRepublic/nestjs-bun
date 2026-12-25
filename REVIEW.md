@@ -251,3 +251,4 @@ Covers every text that users read, wherever it lives: `docs/`, the folder of the
 - A mistake in released code that lets somebody attack an application is never described in public, neither in a pull request nor in an issue: SECURITY.md says where it goes.
 - No findings is a valid result.
 - At most five minor findings, the most useful ones.
+- When earlier reviews of a pull request have asked twice for other words in the same passage, a third finding on it needs more than words: the passage has to lead a reader to broken or unsafe code, or say the opposite of what the code does.
