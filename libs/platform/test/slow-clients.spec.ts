@@ -1,3 +1,6 @@
+import { once } from 'node:events';
+
+import { BodyParsers } from '../src/body-parser/body-parsers.ts';
 import type { BunHttpResponse } from '../src/index.ts';
 import { TestingRequest } from '../src/testing/testing-request.ts';
 
@@ -40,4 +43,133 @@ describe('The seconds a client has to take an answer', () => {
     // Then
     expect(limits.at(-1)).toBe(seconds);
   });
+
+  it.each([
+    ['\u0457', 40_000, 120],
+    ['\u0457', 30_000, 10],
+    ['x', 40_000, 10],
+  ])('count the bytes of "%s", %d times: %d', (letter, count, seconds) => {
+    // Given
+    const limits: number[] = [];
+
+    const { res } = TestingRequest.create(
+      undefined,
+      {},
+      { timeout: (_request, limit) => limits.push(limit) },
+    );
+
+    // When
+    res.send(letter.repeat(count));
+
+    // Then
+    expect(limits.at(-1)).toBe(seconds);
+  });
+
+  it('are those of a large answer also while a part of the body is awaited', async () => {
+    // Given
+    const limits: number[] = [];
+
+    const silent = new ReadableStream({
+      start: (controller): void => {
+        controller.enqueue(new TextEncoder().encode('abc'));
+      },
+    });
+
+    const sut = TestingRequest.wrap(
+      new Request('http://localhost/', { method: 'POST', body: silent }),
+      { timeout: (_request, limit) => limits.push(limit) },
+    );
+
+    await once(sut, 'data');
+    await Bun.sleep(5);
+
+    // When
+    sut.res.send('x'.repeat(large));
+
+    // Then
+    expect(limits.at(-1)).toBe(120);
+  });
+
+  it.each<[string, Record<string, string>, number]>([
+    ['a large body', { 'content-length': '20000000' }, 60],
+    ['a body in chunks', { 'transfer-encoding': 'chunked' }, 60],
+    ['a small body', { 'content-length': '100' }, 10],
+  ])('are more while it may still send %s', (_name, headers, seconds) => {
+    // Given
+    const limits: number[] = [];
+
+    const sut = TestingRequest.create(undefined, headers, {
+      timeout: (_request, limit) => limits.push(limit),
+    });
+
+    sut.expectsBody = true;
+
+    // When
+    sut.res.status(404).end();
+
+    // Then
+    expect(limits.at(-1)).toBe(seconds);
+  });
+
+  it('are lifted for an answer in parts again once a parser has refused the body', async () => {
+    // Given
+    const limits: number[] = [];
+
+    const sut = TestingRequest.wrap(
+      new Request('http://localhost/', {
+        method: 'POST',
+        body: 'no gzip',
+        headers: {
+          'content-type': 'application/json',
+          'content-encoding': 'gzip',
+          'content-length': '7',
+        },
+      }),
+      { timeout: (_request, limit) => limits.push(limit) },
+    );
+
+    const parsers = new BodyParsers();
+
+    parsers.add('json', {}, false);
+    sut.show();
+    await expect(parsers.read(sut)).rejects.toThrow('invalid compressed body');
+
+    // When
+    sut.res.write('part');
+
+    // Then
+    expect(limits.at(-1)).toBe(0);
+  });
+
+  it.each([
+    ['takes', '{}'],
+    ['refuses', '{'],
+  ])(
+    'are lifted again for an answer that began before a parser %s the body',
+    async (_kind, body) => {
+      // Given
+      const limits: number[] = [];
+
+      const sut = TestingRequest.wrap(
+        new Request('http://localhost/', {
+          method: 'POST',
+          body,
+          headers: { 'content-type': 'application/json', 'content-length': String(body.length) },
+        }),
+        { timeout: (_request, limit) => limits.push(limit) },
+      );
+
+      const parsers = new BodyParsers();
+
+      parsers.add('json', {}, false);
+      sut.show();
+      sut.res.write('part');
+
+      // When
+      await parsers.read(sut)?.catch(() => undefined);
+
+      // Then
+      expect(limits.slice(-2)).toEqual([60, 0]);
+    },
+  );
 });

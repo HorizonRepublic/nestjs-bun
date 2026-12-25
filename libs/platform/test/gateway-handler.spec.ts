@@ -47,7 +47,9 @@ describe('Gateway handler on BunAdapter', () => {
 
         if (query['fail'] !== undefined) throw new TypeError('on purpose');
 
-        return new Response('a gateway');
+        return new Response('a gateway', {
+          headers: { 'content-length': query['large'] === undefined ? '9' : '9000000' },
+        });
       },
     };
 
@@ -85,6 +87,18 @@ describe('Gateway handler on BunAdapter', () => {
 
     // Then
     expect(timeouts).toEqual([7]);
+  });
+
+  it('gives a client time for a large answer', async () => {
+    // Given
+    const leaving = new AbortController();
+
+    // When
+    await fetch(`${await app.getUrl()}/chat?large=1`, { signal: leaving.signal }).catch(() => null);
+    leaving.abort();
+
+    // Then
+    expect(timeouts).toEqual([120]);
   });
 
   it('answers 500 when it fails, but not why', async () => {

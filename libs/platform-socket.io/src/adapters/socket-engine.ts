@@ -372,9 +372,21 @@ export class SocketEngine {
 
     return this.finish(
       request,
-      isOffering ? await SocketEngine.dropUpgrades(answer) : answer,
+      isOffering ? await SocketEngine.dropUpgrades(answer) : await SocketEngine.tellSize(answer),
       isInitial,
     );
+  }
+
+  // The adapter gives a client more time for a large answer
+  private static async tellSize(answer: Response): Promise<Response> {
+    if (!answer.ok || answer.body === null) return answer;
+
+    const { headers, status } = answer;
+    const text = await answer.text();
+
+    headers.set('content-length', String(Buffer.byteLength(text)));
+
+    return new Response(text, { headers, status });
   }
 
   private canUpgrade(): boolean {

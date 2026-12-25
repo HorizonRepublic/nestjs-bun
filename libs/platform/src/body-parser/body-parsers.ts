@@ -83,7 +83,7 @@ export class BodyParsers {
 
   // Middleware has set a body, or has read it as a raw or multipart reader does
   private static isDone(request: BunHttpRequest): boolean {
-    return request.body !== undefined || request.isTaken;
+    return request.body !== undefined || (request.isTaken && !request.isLost);
   }
 
   private static readMatch(
@@ -92,22 +92,27 @@ export class BodyParsers {
     length: string | null,
     encoding: string | null,
   ): Promise<unknown> {
+    // Half of a body must not pass for none
+    if (request.isLost) throw BodyParsers.buildAbortedError();
+
     const { limit, inflates } = match.parser;
     const decompress = BodyInflater.find(encoding, inflates);
 
-    // Bun decodes UTF-8 itself, faster than we can from the bytes
+    // Bun decodes UTF-8 itself, faster than we can from the bytes. Not for middleware, which may
+    // still ask for the bytes as they were sent
     const isUtf8Text =
       decompress === null &&
       match.charset === Charset.utf8 &&
       !match.parser.keepsRawBody &&
+      !request.wasShown &&
       !request.isShared;
 
     if (isUtf8Text && length !== null) {
-      const text = BodyReader.readText(request.webRequest, length, limit);
-
-      request.lend(text);
-
-      return BodyParsers.parse(text, match, request);
+      return BodyParsers.parse(
+        BodyReader.readText(request.webRequest, length, limit),
+        match,
+        request,
+      );
     }
 
     if (decompress === null) {
@@ -132,6 +137,13 @@ export class BodyParsers {
     request.lend(bytes);
 
     return bytes;
+  }
+
+  private static buildAbortedError(cause?: unknown): RequestBodyError {
+    return new RequestBodyError(HttpStatus.BAD_REQUEST, 'request aborted', {
+      cause,
+      type: RequestBodyError.types.aborted,
+    });
   }
 
   private static create(
@@ -185,12 +197,11 @@ export class BodyParsers {
     try {
       body = await reading;
     } catch (error) {
+      request.giveUp();
+
       if (error instanceof RequestBodyError) throw error;
 
-      throw new RequestBodyError(HttpStatus.BAD_REQUEST, 'request aborted', {
-        cause: error,
-        type: RequestBodyError.types.aborted,
-      });
+      throw BodyParsers.buildAbortedError(error);
     }
 
     request.finish();

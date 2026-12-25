@@ -24,7 +24,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import request from 'supertest';
 
 import { BunAdapter } from '../src/adapters/bun.adapter.ts';
-import type { BunHttpRequest, BunHttpResponse } from '../src/index.ts';
+import type { BunHttpRequest, BunHttpResponse, NestBunApplication } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 import { TestingApp } from '../src/testing/testing-app.ts';
 import { TestingRequest } from '../src/testing/testing-request.ts';
@@ -520,6 +520,33 @@ describe('BunHttpRequest as a stream', () => {
       expect(events).toEqual(['end', 'finished well']);
     });
 
+    it('gives late listeners the bytes as they were sent, and the handler what they mean', async () => {
+      // Given: a byte order mark, and a byte that is no UTF-8
+      const sent = Buffer.from([0xef, 0xbb, 0xbf, ...Buffer.from('{"a":"'), 0xff, 0x22, 0x7d]);
+      const received = Promise.withResolvers<Buffer>();
+
+      await app.close();
+      app = await NestFactory.create(UploadsModule, new BunAdapter(), { logger: false });
+
+      app.use((incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+        next();
+        incoming.once('data', received.resolve);
+      });
+
+      await app.listen(0, Loopback.host);
+
+      // When
+      const sut = await fetch(`${await app.getUrl()}/finished`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: sent,
+      });
+
+      // Then
+      expect(await sut.json()).toMatchObject({ body: { a: '\uFFFD' } });
+      expect((await received.promise).toString('hex')).toBe(sent.toString('hex'));
+    });
+
     it.each<[string, string, boolean]>([
       ['at once', 'text', false],
       ['in the next tick', 'text', true],
@@ -874,6 +901,30 @@ describe('BunHttpRequest as a stream', () => {
       expect(limits).toEqual([60, 0, 60, 0, 10]);
     });
 
+    it('keeps the limit of a part that is awaited when the answer begins', async () => {
+      // Given: a client that sends one part and goes silent
+      const limits: number[] = [];
+
+      const silent = new ReadableStream({
+        start: (controller): void => {
+          controller.enqueue(new TextEncoder().encode('abc'));
+        },
+      });
+
+      const sut = TestingRequest.wrap(
+        new Request('http://localhost/', { method: 'POST', body: silent }),
+        { timeout: (_request, seconds) => limits.push(seconds) },
+      );
+
+      // When
+      await once(sut, 'data');
+      await wait(5);
+      sut.res.write('progress');
+
+      // Then
+      expect(limits.at(-1)).toBe(60);
+    });
+
     it('holds back a client that sends faster than the body is read', async () => {
       // Given
       const partSize = 1_000_000;
@@ -1049,6 +1100,174 @@ describe('BunHttpRequest as a stream', () => {
 
     // Then
     expect(events).toEqual(['aborted', 'close']);
+  });
+
+  it.each([
+    ['a GET', { method: 'GET' }],
+    [
+      'a parsed POST',
+      { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' },
+    ],
+  ])(
+    'shows as destroyed once the client of %s has left, though nobody listens',
+    async (_name, init) => {
+      // Given
+      const states: boolean[] = [];
+      const isSeen = Promise.withResolvers<void>();
+      const hasBegun = Promise.withResolvers<void>();
+
+      const port = await answerWith(async (incoming) => {
+        states.push(incoming.destroyed);
+        hasBegun.resolve();
+
+        // oxlint-disable-next-line no-await-in-loop -- as a handler that works until the client leaves
+        while (!incoming.destroyed) await wait(2);
+
+        isSeen.resolve();
+      });
+
+      const leaving = new AbortController();
+
+      const answer = fetch(`http://${Loopback.host}:${port}/stream`, {
+        ...init,
+        signal: leaving.signal,
+      }).catch(() => null);
+
+      await hasBegun.promise;
+
+      // When
+      leaving.abort();
+      await isSeen.promise;
+      await answer;
+
+      // Then
+      expect(states).toEqual([false]);
+    },
+  );
+
+  it.each([
+    ['unread', {}],
+    ['parsed', { 'content-type': 'application/json' }],
+  ])('shows at the first look that the client of an %s body has left', async (_kind, headers) => {
+    // Given
+    const hasBegun = Promise.withResolvers<void>();
+    const hasLeft = Promise.withResolvers<void>();
+    const seen = Promise.withResolvers<boolean>();
+
+    await app.close();
+
+    const parsing = await NestFactory.create<NestBunApplication>(UploadsModule, new BunAdapter(), {
+      logger: false,
+    });
+
+    app = parsing.useBodyParser('json');
+
+    app.use(async (incoming: BunHttpRequest) => {
+      hasBegun.resolve();
+      await hasLeft.promise;
+      await wait(20);
+      seen.resolve(incoming.destroyed);
+    });
+
+    await app.listen(0, Loopback.host);
+
+    const leaving = new AbortController();
+
+    const answer = fetch(await app.getUrl(), {
+      method: 'POST',
+      headers,
+      body: '{}',
+      signal: leaving.signal,
+    }).catch(() => null);
+
+    await hasBegun.promise;
+
+    // When
+    leaving.abort();
+    await answer;
+    hasLeft.resolve();
+
+    // Then
+    expect(await seen.promise).toBe(true);
+  });
+
+  it('takes a parsed body for ended after its client has left, whoever has looked before', async () => {
+    // Given
+    const hasBegun = Promise.withResolvers<void>();
+    const outcome = Promise.withResolvers<string>();
+
+    const url = await startBehind((incoming) => {
+      incoming.on('close', () => {
+        outcome.resolve(finishStream(incoming).then(() => 'ended'));
+      });
+
+      hasBegun.resolve();
+    });
+
+    const leaving = new AbortController();
+
+    const answer = fetch(`${url}/late`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+      signal: leaving.signal,
+    }).catch(() => null);
+
+    await hasBegun.promise;
+    await isWaiting.promise;
+
+    // When
+    leaving.abort();
+    await answer;
+
+    // Then
+    expect(await outcome.promise).toBe('ended');
+  });
+
+  it('refuses a body whose client left in the middle, and gives the handler no empty one', async () => {
+    // Given
+    const status = Promise.withResolvers<number>();
+    const hasPart = Promise.withResolvers<void>();
+    const handled = jest.fn();
+
+    await app.close();
+
+    const parsing = await NestFactory.create<NestBunApplication>(UploadsModule, new BunAdapter(), {
+      logger: false,
+    });
+
+    app = parsing;
+
+    app.use(async (incoming: BunHttpRequest, response: BunHttpResponse, next: () => void) => {
+      await once(incoming, 'data');
+      incoming.pause();
+      hasPart.resolve();
+      response.once('close', () => setTimeout(next, 5));
+    });
+
+    parsing.useBodyParser('json');
+
+    app.use((error: { statusCode?: number }, _q: unknown, _s: unknown, _next: unknown) => {
+      status.resolve(error.statusCode ?? 0);
+    });
+
+    app.use(handled);
+    await app.listen(0, Loopback.host);
+
+    const client = connect(Number(new URL(await app.getUrl()).port), Loopback.host);
+
+    client.write(
+      'POST /parsed HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{"a"',
+    );
+
+    await hasPart.promise;
+
+    // When
+    client.destroy();
+
+    // Then
+    expect(await status.promise).toBe(HttpStatus.BAD_REQUEST);
+    expect(handled).not.toHaveBeenCalled();
   });
 
   it('emits only "close" once an answer is out and nobody read the body', async () => {

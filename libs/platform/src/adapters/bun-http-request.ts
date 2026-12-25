@@ -446,7 +446,10 @@ export class BunHttpRequest extends RequestStream {
    * @internal
    */
   public liftTimeout(): void {
-    this.server.timeout(this.webRequest, TimeLimits.none);
+    const { body } = this.settings.limits;
+
+    // The client has to send the next part in time, whatever the answer does
+    this.server.timeout(this.webRequest, this.awaitsPart ? body : TimeLimits.none);
   }
 
   /**
@@ -469,6 +472,15 @@ export class BunHttpRequest extends RequestStream {
   }
 
   /**
+   * Whether code of the application has got the request already.
+   *
+   * @internal
+   */
+  public get wasShown(): boolean {
+    return this.isShown;
+  }
+
+  /**
    * For a route that did not get it either: nobody can ask for its headers any more.
    *
    * @internal
@@ -483,10 +495,15 @@ export class BunHttpRequest extends RequestStream {
    * @internal
    */
   public settle(isLarge = false): void {
-    const { idle, download } = this.settings.limits;
+    const { body, idle, download } = this.settings.limits;
+    const limit = isLarge ? download : idle;
 
     if (!this.isForgotten) this.readHeaders();
 
-    this.server.timeout(this.webRequest, isLarge ? download : idle);
+    // Many clients read the answer only once they have sent everything. Without a limit for bodies
+    // a connection would stay for good
+    const maySend = body !== TimeLimits.none && (this.awaitsPart || this.isSending);
+
+    this.server.timeout(this.webRequest, maySend ? TimeLimits.pickLonger(limit, body) : limit);
   }
 }
