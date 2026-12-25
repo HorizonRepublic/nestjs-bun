@@ -489,7 +489,10 @@ describe('BunHttpResponse as a stream', () => {
       client.destroy();
     }, 20_000);
 
-    it('tells of its close also when a listener of "finish" throws', () => {
+    it.each([
+      ['whole', "res.send('ok');"],
+      ['in parts', "res.write('a'); res.end('b');"],
+    ])('tells of its close also when a listener of "finish" throws, sent %s', (_how, answer) => {
       // Given: a process of its own, as the test runner takes such an error for its own
       const script = `
         import { TestingRequest } from '${import.meta.dir}/../src/testing/testing-request.ts';
@@ -500,7 +503,8 @@ describe('BunHttpResponse as a stream', () => {
 
         res.on('finish', () => { throw new RangeError('uncaught'); });
         res.on('close', () => console.log('closed'));
-        res.send('ok');
+        res.takeResult().then((answer) => answer.text());
+        ${answer}
       `;
 
       // When

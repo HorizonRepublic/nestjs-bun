@@ -669,7 +669,7 @@ export class BunHttpResponse extends ResponseStream {
 
   private static readLine(name: string, value: string | number | undefined): string {
     // A typo would otherwise send the text "undefined"
-    if (value === undefined) throw new InvalidHeaderValueError(name);
+    if (value === undefined) throw new InvalidHeaderValueError(name, true);
 
     const line = String(value);
 

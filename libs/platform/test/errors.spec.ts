@@ -19,6 +19,7 @@ import {
   ViewError,
 } from '../src/index.ts';
 import type { BunHttpResponse, NestBunApplication } from '../src/index.ts';
+import { TestingRequest } from '../src/testing/testing-request.ts';
 
 @Controller()
 class FailingController {
@@ -175,6 +176,22 @@ describe('Errors an application can catch', () => {
 
   afterEach(async () => {
     await app.close();
+  });
+
+  it('tell a missing value from one that HTTP cannot carry, and a write from headers', async () => {
+    // Given
+    const { res } = TestingRequest.create();
+    const failure = Promise.withResolvers<unknown>();
+
+    // When
+    const set = (): unknown =>
+      Reflect.apply(res.setHeader.bind(res), undefined, ['x-one', undefined]);
+
+    // Then
+    expect(set).toThrow(expect.objectContaining({ code: 'ERR_HTTP_INVALID_HEADER_VALUE' }));
+    res.on('error', failure.resolve).end('all');
+    res.write('late');
+    expect(await failure.promise).toMatchObject({ code: 'ERR_STREAM_WRITE_AFTER_END' });
   });
 
   it.each([
