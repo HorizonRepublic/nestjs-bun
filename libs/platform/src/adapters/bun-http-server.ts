@@ -332,9 +332,9 @@ export class BunHttpServer extends EventEmitter {
 
   // Without any limit a connection that never sends a request would hold close() for good
   private limitWait(deadline: number): number {
-    const isEndless = this.handlers.limits.idle === TimeLimits.none;
+    const isEndless = !Number.isFinite(deadline) && this.handlers.limits.idle === TimeLimits.none;
 
-    return isEndless ? Math.min(deadline, performance.now() + TimeLimits.longestTakeMs) : deadline;
+    return isEndless ? performance.now() + TimeLimits.longestTakeMs : deadline;
   }
 
   // stop() alone would also wait for connections that never sent a request, so it does only after large answers
