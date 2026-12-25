@@ -169,7 +169,8 @@ export abstract class ViewEngine {
   // Nothing else: a function that still calls back may return whatever it likes, such as a timer
   private static isText(html: unknown): boolean {
     if (typeof html !== 'object' || html === null) return typeof html === 'string';
-    if (Array.isArray(html)) return false;
+    if (Array.isArray(html) || html instanceof Error) return false;
+    if (typeof html.toString !== 'function') return false;
 
     return ViewEngine.isBytes(html) || html.toString !== Object.prototype.toString;
   }
