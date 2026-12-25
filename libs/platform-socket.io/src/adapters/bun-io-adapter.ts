@@ -13,6 +13,7 @@ import type { IoClient, IoMessageHandler } from '../types/messages.ts';
 import type { BunIoAdapterOptions, IoServer, IoServerOptions } from '../types/options.ts';
 import { ClientMessages } from './client-messages.ts';
 import { EngineRouter } from './engine-router.ts';
+import { PacketGuard } from './packet-guard.ts';
 import { SocketEngine } from './socket-engine.ts';
 import { EngineSettings } from './utils/engine-settings.ts';
 
@@ -112,6 +113,8 @@ export class BunIoAdapter extends IoAdapter {
 
     // Without a port Nest attaches it to nothing, so it takes our engine
     const server = super.createIOServer(undefined, options);
+
+    PacketGuard.protect(server);
 
     if (port === undefined) return server;
 

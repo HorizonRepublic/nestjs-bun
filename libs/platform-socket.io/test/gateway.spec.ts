@@ -96,6 +96,8 @@ class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect, OnGateway
   }
 }
 
+const nest = (levels: number): unknown => JSON.parse(`${'['.repeat(levels)}${']'.repeat(levels)}`);
+
 @WebSocketGateway({ namespace: 'admin' })
 class AdminGateway {
   @SubscribeMessage('echo')
@@ -168,6 +170,25 @@ describe.each([[['polling']], [['websocket']], [['polling', 'websocket']]])(
       expect(await told).toBe('hi');
       expect(await outside.emitWithAck('echo', 1)).toBe(1);
       expect(heard).toEqual([]);
+    });
+
+    it('lets go of a client that nests its data too deep, and serves the others', async () => {
+      // Given
+      const [client, other] = await Promise.all([
+        sut.open('/admin', { transports }),
+        sut.open('/', { transports }),
+      ]);
+
+      const left = TestingSockets.once(client, 'disconnect');
+
+      expect(await client.emitWithAck('echo', nest(4000))).toEqual({ admin: nest(4000) });
+
+      // When
+      client.emit('echo', nest(5000));
+
+      // Then
+      await left;
+      expect(await other.emitWithAck('echo', 1)).toBe(1);
     });
 
     it('serves a namespace of another gateway', async () => {

@@ -12,6 +12,8 @@ export type { BunServer } from './types/route.ts';
 
 export { BodyReader } from './body-parser/body-reader.ts';
 
+export { JsonDepth } from './body-parser/json-depth.ts';
+
 export { RequestBodyError } from './errors/request-body.error.ts';
 
 export { StalledClients } from './adapters/stalled-clients.ts';

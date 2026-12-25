@@ -6,6 +6,7 @@ What the adapter refuses with its default options. All of it can be changed, exc
 | ---------------------------------------------------- | --------------------------------------------- | ----------------------------------------------------- |
 | JSON or form body                                    | 100 KB, counted after decompression; then 413 | `app.useBodyParser(type, { limit })`                  |
 | Body a handler reads by itself                       | 128 MB; then 413                              | a higher `limit` of a body parser raises it           |
+| Levels of JSON, also in messages of gateways         | 5000; then 400, or the message is refused     | decided by the adapters                               |
 | Fields of a form                                     | 1000; then 413                                | `app.useBodyParser('urlencoded', { parameterLimit })` |
 | Time for a parsed body, or for each part of a stream | 60 s                                          | `bodyTimeout`                                         |
 | Silent connection, or headers that do not end        | 10 s                                          | `idleTimeout`                                         |
@@ -13,6 +14,8 @@ What the adapter refuses with its default options. All of it can be changed, exc
 | Segments of a path                                   | 32; then 404                                  | `maxPathSegments`                                     |
 | Requests still running after `app.close()`           | 10 s                                          | `shutdownTimeout`                                     |
 | Request line and headers                             | about 16 KB, or about 200 headers; then 431   | decided by Bun                                        |
+
+JSON of more than 5000 levels is refused, as Bun needs seconds to write it again, which many handlers and exception filters do, and no other client is answered meanwhile. Node cannot write it at all.
 
 Read a body to its end before you reply: Bun drops what is left of it with the answer. The stream then fails with a `RequestAbortedError`, where Node would go on.
 
