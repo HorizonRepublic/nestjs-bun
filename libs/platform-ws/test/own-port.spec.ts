@@ -11,14 +11,20 @@ import { TestingGateways } from '../src/testing/testing-gateways.ts';
 
 const host = '127.0.0.1';
 
+// Below those the system gives to connections, which take a port before a test can open it
+const firstPort = 20_000;
+const portCount = 10_000;
+
 const findFreePort = async (): Promise<number> => {
-  const server = Bun.serve({ port: 0, hostname: host, fetch: () => new Response() });
+  const port = firstPort + Math.floor(Math.random() * portCount);
 
-  const { port = 0 } = server;
+  try {
+    await Bun.serve({ port, fetch: () => new Response() }).stop(true);
 
-  await server.stop(true);
-
-  return port;
+    return port;
+  } catch {
+    return findFreePort();
+  }
 };
 
 const buildGateway = (port: number, options: BunGatewayOptions, name: string): Type => {
