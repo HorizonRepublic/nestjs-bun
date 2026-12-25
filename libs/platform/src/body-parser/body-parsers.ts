@@ -75,11 +75,24 @@ export class BodyParsers {
     // Only now, as the body may be one that is worked out when it is asked for
     if (BodyParsers.isDone(request)) return null;
 
-    const match = this.find(contentType, request);
+    return this.readTyped(contentType, request, length);
+  }
 
-    if (match === null) return null;
+  private readTyped(
+    contentType: string,
+    request: BunHttpRequest,
+    length: string | null,
+  ): Promise<unknown> | null {
+    try {
+      const match = this.find(contentType, request);
 
-    return BodyParsers.readMatch(match, request, length, headers.get(HttpHeader.contentEncoding));
+      return match === null ? null : BodyParsers.readMatch(match, request, length);
+    } catch (error) {
+      // Refused before anything was read of it, such as for its length
+      request.liftLimit();
+
+      throw error;
+    }
   }
 
   // Middleware has set a body, or has read it as a raw or multipart reader does
@@ -91,28 +104,12 @@ export class BodyParsers {
     match: BodyMatch,
     request: BunHttpRequest,
     length: string | null,
-    encoding: string | null,
-  ): Promise<unknown> {
-    try {
-      return BodyParsers.readChecked(match, request, length, encoding);
-    } catch (error) {
-      // Refused before anything was read of it, such as for its length
-      request.liftLimit();
-
-      throw error;
-    }
-  }
-
-  private static readChecked(
-    match: BodyMatch,
-    request: BunHttpRequest,
-    length: string | null,
-    encoding: string | null,
   ): Promise<unknown> {
     // Half of a body must not pass for none
     if (request.isLost) throw BodyParsers.buildAbortedError();
 
     const { limit, inflates } = match.parser;
+    const encoding = request.webRequest.headers.get(HttpHeader.contentEncoding);
     const decompress = BodyInflater.find(encoding, inflates);
 
     // Bun decodes UTF-8 itself, faster than we can from the bytes. Not for middleware, which may
@@ -235,10 +232,8 @@ export class BodyParsers {
     try {
       body = await reading;
     } catch (error) {
-      // Of a shared body the rest may still be on its way to who listens
-      if (!request.isShared) request.liftLimit();
-
       request.giveUp();
+      request.liftLimit();
 
       if (RequestBodyError.isOne(error)) throw error;
 

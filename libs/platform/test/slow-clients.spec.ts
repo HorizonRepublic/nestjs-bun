@@ -114,6 +114,13 @@ describe('The seconds a client has to take an answer', () => {
   it.each<[string, string, Record<string, string>, boolean, number]>([
     ['refused for its length', 'https', { 'content-length': '2000000' }, false, 0],
     ['refused for its encoding', 'https', { 'content-encoding': 'foo' }, false, 0],
+    [
+      'refused for its charset',
+      'https',
+      { 'content-type': 'application/json; charset=foo' },
+      false,
+      0,
+    ],
     ['broken', 'https', { 'content-encoding': 'gzip' }, false, 0],
     ['read', 'https', {}, false, 0],
     ['read', 'http', {}, false, 60],

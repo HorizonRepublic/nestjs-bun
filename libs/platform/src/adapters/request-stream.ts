@@ -267,6 +267,9 @@ export abstract class RequestStream extends LazyReadable {
    * @internal
    */
   public liftLimit(): void {
+    // Of a shared body the rest may still be on its way to who listens
+    if (this.isShared) return;
+
     // By the connection, whatever a proxy says of the client
     if (this.bunServer.protocol === 'https') this.limitTime(TimeLimits.none);
   }
