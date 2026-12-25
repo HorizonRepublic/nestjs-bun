@@ -30,6 +30,11 @@ export class Outbox {
     return this.lastSize > 0;
   }
 
+  /** All bytes that were seen to join those that wait. */
+  public get joinedSize(): number {
+    return this.joined;
+  }
+
   /** Gives the status of Bun: 0 for a message that is lost, below 0 for one that waits. */
   public send(payload: string | Bun.BufferSource, compress?: boolean): number {
     const wasBehind = this.isBehind;
@@ -88,6 +93,13 @@ export class Outbox {
   /** The client has read a part of what waits. */
   public settle(): void {
     this.look();
+
+    // Behind those of earlier messages, whose turn has not come yet
+    if (this.settled.length > 0) {
+      this.settleSoon();
+
+      return;
+    }
 
     for (const callback of this.takeRead()) Outbox.call(callback);
   }

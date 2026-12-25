@@ -20,8 +20,14 @@ import { TestingGateways } from '../src/testing/testing-gateways.ts';
 const mebibyte = 2 ** 20;
 
 const waitUntil = async (isDone: () => boolean): Promise<void> => {
-  // oxlint-disable-next-line no-await-in-loop -- looks again after a pause
-  while (!isDone()) await Bun.sleep(1);
+  const deadline = performance.now() + 15_000;
+
+  while (!isDone()) {
+    if (performance.now() > deadline) throw new RangeError(`Not in time: ${isDone.toString()}`);
+
+    // oxlint-disable-next-line no-await-in-loop -- looks again after a pause
+    await Bun.sleep(1);
+  }
 };
 
 const buildText = (length: number): string =>
@@ -89,10 +95,9 @@ class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
     return { event: 'large', data: 'x'.repeat(mebibyte) };
   }
 
-  @SubscribeMessage('pushed')
-  public async push(@ConnectedSocket() client: BunWsClient): Promise<void> {
+  @SubscribeMessage('sent')
+  public sendAnswer(@ConnectedSocket() client: BunWsClient): void {
     client.send('x'.repeat(mebibyte));
-    await Bun.sleep(5);
   }
 
   @SubscribeMessage('wait')
@@ -1045,14 +1050,17 @@ describe('BunWsServer and its clients', () => {
     expect((await client.closed).code).toBe(1009);
   });
 
-  it('reads no more from a client that does not read its answers', async () => {
+  it.each([
+    ['returns', '{"event":"large"}'],
+    ['sends', '{"event":"sent"}'],
+  ])('reads no more from a client that does not read what a handler %s', async (_how, text) => {
     // Given
     await start();
 
     const stalled = await TestingClient.openStalled(sut.port);
 
     // When
-    for (let count = 0; count < 8; count++) stalled.write(TestingClient.frame('{"event":"large"}'));
+    for (let count = 0; count < 8; count++) stalled.write(TestingClient.frame(text));
 
     // Then
     await waitUntil(() => RoomGateway.last?.isPaused === true);
@@ -1070,8 +1078,8 @@ describe('BunWsServer and its clients', () => {
 
     for (let count = 0; count < 6; count++) RoomGateway.last?.send('x'.repeat(mebibyte));
 
-    // When: the first gets no answer, and more is sent while it is handled
-    slow.write(TestingClient.frame('{"event":"pushed"}'));
+    // When: the first gets no answer
+    slow.write(TestingClient.frame('{"event":"tell"}'));
     slow.write(TestingClient.frame('{"event":"wait"}'));
 
     // Then

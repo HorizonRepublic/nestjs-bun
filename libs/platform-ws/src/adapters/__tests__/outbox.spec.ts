@@ -1,5 +1,8 @@
 import { Outbox } from '../outbox.ts';
 
+// Those that are called soon come in it
+const nextRound = (): Promise<unknown> => new Promise(setImmediate);
+
 describe('Outbox', () => {
   const socket = { size: 0, getBufferedAmount: (): number => socket.size, send: jest.fn(() => -1) };
 
@@ -20,7 +23,34 @@ describe('Outbox', () => {
     // When
     sut.send('x');
     sut.callSoon(() => order.push('second'));
-    await Bun.sleep(1);
+    await nextRound();
+
+    // Then
+    expect(order).toEqual(['first', 'second']);
+  });
+
+  it('keeps the order when the client reads all before the next round', async () => {
+    // Given
+    const sut = new Outbox(socket);
+    const order: string[] = [];
+
+    socket.size = 1000;
+    sut.callOnceRead(() => order.push('first'));
+
+    socket.send.mockImplementationOnce(() => {
+      socket.size = 100;
+
+      return -1;
+    });
+
+    socket.size = 0;
+
+    // When
+    sut.send('x');
+    sut.callOnceRead(() => order.push('second'));
+    socket.size = 0;
+    sut.settle();
+    await nextRound();
 
     // Then
     expect(order).toEqual(['first', 'second']);
@@ -48,13 +78,13 @@ describe('Outbox', () => {
     }
 
     // Then
-    await Bun.sleep(1);
+    await nextRound();
     expect(callback).not.toHaveBeenCalled();
     sut.send('x');
     socket.size -= 100;
     sut.send('x');
     expect(callback).not.toHaveBeenCalled();
-    await Bun.sleep(1);
+    await nextRound();
     expect(callback).toHaveBeenCalledTimes(1);
   });
 });

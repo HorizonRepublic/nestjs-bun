@@ -68,7 +68,7 @@ describe('MessageQueue', () => {
 
       sut.bind(new Map([['ask', (): Promise<string> => Promise.resolve('answer')]]));
       sut.push('{"event":"ask"}');
-      await Bun.sleep(1);
+      await new Promise(setImmediate);
     });
 
     afterEach(() => {
@@ -158,6 +158,17 @@ describe('MessageQueue', () => {
       // When
       socket.getBufferedAmount.mockReturnValue(waiting);
       jest.advanceTimersByTime(19_900);
+
+      // Then
+      expect(socket.terminate).not.toHaveBeenCalled();
+    });
+
+    it('keeps one that reads as much as others broadcast to it', () => {
+      // When: the size stays the same, but Bun tells that a part has left
+      for (let count = 0; count < 5; count++) {
+        jest.advanceTimersByTime(15_000);
+        sut.catchUp();
+      }
 
       // Then
       expect(socket.terminate).not.toHaveBeenCalled();

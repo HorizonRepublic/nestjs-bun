@@ -51,8 +51,8 @@ export class MessageQueue {
   private active = 0;
   private isHeld = false;
 
-  // Answers it has not read yet, each with all that was sent before it
-  private unread = 0;
+  // Where its last answer ends among all bytes that have waited for it
+  private answersEnd = 0;
   private isStopped = false;
   private isSocketPaused = false;
   private pingTimer: Timer | undefined;
@@ -136,20 +136,29 @@ export class MessageQueue {
 
   /** The client has read a part of what waits for it. */
   public catchUp(): void {
-    if (this.unread > 0) this.updatePause();
+    this.stalledMs = MessageQueue.notStalled;
+    this.recheck();
   }
 
-  // Not for what the application sends by itself: the client may ask to stop just that. A client that
-  // leaves all of it unread is dropped by its limits
+  /** Bun hardly tells that a client reads while more is sent to it. */
+  public recheck(): void {
+    if (this.isSocketPaused) this.updatePause();
+  }
+
+  // Not for what the application sends by itself: the client may ask to stop just that
   private awaitReading(): void {
-    this.unread++;
-
-    this.outbox.callOnceRead(() => {
-      this.unread--;
-      this.updatePause();
-    });
-
+    this.outbox.look();
+    this.answersEnd = this.outbox.joinedSize;
     this.updatePause();
+  }
+
+  // Counted, not one callback for each: a stream may have a million answers
+  private hasUnread(): boolean {
+    return (
+      this.answersEnd > 0 &&
+      this.outbox.size > MessageQueue.fullBuffer &&
+      this.outbox.look() < this.answersEnd
+    );
   }
 
   /** For one that has missed a message, and must not go on; Bun drops it only while it is not paused. */
@@ -172,8 +181,7 @@ export class MessageQueue {
   }
 
   private updatePause(): void {
-    const isFull = this.unread > 0 && this.outbox.size > MessageQueue.fullBuffer;
-    const shouldPause = this.isHeld || isFull || this.hasWaiting();
+    const shouldPause = this.isHeld || this.hasWaiting() || this.hasUnread();
 
     if (shouldPause === this.isSocketPaused || this.socket.readyState !== MessageQueue.open) return;
 
@@ -243,6 +251,8 @@ export class MessageQueue {
   ): Promise<void> {
     this.active++;
 
+    const joinedBefore = this.outbox.joinedSize;
+
     try {
       const answer: unknown = await callback(data, event);
 
@@ -252,6 +262,9 @@ export class MessageQueue {
       // A filter that throws again, or an answer that is no JSON
       this.logger.error(error);
     }
+
+    // What a filter or the handler has sent by itself is an answer too
+    if (this.outbox.joinedSize > joinedBefore) this.checkUnread();
 
     this.active--;
     this.startWaiting();
@@ -299,7 +312,11 @@ export class MessageQueue {
     const status = this.outbox.send(text);
 
     if (status === 0) this.dropClient();
-    if (status < 0 && this.outbox.size > MessageQueue.fullBuffer) this.awaitReading();
+    if (status < 0) this.checkUnread();
+  }
+
+  private checkUnread(): void {
+    if (this.outbox.size > MessageQueue.fullBuffer) this.awaitReading();
   }
 
   private startWaiting(): void {
