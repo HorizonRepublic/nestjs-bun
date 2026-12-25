@@ -7,6 +7,7 @@ import { BunAdapter } from '../src/adapters/bun.adapter.ts';
 import { UnknownOptionError } from '../src/errors/unknown-option.error.ts';
 import { UnsupportedFeatureError } from '../src/errors/unsupported-feature.error.ts';
 import type { BunHttpRequest, BunHttpResponse, NestBunApplication } from '../src/index.ts';
+import { Loopback } from '../src/testing/loopback.ts';
 import type { NextFunction } from '../src/types/route.ts';
 
 const checked = jest.fn();
@@ -181,7 +182,7 @@ describe('Unsupported features on BunAdapter, in a request', () => {
       response.end('\u00e9', 'latin1');
     });
 
-    await app.listen(0);
+    await app.listen(0, Loopback.host);
 
     const origin = await app.getUrl();
 
