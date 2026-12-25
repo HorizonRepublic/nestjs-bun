@@ -65,7 +65,7 @@ close_thread() {
   # A run before this one may have come as far as the reply
   if jq --exit-status --argjson comment "$comment" --arg closing "$closing" \
     'any(.[]; .in_reply_to_id == $comment and (.body | contains($closing))) | not' <<< "$posted" > /dev/null; then
-    jq --null-input --arg body "$2"$'\n\n'"$closing" '{body: $body}' | post POST "$pull/comments/$comment/replies"
+    jq --null-input --arg body "$2"$'\n\n'"$closing" '{body: $body}' | post POST "$pull/comments/$comment/replies" || return 1
   fi
 
   if [ -z "${DRY_RUN:-}" ]; then

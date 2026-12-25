@@ -20,6 +20,9 @@ prompt=${prompt//'{{BASE}}'/"origin/$BASE"}
 # below is refused, as nobody is there to ask
 export CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1
 
+# The skill would otherwise go on in the background, and its report could be lost
+export CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1
+
 claude --print "$prompt" \
   --model claude-opus-5-6 \
   --restricted \
