@@ -76,6 +76,7 @@ const prefixed: Setup = (app) => {
     exclude: [
       { path: 'health', method: RequestMethod.GET },
       { path: 'files/*path/meta', method: RequestMethod.GET },
+      { path: '{/:lang}/about', method: RequestMethod.GET },
     ],
   });
 };
@@ -118,6 +119,8 @@ describe('A path without a route, as on NodeAdapter', () => {
     ['/health', 'POST'],
     ['/health/x', 'GET'],
     ['/files/a/b/meta', 'POST'],
+    ['/en/about', 'POST'],
+    ['/about', 'POST'],
   ])('answers %s to %s with a global prefix', async (path, method) => {
     // When
     const actual = await ask(new BunAdapter(), prefixed, path, method);

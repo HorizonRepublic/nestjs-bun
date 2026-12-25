@@ -40,13 +40,17 @@ export class NotFoundScope {
   // Refused for middleware, which would protect nothing; here it only picks the kind of 404
   private static compile(path: string, coversSubPaths: boolean): PathMatcher[] {
     try {
-      // Nest gives them without the first "/"
-      return [new PathMatcher([path.startsWith('/') ? path : `/${path}`], coversSubPaths)];
+      return [new PathMatcher([NotFoundScope.openPath(path)], coversSubPaths)];
     } catch (error) {
       if (error instanceof UnsupportedFeatureError) return [];
 
       throw error;
     }
+  }
+
+  // Nest gives them without the first "/", unless it is part of a group, as of "{/:lang}/health"
+  private static openPath(path: string): string {
+    return path.startsWith('/') || path.startsWith('{/') ? path : `/${path}`;
   }
 
   public covers(path: string): boolean {
