@@ -3,7 +3,11 @@ import type { RequestServer } from '../types/request.ts';
 import type { BunHttpServer } from './bun-http-server.ts';
 import { WatchedEmitter } from './utils/watched-emitter.ts';
 
-/** The part of a socket that Nest and libraries read, and watch to stop work once the client has left. */
+/**
+ * The part of a socket that Nest and libraries read, and watch to stop work once the client has left.
+ *
+ * @publicApi
+ */
 export class ClientConnection extends WatchedEmitter {
   private static readonly closeEvent = 'close';
 

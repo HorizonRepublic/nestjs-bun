@@ -35,7 +35,11 @@ export type BunTrustProxy =
   | readonly string[]
   | ((address: string, hop: number) => boolean);
 
-/** A platform whose request and response integrations can rely on here. */
+/**
+ * A platform whose request and response integrations can rely on here.
+ *
+ * @publicApi
+ */
 export type PlatformType = 'bun' | 'node' | 'express';
 
 /**

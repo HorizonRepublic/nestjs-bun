@@ -1,10 +1,18 @@
 import type { Logger } from '@nestjs/common';
 import type { IoAdapter } from '@nestjs/platform-socket.io';
 
-/** A client, as the `socket.io` package gives it. */
+/**
+ * A client, as the `socket.io` package gives it.
+ *
+ * @publicApi
+ */
 export type IoClient = Parameters<IoAdapter['bindMessageHandlers']>[0];
 
-/** A method with `@SubscribeMessage()`. */
+/**
+ * What Nest knows of a method with `@SubscribeMessage()`: its event and how to call it.
+ *
+ * @publicApi
+ */
 export type IoMessageHandler = Parameters<IoAdapter['bindMessageHandlers']>[1][number];
 
 /** What the adapter, or a subclass of it, decides about the messages of a client. */

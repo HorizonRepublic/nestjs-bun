@@ -5,8 +5,12 @@ import type { TimeLimits } from '../adapters/utils/time-limits.ts';
 import type { QueryParser } from './options.ts';
 import type { BunServer } from './route.ts';
 
-/** Request headers by lower-case name, as `Headers#toJSON()` returns them. */
-export type RequestHeaders = ReturnType<Headers['toJSON']>;
+/**
+ * Headers by lower-case name; "set-cookie" is a list, any other one text.
+ *
+ * @publicApi
+ */
+export type BunHttpHeaders = ReturnType<Headers['toJSON']>;
 
 /** What the adapter's options decide for every request. */
 export interface RequestSettings {
@@ -21,7 +25,11 @@ export interface RequestSettings {
   reportError(error: unknown, request: BunHttpRequest): void;
 }
 
-/** Stands in for the Express application: middleware asks it for "trust proxy". */
+/**
+ * Stands in for the Express application: middleware asks it for "trust proxy".
+ *
+ * @publicApi
+ */
 export interface RequestApp {
   get(setting: string): unknown;
 }
@@ -29,7 +37,11 @@ export interface RequestApp {
 /** The part of the server a request needs. */
 export type RequestServer = Pick<BunServer, 'requestIP' | 'timeout' | 'protocol'>;
 
-/** What `request.route` tells, as in Express. */
+/**
+ * What `request.route` tells, as in Express.
+ *
+ * @publicApi
+ */
 export interface RequestRoute {
   readonly path: string;
 

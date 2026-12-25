@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 
 import type { BunHttpRequest } from '@nestjs-bun/platform';
 
-import type { SendOptions, WsMessage, WsPayload } from '../types/message.ts';
+import type { WsSendOptions, WsMessage, WsPayload } from '../types/message.ts';
 import { BunWsClient } from './bun-ws-client.ts';
 import type { Handshake } from './handshake.ts';
 import { Payload } from './utils/payload.ts';
@@ -94,16 +94,16 @@ export class BunWsServer extends EventEmitter {
   }
 
   /** To every client, written once: faster than `send()` for each of them. */
-  public broadcast(message: WsPayload, options?: SendOptions): void {
+  public broadcast(message: WsPayload, options?: WsSendOptions): void {
     this.publishRaw(this.everyoneTopic, message, options);
   }
 
   /** To every client that subscribed to the topic. */
-  public publish(topic: string, message: WsPayload, options?: SendOptions): void {
+  public publish(topic: string, message: WsPayload, options?: WsSendOptions): void {
     this.publishRaw(this.topicPrefix + topic, message, options);
   }
 
-  private publishRaw(topic: string, message: WsPayload, options: SendOptions = {}): void {
+  private publishRaw(topic: string, message: WsPayload, options: WsSendOptions = {}): void {
     this.bunServer?.publish(topic, Payload.encode(message, options.binary), options.compress);
   }
 

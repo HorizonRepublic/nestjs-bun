@@ -31,5 +31,9 @@ export type SubscriptionAttachOptions = Pick<
   'allowedOrigins' | 'maxPayload' | 'maxSendBufferSize' | 'perMessageDeflate'
 >;
 
-/** Called once the client is connected. */
+/**
+ * Called once the client is connected.
+ *
+ * @publicApi
+ */
 export type UpgradeCallback = (client: BunWsClient, request: BunHttpRequest) => void;

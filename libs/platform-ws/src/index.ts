@@ -5,6 +5,7 @@ export { BunSubscriptionServer } from './adapters/bun-subscription-server.ts';
 export type {
   SubscriptionAttachOptions,
   SubscriptionServerOptions,
+  UpgradeCallback,
 } from './types/subscriptions.ts';
 
 export { BunWsClient } from './adapters/bun-ws-client.ts';
@@ -12,8 +13,8 @@ export { BunWsClient } from './adapters/bun-ws-client.ts';
 export { BunWsServer } from './adapters/bun-ws-server.ts';
 
 export type {
-  SendCallback,
-  SendOptions,
+  WsSendCallback,
+  WsSendOptions,
   WsMessage,
   WsMessageParser,
   WsPayload,
