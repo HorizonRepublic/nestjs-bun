@@ -13,6 +13,9 @@ export class SendCallbacks {
 
   // All bytes that were seen to join the buffer. Some may be missed, which only makes a callback late
   private joined = 0;
+
+  /** While Bun takes a message, which may close the connection. */
+  public isSending = false;
   private lastBuffered = 0;
 
   /** Never within `send()`: one that sends the next message would call itself without an end. */
@@ -44,9 +47,12 @@ export class SendCallbacks {
     for (const { callback } of read) SendCallbacks.call(callback);
   }
 
-  /** The client has gone, maybe within a send() that was too much for it. */
+  /** The client has gone. At once, as "close" comes next; but not within a send() that was too much. */
   public fail(error: Error): void {
-    for (const { callback } of this.waiting.splice(0)) this.callSoon(callback, error);
+    for (const { callback } of this.waiting.splice(0)) {
+      if (this.isSending) this.callSoon(callback, error);
+      else SendCallbacks.call(callback, error);
+    }
   }
 
   private watch(buffered: number): void {

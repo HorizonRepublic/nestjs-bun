@@ -493,6 +493,36 @@ describe('BunWsServer and its clients', () => {
     errors.mockRestore();
   });
 
+  it('fails the callbacks that wait before it tells that the client has left', async () => {
+    // Given
+    await start();
+
+    const stalled = await TestingClient.openStalled(sut.port);
+    const { last } = RoomGateway;
+    const seen: unknown[] = [];
+
+    const isClosed = new Promise((resolve) => {
+      last?.once('close', () => {
+        seen.push('close');
+        resolve(null);
+      });
+    });
+
+    for (const index of [0, 1, 2]) {
+      last?.send('x'.repeat(4 * mebibyte), () => seen.push(index));
+    }
+
+    await Bun.sleep(5);
+
+    // When
+    last?.terminate();
+    await isClosed;
+
+    // Then
+    expect(seen).toEqual([0, 1, 2, 'close']);
+    stalled.destroy();
+  });
+
   it('calls back only once a slow client has read the message', async () => {
     // Given
     await start();

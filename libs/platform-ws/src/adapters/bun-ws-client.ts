@@ -97,6 +97,8 @@ export class BunWsClient extends EventEmitter {
     compress: boolean | undefined,
     done: WsSendCallback | undefined,
   ): void {
+    this.callbacks.isSending = true;
+
     const status = this.socket.send(payload, compress);
 
     const isDropped = status === 0 && Payload.measure(payload) > 0;
@@ -105,6 +107,9 @@ export class BunWsClient extends EventEmitter {
 
     // Bun drops the client too, but not while its socket is paused
     if (isDropped) this.terminate();
+
+    this.callbacks.isSending = false;
+
     if (done === undefined) return;
 
     // Whoever waits for it then sends no faster than the client reads, as with "ws"
