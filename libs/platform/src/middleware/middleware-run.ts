@@ -1,8 +1,10 @@
 import { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import type { BunHttpResponse } from '../adapters/bun-http-response.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
+import type { PathMatcher } from '../router/path-matcher.ts';
 import { RequestTarget } from '../router/request-target.ts';
-import type { MiddlewareExits, MiddlewareLayer } from '../types/middleware.ts';
+import type { ErrorLayer, MiddlewareExits, MiddlewareLayer } from '../types/middleware.ts';
+import type { NextFunction } from '../types/route.ts';
 import type { Route } from '../types/router.ts';
 import type { MiddlewareStack } from './middleware-stack.ts';
 
@@ -14,9 +16,13 @@ import type { MiddlewareStack } from './middleware-stack.ts';
  */
 export class MiddlewareRun {
   private static readonly skipRoute = 'route';
+  private static readonly skipRouter = 'router';
 
   // After an error the rest must not run, even when one that waited calls next()
   private isOver = false;
+
+  // Grows with each error that error middleware takes, so that what ran before it is known
+  private attempt = 0;
 
   private layers: readonly MiddlewareLayer[];
   private url: string;
@@ -39,8 +45,15 @@ export class MiddlewareRun {
     this.runFrom(0);
   }
 
+  /** For an error of an earlier stage, which has left its middleware already. */
+  public raise(error: unknown): void {
+    this.offer(error, this.stack.listErrorLayers(), 'stop');
+  }
+
   private runFrom(start: number): void {
     if (this.isOver) return;
+
+    let layer = this.layers[start - 1];
 
     try {
       this.request.mountAt(0);
@@ -49,7 +62,7 @@ export class MiddlewareRun {
         this.request.url === this.url ? start : this.followUrl(start),
       );
 
-      const layer = this.layers[index];
+      layer = this.layers[index];
 
       if (layer === undefined) {
         this.exits.pass(this.path);
@@ -57,17 +70,25 @@ export class MiddlewareRun {
         return;
       }
 
+      // Before the call, which may have failed already when it returns
+      const { attempt } = this;
       const result = layer.handler(this.request, this.response, this.createNext(index));
 
-      // Not through next(): a rejection without a reason would let the request pass
-      if (result instanceof Promise) {
-        result.then(undefined, (error) => {
-          this.fail(error);
-        });
-      } else if (result !== undefined) void this.watch(result);
+      if (result !== undefined) this.follow(result, layer, attempt);
     } catch (error) {
-      this.fail(error);
+      this.fail(error, layer);
     }
+  }
+
+  // Not through next(): a rejection without a reason would let the request pass
+  private follow(result: unknown, layer: MiddlewareLayer, attempt: number): void {
+    const fail = (error: unknown): void => {
+      if (attempt === this.attempt) this.fail(error, layer);
+      else this.exits.ignore(error);
+    };
+
+    if (result instanceof Promise) result.then(undefined, fail);
+    else void MiddlewareRun.watch(result, fail);
   }
 
   // Another route may need layers the list of the first one leaves out, such as its guard
@@ -85,35 +106,46 @@ export class MiddlewareRun {
   // The next layer for this path, with its parameters set on the request
   private findMatching(start: number): number {
     for (let index = start; index < this.layers.length; index++) {
-      const matcher = this.layers[index]?.matcher ?? null;
-
-      if (matcher === null) {
-        this.request.params = {};
-
-        return index;
-      }
-
-      const match = matcher.match(this.path);
-
-      if (match !== null) {
-        this.request.params = match.params;
-        this.request.mountAt(match.mountEnd);
-
-        return index;
-      }
+      if (this.enter(this.layers[index]?.matcher ?? null)) return index;
     }
 
     return this.layers.length;
   }
 
-  private createNext(index: number): (error?: unknown) => void {
+  private enter(matcher: PathMatcher | null): boolean {
+    if (matcher === null) {
+      this.request.params = {};
+
+      return true;
+    }
+
+    const match = matcher.match(this.path);
+
+    if (match === null) return false;
+
+    this.request.params = match.params;
+    this.request.mountAt(match.mountEnd);
+
+    return true;
+  }
+
+  private createNext(index: number): NextFunction {
+    const { attempt } = this;
     let hasPassed = false;
 
     return (error) => {
-      if (Boolean(error) && error !== MiddlewareRun.skipRoute) {
+      const isError = Boolean(error) && error !== MiddlewareRun.skipRoute;
+
+      // Error middleware has taken over since
+      if (attempt !== this.attempt) {
+        if (isError) this.exits.ignore(error);
+
+        return;
+      }
+
+      if (isError) {
         hasPassed = true;
-        this.endAtError();
-        this.exits.stop(error);
+        this.stop(error, this.layers[index]);
 
         return;
       }
@@ -126,21 +158,92 @@ export class MiddlewareRun {
     };
   }
 
-  private async watch(result: unknown): Promise<void> {
+  private static async watch(result: unknown, fail: (error: unknown) => void): Promise<void> {
     try {
       await result;
     } catch (error) {
-      this.fail(error);
+      fail(error);
     }
   }
 
-  private fail(error: unknown): void {
+  private stop(error: unknown, layer: MiddlewareLayer | undefined): void {
+    const layers = error === MiddlewareRun.skipRouter ? [] : this.stack.listErrorLayers(layer);
+
+    this.offer(error, layers, 'stop');
+  }
+
+  private fail(error: unknown, layer: MiddlewareLayer | undefined): void {
+    // Express swaps the prototypes for its own; inside a Nest consumer that shows only here
+    if (this.request instanceof BunHttpRequest) {
+      this.offer(error, this.stack.listErrorLayers(layer), 'fail');
+    } else {
+      this.endAtError();
+      this.exits.fail(new UnsupportedFeatureError('Express in a middleware'));
+    }
+  }
+
+  // To the first of the error middleware whose path matches, or out of here
+  private offer(error: unknown, layers: readonly ErrorLayer[], exit: 'stop' | 'fail'): void {
+    if (this.exits.hasMovedOn(this.stack)) {
+      this.exits.ignore(error);
+
+      return;
+    }
+
     this.endAtError();
 
-    // Express swaps the prototypes for its own; inside a Nest consumer that shows only here
-    const isOurs = this.request instanceof BunHttpRequest;
+    const index = layers.findIndex(({ matcher }) => this.enter(matcher));
+    const layer = layers[index];
 
-    this.exits.fail(isOurs ? error : new UnsupportedFeatureError('Express in a middleware'));
+    if (layer === undefined) {
+      this.exits[exit](error);
+
+      return;
+    }
+
+    this.attempt++;
+    this.handle(error, layer, layers.slice(index + 1));
+  }
+
+  private handle(error: unknown, layer: ErrorLayer, rest: readonly ErrorLayer[]): void {
+    let hasPassed = false;
+
+    const pass = (failure: unknown, exit: 'stop' | 'fail'): void => {
+      if (hasPassed) {
+        if (failure) this.exits.ignore(failure);
+
+        return;
+      }
+
+      hasPassed = true;
+
+      if (exit === 'stop' && (!failure || failure === MiddlewareRun.skipRoute)) {
+        this.resume(layer.position);
+      } else {
+        this.offer(failure, failure === MiddlewareRun.skipRouter ? [] : rest, exit);
+      }
+    };
+
+    const fail = (failure: unknown): void => {
+      pass(failure, 'fail');
+    };
+
+    try {
+      const result = layer.handler(error, this.request, this.response, (failure) => {
+        pass(failure, 'stop');
+      });
+
+      if (result !== undefined) void MiddlewareRun.watch(result, fail);
+    } catch (failure) {
+      fail(failure);
+    }
+  }
+
+  // The error is dealt with: on with what was added after its middleware
+  private resume(position: number): void {
+    this.isOver = false;
+    this.layers = this.stack.listFor(null);
+    this.runFrom(position);
   }
 
   // Exception filters see the whole URL

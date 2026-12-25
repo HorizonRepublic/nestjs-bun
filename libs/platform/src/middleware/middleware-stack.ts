@@ -1,7 +1,7 @@
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import type { PathMatcher } from '../router/path-matcher.ts';
-import type { MiddlewareLayer } from '../types/middleware.ts';
-import type { RouteHandler } from '../types/route.ts';
+import type { ErrorLayer, MiddlewareLayer } from '../types/middleware.ts';
+import type { ErrorHandler, RouteHandler } from '../types/route.ts';
 import type { Route } from '../types/router.ts';
 
 /**
@@ -16,6 +16,7 @@ export class MiddlewareStack {
 
   private readonly bodyReader: MiddlewareLayer;
   private readonly layers: MiddlewareLayer[] = [];
+  private readonly errorLayers: ErrorLayer[] = [];
   private readonly layersByRoute = new Map<Route, readonly MiddlewareLayer[]>();
   private hasMiddleware = false;
   private hasBodyReader = false;
@@ -36,14 +37,18 @@ export class MiddlewareStack {
 
   /** Adds middleware for the paths of a matcher, or for every path without one. */
   public add(handlers: readonly unknown[], matcher: PathMatcher | null = null): void {
-    const added = handlers.map((handler) => ({
-      matcher,
-      handler: MiddlewareStack.readMiddleware(handler),
-    }));
+    for (const handler of handlers) this.addOne(MiddlewareStack.readMiddleware(handler), matcher);
 
-    this.layers.push(...added);
     this.layersByRoute.clear();
     this.hasMiddleware = true;
+  }
+
+  private addOne(handler: RouteHandler | ErrorHandler, matcher: PathMatcher | null): void {
+    if (MiddlewareStack.isErrorHandler(handler)) {
+      this.errorLayers.push({ matcher, handler, position: this.layers.length });
+    } else {
+      this.layers.push({ matcher, handler });
+    }
   }
 
   /** Bodies are read where the first parser was added: middleware before it sees none. */
@@ -68,7 +73,19 @@ export class MiddlewareStack {
     return layers;
   }
 
-  private static readMiddleware(handler: unknown): RouteHandler {
+  /** Whether an error has anywhere to go before the exception filters. */
+  public get handlesErrors(): boolean {
+    return this.errorLayers.length > 0;
+  }
+
+  /** The error middleware added after a layer, or all of it without one. */
+  public listErrorLayers(layer?: MiddlewareLayer): readonly ErrorLayer[] {
+    const start = layer === undefined ? 0 : this.layers.indexOf(layer) + 1;
+
+    return this.errorLayers.filter(({ position }) => position >= start);
+  }
+
+  private static readMiddleware(handler: unknown): RouteHandler | ErrorHandler {
     if (!MiddlewareStack.isFunction(handler)) {
       throw new UnsupportedFeatureError(`app.use() with a value of type ${typeof handler}`);
     }
@@ -76,10 +93,6 @@ export class MiddlewareStack {
     // It would replace the prototype of the request and the response
     if (MiddlewareStack.isExpress(handler)) {
       throw new UnsupportedFeatureError('A mounted Express application or router');
-    }
-
-    if (handler.length === MiddlewareStack.errorMiddlewareLength) {
-      throw new UnsupportedFeatureError('Error middleware (four arguments)');
     }
 
     return handler;
@@ -91,6 +104,10 @@ export class MiddlewareStack {
       typeof Reflect.get(handler, 'handle') === 'function' &&
       (Reflect.has(handler, 'settings') || Reflect.has(handler, 'stack'))
     );
+  }
+
+  private static isErrorHandler(handler: RouteHandler | ErrorHandler): handler is ErrorHandler {
+    return handler.length === MiddlewareStack.errorMiddlewareLength;
   }
 
   private static isFunction(value: unknown): value is RouteHandler {

@@ -8,3 +8,17 @@ For the routes of controllers that is nearly always so: `app.use()`, `app.enable
 - **`app.use()` after `app.init()` or `app.listen()`** does not run for the routes that are there already.
 
 When a route calls `next()` and a later route takes over, the middleware between the two runs first.
+
+## Errors
+
+Middleware with four arguments gets the errors of what was added before it, as in Express, and before the exception filters do:
+
+```ts
+app.use((error: Error, req: Request, res: Response, next: NextFunction) => {
+  metrics.count(error.name);
+  next(error); // on to the next one, and at last to the exception filters
+});
+```
+
+- `next()` without an error means it is dealt with: the request goes on with what was added after this middleware, **the route included**. Never do that with the error of a check that keeps strangers out.
+- Errors of controllers, guards and pipes do not come here. Use an exception filter for those.

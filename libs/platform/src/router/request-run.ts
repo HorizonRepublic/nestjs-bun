@@ -1,5 +1,6 @@
 import type { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import { MiddlewareRun } from '../middleware/middleware-run.ts';
+import type { MiddlewareStack } from '../middleware/middleware-stack.ts';
 import type { MiddlewareExits } from '../types/middleware.ts';
 import type { NextFunction, RouteHandler } from '../types/route.ts';
 import type { FirstHandler, RouteMatch } from '../types/router.ts';
@@ -20,6 +21,9 @@ export class RequestRun implements MiddlewareExits {
   // An error ends routing for good: a next() after it must not reach another route
   private isOver = false;
   private hasFailed = false;
+
+  // Whether error middleware of a later stage has got an error of this request
+  private isRaised = false;
 
   private stage: RouteStage;
   private rest: Iterator<RouteMatch, void> | null = null;
@@ -81,6 +85,14 @@ export class RequestRun implements MiddlewareExits {
     if (!this.isOver) this.end(error);
   }
 
+  public hasMovedOn(stack: MiddlewareStack): boolean {
+    return this.isRaised && stack !== this.stage.middleware;
+  }
+
+  public ignore(error: unknown): void {
+    this.router.actions.logError(error);
+  }
+
   // As in Express, a falsy value is no error: callbacks pass on their null
   private static endsRouting(error: unknown): boolean {
     return Boolean(error) && error !== RequestRun.skipRoute;
@@ -92,6 +104,12 @@ export class RequestRun implements MiddlewareExits {
 
     return (error) => {
       const isFailure = RequestRun.endsRouting(error) && error !== RequestRun.skipRouter;
+
+      if (this.hasMovedOn(stage.middleware)) {
+        if (isFailure) this.ignore(error);
+
+        return;
+      }
 
       if (stage === this.stage || isFailure) this.goOn(error);
     };
@@ -257,25 +275,29 @@ export class RequestRun implements MiddlewareExits {
   }
 
   private callHandler(handler: RouteHandler): void {
+    const { stage } = this;
+
+    const fail = (error: unknown): void => {
+      if (this.hasMovedOn(stage.middleware)) this.ignore(error);
+      else this.end(error);
+    };
+
     try {
       const returned = handler(this.request, this.request.res, this.createNext());
 
-      if (returned instanceof Promise) {
-        returned.then(undefined, (error) => {
-          this.end(error);
-        });
-      } else if (returned !== undefined) void this.watch(returned);
+      if (returned instanceof Promise) returned.then(undefined, fail);
+      else if (returned !== undefined) void RequestRun.watch(returned, fail);
     } catch (error) {
       this.end(error);
     }
   }
 
   // A handler may give a promise of another library
-  private async watch(returned: unknown): Promise<void> {
+  private static async watch(returned: unknown, fail: (error: unknown) => void): Promise<void> {
     try {
       await returned;
     } catch (error) {
-      this.end(error);
+      fail(error);
     }
   }
 
@@ -287,8 +309,35 @@ export class RequestRun implements MiddlewareExits {
       return;
     }
 
+    if (this.raise(error)) return;
+
     this.hasFailed = true;
     this.isOver = true;
     void this.router.actions.handleError(error, this.request, this.request.res);
+  }
+
+  // To the error middleware that was added after the routes of this stage
+  private raise(error: unknown): boolean {
+    let { next } = this.stage;
+
+    while (next !== null && !next.middleware.handlesErrors) ({ next } = next);
+
+    if (next === null || !RequestTarget.isDecodable(this.request.url)) return false;
+
+    this.isRaised = true;
+    this.isOver = false;
+    this.stage = next;
+    this.rest = null;
+    this.follow(RequestTarget.cutQuery(this.request.url));
+
+    new MiddlewareRun(
+      next.middleware,
+      this.current.entry?.route ?? null,
+      this.request,
+      this.request.res,
+      this,
+    ).raise(error);
+
+    return true;
   }
 }
