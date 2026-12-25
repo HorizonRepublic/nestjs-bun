@@ -8,7 +8,9 @@ import type { BunHttpServer } from '@nestjs-bun/platform';
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
 import { GatewayPortError } from '../errors/gateway-port.error.ts';
 import { MissingBunServerError } from '../errors/missing-bun-server.error.ts';
+import type { IoClient, IoMessageHandler } from '../types/messages.ts';
 import type { BunIoAdapterOptions, IoServer, IoServerOptions } from '../types/options.ts';
+import { ClientMessages } from './client-messages.ts';
 import { EngineRouter } from './engine-router.ts';
 import { SocketEngine } from './socket-engine.ts';
 import { EngineSettings } from './utils/engine-settings.ts';
@@ -39,6 +41,7 @@ export class BunIoAdapter extends IoAdapter {
   private readonly ports = new Logger(BunIoAdapter.name);
   private readonly ownPorts = new Map<number, OwnPort>();
   private readonly attachments = new WeakMap<object, Attachment>();
+  private readonly messages = new WeakMap<IoClient, ClientMessages>();
   private readonly maxSendBufferSize: number;
   private sharedRouter: EngineRouter | null = null;
 
@@ -143,6 +146,39 @@ export class BunIoAdapter extends IoAdapter {
     });
 
     return router;
+  }
+
+  public override bindMessageHandlers(
+    client: IoClient,
+    handlers: IoMessageHandler[],
+    transform: Parameters<IoAdapter['bindMessageHandlers']>[2],
+  ): void {
+    // A subclass may pass a transform of its own, which only Nest's way applies
+    if (this.bindMessageHandlers !== BunIoAdapter.prototype.bindMessageHandlers) {
+      super.bindMessageHandlers(client, handlers, transform);
+
+      return;
+    }
+
+    const messages = this.messages.get(client) ?? this.watch(client);
+
+    messages.bind(handlers);
+  }
+
+  private watch(client: IoClient): ClientMessages {
+    const messages = new ClientMessages(client, {
+      maxConcurrentMessages: this.maxConcurrentMessages,
+      maxWaitingMessages: this.maxWaitingMessages,
+      logger: this.logger,
+      mapPayload: (payload): ReturnType<IoAdapter['mapPayload']> => this.mapPayload(payload),
+      onOverflow: (message): void => {
+        this.disconnectOverflowingClient(client, message);
+      },
+    });
+
+    this.messages.set(client, messages);
+
+    return messages;
   }
 
   public override async close(server: IoServer): Promise<void> {
