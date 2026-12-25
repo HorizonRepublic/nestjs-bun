@@ -1,50 +1,65 @@
 import { join } from 'node:path';
 
-const adapter = join(import.meta.dir, '../src/index.ts');
+const sources = join(import.meta.dir, '../src');
 
-/** A process of its own, as the test runner takes such an error for its own. */
-const script = `
-  import { connect } from 'node:net';
-  import { Module } from '@nestjs/common';
-  import { NestFactory } from '@nestjs/core';
-  import { BunAdapter } from '${adapter}';
-
-  class AppModule {}
-  Module({})(AppModule);
-
-  process.on('uncaughtException', ({ message }) => console.log(message));
-
-  const app = await NestFactory.create(AppModule, new BunAdapter(), { logger: false });
-
-  app.use((request) => {
-    request.on('data', () => { throw new RangeError('uncaught'); });
-    request.on('close', () => console.log('request closed'));
+// In a process of its own, as the test runner takes such an error for its own
+const run = (script: string): string[] => {
+  const { stdout } = Bun.spawnSync([process.execPath, '-e', script], {
+    cwd: import.meta.dir,
+    timeout: 10_000,
   });
-  await app.listen(0, '127.0.0.1');
 
-  const client = connect(app.getHttpServer().address().port, '127.0.0.1');
-
-  client.on('error', () => undefined);
-  client.write('POST / HTTP/1.1\\r\\nHost: h\\r\\nContent-Length: 9\\r\\n\\r\\npart');
-  client.on('close', () => {
-    console.log('client closed');
-    process.exit();
-  });
-`;
+  return stdout.toString().trim().split('\n').toSorted();
+};
 
 describe('A listener for the body that throws', () => {
-  it('ends the request and is told to the process, as on Node', () => {
-    // When
-    const { stdout } = Bun.spawnSync([process.execPath, '-e', script], {
-      cwd: import.meta.dir,
-      timeout: 10_000,
-    });
+  it('is told to the process, and leaves the answer to others, as on Node', () => {
+    // Given
+    const script = `
+      import { Module } from '@nestjs/common';
+      import { NestFactory } from '@nestjs/core';
+      import { BunAdapter } from '${sources}/index.ts';
 
-    // Then
-    expect(stdout.toString().trim().split('\n').toSorted()).toEqual([
-      'client closed',
-      'request closed',
-      'uncaught',
-    ]);
+      class AppModule {}
+      Module({})(AppModule);
+
+      const app = await NestFactory.create(AppModule, new BunAdapter(), { logger: false });
+
+      app.use((request, response) => {
+        process.on('uncaughtException', ({ message }) => {
+          console.log(message);
+          setImmediate(() => response.end('answered'));
+        });
+        request.on('data', () => { throw new RangeError('uncaught'); });
+        request.on('end', () => console.log('ended'));
+      });
+      await app.listen(0, '127.0.0.1');
+
+      const answer = await fetch(await app.getUrl(), { method: 'POST', body: 'part' });
+
+      console.log(await answer.text());
+      process.exit();
+    `;
+
+    // When / Then
+    expect(run(script)).toEqual(['answered', 'uncaught']);
+  }, 15_000);
+
+  it('does not keep the connection for good', () => {
+    // Given
+    const script = `
+      import { TestingRequest } from '${sources}/testing/testing-request.ts';
+
+      const limits = [];
+      const web = new Request('http://h/', { method: 'POST', body: 'part' });
+      const sut = TestingRequest.wrap(web, { timeout: (_request, limit) => limits.push(limit) });
+
+      process.on('uncaughtException', () => console.log('limit ' + limits.at(-1)));
+      sut.show();
+      sut.on('data', () => { throw new RangeError('uncaught'); });
+    `;
+
+    // When / Then
+    expect(run(script)).toEqual(['limit 60']);
   }, 15_000);
 });

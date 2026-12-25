@@ -69,6 +69,7 @@ export class BunHttpRequest extends RequestStream {
   private cachedQuery: Record<string, unknown> | undefined;
   private cachedHeaders: BunHttpHeaders | undefined;
   private cachedSocket: ClientConnection | undefined;
+  private cachedSignal: AbortSignal | undefined;
 
   /** @internal */
   public constructor(
@@ -374,9 +375,25 @@ export class BunHttpRequest extends RequestStream {
     this.replaceMember('trailersDistinct', value);
   }
 
-  /** Aborted when the client leaves before its answer: `fetch(url, { signal: request.signal })`. */
+  /** Aborted when the client leaves before its answer, or is cut: `fetch(url, { signal: request.signal })`. */
   public get signal(): AbortSignal {
-    return this.webRequest.signal;
+    this.cachedSignal ??= this.followAnswer();
+
+    return this.cachedSignal;
+  }
+
+  // Not the one of Bun, which does not hear of an answer that we cut ourselves
+  private followAnswer(): AbortSignal {
+    const leaving = new AbortController();
+
+    if (this.socket.destroyed) leaving.abort();
+    else {
+      this.res.once('close', () => {
+        if (!this.res.writableFinished) leaving.abort();
+      });
+    }
+
+    return leaving.signal;
   }
 
   public set signal(value: AbortSignal) {

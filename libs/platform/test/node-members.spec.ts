@@ -72,6 +72,49 @@ describe('What code for Node reads from a request and a response', () => {
     expect(wasAborted).toBe(false);
   });
 
+  it.each<[string, Act]>([
+    ['response.destroy()', (_request, response): unknown => response.destroy()],
+    ['request.destroy()', (request): unknown => request.destroy()],
+    ['request.socket.destroy()', ({ socket }): unknown => socket.destroy()],
+    ['a time limit', (_request, response): unknown => response.setTimeout(20)],
+  ])('has a signal that tells of an answer cut by %s', async (_what, cut) => {
+    // Given
+    const cutOff = Promise.withResolvers<boolean>();
+
+    const url = await start((request, response) => {
+      const { signal } = request;
+
+      signal.addEventListener('abort', () => {
+        cutOff.resolve(signal.aborted);
+      });
+
+      cut(request, response);
+    });
+
+    // When
+    await fetch(url).catch(() => undefined);
+
+    // Then
+    expect(await cutOff.promise).toBe(true);
+  });
+
+  it('has a signal that stays quiet once the answer is out', async () => {
+    // Given
+    const kept: AbortSignal[] = [];
+
+    const url = await start((request, response) => {
+      kept.push(request.signal);
+      response.send('ok');
+    });
+
+    // When
+    await (await fetch(url)).text();
+    await new Promise(setImmediate);
+
+    // Then
+    expect(kept.map(({ aborted }) => aborted)).toEqual([false]);
+  });
+
   it('takes the calls of long answers on the socket', async () => {
     // Given
     const url = await start(({ socket }, response) => {

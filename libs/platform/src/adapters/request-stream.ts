@@ -300,9 +300,9 @@ export abstract class RequestStream extends LazyReadable {
 
   public override _read(): void {
     this.readPart().catch((error: unknown) => {
-      // A listener has thrown, and nothing would read on: as on Node, the request is over, and the
-      // process learns of it
-      this.destroy(new RequestAbortedError());
+      // A listener has thrown. As on Node nothing more is read, and an answer may still come from
+      // elsewhere; without one the connection must not stay for good
+      this.limitTime(this.adapterSettings.limits.body);
 
       process.nextTick(() => {
         throw error;
