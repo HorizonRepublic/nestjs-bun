@@ -12,6 +12,8 @@ What an application that moves from `@nestjs/platform-node` may notice in its re
 - **A GET or HEAD has no body**, whatever the client sends.
 - **Reading a body after the reply** fails, as Bun drops the rest of it with the answer: read it to its end first.
 
+- **`next('router')`** ends in the 404 of the application, which passes the exception filters; on Node a plain text answers.
+
 ## Answers
 
 - **Buffers given to `write()`** must stay as they are until its callback runs, also when it returned `true`.
