@@ -32,12 +32,13 @@ export interface GatewayHandler {
 
 /** The adapter's side of the server: routes compiled at start and the fallback handler. */
 export interface BunServeHandlers {
-  /** Null for plain HTTP. */
-  readonly tls: Bun.TLSOptions | null;
   readonly limits: TimeLimits;
 
   /** Milliseconds close() waits for running requests; 0 drops them at once. */
   readonly shutdownTimeout: number;
+
+  /** Null for plain HTTP; a function, so that no log of the server shows the private key. */
+  readTls(): Bun.TLSOptions | null;
 
   /** The largest body a parser takes, in bytes. */
   readMaxBodySize(): number;

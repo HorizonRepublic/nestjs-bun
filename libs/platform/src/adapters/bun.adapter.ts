@@ -145,6 +145,7 @@ export class BunAdapter extends AbstractHttpAdapter<
       parseQuery,
       limits,
       proxies,
+      getServer: (): BunHttpServer => this.getHttpServer(),
       reportError: (error, request): void => {
         void this.handleError(this.mapDirectory(error, request), request, request.res);
       },
@@ -183,8 +184,11 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     this.refusesOnClosing = return503OnClosing === true;
 
+    // Now, as wrong options have to stop the start
+    const tls = httpsOptions ? TlsSettings.read(httpsOptions) : null;
+
     this.httpServer = new BunHttpServer({
-      tls: httpsOptions ? TlsSettings.read(httpsOptions) : null,
+      readTls: (): Bun.TLSOptions | null => tls,
       limits: this.settings.limits,
       shutdownTimeout: options.forceCloseConnections === true ? 0 : this.shutdownTimeout,
       readMaxBodySize: (): number => this.bodyParsers.highestLimit,

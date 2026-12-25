@@ -1,5 +1,6 @@
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import type { RequestServer } from '../types/request.ts';
+import type { BunHttpServer } from './bun-http-server.ts';
 import { WatchedEmitter } from './utils/watched-emitter.ts';
 
 /** The part of a socket that Nest and libraries read, and watch to stop work once the client has left. */
@@ -17,11 +18,21 @@ export class ClientConnection extends WatchedEmitter {
   private cachedAddress: Bun.SocketAddress | null = null;
   private isFollowed = false;
 
+  // Out of sight of JSON and logs, which would print the whole application with a request
+  readonly #server: BunHttpServer | null;
+
   public constructor(
     private readonly request: Request,
-    private readonly server: RequestServer,
+    private readonly bunServer: RequestServer,
+    server: BunHttpServer | null,
   ) {
     super();
+    this.#server = server;
+  }
+
+  /** That of the adapter which took the request: libraries tell applications apart by it. */
+  public get server(): BunHttpServer | null {
+    return this.#server;
   }
 
   // Kept, as Bun forgets it once the request is answered
@@ -33,7 +44,7 @@ export class ClientConnection extends WatchedEmitter {
 
   /** Asks Bun now, as it no longer knows later. */
   public rememberAddress(): void {
-    this.cachedAddress ??= this.server.requestIP(this.request);
+    this.cachedAddress ??= this.bunServer.requestIP(this.request);
   }
 
   public get remoteAddress(): string | undefined {
@@ -50,7 +61,7 @@ export class ClientConnection extends WatchedEmitter {
 
   /** Undefined without TLS, as on a plain socket of Node. */
   public get encrypted(): true | undefined {
-    return this.server.protocol === ClientConnection.https ? true : undefined;
+    return this.bunServer.protocol === ClientConnection.https ? true : undefined;
   }
 
   public get destroyed(): boolean {

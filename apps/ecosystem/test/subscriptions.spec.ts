@@ -79,7 +79,7 @@ const platforms: readonly [
 ][] = [
   [
     'BunAdapter',
-    (): AbstractHttpAdapter => new BunAdapter({ platformType: 'node' }),
+    (): AbstractHttpAdapter => new BunAdapter(),
     (): Pick<GraphQLWsSubscriptionsConfig, 'server'> => ({ server: new BunSubscriptionServer() }),
     (app): BunWsAdapter => new BunWsAdapter(app),
   ],

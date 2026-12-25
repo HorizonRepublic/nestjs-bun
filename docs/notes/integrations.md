@@ -1,16 +1,8 @@
 # Integrations
 
-Most packages of the Nest ecosystem need nothing special: Passport, the throttler, Terminus and the validation pipes work as they are. Two things to know:
+Most packages of the Nest ecosystem need nothing special: GraphQL with Apollo, Passport, the throttler, Terminus, Swagger, `@nestjs/serve-static`, `@nestjs/storage` and the validation pipes work as they are. GraphQL subscriptions need one more step, see below. Two things to know:
 
-- **GraphQL** (`@nestjs/apollo`) starts only on platforms it has a name for. Tell it that the request and response are those of Nest's Node adapter, which they follow:
-
-  ```ts
-  const app = await NestFactory.create(AppModule, new BunAdapter({ platformType: 'node' }));
-  ```
-
-  `platformType` is what `getType()` of the adapter returns, "bun" unless given. Any package that asks for the platform by name can be helped the same way; "express" is for older ones.
-
-  Subscriptions need one more step, see below.
+- Some packages ask `getType()` of the adapter for the platform. It answers "node", as requests and responses follow Nest's Node adapter. A package that refuses "node", or knows only Express, may work with `new BunAdapter({ platformType: 'express' })`; with `'bun'` your own code can tell this adapter apart, but `@nestjs/apollo` does not start.
 
 - The HTTP server emits `request` for tools that watch requests. Listeners only watch: the route runs for every request, also when a listener answers it or the other listeners are removed. Requests that a WebSocket gateway takes, and those refused while the application closes, are not among them.
 
@@ -27,7 +19,7 @@ Several applications may share one adapter, each with its own global prefix: `in
 `Bun.serve` gives nobody a raw socket, which the "ws" package needs. Use our server in its place, and `BunWsAdapter`, which shares the port with it:
 
 ```ts
-const app = await NestFactory.create(AppModule, new BunAdapter({ platformType: 'node' }));
+const app = await NestFactory.create(AppModule, new BunAdapter());
 
 app.useWebSocketAdapter(new BunWsAdapter(app));
 

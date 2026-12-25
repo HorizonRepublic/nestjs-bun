@@ -54,7 +54,7 @@ describe('BunAdapter', () => {
   });
 
   it('identifies its platform as "bun"', () => {
-    expect(sut.getType()).toBe('bun');
+    expect(sut.getType()).toBe('node');
   });
 
   it('parses the query string with the querystringParser it was given', async () => {

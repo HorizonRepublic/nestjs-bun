@@ -14,12 +14,6 @@ export abstract class TestApp {
     ['NodeAdapter', (): AbstractHttpAdapter => new NodeAdapter()],
   ];
 
-  /** The same for packages that know platforms by name. */
-  public static readonly namedAdapters: typeof TestApp.adapters = [
-    ['BunAdapter', (): AbstractHttpAdapter => new BunAdapter({ platformType: 'node' })],
-    ['NodeAdapter', (): AbstractHttpAdapter => new NodeAdapter()],
-  ];
-
   public static async start(
     module: Type,
     adapter: AbstractHttpAdapter,

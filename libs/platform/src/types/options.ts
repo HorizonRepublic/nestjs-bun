@@ -55,8 +55,9 @@ export interface BunAdapterOptions extends TimeLimitOptions {
   shutdownTimeout?: number;
 
   /**
-   * What `getType()` tells integrations, "bun" by default. Some know only the platforms of Nest:
-   * "node" makes `@nestjs/apollo` work, "express" is for older ones that go by that name.
+   * What `getType()` tells integrations: "node" by default, as requests and responses follow
+   * NodeAdapter and packages such as `@nestjs/apollo` ask for the platforms of Nest by name.
+   * "express" is for older ones, "bun" for code that has to tell this adapter apart.
    */
   platformType?: PlatformType;
 
