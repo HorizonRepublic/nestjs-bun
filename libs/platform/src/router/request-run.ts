@@ -44,15 +44,13 @@ export class RequestRun implements MiddlewareExits {
     this.stage = router.firstStage;
   }
 
-  public start(isHooked: boolean): void {
+  public start(): void {
     try {
-      try {
-        // What Bun normalized stays a 404, whatever its URL is now
-        if (isHooked && this.current.skipsMiddleware !== true && this.isChanged()) this.followUrl();
-      } finally {
-        // The 400 of a URL that nobody can decode needs its headers too
-        this.checkSecurity();
-      }
+      // First, as the 400 of a URL that nobody can decode needs its headers too
+      this.checkSecurity();
+
+      // By a hook or a listener of the server. What Bun normalized stays a 404, whatever its URL is
+      if (this.current.skipsMiddleware !== true && this.isChanged()) this.followUrl();
 
       this.enterStage();
     } catch (error) {
@@ -185,7 +183,7 @@ export class RequestRun implements MiddlewareExits {
       return;
     }
 
-    const body = middleware.readsBody ? this.router.actions.readBody(request) : null;
+    const body = middleware.readsBody ? this.readBody(request) : null;
 
     if (body === null) this.callRoute();
     else void this.callWithBody(body);
@@ -198,6 +196,15 @@ export class RequestRun implements MiddlewareExits {
     if (middleware.isEmpty || skipsMiddleware === true) return false;
 
     return entry === null || !middleware.isBeside(entry.route);
+  }
+
+  // One that is refused at once fails like one that is refused later
+  private readBody(request: BunHttpRequest): Promise<unknown> | null {
+    try {
+      return this.router.actions.readBody(request);
+    } catch (error) {
+      return Promise.reject(error);
+    }
   }
 
   private checkSecurity(): void {

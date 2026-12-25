@@ -60,6 +60,26 @@ describe('Events of the HTTP server', () => {
     expect(seen).toEqual(['/cats', 'finished 200', '/none', 'finished 404']);
   });
 
+  it.each([['no middleware'], ['middleware for another path']])(
+    'goes by the URL that a listener has set, with %s',
+    async (kind) => {
+      // Given
+      if (kind !== 'no middleware') app.use('/admin', jest.fn());
+
+      app.getHttpServer().on('request', (request: BunHttpRequest) => {
+        request.url = '/cats';
+      });
+
+      await app.listen(0, '127.0.0.1');
+
+      // When
+      const sut = await fetch(`${await app.getUrl()}/slow`);
+
+      // Then
+      expect(await sut.text()).toBe('cats');
+    },
+  );
+
   it('takes a listener that comes after listen()', async () => {
     // Given
     const onRequest = jest.fn();
