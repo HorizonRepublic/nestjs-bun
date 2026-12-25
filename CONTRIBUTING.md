@@ -65,6 +65,10 @@ The `Lowest versions` job checks the types and runs the tests on the lowest vers
 
 Do not bypass them with `--no-verify`; fix the reported issue instead (`bun run lint:fix`).
 
+## Reviews of pull requests
+
+After each push to a pull request, an automated review by the rules of [REVIEW.md](REVIEW.md) comments on lines and keeps one summary up to date ([.github/review](.github/review)). It approves and blocks nothing itself, but every thread has to be resolved before a merge. A finding may be wrong: fix it, or say in its thread why it does not hold, then resolve the thread. Drafts and pull requests from forks or bots are left out.
+
 ## Performance work
 
 Performance is the main goal of this project. A change to a hot path comes with a benchmark; see [CONVENTIONS.md#performance](CONVENTIONS.md#performance).

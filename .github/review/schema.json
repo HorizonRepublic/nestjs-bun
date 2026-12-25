@@ -1,0 +1,59 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["findings", "summary", "withheld"],
+  "properties": {
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "severity", "category", "existing", "path", "line", "title", "body"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^R[1-9][0-9]*$"
+          },
+          "severity": {
+            "enum": ["critical", "major", "minor"]
+          },
+          "category": {
+            "enum": [
+              "correctness",
+              "security",
+              "compatibility",
+              "performance",
+              "tests",
+              "documentation",
+              "api"
+            ]
+          },
+          "existing": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "startLine": {
+            "type": ["integer", "null"]
+          },
+          "line": {
+            "type": ["integer", "null"]
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "summary": {
+      "type": "string"
+    },
+    "withheld": {
+      "type": "boolean"
+    }
+  }
+}

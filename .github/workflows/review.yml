@@ -1,0 +1,98 @@
+name: Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+env:
+  REPOSITORY: ${{ github.repository }}
+  PULL_REQUEST: ${{ github.event.pull_request.number }}
+  BASE: ${{ github.event.pull_request.base.ref }}
+  COMMIT: ${{ github.event.pull_request.head.sha }}
+
+jobs:
+  # After every push, as a fix may bring a mistake of its own. Not for forks, which get no secrets, nor for bots.
+  # The variable is the switch
+  review:
+    name: Code review
+    if: >-
+      vars.CODE_REVIEW == 'on' &&
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !endsWith(github.actor, '[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # A new push makes the review of the last one useless
+    concurrency:
+      group: review-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    # Reads only: what it finds is posted by the next job, which has no model
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.COMMIT }}
+          fetch-depth: 0 # the review compares with the base
+          persist-credentials: false
+
+      # The review skill looks for REVIEW.md on the default branch
+      - run: git remote set-head origin main
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+
+      # The packages that ours replace, to compare with
+      - run: bun install --frozen-lockfile --ignore-scripts
+
+      - run: .github/review/collect.sh "$RUNNER_TEMP/review"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      # With bubblewrap, the commands of the review cannot read the token from the memory of other processes
+      - name: Install Claude Code
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install --yes --no-install-recommends bubblewrap socat
+          sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
+          curl --fail --silent --show-error --location https://claude.ai/install.sh | bash -s -- 2.1.358
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - run: .github/review/run.sh "$RUNNER_TEMP/review" "$RUNNER_TEMP/result.json"
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review
+          path: ${{ runner.temp }}/result.json
+          retention-days: 7
+
+  publish:
+    name: Publish the review
+    needs: review
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # One after the other and never cut off, or half of the comments would be there
+    concurrency:
+      group: publish-review-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: review
+
+      - run: .github/review/publish.sh result.json
+        env:
+          GH_TOKEN: ${{ github.token }}
