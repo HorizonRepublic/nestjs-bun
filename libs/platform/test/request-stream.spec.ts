@@ -435,6 +435,28 @@ describe('BunHttpRequest as a stream', () => {
       ]);
     });
 
+    it('goes on after an empty body that middleware has read', async () => {
+      // Given
+      await app.close();
+      app = await NestFactory.create(UploadsModule, new BunAdapter(), { logger: false });
+
+      app.use(async (incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+        await incoming.toArray();
+        next();
+      });
+
+      await app.listen(0, Loopback.host);
+
+      // When
+      const sut = await fetch(`${await app.getUrl()}/parsed`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'content-length': '0' },
+      });
+
+      // Then
+      expect(sut.status).toBe(HttpStatus.CREATED);
+    });
+
     it('keeps the limit of a parser that shares the body', async () => {
       // Given
       await app.close();

@@ -65,6 +65,9 @@ describe('RouteTable.lookup', () => {
     ['/a/{:id/}', '/a/b', '/a/c/', [1, { id: 'c' }]],
     ['/:x/{b/}', '/a/{*s}', '/a/b/', [2, { s: ['b', ''] }]],
     ['/a/:id', '/a/{b/}', '/a/b', [1, { id: 'b' }]],
+    ['/a/{:id/}', '/a/:id', '/a/b/', [2, { id: 'b' }]],
+    ['/a/{:id/}', '/a', '/a/', [2, {}]],
+    ['/:x/{:y/}', '/a/{:id/}', '/a/b/', [1, { x: 'a', y: 'b' }]],
   ])('ranks %s and %s for %s as NodeAdapter does', (first, second, path, expected) => {
     expect(
       describeLookup(

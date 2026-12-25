@@ -834,16 +834,16 @@ export class BunAdapter extends AbstractHttpAdapter<
   private failRequest(failure: unknown, response: BunHttpResponse): void {
     this.logger.error(failure);
 
-    const isAnswer = failure instanceof HttpException && HttpErrors.isStatus(failure.getStatus());
-
     try {
+      const isAnswer = failure instanceof HttpException && HttpErrors.isStatus(failure.getStatus());
+
       if (isAnswer && !response.headersSent) {
         response.sendStatus(failure.getStatus());
 
         return;
       }
     } catch {
-      // A response that a library broke: answered below
+      // An exception or a response that is broken itself: answered below
     }
 
     BunHttpResponse.abandon(response);

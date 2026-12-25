@@ -99,7 +99,10 @@ export abstract class RequestStream extends LazyReadable {
    * @internal
    */
   public get isTaken(): boolean {
-    return this.isStreamed ? this.readableEnded || this.destroyed : this.webRequest.bodyUsed;
+    // An empty one ends without ever being opened
+    const isRead = Object.hasOwn(this, RequestStream.stateProperty) && this.readableEnded;
+
+    return isRead || (this.isStreamed ? this.destroyed : this.webRequest.bodyUsed);
   }
 
   /**

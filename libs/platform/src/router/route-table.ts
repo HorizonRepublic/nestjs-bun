@@ -65,11 +65,8 @@ export class RouteTable {
   // Routes that also end with "/" ("/admin/" of "/admin/{*path}"), which only such a path takes
   private readonly bareRoutes: BareRoute[] = [];
 
-  // For a path without a final "/" once there is a route like "/a/{:id/}", which has one always:
-  // the same routes, but none of those
-  private slashless: RouteTable | null = null;
-
-  // Routes with a wildcard before their end, tried once nothing in the trie matches
+  // Routes that the trie cannot hold, tried once nothing in it matches: a wildcard before their end,
+  // or a "/" at their end that is part of a group
   private readonly looseRoutes: LooseRoute[] = [];
 
   // All entries behind each slot, as a slot itself holds only the first per method
@@ -124,10 +121,6 @@ export class RouteTable {
 
   /** Matches a request path without its query; null when no route does. */
   public lookup(method: string, path: string): RouteMatch | typeof RouteTable.paramTooLong | null {
-    if (this.slashless !== null && !path.endsWith(RouteTable.separator)) {
-      return this.slashless.lookup(method, path);
-    }
-
     let found = this.search(method, path);
 
     if (found !== null && found !== RouteTable.paramTooLong) {
@@ -248,12 +241,6 @@ export class RouteTable {
     entry: RouteEntry,
     foundMethod: string = request.method,
   ): Generator<RouteMatch> {
-    if (this.slashless !== null && !path.endsWith(RouteTable.separator)) {
-      yield* this.slashless.listRest(request, path, entry, foundMethod);
-
-      return;
-    }
-
     // First those behind the same slot, then every other one as registered
     const sharing = RouteTable.selectActive(
       this.entriesBySlots.get(entry.slots) ?? [],
@@ -541,9 +528,9 @@ export class RouteTable {
   }
 
   private insert(route: Route, variants: readonly TokenData[]): void {
-    this.insertSlashless(route, variants);
-
-    const loose = variants.find((variant) => LoosePattern.isNeeded(variant));
+    const loose =
+      variants.find((variant) => LoosePattern.isNeeded(variant)) ??
+      (this.endsWithGroup(variants) ? variants[0] : undefined);
 
     if (loose !== undefined) {
       this.insertLoose(route, variants, loose);
@@ -578,18 +565,8 @@ export class RouteTable {
     }
   }
 
-  private insertSlashless(route: Route, variants: readonly TokenData[]): void {
-    if (!this.endsWithGroup(variants)) {
-      this.slashless?.insert(route, variants);
-    } else if (this.slashless === null) {
-      this.slashless = new RouteTable(this.maxParamLength, this.use);
-
-      for (const known of this.routes) this.slashless.insert(known, known.variants);
-    }
-  }
-
-  // "/a/{:id/}" always ends with "/"; a "/" at the end of the whole path, as of "/a/", may be left out.
-  // A middleware asks TrieWay for that instead
+  // "/a/{:id/}" always ends with "/", so NodeAdapter tries it after the routes of its trie;
+  // a "/" at the end of the whole path, as of "/a/", may be left out. A middleware asks TrieWay instead
   private endsWithGroup(variants: readonly TokenData[]): boolean {
     return (
       this.use !== TableUse.Middleware &&
