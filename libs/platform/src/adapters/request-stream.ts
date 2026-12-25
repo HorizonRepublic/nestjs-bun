@@ -219,8 +219,9 @@ export abstract class RequestStream extends LazyReadable {
   }
 
   public override _destroy(error: Error | null, callback: (error?: Error | null) => void): void {
-    // What a parser has read ends with the answer, not with the body
-    const isOver = this.readableEnded && !this.isParsed;
+    // What a parser has read is over, unless the client has left before its answer
+    const hasLeft = this.isParsed && this.webRequest.signal.aborted;
+    const isOver = this.readableEnded && !hasLeft;
 
     this.isCut = !isOver && !this.isRefused && !this.res.writableFinished;
 

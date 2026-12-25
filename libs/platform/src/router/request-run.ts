@@ -1,6 +1,7 @@
 import { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import { FailedCallbackError } from '../errors/failed-callback.error.ts';
 import { MiddlewareRun } from '../middleware/middleware-run.ts';
+import type { MiddlewareStack } from '../middleware/middleware-stack.ts';
 import type { MiddlewareExits } from '../types/middleware.ts';
 import type { NextFunction, RouteHandler } from '../types/route.ts';
 import type { FirstHandler, RouteMatch } from '../types/router.ts';
@@ -183,7 +184,7 @@ export class RequestRun implements MiddlewareExits {
       return;
     }
 
-    const body = middleware.readsBody ? this.readBody(request) : null;
+    const body = RequestRun.readBody(middleware, request);
 
     if (body === null) this.callRoute();
     else void this.callWithBody(body);
@@ -199,9 +200,12 @@ export class RequestRun implements MiddlewareExits {
   }
 
   // One that is refused at once fails like one that is refused later
-  private readBody(request: BunHttpRequest): Promise<unknown> | null {
+  private static readBody(
+    middleware: MiddlewareStack,
+    request: BunHttpRequest,
+  ): Promise<unknown> | null {
     try {
-      return this.router.actions.readBody(request);
+      return middleware.readBody(request);
     } catch (error) {
       return Promise.reject(error);
     }

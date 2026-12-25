@@ -1,6 +1,7 @@
+import type { BunHttpRequest } from '../adapters/bun-http-request.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import type { PathMatcher } from '../router/path-matcher.ts';
-import type { ErrorLayer, MiddlewareLayer } from '../types/middleware.ts';
+import type { ErrorLayer, MiddlewareLayer, ReadBody } from '../types/middleware.ts';
 import type { ErrorHandler, RouteHandler } from '../types/route.ts';
 import type { Route } from '../types/router.ts';
 
@@ -14,18 +15,13 @@ export class MiddlewareStack {
   // (error, request, response, next), as Express tells error middleware apart
   private static readonly errorMiddlewareLength = 4;
 
-  private readonly bodyReader: MiddlewareLayer;
+  private readonly bodyReaders: ReadBody[] = [];
   private readonly layers: MiddlewareLayer[] = [];
 
   /** Error middleware, which only a failed request looks at. */
   public readonly errorLayers: ErrorLayer[] = [];
   private readonly layersByRoute = new Map<Route, readonly MiddlewareLayer[]>();
   private hasMiddleware = false;
-  private hasBodyReader = false;
-
-  public constructor(readBody: RouteHandler) {
-    this.bodyReader = { matcher: null, handler: readBody };
-  }
 
   /** Then the adapter reads the body and calls the route itself, which is faster. */
   public get isEmpty(): boolean {
@@ -36,12 +32,18 @@ export class MiddlewareStack {
   public isBeside(route: Route): boolean {
     if (this.handlesErrors) return false;
 
-    return this.listFor(route).every((layer) => layer === this.bodyReader);
+    return this.listFor(route).every(({ isBodyReader }) => isBodyReader);
   }
 
-  /** Whether requests get their parsed body here. */
-  public get readsBody(): boolean {
-    return this.hasBodyReader;
+  /** The parsed body, for a request that meets no middleware; null when there is none to wait for. */
+  public readBody(request: BunHttpRequest): Promise<unknown> | null {
+    for (const readBody of this.bodyReaders) {
+      const body = readBody(request);
+
+      if (body !== null) return body;
+    }
+
+    return null;
   }
 
   /** Adds middleware for the paths of a matcher, or for every path without one. */
@@ -56,14 +58,14 @@ export class MiddlewareStack {
     if (MiddlewareStack.isErrorHandler(handler)) {
       this.errorLayers.push({ matcher, handler, position: this.layers.length });
     } else {
-      this.layers.push({ matcher, handler });
+      this.layers.push({ matcher, handler, isBodyReader: false });
     }
   }
 
-  /** Bodies are read where the first parser was added: middleware before it sees none. */
-  public addBodyReader(): void {
-    this.hasBodyReader = true;
-    this.layers.push(this.bodyReader);
+  /** Reads bodies here: middleware before it sees none. The handler is the same as a step. */
+  public addBodyReader(readBody: ReadBody, handler: RouteHandler): void {
+    this.bodyReaders.push(readBody);
+    this.layers.push({ matcher: null, handler, isBodyReader: true });
     this.layersByRoute.clear();
   }
 

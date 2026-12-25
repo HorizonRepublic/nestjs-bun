@@ -115,7 +115,9 @@ export class BunAdapter extends AbstractHttpAdapter<
   private readonly logger = new Logger(BunAdapter.name);
   private readonly settings: RequestSettings;
   private readonly router: RequestRouter;
-  private readonly bodyParsers = new BodyParsers();
+
+  // In the order of the middleware, which may stand between them
+  private readonly bodyParsers: BodyParsers[] = [];
   private readonly views = new ViewRenderer();
   private readonly platformType: PlatformType;
   private readonly maxPathSegments: number;
@@ -154,7 +156,6 @@ export class BunAdapter extends AbstractHttpAdapter<
         checkSecurity: (request, response): void => {
           this.runSecurityHook(request, response);
         },
-        readBody: (request): Promise<unknown> | null => this.bodyParsers.read(request),
         handleError: (error, request, response): Promise<void> =>
           this.handleError(error, request, response),
         logError: (error): void => {
@@ -187,7 +188,8 @@ export class BunAdapter extends AbstractHttpAdapter<
       readTls: (): Bun.TLSOptions | null => tls,
       limits: this.settings.limits,
       shutdownTimeout: options.forceCloseConnections === true ? 0 : this.shutdownTimeout,
-      readMaxBodySize: (): number => this.bodyParsers.highestLimit,
+      readMaxBodySize: (): number =>
+        Math.max(0, ...this.bodyParsers.map(({ highestLimit }) => highestLimit)),
       buildRoutes: (): NativeRoutes => this.buildRoutes(),
       fetch: (request, server): Promise<Response | undefined> =>
         this.handleTable(request, server, null, BunAdapter.noParams),
@@ -333,8 +335,12 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   public override registerParserMiddleware(_prefix?: string, rawBody = false): void {
-    if (!this.bodyParsers.has('json')) this.useBodyParser('json', rawBody);
-    if (!this.bodyParsers.has('urlencoded')) this.useBodyParser('urlencoded', rawBody);
+    if (!this.hasBodyParser('json')) this.useBodyParser('json', rawBody);
+    if (!this.hasBodyParser('urlencoded')) this.useBodyParser('urlencoded', rawBody);
+  }
+
+  private hasBodyParser(type: BunBodyParserType): boolean {
+    return this.bodyParsers.some((parsers) => parsers.has(type));
   }
 
   /** What `app.useBodyParser(type, options)` calls. */
@@ -343,10 +349,23 @@ export class BunAdapter extends AbstractHttpAdapter<
     rawBody: boolean,
     options: BunBodyParserOptionsMap[Type] = {},
   ): this {
-    this.bodyParsers.add(type, options, rawBody);
-    this.router.addBodyReader();
+    this.openBodyParsers().add(type, options, rawBody);
 
     return this;
+  }
+
+  // Those that follow each other are one step, which is faster
+  private openBodyParsers(): BodyParsers {
+    const last = this.bodyParsers.at(-1);
+
+    if (last !== undefined && this.router.takesMoreParsers) return last;
+
+    const parsers = new BodyParsers();
+
+    this.bodyParsers.push(parsers);
+    this.router.addBodyReader((request) => parsers.read(request));
+
+    return parsers;
   }
 
   public override mapException(error: unknown): unknown {

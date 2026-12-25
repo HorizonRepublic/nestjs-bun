@@ -24,7 +24,7 @@ describe('MiddlewareStack', () => {
   let sut: MiddlewareStack;
 
   beforeEach(() => {
-    sut = new MiddlewareStack(pass);
+    sut = new MiddlewareStack();
   });
 
   it('keeps for a route only what may match its paths, and everything without a route', () => {
@@ -40,7 +40,7 @@ describe('MiddlewareStack', () => {
 
   it('is beside a route that nothing can match, until something can', () => {
     // Given
-    sut.addBodyReader();
+    sut.addBodyReader(() => null, pass);
     sut.add([pass], new PathMatcher(['/cats'], true));
 
     // Then
@@ -73,7 +73,7 @@ describe('MiddlewareStack', () => {
     expect(sut.listFor(users)).toHaveLength(2);
 
     // When
-    sut.addBodyReader();
+    sut.addBodyReader(() => null, pass);
 
     // Then
     expect(sut.listFor(users)).toHaveLength(3);
