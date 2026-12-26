@@ -328,9 +328,17 @@ export abstract class RequestStream extends LazyReadable {
    */
   public refuse(): void {
     this.giveUp();
-    this.liftLimit();
 
-    if (this.parsing === null || this.webRequest.signal.aborted) return;
+    if (this.parsing === null) {
+      this.liftLimit();
+
+      return;
+    }
+
+    // Also with listeners that came meanwhile: the parser has read it alone, so no part follows
+    this.liftOverTls();
+
+    if (this.webRequest.signal.aborted) return;
 
     this.isDropped = true;
 

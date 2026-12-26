@@ -168,34 +168,40 @@ describe('The seconds a client has to take an answer', () => {
     },
   );
 
-  it('are none for a slow handler over https, also with a listener that comes late', async () => {
-    // Given
-    const limits: number[] = [60];
-    const parsers = new BodyParsers();
+  it.each([
+    ['takes', '{}'],
+    ['refuses', 'x'.repeat(200_000)],
+  ])(
+    'are none for a slow handler over https, also with a listener that comes late to a body that a parser %s',
+    async (_kind, text) => {
+      // Given
+      const limits: number[] = [60];
+      const parsers = new BodyParsers();
 
-    parsers.add('json', {}, false);
+      parsers.add('json', {}, false);
 
-    const sut = TestingRequest.wrap(
-      new Request('http://localhost/', {
-        method: 'POST',
-        body: '{}',
-        headers: { 'content-type': 'application/json', 'content-length': '2' },
-      }),
-      { protocol: 'https', timeout: (_request, limit) => limits.push(limit) },
-    );
+      const sut = TestingRequest.wrap(
+        new Request('http://localhost/', {
+          method: 'POST',
+          body: text,
+          headers: { 'content-type': 'application/json', 'transfer-encoding': 'chunked' },
+        }),
+        { protocol: 'https', timeout: (_request, limit) => limits.push(limit) },
+      );
 
-    sut.show();
+      sut.show();
 
-    // When
-    const body = parsers.read(sut);
+      // When
+      const body = parsers.read(sut);
 
-    sut.on('data', () => undefined);
-    await body;
-    await Bun.sleep(5);
+      sut.on('end', () => undefined);
+      await body?.catch(() => undefined);
+      await Bun.sleep(5);
 
-    // Then
-    expect(limits.at(-1)).toBe(0);
-  });
+      // Then
+      expect(limits.at(-1)).toBe(0);
+    },
+  );
 
   it('are lifted for an answer in parts again once a parser has refused the body', async () => {
     // Given
