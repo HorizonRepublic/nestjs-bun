@@ -493,6 +493,45 @@ describe('What code for Node reads from a request and a response', () => {
     expect(sut.getHeader('content-type')).toBe('application/json; charset=utf-8');
   });
 
+  it('redirects also when a wrapper passes on a second argument that is not set', async () => {
+    // Given
+    const url = await start((_request, response) =>
+      Reflect.apply(response.redirect.bind(response), undefined, ['/login', undefined]),
+    );
+
+    // When
+    const sut = await fetch(url, { redirect: 'manual' });
+
+    // Then
+    expect([sut.status, sut.headers.get('location')]).toEqual([HttpStatus.FOUND, '/login']);
+  });
+
+  it('tells of an error also when writeHead() came before it', async () => {
+    // Given
+    const url = await start((_request, response) => {
+      response.writeHead(HttpStatus.OK);
+      response.status(HttpStatus.INTERNAL_SERVER_ERROR).end('failed');
+    });
+
+    // When
+    const sut = await fetch(url);
+
+    // Then
+    expect([sut.status, await sut.text()]).toEqual([HttpStatus.INTERNAL_SERVER_ERROR, 'failed']);
+  });
+
+  it('has the address of the server on the socket', async () => {
+    // Given
+    const url = await start(({ socket }, response) => response.json(socket.address()));
+
+    // When
+    const sut: unknown = await (await fetch(url)).json();
+
+    // Then
+    expect(sut).toMatchObject({ port: Number(new URL(url).port) });
+    expect(TestingRequest.create().socket.address()).toEqual({});
+  });
+
   it('takes a URL for a redirect, and has the older name of the socket', () => {
     // Given
     const { res: sut } = TestingRequest.create();

@@ -902,6 +902,204 @@ describe('BunHttpResponse as a stream', () => {
   });
 
   describe('destroy()', () => {
+    it.each<[string, (response: BunHttpResponse, incoming: BunHttpRequest) => unknown]>([
+      ['at once', (response): unknown => response.destroy()],
+      ['through the request', (_response, incoming): unknown => incoming.destroy()],
+      ['through the socket', ({ socket }): unknown => socket.destroy()],
+      [
+        'after other work',
+        (response): void => {
+          Bun.sleepSync(20);
+          response.destroy();
+        },
+      ],
+      [
+        'soon after',
+        (response): void => {
+          process.nextTick(() => response.destroy());
+        },
+      ],
+      [
+        'by a filter that fails',
+        (): never => {
+          throw new RangeError('after the end');
+        },
+      ],
+    ])('leaves an answer whole that was ended before, %s', async (_how, destroy) => {
+      // Given
+      app.useGlobalFilters({
+        catch: (_error: unknown, host: ArgumentsHost): void => {
+          host.switchToHttp().getResponse<BunHttpResponse>().status(500).json({});
+        },
+      });
+
+      app.use('/stream', (incoming: BunHttpRequest, response: BunHttpResponse) => {
+        response.write('a'.repeat(1000));
+        response.write('b');
+        response.end('END');
+
+        return destroy(response, incoming);
+      });
+
+      await listen();
+
+      // When
+      const sut = await fetch(`${origin}/stream`);
+
+      // Then
+      expect(await sut.text()).toBe(`${'a'.repeat(1000)}bEND`);
+    });
+
+    it('closes the socket as well when both are destroyed after the end', async () => {
+      // Given
+      const states: unknown[] = [];
+      const isClosed = Promise.withResolvers<void>();
+
+      await answerWith((response, request) => {
+        request.socket.on('close', isClosed.resolve);
+        response.write('a');
+        response.end('b');
+        response.destroy();
+        states.push(response.destroyed, request.socket.destroyed);
+        request.socket.destroy();
+        states.push(request.socket.destroyed);
+      });
+
+      // When
+      const sut = await fetch(`${origin}/stream`);
+
+      // Then
+      expect(await sut.text()).toBe('ab');
+      await isClosed.promise;
+      expect(states).toEqual([true, false, true]);
+    });
+
+    it('closes the socket when the limit cuts an answer that a listener destroys as well', async () => {
+      // Given
+      const isClosed = Promise.withResolvers<void>();
+
+      await answerWith((response, request) => {
+        response.on('close', () => response.destroy());
+        request.socket.on('close', isClosed.resolve);
+        response.setTimeout(100);
+        response.write(Buffer.alloc(2 ** 25));
+        response.end('END');
+      });
+
+      const client = connect(readPort(), Loopback.host).pause();
+
+      client.on('error', () => undefined);
+
+      // When
+      client.write('GET /stream HTTP/1.1\r\nHost: x\r\n\r\n');
+
+      const outcome = await Promise.race([isClosed.promise, wait(2000, 'never')]);
+
+      client.destroy();
+
+      // Then
+      expect(outcome).toBeUndefined();
+    });
+
+    it('keeps the connection of a HEAD request whose answer was destroyed', async () => {
+      // Given
+      await answerWith((response) => {
+        response.write('a');
+        response.destroy();
+      });
+
+      const client = connect(readPort(), Loopback.host);
+      let received = '';
+
+      client.on('data', (part: Buffer) => (received += part.toString()));
+      client.write('HEAD /stream HTTP/1.1\r\nHost: x\r\n\r\n');
+
+      // When: longer than the limit of a connection that was cut
+      await Bun.sleep(6000);
+      client.write('HEAD /stream HTTP/1.1\r\nHost: x\r\n\r\n');
+
+      const deadline = performance.now() + 3000;
+
+      while (!client.closed && received.split('HTTP/1.1 500').length < 3) {
+        if (performance.now() > deadline) break;
+
+        // oxlint-disable-next-line no-await-in-loop -- looks again after a pause
+        await Bun.sleep(5);
+      }
+
+      client.destroy();
+
+      // Then
+      expect(received.match(/HTTP\/1.1 500/g)).toHaveLength(2);
+    }, 15_000);
+
+    it('lets no client hold the connection of an answer that was destroyed', async () => {
+      // Given
+      app = await NestFactory.create<NestBunApplication>(
+        RepliesModule,
+        new BunAdapter({ idleTimeout: 0 }),
+        { logger: false },
+      );
+
+      await answerWith((response) => {
+        response.write(Buffer.alloc(2 ** 25));
+        response.end('END');
+        response.destroy();
+      });
+
+      const client = connect(readPort(), Loopback.host).pause();
+      let closedAt = Infinity;
+
+      client.on('error', () => undefined).write('GET /stream HTTP/1.1\r\nHost: x\r\n\r\n');
+
+      // When: Bun looks for such connections every few seconds
+      await Bun.sleep(9000);
+
+      const startedAt = performance.now();
+
+      client.on('close', () => (closedAt = performance.now())).resume();
+      await Bun.sleep(500);
+
+      // Then
+      expect(closedAt - startedAt).toBeLessThan(500);
+    }, 15_000);
+
+    it.each<[string, ((response: BunHttpResponse) => void) | undefined]>([
+      ['by its time limit', undefined],
+      ['by the callback of its time limit', (response): void => void response.destroy()],
+    ])('still cuts %s an ended answer whose client reads nothing', async (_how, cut) => {
+      // Given
+      const isClosed = Promise.withResolvers<boolean>();
+
+      await answerWith((response) => {
+        response.on('close', () => {
+          isClosed.resolve(response.writableFinished);
+        });
+
+        response.setTimeout(
+          100,
+          cut &&
+            ((): void => {
+              cut(response);
+            }),
+        );
+
+        response.write(Buffer.alloc(2 ** 25));
+        response.end('END');
+      });
+
+      const client = connect(readPort(), Loopback.host).pause();
+
+      client.on('error', () => undefined);
+
+      // When
+      client.write('GET /stream HTTP/1.1\r\nHost: x\r\n\r\n');
+
+      // Then
+      expect(await isClosed.promise).toBe(false);
+      client.destroy();
+    });
+
     it.each([
       ['before the answer', (): void => undefined],
       [

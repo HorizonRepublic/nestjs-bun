@@ -26,6 +26,9 @@ export abstract class ResponseStream extends WatchedEmitter {
     timeout: 'timeout',
   } as const;
 
+  // What an end gets to leave when the answer is destroyed
+  private static readonly lastPartMs = 10;
+
   private static readonly smallPiece = 2 ** 16;
 
   // Without a time limit, which may still come: smaller ones cost a tenth more
@@ -41,6 +44,13 @@ export abstract class ResponseStream extends WatchedEmitter {
   private isClosed = false;
   private isTimed = false;
   private hasFile = false;
+
+  /**
+   * Ended and then destroyed, with a moment to go out: not lost yet.
+   *
+   * @internal
+   */
+  public isLeaving = false;
 
   // Destroyed before anything was sent: as in Node, what comes later is no error, and lost
   protected isCut = false;
@@ -180,12 +190,39 @@ export abstract class ResponseStream extends WatchedEmitter {
     if (this.sentResponse === null) this.openParts();
   }
 
-  /** Cuts the connection, so that nobody takes half an answer for a whole one. */
+  /**
+   * Cuts the connection, so that nobody takes half an answer for a whole one. One that was ended
+   * gets a moment to leave first: on Node it is with the system by then.
+   */
   public destroy(error?: Error): this {
-    if (this.bodyParts !== null) this.bodyParts.destroy(error);
-    else if (this.sentResponse === null) this.cut(error);
+    const isGoingOut = this.bodyParts?.writableEnded === true && !this.bodyParts.destroyed;
+
+    if (!isGoingOut || this.req.webRequest.signal.aborted) {
+      this.cutOff(error);
+
+      return this;
+    }
+
+    this.isLeaving = true;
+
+    setTimeout(() => {
+      this.isLeaving = false;
+      if (!this.writableFinished) this.cutOff(error);
+    }, ResponseStream.lastPartMs);
 
     return this;
+  }
+
+  /**
+   * Also for an answer that was ended, whose client does not take it.
+   *
+   * @internal
+   */
+  public cutOff(error?: Error): void {
+    this.isLeaving = false;
+
+    if (this.bodyParts !== null) this.bodyParts.destroy(error);
+    else if (this.sentResponse === null) this.cut(error);
   }
 
   private cut(error: Error | undefined): void {
@@ -244,7 +281,12 @@ export abstract class ResponseStream extends WatchedEmitter {
       if (socket instanceof ClientConnection) socket.announceTimeout();
     } finally {
       // What the callback has sent goes out whole
-      if (!isHeard && (wasEnded || !response.writableEnded)) response.destroy();
+      if (!isHeard && (wasEnded || !response.writableEnded)) {
+        // With the prototype of Express there is only the other
+        if (Object.prototype.isPrototypeOf.call(ResponseStream.prototype, response)) {
+          response.cutOff();
+        } else response.destroy();
+      }
     }
   }
 
@@ -306,7 +348,7 @@ export abstract class ResponseStream extends WatchedEmitter {
   }
 
   public get destroyed(): boolean {
-    if (this.bodyParts !== null) return this.bodyParts.destroyed;
+    if (this.bodyParts !== null) return this.isLeaving || this.bodyParts.destroyed;
 
     return this.isClosed || (this.sentResponse === null && this.req.webRequest.signal.aborted);
   }
@@ -405,6 +447,12 @@ export abstract class ResponseStream extends WatchedEmitter {
     return parts;
   }
 
+  // Without a body nothing was cut, and the connection goes on
+  private endConnection({ stream }: ResponseBody): void {
+    if (stream === null) this.req.settle();
+    else this.req.endSoon();
+  }
+
   private forwardEvents(parts: ResponseBody): void {
     const { drain, finish, close, error } = ResponseStream.events;
     const { signal } = this.req.webRequest;
@@ -425,8 +473,8 @@ export abstract class ResponseStream extends WatchedEmitter {
     });
 
     parts.on(close, () => {
-      // Bun cuts no client that has stopped reading, so the idle limit has to
-      if (!parts.writableFinished) this.req.settle();
+      // Bun cuts no client that has stopped reading, so a time limit has to
+      if (!parts.writableFinished) this.endConnection(parts);
 
       this.close();
     });

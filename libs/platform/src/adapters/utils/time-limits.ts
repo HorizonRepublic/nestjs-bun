@@ -6,6 +6,7 @@ import { Time } from './time.ts';
 /** How long the server waits for a client that sends or takes nothing, in the seconds Bun counts. */
 export class TimeLimits {
   public static readonly none = 0;
+  public static readonly shortest = 1;
 
   /** In milliseconds: a timer takes a longer time for none at all. */
   public static readonly longestTimer: number = 2 ** 31 - 1;

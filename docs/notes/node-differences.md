@@ -9,6 +9,7 @@ What an application that moves from `@nestjs/platform-node` may notice in its re
 - **A path with dot segments** (`/a/../b`, `/a/%2e`) or a backslash is a 404. No middleware runs for it, and it carries no CORS headers.
 - **A header sent twice is joined with a comma**, also `User-Agent`, `Referer` and `Content-Type`, of which Node takes the first.
 - **`httpVersion` is always `1.1`**, and `trailers` are empty: Bun does not tell.
+- **`socket.address()`** gives the address the server listens on, as `::` for all of them, not that of this connection; behind a server of `node:http` it is empty.
 - **`complete`** is false for a body that nobody has read, also when all of it has come.
 - **A URL with a host**, as clients send it to a proxy (`GET http://host/path`), has lost the host in `url` and `originalUrl`.
 - **A GET or HEAD has no body**, whatever the client sends.
@@ -25,7 +26,10 @@ What an application that moves from `@nestjs/platform-node` may notice in its re
 - **`statusMessage`** has no effect: Bun sends the standard text of a status.
 - **`return new Response('text')`** goes out as `application/octet-stream`, as Bun does not tell its type: set `content-type`, or return the text itself.
 - **`getHeader()`** gives text, also for a number, and one text for a list, except for `Set-Cookie`. The length of a whole answer is not among the headers.
-- **`end('text')` without a type** goes out as `text/plain`, where Node sends no type and a browser guesses one. Set the type for HTML.
+- **`end()` without a type** sends a text as `text/plain` and bytes as `application/octet-stream`, where Node sends no type and a browser guesses one. Set the type for HTML and images.
+- **`response.destroy()` on an answer that has ended** does nothing to one sent whole, as by `send()` or `end(body)`. One sent in parts gets 10 ms to go out. A client that does not read keeps its connection a few seconds longer, though the answer is `closed`.
+- **A `statusCode` set after `writeHead()`** still counts until the first part of the body goes out, so an error after it is not sent as a success.
+- **A HEAD request whose answer is destroyed** gets an empty 500, and its connection stays open.
 - **`redirect()` in middleware on a path** puts `/.` before a URL that begins with `//` when the request has two slashes behind that path, so that `redirect(req.url)` stays on the site. A `location` you set yourself goes out as it is, as on Node.
 - **`flushHeaders()` on a HEAD request** sends nothing until the answer ends.
 - **`writeEarlyHints()`, `writeContinue()` and `writeProcessing()`** send nothing, and `addTrailers()` throws. A client that asks with `Expect: 100-continue` hears from Bun itself.

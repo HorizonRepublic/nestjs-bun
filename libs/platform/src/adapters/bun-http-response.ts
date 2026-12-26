@@ -368,13 +368,13 @@ export class BunHttpResponse extends ResponseStream {
     if (response.destroyed) return;
 
     if (response.headersSent) {
-      this.destroy();
+      this.cutOff();
 
       return;
     }
 
     const isDirectory = SendFileError.isDirectory(error);
-    const status = isDirectory ? HttpStatus.NOT_FOUND : Reply.readStatus(error);
+    const status = isDirectory ? HttpStatus.NOT_FOUND : Reply.readErrorStatus(error);
 
     response.statusCode =
       status >= HttpErrors.lowest && status <= BunHttpResponse.highestStatus
@@ -552,7 +552,10 @@ export class BunHttpResponse extends ResponseStream {
     );
   }
 
-  /** Fixes the status and headers; they leave with the first part of the body. */
+  /**
+   * Fixes the headers; they leave with the first part of the body. A status set until then still
+   * counts, so that an error does not go out as a success.
+   */
   public writeHead(
     statusCode: number,
     reasonOrHeaders?: string | HeaderList | null,
@@ -615,7 +618,12 @@ export class BunHttpResponse extends ResponseStream {
   public redirect(url: string): void;
   public redirect(statusCode: number, url: string): void;
   public redirect(...target: [url: string] | [statusCode: number, url: string]): void {
-    const [statusCode, url] = target.length === 1 ? [HttpStatus.FOUND, target[0]] : target;
+    const [first, second] = target;
+
+    // Not by their number: a wrapper may pass on a second one that was never set
+    const [statusCode, url] =
+      second === undefined ? [HttpStatus.FOUND, first] : [Number(first), second];
+
     // oxlint-disable-next-line typescript/no-unnecessary-type-conversion -- it may be a URL, as Node takes one
     const text = String(url);
 
