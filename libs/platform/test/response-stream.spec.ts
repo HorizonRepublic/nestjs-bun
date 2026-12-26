@@ -232,6 +232,208 @@ describe('BunHttpResponse as a stream', () => {
       });
     });
 
+    it.each<[string, Act, string]>([
+      [
+        'nothing',
+        async (response): Promise<void> => {
+          response.write('a');
+          await wait(2);
+          response.send();
+        },
+        'a',
+      ],
+      [
+        'null after flushHeaders()',
+        async (response): Promise<void> => {
+          response.flushHeaders();
+          await wait(2);
+          response.send(null);
+        },
+        '',
+      ],
+      [
+        'nothing, twice',
+        (response): void => {
+          response.end('a');
+          response.send();
+          response.send();
+        },
+        'a',
+      ],
+      [
+        'a stream',
+        (response): void => {
+          response.type('text/csv').write('a');
+          response.send(Readable.from(['b', 'c']));
+        },
+        'abc',
+      ],
+      [
+        'a stream, after writeHead()',
+        (response): void => {
+          response.type('text/csv').writeHead(200);
+          response.send(Readable.from(['b', 'c']));
+        },
+        'bc',
+      ],
+      [
+        'a Blob',
+        (response): void => {
+          response.type('text/csv').write('a');
+          response.send(new Blob(['bc'], { type: 'text/plain' }));
+        },
+        'abc',
+      ],
+    ])('goes on after its first part with a send() of %s', async (_what, act, expected) => {
+      // Given
+      let failure: unknown;
+
+      await answerWith(async (response) => {
+        try {
+          await act(response, response.req);
+        } catch (error) {
+          failure = error;
+          response.destroy();
+        }
+      });
+
+      // When
+      const sut = await fetch(`${origin}/stream`);
+
+      // Then
+      expect([sut.status, await sut.text()]).toEqual([200, expected]);
+      expect(failure).toBeUndefined();
+    });
+
+    it('cuts an answer that a broken stream was to go on with', async () => {
+      // Given
+      await answerWith((response) => {
+        response.type('text/csv').write('a');
+        response.send(Readable.from(failAfterFirst()));
+      });
+
+      // When
+      const sut = fetch(`${origin}/stream`).then((response) => response.text());
+
+      // Then
+      await expect(sut).rejects.toThrow('closed');
+    });
+
+    it.each<[string, () => Readable]>([
+      [
+        'has failed before',
+        (): Readable =>
+          new Readable({ read: (): void => undefined }).destroy(new TypeError('gone')),
+      ],
+      ['gives numbers', (): Readable => Readable.from([{ a: 1 }])],
+    ])('cuts an answer that was to go on with a stream that %s', async (_what, open) => {
+      // Given
+      await answerWith(async (response) => {
+        response.type('text/csv').write('a');
+
+        const source = open().on('error', () => undefined);
+
+        await wait(2);
+        response.send(source);
+      });
+
+      // When
+      const sut = fetch(`${origin}/stream`).then((response) => response.text());
+
+      // Then
+      await expect(sut).rejects.toThrow('closed');
+    });
+
+    it('refuses a stream once the status forbids a body', async () => {
+      // Given
+      const seen: unknown[] = [];
+
+      await answerWith((response) => {
+        response.type('text/csv').write('a');
+
+        try {
+          response.status(204).send(Readable.from(['b']));
+        } catch (error) {
+          seen.push(Reflect.get(Object(error), 'code'));
+          response.end();
+        }
+      });
+
+      // When
+      await (await fetch(`${origin}/stream`)).text();
+
+      // Then
+      expect(seen).toEqual(['ERR_HTTP_HEADERS_SENT']);
+    });
+
+    it.each(['before', 'after'])(
+      'releases a stream when the client leaves %s it is sent',
+      async (when) => {
+        // Given
+        const source = new Readable({ read: (): void => undefined });
+        const isLeft = Promise.withResolvers<void>();
+        const leaving = new AbortController();
+
+        await answerWith(async (response) => {
+          response.type('text/csv').write('a');
+          response.on('close', isLeft.resolve);
+          if (when === 'before') await isLeft.promise;
+
+          response.send(source);
+        });
+
+        // When
+        const sut = await fetch(`${origin}/stream`, { signal: leaving.signal });
+
+        leaving.abort();
+        await sut.text().catch(() => undefined);
+        await isLeft.promise;
+        await wait(20);
+
+        // Then
+        expect(source.destroyed).toBeTrue();
+      },
+    );
+
+    it('answers HEAD without waiting for the end of a stream', async () => {
+      // Given
+      await answerWith((response) => {
+        response.type('text/csv').write('a');
+
+        const source = new Readable({ read: (): void => undefined });
+
+        source.push('b');
+        response.send(source);
+      });
+
+      // When
+      const { status } = await fetch(`${origin}/stream`, { method: 'HEAD' });
+
+      // Then
+      expect(status).toBe(200);
+    });
+
+    it('keeps the status of its answer when a late redirect is refused', async () => {
+      // Given
+      const seen: unknown[] = [];
+
+      await answerWith((response) => {
+        response.json({ a: 1 });
+
+        try {
+          response.redirect('/x');
+        } catch {
+          seen.push(response.statusCode);
+        }
+      });
+
+      // When
+      await fetch(`${origin}/stream`);
+
+      // Then
+      expect(seen).toEqual([200]);
+    });
+
     it('fixes the headers with writeHead(), and refuses a second one', async () => {
       // Given
       const failures: string[] = [];

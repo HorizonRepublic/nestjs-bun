@@ -19,6 +19,10 @@ export interface NodeIncoming extends Readable {
 export interface NodeOutgoing extends Writable {
   statusCode: number;
   setHeader(name: string, value: string | readonly string[]): unknown;
+
+  /** Not on every object that stands for one, as in wrappers for serverless platforms. */
+  readonly headersSent?: boolean;
+  flushHeaders?(): void;
 }
 
 /** What `http.createServer()` takes. */

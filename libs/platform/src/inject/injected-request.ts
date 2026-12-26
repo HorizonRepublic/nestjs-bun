@@ -4,6 +4,7 @@ import { HttpHeader } from '../adapters/utils/http-header.ts';
 import { MediaType } from '../adapters/utils/media-type.ts';
 import { Reply } from '../adapters/utils/reply.ts';
 import { BodyReader } from '../body-parser/body-reader.ts';
+import { StreamClosedError } from '../errors/stream-closed.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import type {
   InjectCookies,
@@ -260,6 +261,19 @@ export abstract class InjectedRequest {
     return body as Bun.BodyInit;
   }
 
+  // Such as of the "readable-stream" package, which may also close without an end
+  private static pipeForeign(source: NodeJS.ReadableStream, bytes: PassThrough): void {
+    const stop = (): void => {
+      if (!bytes.writableEnded) bytes.destroy(new StreamClosedError());
+    };
+
+    source.once('close', stop);
+    source.pipe(bytes);
+
+    // One that was closed before tells it no more; pipe() ends a read one until then
+    if (Reflect.get(source, 'destroyed') === true) setImmediate(stop);
+  }
+
   // Text becomes bytes on the way, and the "form-data" package gives no Readable
   private static toWebStream(source: NodeJS.ReadableStream): Bun.BodyInit {
     const bytes = new PassThrough();
@@ -272,10 +286,14 @@ export abstract class InjectedRequest {
     source.once('error', (error: Error) => {
       // Else it was stopped, as the application has refused the body
       if (!bytes.destroyed) InjectedRequest.failures.set(source, error);
+
+      // It ends the body with it
+      bytes.destroy(error);
     });
 
-    // An error of the source ends the body with it
-    pipeline(source, bytes, () => undefined);
+    // A form of "form-data" may end within pipe(), which pipeline() would not notice
+    if (source instanceof Readable) pipeline(source, bytes, () => undefined);
+    else InjectedRequest.pipeForeign(source, bytes);
 
     return Readable.toWeb(bytes);
   }

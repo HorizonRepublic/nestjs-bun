@@ -2,7 +2,7 @@ import { createReadStream } from 'node:fs';
 import { mkdtemp, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Readable } from 'node:stream';
+import { Readable, Stream } from 'node:stream';
 
 import type { ArgumentsHost, INestApplication } from '@nestjs/common';
 import {
@@ -152,6 +152,23 @@ const takeApart = async (app: NestBunApplication | NestNodeApplication): Promise
   return [json(), JSON.parse(payload), body, cookies.length];
 };
 
+// As the "form-data" package: no Readable, and it may be over before pipe() returns
+class EarlyForm extends Stream {
+  public constructor(private readonly failure?: Error) {
+    super();
+  }
+
+  public override pipe<T extends NodeJS.WritableStream>(target: T): T {
+    super.pipe(target);
+    this.emit('data', 'whole');
+
+    if (this.failure === undefined) this.emit('end');
+    else this.emit('error', this.failure);
+
+    return target;
+  }
+}
+
 describe('app.inject()', () => {
   let sut: NestBunApplication;
   let node: NestNodeApplication;
@@ -223,6 +240,62 @@ describe('app.inject()', () => {
     'no content': { url: '/empty' },
     'set cookies': { url: '/cookies' },
   };
+
+  it('sends a form that is over within its pipe()', async () => {
+    // Given
+    const payload: unknown = new EarlyForm();
+
+    // When
+    const response = await sut.inject({ method: 'POST', url: '/upload', payload });
+
+    // Then
+    expect(response.json()).toMatchObject({ text: 'whole' });
+  });
+
+  it.each([false, true])(
+    'fails when a foreign stream closes before its end, before the call: %p',
+    async (isEarly) => {
+      // Given: as one of the "readable-stream" package that was destroyed
+      const source = new Stream();
+      const payload: unknown = source;
+
+      if (isEarly) Object.assign(source, { destroyed: true });
+      else setTimeout(() => source.emit('close'), 5);
+
+      // Then
+      await expect(
+        Promise.resolve(sut.inject({ method: 'POST', url: '/upload', payload })),
+      ).rejects.toMatchObject({ name: 'InjectFailedError' });
+    },
+  );
+
+  it('sends no body for a foreign stream that was read to its end before', async () => {
+    // Given: as one of the "readable-stream" package, which then ends the other side a tick later
+    const source = Object.assign(new Stream(), {
+      destroyed: true,
+      pipe: (bytes: NodeJS.WritableStream): void => {
+        process.nextTick(() => bytes.end());
+      },
+    });
+
+    const payload: unknown = source;
+
+    // When
+    const response = await sut.inject({ method: 'POST', url: '/upload', payload });
+
+    // Then
+    expect(response.statusCode).toBeLessThan(300);
+  });
+
+  it('fails with the error of a form', async () => {
+    // Given
+    const payload: unknown = new EarlyForm(new TypeError('no file'));
+
+    // Then
+    await expect(
+      Promise.resolve(sut.inject({ method: 'POST', url: '/upload', payload })),
+    ).rejects.toThrow('no file');
+  });
 
   it.each(Object.keys(sameAsNode))('answers %s as NodeAdapter does', async (name) => {
     // Given

@@ -459,6 +459,34 @@ describe('An answer that was begun by who passed the request on', () => {
   });
 });
 
+it.each<[string, () => BunAdapter | NodeAdapter]>([
+  ['BunAdapter', (): BunAdapter => new BunAdapter()],
+  ['NodeAdapter', (): NodeAdapter => new NodeAdapter()],
+])('keeps the route that has passed a request on for its 404 on %s', async (_name, create) => {
+  // Given
+  const seen: unknown[] = [];
+
+  const setup: Setup = (app) => {
+    app.use((request: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
+      response.on('finish', () => seen.push(request.route?.path));
+      next();
+    });
+
+    app
+      .getHttpAdapter()
+      .get('/passed/:id', (_request: unknown, _response: unknown, ...[next]: unknown[]) => {
+        if (typeof next === 'function') next();
+      });
+  };
+
+  // When
+  const answer = await ask(create(), setup, '/passed/1');
+
+  // Then
+  expect(answer).toHaveProperty('status', 404);
+  expect(seen).toEqual(['/passed/:id']);
+});
+
 describe('A wildcard route without a slash, as on NodeAdapter', () => {
   it.each(['{*any}', '*any'])('runs %s once for "/", under its own path', async (route) => {
     // Given

@@ -81,6 +81,7 @@ import { AdapterSettings } from './utils/adapter-settings.ts';
 import { CallbackOnce } from './utils/callback-once.ts';
 import { HttpErrors } from './utils/http-errors.ts';
 import { HttpHeader } from './utils/http-header.ts';
+import { HttpMethod } from './utils/http-method.ts';
 import { MediaType } from './utils/media-type.ts';
 import { Reply } from './utils/reply.ts';
 import { TimeLimits } from './utils/time-limits.ts';
@@ -115,6 +116,10 @@ export class BunAdapter extends AbstractHttpAdapter<
 
   // Read before a tool can replace one
   private static readonly methods = new AdapterMethods(BunAdapter.prototype);
+
+  // What Swagger at the root adds next to its page: "//index.html", or "/api//LICENSE". Any other route
+  // with an empty segment is refused, as it could be meant to protect something
+  private static readonly rootSwagger = /\/\/(?:index\.html|LICENSE)$/;
 
   private readonly logger = new Logger(BunAdapter.name);
   private readonly settings: RequestSettings;
@@ -686,6 +691,12 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     // Such a route matches "/" too, where its wildcard is empty
     const variants = RoutePath.expand(wildcard === null ? path : `{${path}}`);
+
+    if (methods.join() === HttpMethod.get && BunAdapter.rootSwagger.test(path)) {
+      this.logger.debug(`Left out the route "${path}", which has an empty segment.`);
+
+      return;
+    }
 
     // Refused here rather than answered 404 on every request
     if (!variants.some((variant) => RoutePath.isReachable(variant, this.maxPathSegments))) {

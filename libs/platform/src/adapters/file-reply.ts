@@ -106,6 +106,9 @@ export class FileReply {
   }
 
   private setHeaders(): void {
+    // It goes on after a first part: what else it could tell comes too late
+    if (this.response.headersSent && this.response.hasHeader(HttpHeader.contentType)) return;
+
     const { type, disposition, length } = this.file.getHeaders();
 
     this.setHeader(HttpHeader.contentType, type);

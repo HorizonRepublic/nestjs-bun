@@ -36,6 +36,9 @@ import type { NodeListener } from '../src/types/node-listener.ts';
 
 let left = Promise.withResolvers<void>();
 
+// The client has the head of /quiet
+let headSeen = Promise.withResolvers<void>();
+
 const largeSize = 2 ** 25;
 let fileSent = Promise.withResolvers<unknown>();
 
@@ -120,6 +123,12 @@ class ItemsController {
     });
 
     response.write('part');
+  }
+
+  @Get('quiet')
+  public stayQuiet(@Res() response: BunHttpResponse): void {
+    response.type('text/event-stream').flushHeaders();
+    void headSeen.promise.then(() => response.end('at last'));
   }
 
   @Get('mismeasured')
@@ -274,6 +283,7 @@ describe('BunAdapter mounted on a server of node:http', () => {
 
   afterEach(async () => {
     left = Promise.withResolvers<void>();
+    headSeen = Promise.withResolvers<void>();
     fileSent = Promise.withResolvers();
 
     for (const server of servers.splice(0)) {
@@ -301,6 +311,57 @@ describe('BunAdapter mounted on a server of node:http', () => {
       hostname: 'shop.example',
       cookie: 'x=1; y=2',
     });
+  });
+
+  it('sends the head of an answer whose first part is still to come', async () => {
+    // Given
+    const port = await start();
+
+    // When
+    const response = await fetch(`http://${Loopback.host}:${port}/quiet`);
+
+    headSeen.resolve();
+
+    // Then
+    expect(await response.text()).toBe('at last');
+  });
+
+  it.each([
+    ['ERR_HTTP_TRAILER_INVALID', 'at last'],
+    ['ERR_INVALID_CHAR', 'cut'],
+    [undefined, 'cut'],
+  ])('survives a head that a library in front fails with %p', async (code, expected) => {
+    // Given
+    const adapter = new BunAdapter();
+    const tried = Promise.withResolvers<void>();
+
+    await (await createApp(adapter)).init();
+
+    const answer: NodeListener = adapter.getInstance();
+
+    const server = createServer((request, response) => {
+      response.flushHeaders = (): never => {
+        tried.resolve();
+
+        throw Object.assign(new TypeError('no head'), { code });
+      };
+
+      answer(request, response);
+    });
+
+    servers.push(server);
+    server.listen(0, Loopback.host);
+    await once(server, 'listening');
+
+    // When
+    const { port } = Object(server.address());
+    const response = fetch(`http://${Loopback.host}:${port}/quiet`).then((sut) => sut.text());
+
+    await tried.promise;
+    headSeen.resolve();
+
+    // Then
+    expect(await response.catch(() => 'cut')).toBe(expected);
   });
 
   it.each([

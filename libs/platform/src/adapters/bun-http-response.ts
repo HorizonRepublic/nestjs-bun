@@ -66,7 +66,6 @@ export class BunHttpResponse extends ResponseStream {
   private ownHeaders: Headers | null = null;
   private commonHeaders: HeaderSet = HeaderSet.empty;
   private cachedLocals: Record<string, unknown> | undefined = undefined;
-  private isHeadWritten = false;
 
   // Of the head, once written; and of an answer that is over, while a library still sends it
   private headStatus: number | null = null;
@@ -83,7 +82,7 @@ export class BunHttpResponse extends ResponseStream {
 
   /** True after writeHead() too, as in Node: the headers can no longer change. */
   public get headersSent(): boolean {
-    return (this.sentResponse !== null && !this.isCut) || this.isHeadWritten;
+    return (this.sentResponse !== null && !this.isCut) || this.headStatus !== null;
   }
 
   /** The standard text of the status once the answer is out, for access logs: Bun sends no other. */
@@ -152,6 +151,9 @@ export class BunHttpResponse extends ResponseStream {
   }
 
   public append(name: string, value: HeaderValue): this {
+    // One that is empty is none, as in Express
+    if (this.getHeader(name) === '') this.removeHeader(name);
+
     return this.appendHeader(name, value);
   }
 
@@ -319,7 +321,9 @@ export class BunHttpResponse extends ResponseStream {
   /** Objects, numbers and booleans go out as JSON, bytes and streams as binary, the rest as text. */
   public send(body?: unknown): this {
     if (body === undefined || body === null) {
-      this.sendEmpty();
+      // After parts it is their end, and after the end nothing, as on Node
+      if (this.headersSent) this.end();
+      else this.sendEmpty();
     } else if (Reply.isBinary(body)) {
       this.sendBody(body, MediaType.octetStream);
     } else if (Reply.isStream(body)) {
@@ -362,7 +366,7 @@ export class BunHttpResponse extends ResponseStream {
   }
 
   private sendStream(file: StreamableFile): void {
-    if (this.headersSent) {
+    if (this.headersSent && !this.takesMore()) {
       // Nobody reads it, and it may still fail to open its file
       file
         .getStream()
@@ -377,6 +381,16 @@ export class BunHttpResponse extends ResponseStream {
     });
 
     new FileReply(file, this).send();
+  }
+
+  // On Node a stream goes after what was written, unless it still had to set its type
+  private takesMore(): boolean {
+    const isOpen = !this.writableEnded && this.endedStatus === null;
+
+    // Behind compression only the head tells that it has begun
+    return (
+      isOpen && this.headersSent && this.hasHeader(HttpHeader.contentType) && !this.forbidsBody()
+    );
   }
 
   // The message may name a path on the server
@@ -433,7 +447,7 @@ export class BunHttpResponse extends ResponseStream {
     return (
       this.ownHeaders === null &&
       !this.commonHeaders.hasType &&
-      !this.isHeadWritten &&
+      this.headStatus === null &&
       !this.isWrapped() &&
       !this.forbidsBody()
     );
@@ -473,7 +487,7 @@ export class BunHttpResponse extends ResponseStream {
   private jsonThroughSend(value: unknown): void {
     const text = JSON.stringify(JsonDates.write(value));
 
-    if (!this.isHeadWritten) this.setDefaultType(text, MediaType.jsonUtf8);
+    if (this.headStatus === null) this.setDefaultType(text, MediaType.jsonUtf8);
 
     // A replacement that calls json() itself would otherwise never end
     this.hasJsonPassedSend = true;
@@ -554,7 +568,7 @@ export class BunHttpResponse extends ResponseStream {
 
     const isEncoded = typeof body === 'string' && BunHttpResponse.isOtherEncoding(encoding);
 
-    const isTyped = this.isHeadWritten || this.hasHeader(HttpHeader.contentType);
+    const isTyped = this.headStatus !== null || this.hasHeader(HttpHeader.contentType);
 
     // Without a type a browser guesses one, and may run the body as HTML
     if (!isTyped) this.setHeader(HttpHeader.contentType, Reply.nameType(body, isEncoded));
@@ -588,7 +602,6 @@ export class BunHttpResponse extends ResponseStream {
 
     this.writeHeaders(headers ?? only);
     this.assertStatus();
-    this.isHeadWritten = true;
     this.headStatus = statusCode;
 
     return this;
@@ -650,6 +663,9 @@ export class BunHttpResponse extends ResponseStream {
     const isRest = text.startsWith('//') && this.req.looksLikeHost;
     const location = RedirectUrl.encode(isRest ? `/.${text}` : text);
     const note = RedirectNote.build(statusCode, location, this.req.headers[HttpHeader.accept]);
+
+    // First of all, as logs read the status of the answer that is out
+    if (this.headersSent) throw new ResponseAlreadySentError();
 
     this.status(statusCode);
 
@@ -755,7 +771,7 @@ export class BunHttpResponse extends ResponseStream {
 
     // Before the type, which must not stay for the answer of the error
     if (!isWrapped) this.assertStatus();
-    if (!this.isHeadWritten) this.setDefaultType(body, defaultType);
+    if (this.headStatus === null) this.setDefaultType(body, defaultType);
 
     if (isWrapped) this.endWrapped(body);
     else this.finishWith(body);
@@ -767,12 +783,12 @@ export class BunHttpResponse extends ResponseStream {
     if (isSent || this.endedStatus !== null) throw new ResponseAlreadySentError();
 
     // Compression chooses by the size, and Bun adds it only at the end
-    if (body !== undefined && !this.isHeadWritten) {
+    if (body !== undefined && this.headStatus === null) {
       this.setHeader(HttpHeader.contentLength, Buffer.byteLength(body));
     }
 
     // Libraries take a view of larger items for a list of numbers
-    const hadHead = this.isHeadWritten;
+    const hadHead = this.headStatus !== null;
     const outcome = this.callReplacedEnd(Reply.isBinary(body) ? Reply.viewBytes(body) : body);
 
     // Such libraries give false for a call after the end
@@ -783,7 +799,7 @@ export class BunHttpResponse extends ResponseStream {
     }
 
     // Compression sends it only later, and code that goes on after the answer must not change it
-    if (this.isHeadWritten) this.endedStatus = this.finalStatus;
+    if (this.headStatus !== null) this.endedStatus = this.finalStatus;
   }
 
   // Once the head is written only an error counts, as it must not go out as a success
@@ -806,7 +822,7 @@ export class BunHttpResponse extends ResponseStream {
     const encoding = given === this.failedEncoding ? undefined : given;
     const outcome = this.tryReplacedEnd(body);
     const isIgnored = outcome === false || outcome === undefined;
-    const isUnanswered = isIgnored && !this.isHeadWritten && this.sentResponse === null;
+    const isUnanswered = isIgnored && this.headStatus === null && this.sentResponse === null;
 
     if (!this.hasHeadFailed || !isUnanswered) return outcome;
 
@@ -838,7 +854,7 @@ export class BunHttpResponse extends ResponseStream {
   }
 
   private dropContentType(): void {
-    if (this.isHeadWritten || !this.forbidsBody()) return;
+    if (this.headStatus !== null || !this.forbidsBody()) return;
     if (this.ownHeaders === null && !this.commonHeaders.hasType) return;
 
     this.takeHeaders().delete(HttpHeader.contentType);
@@ -863,7 +879,7 @@ export class BunHttpResponse extends ResponseStream {
   private writeReplacedHead(): void {
     const isReplaced = this.writeHead !== BunHttpResponse.prototype.writeHead;
 
-    if (isReplaced && !this.isHeadWritten) this.callWriteHead();
+    if (isReplaced && this.headStatus === null) this.callWriteHead();
   }
 
   private callWriteHead(): void {

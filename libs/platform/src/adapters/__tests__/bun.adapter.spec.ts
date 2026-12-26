@@ -227,15 +227,31 @@ describe('BunAdapter', () => {
     await sut.close();
   });
 
-  it.each(['/a/b/c', '/a//b', '//b'])('refuses %s, which no request could reach', (path) => {
-    // Given
-    const limited = new BunAdapter({ maxPathSegments: 2 });
+  it.each(['/a/b/c', '/a//b', '//b', '/a//'])(
+    'refuses %s, which no request could reach',
+    (path) => {
+      // Given
+      const limited = new BunAdapter({ maxPathSegments: 2 });
 
-    // When / Then
-    expect(() => {
-      limited.get(path, noop);
-    }).toThrow(UnsupportedFeatureError);
-  });
+      // When / Then
+      expect(() => {
+        limited.get(path, noop);
+      }).toThrow(UnsupportedFeatureError);
+    },
+  );
+
+  it.each(['//index.html', '/api//LICENSE'])(
+    'leaves out a GET of %s, which Swagger adds at the root, and refuses other methods',
+    (path) => {
+      expect(() => {
+        new BunAdapter().get(path, noop);
+      }).not.toThrow();
+
+      expect(() => {
+        new BunAdapter().all(path, noop);
+      }).toThrow(UnsupportedFeatureError);
+    },
+  );
 
   it('accepts a route with an optional group past maxPathSegments', () => {
     // Given

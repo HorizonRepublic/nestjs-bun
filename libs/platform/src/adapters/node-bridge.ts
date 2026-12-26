@@ -22,6 +22,8 @@ import { HttpMethod } from './utils/http-method.ts';
  * Why: wrappers for serverless platforms and tests take an application as such a function.
  */
 export abstract class NodeBridge {
+  private static readonly invalidTrailer = 'ERR_HTTP_TRAILER_INVALID';
+
   private static readonly defaultHost = 'localhost';
   private static readonly pathStart = '/';
   private static readonly absoluteTarget = /^https?:\/\/[^/?#]+(.*)$/i;
@@ -254,6 +256,20 @@ export abstract class NodeBridge {
     };
   }
 
+  // An error here would end the process
+  private static flush(outgoing: NodeOutgoing): void {
+    try {
+      if (!outgoing.headersSent) outgoing.flushHeaders?.();
+    } catch (error) {
+      // With the first part Node leaves out a trailer that a client of HTTP/1.0 cannot take
+      const code = error instanceof Error && 'code' in error ? error.code : undefined;
+
+      if (code !== NodeBridge.invalidTrailer) {
+        outgoing.destroy(error instanceof Error ? error : undefined);
+      }
+    }
+  }
+
   private static async send(
     response: Response,
     outgoing: NodeOutgoing,
@@ -276,7 +292,16 @@ export abstract class NodeBridge {
       await response.body?.cancel();
       outgoing.end();
     } else {
-      await pipeline(response.body, outgoing);
+      // Its head would wait for the first part, and an event stream may have none for long
+      const flushing = setImmediate(() => {
+        NodeBridge.flush(outgoing);
+      });
+
+      try {
+        await pipeline(response.body, outgoing);
+      } finally {
+        clearImmediate(flushing);
+      }
     }
   }
 }

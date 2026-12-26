@@ -308,7 +308,8 @@ export class RequestRun implements MiddlewareExits {
   private callRoute(): void {
     const { entry, handler, skipsMiddleware } = this.current;
 
-    this.request.route = entry?.route.description;
+    // Kept for the 404 of a route that has passed the request on, as on Node
+    if (entry !== null) this.request.route = entry.route.description;
 
     if (entry !== null || skipsMiddleware === true) {
       this.callHandler(handler);

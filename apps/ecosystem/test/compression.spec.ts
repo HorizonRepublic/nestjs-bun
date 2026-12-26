@@ -1,3 +1,5 @@
+import { Readable } from 'node:stream';
+
 import { Controller, Get, Module, Res, Sse, StreamableFile, UseGuards } from '@nestjs/common';
 import type { CanActivate, ExecutionContext, INestApplication, MessageEvent } from '@nestjs/common';
 
@@ -10,6 +12,8 @@ import { TestApp } from './testing/test-app.ts';
 interface JsonResponse {
   status(code: number): JsonResponse;
   json(body: object): unknown;
+  write(part: string): unknown;
+  send(body?: Readable): unknown;
   setHeader(name: string, value: string): unknown;
   end(body: string): unknown;
 }
@@ -54,6 +58,22 @@ class TextController {
     } catch (error) {
       refused(error);
     }
+  }
+
+  @Get('parts')
+  public async write(@Res() response: JsonResponse): Promise<void> {
+    response.setHeader('content-type', 'text/csv');
+    response.write(text);
+    await Bun.sleep(1);
+    response.send();
+  }
+
+  @Get('continued')
+  public async goOn(@Res() response: JsonResponse): Promise<void> {
+    response.setHeader('content-type', 'text/csv');
+    response.write(text);
+    await Bun.sleep(1);
+    response.send(Readable.from([text]));
   }
 
   @Get('changed')
@@ -134,6 +154,8 @@ describe.each(TestApp.adapters)('compression on %s', (_name, createAdapter) => {
     ['/text', text],
     ['/json', JSON.stringify({ text })],
     ['/stream', text + text],
+    ['/parts', text],
+    ['/continued', text + text],
   ])('compresses %s', async (path, body) => {
     // When
     const response = await ask(path);
