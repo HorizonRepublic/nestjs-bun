@@ -84,7 +84,8 @@ export type VerifyCallback = (
 ) => void;
 
 /**
- * Lets a client in or not; with one parameter it returns the answer or a promise of it.
+ * Lets a client in or not; with one parameter it returns the answer or a promise of it. A store of
+ * `AsyncLocalStorage` that is set after an `await` reaches `handleConnection()` only around the callback.
  *
  * @publicApi
  */
