@@ -560,10 +560,16 @@ describe('app.inject()', () => {
   );
 
   it('answers a GET whose payload fails', async () => {
-    // When
-    const answer = await sut.inject({ url: '/text', payload: createReadStream('/none/of/this') });
+    // Given
+    const payload = createReadStream('/none/of/this');
+    const isClosed = Promise.withResolvers<void>();
 
-    await Bun.sleep(5);
+    payload.once('close', isClosed.resolve);
+
+    // When
+    const answer = await sut.inject({ url: '/text', payload });
+
+    await isClosed.promise;
 
     // Then
     expect(answer.body).toBe('plain text');
