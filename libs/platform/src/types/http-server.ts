@@ -57,3 +57,9 @@ export type ListenCallback = () => void;
 export interface WatchedSocket {
   getBufferedAmount(): number;
 }
+
+/** What Bun has taken for all WebSockets of a server. */
+export interface SocketSettings {
+  readonly maxPayload: number;
+  readonly compresses: boolean;
+}

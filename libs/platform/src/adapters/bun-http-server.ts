@@ -10,6 +10,7 @@ import type {
   BunServeHandlers,
   GatewayHandler,
   ListenCallback,
+  SocketSettings,
 } from '../types/http-server.ts';
 import type { BunListenOptions, ListenTarget } from '../types/listen.ts';
 import type { BunServer } from '../types/route.ts';
@@ -79,6 +80,7 @@ export class BunHttpServer extends EventEmitter {
   private hasSentLarge = false;
   private deadline: number | null = null;
   private isClosing = false;
+  private takenForSockets: SocketSettings | null = null;
 
   /** @internal */
   public constructor(private readonly handlers: BunServeHandlers) {
@@ -232,6 +234,15 @@ export class BunHttpServer extends EventEmitter {
   }
 
   /**
+   * What Bun has taken for WebSocket, which it cannot change; null before it listens.
+   *
+   * @internal
+   */
+  public get socketSettings(): SocketSettings | null {
+    return this.listening ? this.takenForSockets : null;
+  }
+
+  /**
    * The application closes: from here on all share one deadline.
    *
    * @internal
@@ -328,10 +339,17 @@ export class BunHttpServer extends EventEmitter {
   private serve(target: ListenTarget): BunServer {
     const handlers = this.handlers;
     const tls = handlers.readTls();
+    const websocket = this.gatewayHandler?.websocket ?? {};
+    const { maxPayloadLength = 0, perMessageDeflate = false } = websocket;
+
+    this.takenForSockets = {
+      maxPayload: maxPayloadLength,
+      compresses: perMessageDeflate !== false,
+    };
 
     return Bun.serve({
       ...target,
-      websocket: this.gatewayHandler?.websocket ?? {},
+      websocket,
       ...(tls === null ? {} : { tls }),
       development: false,
       idleTimeout: handlers.limits.idle,

@@ -4,7 +4,7 @@ export { OptionNames } from './adapters/utils/option-names.ts';
 
 export { OriginPolicy } from './adapters/utils/origin-policy.ts';
 
-export type { GatewayHandler } from './types/http-server.ts';
+export type { GatewayHandler, SocketSettings } from './types/http-server.ts';
 
 export { ProxyTrust } from './adapters/proxy-trust.ts';
 

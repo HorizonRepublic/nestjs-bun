@@ -21,7 +21,7 @@ export class EngineRouter implements GatewayHandler {
 
   // What any engine so far asks for: Bun takes it when it starts, and one may close and open again
   private largestPayload = 0;
-  private hasCompression = false;
+  private compresses = false;
 
   private readonly stalled: StalledClients<Bun.ServerWebSocket<SocketData>>;
 
@@ -40,10 +40,6 @@ export class EngineRouter implements GatewayHandler {
   // One for all paths, as Bun has it; a smaller one is checked for each message
   public get maxPayload(): number {
     return this.largestPayload;
-  }
-
-  public get compresses(): boolean {
-    return this.hasCompression;
   }
 
   public get websocket(): Bun.WebSocketHandler<SocketData> {
@@ -110,17 +106,20 @@ export class EngineRouter implements GatewayHandler {
     }
   }
 
-  public add(engine: SocketEngine): void {
-    // It would silently take the clients of the other, past its checks
+  // It would silently take the clients of the other, past its checks
+  public assertFree(engine: SocketEngine): void {
     if (this.engines.has(engine.path)) {
       throw new GatewayConflictError(
         `Two Socket.IO servers on the path "${engine.path}"; use namespaces, or the same options.`,
       );
     }
+  }
 
+  public add(engine: SocketEngine): void {
+    this.assertFree(engine);
     this.engines.set(engine.path, engine);
     this.largestPayload = Math.max(this.largestPayload, engine.maxPayload);
-    this.hasCompression ||= engine.compression !== null;
+    this.compresses ||= engine.compression !== null;
   }
 
   public remove(engine: SocketEngine): void {
