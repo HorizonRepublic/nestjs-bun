@@ -221,8 +221,10 @@ export abstract class ResponseStream extends WatchedEmitter {
   public cutOff(error?: Error): void {
     this.isLeaving = false;
 
-    if (this.bodyParts !== null) this.bodyParts.destroy(error);
-    else if (this.sentResponse === null) this.cut(error);
+    this.req.socket.runOutside(() => {
+      if (this.bodyParts !== null) this.bodyParts.destroy(error);
+      else if (this.sentResponse === null) this.cut(error);
+    });
   }
 
   private cut(error: Error | undefined): void {

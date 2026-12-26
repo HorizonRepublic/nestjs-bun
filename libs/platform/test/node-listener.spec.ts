@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { once } from 'node:events';
 import { unlink } from 'node:fs/promises';
 // oxlint-disable-next-line no-restricted-imports -- the server of others that the adapter is mounted on
@@ -781,5 +782,51 @@ describe('BunAdapter mounted on a server of node:http', () => {
 
     // Then
     expect(bodies).toEqual(['shop', 'shop/admin']);
+  });
+
+  it('tells of the end of an answer outside of the context of another request that destroys it', async () => {
+    // Given
+    const context = new AsyncLocalStorage<string>();
+    const arrival = Promise.withResolvers<BunHttpResponse>();
+    const isClosed = Promise.withResolvers<void>();
+    const stores: unknown[] = [];
+    const adapter = new BunAdapter();
+    const app = await createApp(adapter);
+
+    app.use('/hangs', (request: BunHttpRequest, response: BunHttpResponse) => {
+      request.socket.on('close', () => {
+        stores.push(context.getStore());
+        isClosed.resolve();
+      });
+
+      response.on('close', () => stores.push(context.getStore()));
+      response.write('part');
+      arrival.resolve(response);
+    });
+
+    app.use('/cuts', async (_request: BunHttpRequest, response: BunHttpResponse) => {
+      const other = await arrival.promise;
+
+      context.run('another', () => other.destroy());
+      response.end('done');
+    });
+
+    await app.init();
+
+    const origin = `http://${Loopback.host}:${await serve(adapter)}`;
+
+    const cut = fetch(`${origin}/hangs`)
+      .then((answer) => answer.text())
+      .catch(() => 'cut');
+
+    await arrival.promise;
+
+    // When
+    await fetch(`${origin}/cuts`);
+
+    // Then
+    expect(await cut).toBe('cut');
+    await isClosed.promise;
+    expect(stores).toEqual([undefined, undefined]);
   });
 });

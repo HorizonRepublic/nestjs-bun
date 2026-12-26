@@ -950,6 +950,120 @@ describe('BunHttpResponse as a stream', () => {
       expect(await sut.text()).toBe(`${'a'.repeat(1000)}bEND`);
     });
 
+    it.each<[string, string, (request: BunHttpRequest) => unknown]>([
+      ['the response', 'none', (request): unknown => request.res.destroy()],
+      ['the request', 'another', (request): unknown => request.destroy()],
+      ['the socket', 'none', (request): unknown => request.socket.destroy()],
+    ])('tells of the end outside of the context of who destroys %s', async (_what, own, cut) => {
+      // Given
+      const context = new AsyncLocalStorage<string>();
+      const arrival = Promise.withResolvers<BunHttpRequest>();
+      const stores: Record<string, string> = {};
+
+      const note = (name: string) => (): void => {
+        stores[name] = context.getStore() ?? 'none';
+      };
+
+      await answerWith((response, request) => {
+        response.on('close', note('response'));
+        request.socket.on('close', note('socket'));
+        request.on('close', note('request'));
+        response.write('part');
+        arrival.resolve(request);
+      });
+
+      const answer = fetch(`${origin}/stream`).then(
+        (response) => response.text(),
+        () => 'cut',
+      );
+
+      const request = await arrival.promise;
+
+      await wait(20);
+
+      // When
+      context.run('another', () => {
+        cut(request);
+      });
+
+      // Then: "close" of the request itself comes from who destroys it, as on Node
+      expect(await answer.catch(() => 'cut')).toBe('cut');
+      expect(stores).toEqual({ response: 'none', socket: 'none', request: own });
+    });
+
+    it.each<[string, (response: BunHttpResponse) => void]>([
+      ['before its first part', (): void => undefined],
+      [
+        'after its end',
+        (response): void => {
+          response.write(Buffer.alloc(2 ** 25));
+          response.end('END');
+        },
+      ],
+    ])(
+      'tells of the end outside of the context of who destroys an answer %s',
+      async (_when, begin) => {
+        // Given
+        const context = new AsyncLocalStorage<string>();
+        const arrival = Promise.withResolvers<BunHttpResponse>();
+        const isClosed = Promise.withResolvers<unknown>();
+
+        await answerWith((response) => {
+          response.on('close', () => {
+            isClosed.resolve(context.getStore() ?? 'none');
+          });
+
+          begin(response);
+          arrival.resolve(response);
+        });
+
+        const client = connect(readPort(), Loopback.host).pause();
+
+        client.on('error', () => undefined).write('GET /stream HTTP/1.1\r\nHost: x\r\n\r\n');
+
+        const response = await arrival.promise;
+
+        await wait(20);
+
+        // When
+        context.run('another', () => response.destroy());
+
+        const store = await isClosed.promise;
+
+        client.destroy();
+
+        // Then
+        expect(store).toBe('none');
+      },
+    );
+
+    it('leaves a request without a server in its own context', async () => {
+      // Given: created within a request, as serverless wrappers do
+      const context = new AsyncLocalStorage<string>();
+      const isClosed = Promise.withResolvers<unknown>();
+
+      app = await context.run('the first', () =>
+        NestFactory.create<NestBunApplication>(RepliesModule, new BunAdapter(), { logger: false }),
+      );
+
+      app.use('/stream', (_request: BunHttpRequest, response: BunHttpResponse) => {
+        response.on('close', () => {
+          isClosed.resolve(context.getStore());
+        });
+
+        response.write('part');
+        context.run('its own', () => response.destroy());
+      });
+
+      await app.init();
+
+      // When
+      await context.run('the second', async () => app.inject('/stream').catch(() => undefined));
+
+      // Then: as with inject() of NodeAdapter
+      expect(await isClosed.promise).toBe('its own');
+    });
+
     it('closes the socket as well when both are destroyed after the end', async () => {
       // Given
       const states: unknown[] = [];

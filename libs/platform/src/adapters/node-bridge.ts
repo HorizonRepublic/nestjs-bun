@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { pipeline } from 'node:stream/promises';
 
 import { HttpStatus } from '@nestjs/common';
@@ -252,6 +253,7 @@ export abstract class NodeBridge {
       unreadBody: NodeBridge.findUnread(incoming),
       frontUrl: NodeBridge.readText(incoming, 'originalUrl'),
       frontBase: NodeBridge.readText(incoming, 'baseUrl'),
+      runAsArrived: AsyncLocalStorage.snapshot(),
     };
   }
 

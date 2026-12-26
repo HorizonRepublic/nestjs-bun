@@ -47,6 +47,9 @@ export type RequestServer = Pick<BunServer, 'requestIP' | 'timeout' | 'protocol'
 
   /** The path that server has cut from the URL. */
   readonly frontBase?: string | undefined;
+
+  /** The context a request came in, for one that no server of ours has taken. */
+  runAsArrived?(act: () => void): void;
 };
 
 /**

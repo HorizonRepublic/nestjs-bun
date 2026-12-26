@@ -156,7 +156,9 @@ export class ClientConnection extends WatchedEmitter {
 
     // Later, as in Node: whoever destroys it may add its listener after that
     process.nextTick(() => {
-      this.announceClose();
+      this.runOutside(() => {
+        this.announceClose();
+      });
     });
 
     return this;
@@ -175,6 +177,17 @@ export class ClientConnection extends WatchedEmitter {
     setTimeout(() => {
       if (!owner.writableFinished) owner.cutOff(error);
     }, ClientConnection.lastPartMs);
+  }
+
+  /**
+   * For events that tell of a cut: on Node they come from the system, whoever has caused it.
+   *
+   * @internal
+   */
+  public runOutside(act: () => void): void {
+    if (this.bunServer.runAsArrived !== undefined) this.bunServer.runAsArrived(act);
+    else if (this.#server === null) act();
+    else this.#server.runOutside(this.bunServer, act);
   }
 
   // Once, whoever closed it
