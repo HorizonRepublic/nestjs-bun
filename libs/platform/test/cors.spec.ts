@@ -327,6 +327,22 @@ describe('CORS on BunAdapter', () => {
       expect(headers).toHaveProperty('access-control-allow-headers', 'x-a,x-b');
     });
 
+    it.each([[[]], [['']], [new Set(['x-a'])]])(
+      'allows no header with nothing usable under that name: %p',
+      async (headers) => {
+        // Given
+        const older: object = { headers };
+
+        await start(older);
+
+        // When
+        const answer = await preflight({ 'access-control-request-headers': 'x-z' });
+
+        // Then
+        expect(answer.headers).not.toHaveProperty('access-control-allow-headers');
+      },
+    );
+
     it('takes maxAge as text, as a configuration gives it', async () => {
       // Given
       const configured: object = { maxAge: '600' };

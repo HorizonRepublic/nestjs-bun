@@ -95,7 +95,8 @@ export abstract class CorsReader {
   }
 
   private static readOptions(options: CorsOptions): CorsSettings {
-    const { methods, allowedHeaders, exposedHeaders } = options;
+    const { methods, exposedHeaders } = options;
+    const allowedHeaders = CorsReader.readAllowedHeaders(options);
     const origin = CorsReader.pickOrigin(options);
     const { credentials, maxAge, optionsSuccessStatus, preflightContinue } = options;
 
@@ -118,6 +119,19 @@ export abstract class CorsReader {
         ...(maxAge === undefined ? {} : { maxAge }),
       },
     };
+  }
+
+  // The "cors" package still takes the older name, and without either allows every header
+  private static readAllowedHeaders({
+    allowedHeaders,
+    ...others
+  }: CorsOptions): CorsOptions['allowedHeaders'] {
+    const older: unknown = Reflect.get(others, 'headers');
+
+    if (allowedHeaders || !older) return allowedHeaders;
+
+    // Anything else allows none
+    return typeof older === 'string' || Array.isArray(older) ? older : [];
   }
 
   // Not a default: one that is there but undefined, as of a lookup that found nothing, lets nobody in

@@ -92,12 +92,14 @@ export class CorsPolicy {
     return typeof maxAge === 'number' || typeof maxAge === 'string' ? String(maxAge) : '';
   }
 
-  private static readLegacyHeaders(options: object): string | undefined {
+  // In a list, also when nothing is left: an empty text would allow every header
+  private static readLegacyHeaders(options: object): string[] | undefined {
     const headers: unknown = Reflect.get(options, 'headers');
 
-    if (Array.isArray(headers)) return headers.join(',');
+    if (!headers) return undefined;
+    if (Array.isArray(headers)) return [headers.join(',')];
 
-    return typeof headers === 'string' ? headers : undefined;
+    return [typeof headers === 'string' ? headers : ''];
   }
 
   private static listFixed(
