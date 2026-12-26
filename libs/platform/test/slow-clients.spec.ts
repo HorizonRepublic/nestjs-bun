@@ -169,11 +169,13 @@ describe('The seconds a client has to take an answer', () => {
   );
 
   it.each([
-    ['takes', '{}'],
-    ['refuses', 'x'.repeat(200_000)],
+    ['data', 'takes', '{}'],
+    ['end', 'takes', '{}'],
+    ['data', 'refuses', 'x'.repeat(200_000)],
+    ['end', 'refuses', 'x'.repeat(200_000)],
   ])(
-    'are none for a slow handler over https, also with a listener that comes late to a body that a parser %s',
-    async (_kind, text) => {
+    'are none for a slow handler over https, also with a listener of %s that comes late to a body that a parser %s',
+    async (event, _kind, text) => {
       // Given
       const limits: number[] = [60];
       const parsers = new BodyParsers();
@@ -194,7 +196,7 @@ describe('The seconds a client has to take an answer', () => {
       // When
       const body = parsers.read(sut);
 
-      sut.on('end', () => undefined);
+      sut.on(event, () => undefined);
       await body?.catch(() => undefined);
       await Bun.sleep(5);
 

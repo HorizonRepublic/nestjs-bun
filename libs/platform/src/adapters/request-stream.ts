@@ -188,8 +188,8 @@ export abstract class RequestStream extends LazyReadable {
   public get complete(): boolean {
     const { webRequest } = this;
 
-    // Lost with its answer, which the error has told: on-finished would wait for more for ever
-    if (this.isLostWithAnswer) return true;
+    // Lost, which the error has told: on-finished would wait for more for ever
+    if (this.isLostWithAnswer || this.isDropped) return true;
 
     return this.isStreamed
       ? this.readableEnded
@@ -342,8 +342,10 @@ export abstract class RequestStream extends LazyReadable {
 
     this.isDropped = true;
 
-    // Whoever has begun to listen meanwhile gets the "end" as an event
-    if (this.isShared) this.startIfIdle();
+    // Listeners that came meanwhile: a reader has to hear of the loss, before anybody answers; who
+    // only waits for the end gets it, as on Node
+    if (this.hasReader) this.destroy(new RequestAbortedError());
+    else if (this.isShared) this.startIfIdle();
     else this.markParsed();
   }
 

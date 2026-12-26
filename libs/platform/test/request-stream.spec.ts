@@ -950,6 +950,7 @@ describe('BunHttpRequest as a stream', () => {
       });
 
       parsing.useBodyParser('json');
+      app.use(answerAtEnd);
       await app.listen(0, Loopback.host);
 
       // When
