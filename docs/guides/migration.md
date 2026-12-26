@@ -6,7 +6,7 @@ How to move a Nest application from `platform-express`, `platform-fastify` or `p
 
 Move to NestJS 12.7 or newer first, on the platform you have, and let the tests pass there. Then run the same application with Bun 1.5 or newer: `bun src/main.ts`. Problems of these two steps have nothing to do with the adapter, and are easier to find one at a time.
 
-`tsconfig.json` needs `experimentalDecorators` and `emitDecoratorMetadata`, which a Nest project has already. Before the first start, run `tsc --noEmit --isolatedModules --module preserve`: Bun compiles each file on its own, so an interface or a type in the signature of a decorated method or in a constructor needs `import type`. Usual cases are `Request` of Express and `RawBodyRequest` of Nest. `tsc` lists them all, while Bun stops at the first with `Export named 'RawBodyRequest' not found in module`:
+`tsconfig.json` needs `experimentalDecorators` and `emitDecoratorMetadata`, which a Nest project has already. Before the first start, run `tsc --noEmit --isolatedModules --module preserve --moduleResolution bundler`: Bun compiles each file on its own, so an interface or a type in the signature of a decorated method or in a constructor needs `import type`. Usual cases are `Request` of Express and `RawBodyRequest` of Nest. `tsc` lists them all, while Bun stops at the first with `Export named 'RawBodyRequest' not found in module`:
 
 ```diff
 -import { Controller, Post, RawBodyRequest, Req } from '@nestjs/common';
