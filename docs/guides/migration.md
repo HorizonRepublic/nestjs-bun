@@ -95,7 +95,7 @@ Search the project for `@Req()`, `@Res()`, `app.use(`, `getHttpAdapter()` and `g
 
   For an answer that you write yourself, such as a CSV, `response.setHeader('Content-Disposition', ...)` does.
 
-- An Express application or `Router` cannot be mounted: turn its routes into controllers.
+- An Express application cannot be mounted: turn its routes into controllers. A `Router` can, by `app.use('/path', router)`, as long as its handlers need only what the table above lists.
 
 **From Fastify.** Hooks, decorators and plugins (`app.register()`) have no counterpart: use middleware, guards and interceptors of Nest. `reply.code()` is `response.status()`, and `request.raw` is the request itself.
 

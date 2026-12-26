@@ -145,7 +145,9 @@ export class BunAdapter extends AbstractHttpAdapter<
     const { parseQuery, limits, proxies, ...own } = new AdapterSettings(options);
 
     // Integrations call use() and get() of what getInstance() returns, or mount it as it is
-    this.setInstance(Object.assign(this.createListener(), AdapterMethods.bind(this)));
+    const listener = this.createListener();
+
+    this.setInstance(Object.assign(listener, AdapterMethods.bind(this), { handle: listener }));
 
     // Chosen once, so the request path never branches on options
     this.settings = {
@@ -679,6 +681,9 @@ export class BunAdapter extends AbstractHttpAdapter<
   ): void {
     if (typeof pathOrHandler === 'string') {
       for (const handler of handlers.flat()) this.addRoute(methods, pathOrHandler, handler);
+    } else if (typeof pathOrHandler !== 'function') {
+      // Express takes a RegExp or a list; here it would answer "/" with an error
+      throw new UnsupportedFeatureError(`Route path "${String(pathOrHandler)}"`);
     } else {
       this.register(methods, BunAdapter.rootPath, [pathOrHandler, ...handlers]);
     }

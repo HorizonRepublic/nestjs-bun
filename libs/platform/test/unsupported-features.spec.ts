@@ -59,15 +59,31 @@ describe('Unsupported features on BunAdapter, at startup', () => {
   });
 
   it.each([
-    ['application', { settings: {} }],
-    ['router', { stack: [] }],
-  ])('refuses a mounted Express %s', async (_kind, members) => {
+    ['', (mounted: object): object => mounted],
+    [
+      ' within a router',
+      (mounted: object): object =>
+        Object.assign(() => undefined, { handle: () => undefined, stack: [{ handle: mounted }] }),
+    ],
+  ])('refuses a mounted Express application%s', async (_where, wrap) => {
     const app = await createApp();
-    const mounted = Object.assign(() => undefined, { handle: () => undefined, ...members });
 
-    expect(() => app.use('/admin', mounted)).toThrow(UnsupportedFeatureError);
+    const mounted = wrap(Object.assign(() => undefined, { handle: () => undefined, settings: {} }));
+
+    expect(() => app.use('/admin', Object(mounted))).toThrow(UnsupportedFeatureError);
 
     await app.close();
+  });
+
+  it.each([
+    ['a pattern', /^\/a/],
+    ['a list', ['/a', '/b']],
+  ])('refuses %s as the path of a route', (_kind, path) => {
+    const sut = Object(new BunAdapter());
+
+    expect(() => {
+      sut.get(path, () => undefined);
+    }).toThrow(UnsupportedFeatureError);
   });
 
   it('takes middleware that has a handle() of its own', async () => {

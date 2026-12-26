@@ -27,6 +27,7 @@ import { HttpErrors } from './utils/http-errors.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { JsonDates } from './utils/json-dates.ts';
 import { MediaType } from './utils/media-type.ts';
+import { NodeHeaders } from './utils/node-headers.ts';
 import { RedirectNote } from './utils/redirect-note.ts';
 import { RedirectUrl } from './utils/redirect-url.ts';
 import { Reply } from './utils/reply.ts';
@@ -58,6 +59,19 @@ export class BunHttpResponse extends ResponseStream {
   private static readonly unnamedFile = 'inline';
 
   private static readonly varyOnAccept = 'Accept';
+
+  static {
+    NodeHeaders.adopt(BunHttpResponse.prototype);
+  }
+
+  /**
+   * Asked by setHeader() of a message of node:http, which libraries take for ours.
+   *
+   * @internal
+   */
+  public _isLenientHeaderValidation(): boolean {
+    return false;
+  }
 
   /** Public because Nest and middleware assign it directly. */
   public statusCode: number = HttpStatus.OK;

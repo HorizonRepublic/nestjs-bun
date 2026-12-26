@@ -99,19 +99,28 @@ export class MiddlewareStack {
       throw new UnsupportedFeatureError(`app.use() with a value of type ${typeof handler}`);
     }
 
-    // It would replace the prototype of the request and the response
-    if (MiddlewareStack.isExpress(handler)) {
-      throw new UnsupportedFeatureError('A mounted Express application or router');
+    // It would replace the prototype of the request and the response, which a router leaves alone
+    if (MiddlewareStack.isExpressApplication(handler)) {
+      throw new UnsupportedFeatureError('A mounted Express application');
     }
 
     return handler;
   }
 
-  // An application has settings, a router a stack of layers
-  private static isExpress(handler: RouteHandler): boolean {
+  // Also one within a router, as dashboards give it
+  private static isExpressApplication(handler: object): boolean {
+    if (typeof Reflect.get(handler, 'handle') !== 'function') return false;
+    if (Reflect.has(handler, 'settings')) return true;
+
+    const layers: unknown = Reflect.get(handler, 'stack');
+
     return (
-      typeof Reflect.get(handler, 'handle') === 'function' &&
-      (Reflect.has(handler, 'settings') || Reflect.has(handler, 'stack'))
+      Array.isArray(layers) &&
+      layers.some((layer) => {
+        const inner: unknown = Reflect.get(Object(layer), 'handle');
+
+        return typeof inner === 'function' && MiddlewareStack.isExpressApplication(inner);
+      })
     );
   }
 

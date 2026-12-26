@@ -2,13 +2,13 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { once } from 'node:events';
 import { unlink } from 'node:fs/promises';
 // oxlint-disable-next-line no-restricted-imports -- the server of others that the adapter is mounted on
-import { createServer } from 'node:http';
+import { createServer, ServerResponse as HttpResponse } from 'node:http';
 // oxlint-disable-next-line no-restricted-imports -- see above
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Readable } from 'node:stream';
+import { PassThrough, Readable } from 'node:stream';
 
 import type { ArgumentsHost, ExceptionFilter } from '@nestjs/common';
 import {
@@ -383,6 +383,46 @@ describe('BunAdapter mounted on a server of node:http', () => {
 
     // Then
     expect([response.status, await response.json()]).toEqual([HttpStatus.CREATED, { name: 'Tom' }]);
+  });
+
+  it('answers a wrapper for serverless platforms, whose request is no stream', async () => {
+    // Given
+    const adapter = new BunAdapter();
+
+    await (await createApp(adapter)).init();
+
+    const answer: NodeListener = adapter.getInstance();
+
+    const incoming = Object.assign(Readable.from([]), {
+      method: 'GET',
+      url: '/quiet',
+      headers: {},
+      socket: {},
+    });
+
+    // As "serverless-http" and "@codegenie/serverless-express" make it
+    const outgoing = new HttpResponse(Object({ method: 'GET' }));
+    const sent = new PassThrough();
+    let text = '';
+
+    sent.setEncoding('utf8').on('data', (part: string) => {
+      text += part;
+    });
+
+    outgoing.assignSocket(Object(sent));
+    headSeen.resolve();
+
+    // When
+    answer(Object(incoming), outgoing);
+    await once(outgoing, 'finish');
+
+    // Then: the pipeline cleans up as "finish" comes, where an error would end the process
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+
+    expect(outgoing.statusCode).toBe(200);
+    expect(text).toContain('at last');
   });
 
   describe('with a request the server in front has prepared', () => {
