@@ -352,6 +352,9 @@ describe('HTTPS on BunAdapter', () => {
     ['a switch that is a text', { key: 'x', cert: 'x', requestCert: 'true' }],
     ['flags that are a text', { key: 'x', cert: 'x', secureOptions: 'SSL_OP_NO_TLSv1_2' }],
     ['flags that are no number', { key: 'x', cert: 'x', secureOptions: Number.NaN }],
+    ['an empty list of authorities', { key: 'x', cert: 'x', ca: '' }],
+    ['an empty list of revoked ones', { key: 'x', cert: 'x', crl: '' }],
+    ['an empty version', { key: 'x', cert: 'x', minVersion: '' }],
     ['a switch that is null', { key: 'x', cert: 'x', rejectUnauthorized: null }],
   ])('does not start with %s', async (_kind, options: object) => {
     await expect(listen(options)).rejects.toBeInstanceOf(InvalidTlsOptionError);

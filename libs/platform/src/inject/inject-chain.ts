@@ -66,6 +66,10 @@ export class InjectChain implements Promise<InjectResponse> {
     return this.change({ method: 'DELETE', url });
   }
 
+  public trace(url: string): this {
+    return this.change({ method: 'TRACE', url });
+  }
+
   public options(url: string): this {
     return this.change({ method: 'OPTIONS', url });
   }
@@ -125,6 +129,7 @@ export class InjectChain implements Promise<InjectResponse> {
   }
 
   private async send(): Promise<InjectResponse> {
+    const failure = InjectedRequest.watchPayload(this.settings);
     const request = InjectedRequest.build(this.settings);
 
     const { promise: whenRead, resolve } = Promise.withResolvers<boolean>();
@@ -137,10 +142,14 @@ export class InjectChain implements Promise<InjectResponse> {
       );
 
       resolve(true);
-
-      return response;
+      if (failure.error === undefined) return response;
+    } catch (error) {
+      if (failure.error === undefined) throw error;
     } finally {
       resolve(false);
     }
+
+    // Of the test, not of the application
+    throw failure.error;
   }
 }

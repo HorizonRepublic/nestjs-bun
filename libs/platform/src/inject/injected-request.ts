@@ -70,6 +70,20 @@ export abstract class InjectedRequest {
     });
   }
 
+  /** Tells the error of a payload that fails, such as a file that is missing. */
+  public static watchPayload({ payload, body }: InjectOptions): { readonly error?: Error } {
+    const failure: { error?: Error } = {};
+    const source = payload ?? body;
+
+    if (Reply.isPipe(source)) {
+      source.once('error', (error: Error) => {
+        failure.error = error;
+      });
+    }
+
+    return failure;
+  }
+
   /** The side of Bun.serve that a request asks about its client. */
   public static buildServer(options: InjectOptions, whenRead: Promise<boolean>): RequestServer {
     const address = options.remoteAddress ?? InjectedRequest.defaultAddress;

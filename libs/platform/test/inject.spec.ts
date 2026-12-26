@@ -139,6 +139,14 @@ const createApp = async <App extends INestApplication>(
   return app;
 };
 
+const takeApart = async (app: NestBunApplication | NestNodeApplication): Promise<unknown[]> => {
+  const answer = await app.inject('/seen/1');
+  const { json, payload } = answer;
+  const { body, cookies } = { ...(await app.inject('/cookies')) };
+
+  return [json(), JSON.parse(payload), body, cookies.length];
+};
+
 describe('app.inject()', () => {
   let sut: NestBunApplication;
   let node: NestNodeApplication;
@@ -504,6 +512,34 @@ describe('app.inject()', () => {
     expect(sent).toEqual(expected);
     await served.close();
     await rm(folder, { recursive: true });
+  });
+
+  it('gives an answer whose parts can be taken out and copied, as on Node', async () => {
+    // When
+    const actual = await takeApart(sut);
+
+    // Then
+    expect(actual).toEqual(await takeApart(node));
+  });
+
+  it.each(['application/json', 'text/plain'])(
+    'rejects with the error of a payload of %s that fails',
+    async (type) => {
+      // When
+      const answer = sut.inject({
+        method: 'POST',
+        url: '/upload',
+        headers: { 'content-type': type },
+        payload: createReadStream('/none/of/this'),
+      });
+
+      // Then
+      await expect(answer).rejects.toMatchObject({ code: 'ENOENT' });
+    },
+  );
+
+  it('asks with TRACE', async () => {
+    expect((await sut.inject().trace('/nowhere')).statusCode).toBe(404);
   });
 
   it('answers requests at the same time without mixing them up', async () => {
