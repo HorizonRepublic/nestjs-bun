@@ -1,10 +1,9 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
 import type { EventEmitter } from 'node:events';
 
 import { HttpStatus, Logger } from '@nestjs/common';
 
 import type { BunHttpRequest } from '@nestjs-bun/platform';
-import { StalledClients } from '@nestjs-bun/platform/internal';
+import { OuterContext, StalledClients } from '@nestjs-bun/platform/internal';
 import type { GatewayHandler, OriginPolicy } from '@nestjs-bun/platform/internal';
 
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
@@ -32,10 +31,6 @@ export class UpgradeRouter implements GatewayHandler {
 
   private readonly stalled: StalledClients<BunSocket>;
   private readonly watch = new BacklogWatch();
-
-  // Bun tells of a close within the call that closes, which may be that of another client's handler
-  private readonly runOutside: ReturnType<typeof AsyncLocalStorage.snapshot> =
-    AsyncLocalStorage.snapshot();
   private upgrades: EventEmitter | null = null;
 
   public constructor(
@@ -89,7 +84,8 @@ export class UpgradeRouter implements GatewayHandler {
       close: (socket, code, reason): void => {
         this.stalled.remove(socket);
 
-        this.runOutside(() => {
+        // Within the call that closes, which may be that of another client's handler
+        OuterContext.run(() => {
           this.forget(socket.data, code, reason);
         });
       },

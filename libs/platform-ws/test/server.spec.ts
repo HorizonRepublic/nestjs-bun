@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { once } from 'node:events';
 
 import { Logger } from '@nestjs/common';
+import type { BeforeApplicationShutdown } from '@nestjs/common';
 import {
   ConnectedSocket,
   MessageBody,
@@ -969,6 +970,45 @@ describe('BunWsServer and its clients', () => {
     // Then
     await isTold.promise;
     expect(seen).toEqual({ teardown: 'none', disconnect: 'none' });
+  });
+
+  it('hands over messages without the context of who closes the application', async () => {
+    // Given
+    const context = new AsyncLocalStorage<string>();
+    const isLeaving = Promise.withResolvers<void>();
+    const mayLeave = Promise.withResolvers<void>();
+
+    @WebSocketGateway()
+    class AskedGateway implements BeforeApplicationShutdown {
+      public async beforeApplicationShutdown(): Promise<void> {
+        isLeaving.resolve();
+        await mayLeave.promise;
+      }
+
+      @SubscribeMessage('ask')
+      public answer(): object {
+        return { event: 'store', data: context.getStore() ?? 'none' };
+      }
+    }
+
+    sut = await TestingGateways.start(
+      { providers: [AskedGateway] },
+      {},
+      { return503OnClosing: true },
+    );
+
+    const client = await open();
+
+    // When
+    const closed = context.run('an admin', () => sut.app.close());
+
+    await isLeaving.promise;
+    client.send('ask');
+
+    // Then
+    expect(await client.take(1)).toEqual([{ event: 'store', data: 'none' }]);
+    mayLeave.resolve();
+    await closed;
   });
 
   it('calls back in the context of the handler, and never within a send()', async () => {

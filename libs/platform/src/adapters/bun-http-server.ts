@@ -17,6 +17,7 @@ import { GatewayGroup } from './gateway-group.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { ListenAddress } from './utils/listen-address.ts';
 import { MediaType } from './utils/media-type.ts';
+import { OuterContext } from './utils/outer-context.ts';
 import { TimeLimits } from './utils/time-limits.ts';
 import { Time } from './utils/time.ts';
 
@@ -184,7 +185,7 @@ export class BunHttpServer extends EventEmitter {
     const onListening = options.find((option) => typeof option === 'function');
 
     try {
-      this.server = this.serve(ListenAddress.read(target, hostname));
+      this.server = OuterContext.run(() => this.serve(ListenAddress.read(target, hostname)));
     } catch (error) {
       // net.Server reports bind errors asynchronously; Nest's listen() waits for that
       queueMicrotask(() => this.emit(BunHttpServer.events.error, error));
@@ -232,11 +233,14 @@ export class BunHttpServer extends EventEmitter {
   public refuseRequests(): void {
     this.refusesRequests = true;
 
-    this.server?.reload({
-      websocket: this.gatewayHandler?.websocket ?? {},
-      routes: {},
-      fetch: () => BunHttpServer.buildUnavailable(),
-    });
+    // Bun would call all handlers in the context of who closes the application
+    OuterContext.run(() =>
+      this.server?.reload({
+        websocket: this.gatewayHandler?.websocket ?? {},
+        routes: {},
+        fetch: () => BunHttpServer.buildUnavailable(),
+      }),
+    );
   }
 
   /**

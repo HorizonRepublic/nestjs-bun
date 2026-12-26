@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { StalledClients } from '../stalled-clients.ts';
 
 describe('StalledClients', () => {
@@ -48,6 +50,28 @@ describe('StalledClients', () => {
 
     // Then
     expect(drop).not.toHaveBeenCalled();
+    sut.remove(socket);
+  });
+
+  it('drops outside of the context of the client that came first', async () => {
+    // Given
+    jest.useRealTimers();
+    socket.getBufferedAmount.mockReturnValue(101);
+
+    const context = new AsyncLocalStorage<string>();
+    const dropped = Promise.withResolvers<string | undefined>();
+
+    const sut = new StalledClients(100, 50, () => {
+      dropped.resolve(context.getStore());
+    });
+
+    // When
+    context.run('the first', () => {
+      sut.add(socket);
+    });
+
+    // Then
+    expect(await dropped.promise).toBeUndefined();
     sut.remove(socket);
   });
 
