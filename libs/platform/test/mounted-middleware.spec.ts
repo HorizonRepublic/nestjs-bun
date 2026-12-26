@@ -86,7 +86,7 @@ describe('Mounted middleware on BunAdapter', () => {
     await app.close();
   });
 
-  it.each(['*rest', '{*rest}', '*rest/', '/*rest', '/{*rest}'])(
+  it.each(['*rest', '{*rest}', '*rest/', '{*rest}/', '/*rest', '/{*rest}'])(
     'gives middleware on "%s" the params of NodeAdapter',
     async (path) => {
       await start();

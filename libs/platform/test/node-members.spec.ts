@@ -46,47 +46,34 @@ describe('What code for Node reads from a request and a response', () => {
     expect(sut.trailersDistinct).toEqual({});
   });
 
-  it.each(['GET', 'HEAD'])(
-    'announces no body of a %s, as there is none to read',
-    async (method) => {
-      // Given
-      const seen = Promise.withResolvers<unknown[]>();
+  it.each([
+    ['GET', 'Content-Length: 2\r\n\r\n{}'],
+    ['HEAD', 'Content-Length: 2\r\n\r\n{}'],
+    ['GET', 'Transfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n'],
+  ])('announces no body of a %s, as there is none to read: %j', async (method, body) => {
+    // Given
+    const names = ['content-length', 'transfer-encoding'];
+    const seen = Promise.withResolvers<unknown[]>();
 
-      const url = await start((request, response) => {
-        const names = ['content-length', 'transfer-encoding'];
-        const early = request.is('json');
+    const url = await start((request, response) => {
+      // Before and after the object of all headers is built
+      const early = [request.is('json'), ...names.map((name) => request.readHeader(name))];
+      const listed = names.map((name) => request.headers[name]);
 
-        seen.resolve([
-          early,
-          request.is('json'),
-          ...names.map((name) => request.headers[name]),
-          request.rawHeaders.includes('content-length'),
-          request.headers['content-type'],
-        ]);
+      seen.resolve([...early, ...listed, request.is('json'), request.rawHeaders.length]);
+      response.end();
+    });
 
-        response.end();
-      });
+    // When
+    const { port } = new URL(url);
+    const client = connect(Number(port), Loopback.host);
 
-      // When
-      const { port } = new URL(url);
-      const head = `${method} /act HTTP/1.1\r\nHost: x\r\nContent-Type: application/json`;
-      const client = connect(Number(port), Loopback.host);
+    client.write(`${method} /act HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n${body}`);
 
-      client.write(`${head}\r\nContent-Length: 2\r\n\r\n{}`);
-
-      // Then
-      expect(await seen.promise).toEqual([
-        null,
-        null,
-        undefined,
-        undefined,
-        false,
-        'application/json',
-      ]);
-
-      client.destroy();
-    },
-  );
+    // Then
+    expect(await seen.promise).toEqual([null, ...Array(4).fill(undefined), null, 4]);
+    client.destroy();
+  });
 
   it('takes no second answer while a library still sends the first', async () => {
     // Given: compression writes the head within end(), and the body later

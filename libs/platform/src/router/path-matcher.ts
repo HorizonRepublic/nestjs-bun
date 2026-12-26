@@ -38,7 +38,9 @@ export class PathMatcher {
   private static openWildcard(path: string): string {
     const own = RoutePath.cutFinalSlashes(path);
 
-    return own.startsWith('*') && RoutePath.findBareWildcard(own) !== null ? `{${own}}` : path;
+    if (RoutePath.findBareWildcard(own) === null) return path;
+
+    return own.startsWith('*') ? `{${own}}` : own;
   }
 
   /** What the first matching path took of a request path, or null when none matches. */

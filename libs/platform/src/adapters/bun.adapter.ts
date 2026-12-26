@@ -413,8 +413,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   public override status(response: BunHttpResponse, statusCode: number): BunHttpResponse {
-    // A guard may have answered and let the request go on
-    if (!response.headersSent) response.statusCode = statusCode;
+    response.statusCode = statusCode;
 
     return response;
   }

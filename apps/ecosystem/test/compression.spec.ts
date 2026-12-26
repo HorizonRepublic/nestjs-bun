@@ -10,6 +10,8 @@ import { TestApp } from './testing/test-app.ts';
 interface JsonResponse {
   status(code: number): JsonResponse;
   json(body: object): unknown;
+  setHeader(name: string, value: string): unknown;
+  end(body: string): unknown;
 }
 
 interface FlushableResponse {
@@ -39,6 +41,13 @@ class TextController {
   @UseGuards(AnsweringGuard)
   public refuse(@Res() _response: JsonResponse): void {
     // The guard has answered
+  }
+
+  @Get('ended')
+  public end(@Res() response: JsonResponse): void {
+    response.setHeader('content-type', 'application/json');
+    response.status(403).end(JSON.stringify({ text }));
+    response.status(200);
   }
 
   @Get('changed')
@@ -144,6 +153,7 @@ describe.each(TestApp.adapters)('compression on %s', (_name, createAdapter) => {
 
   it.each([
     ['/refused', 403],
+    ['/ended', 403],
     ['/changed', 202],
   ])('keeps the status of an answer that is over: %s', async (path, status) => {
     // When

@@ -395,9 +395,13 @@ export class BunHttpRequest extends RequestStream {
    * @internal
    */
   public readRawHeader(name: string): unknown {
-    return this.cachedHeaders === undefined
-      ? (this.readHeaders().get(name) ?? undefined)
-      : this.cachedHeaders[name];
+    if (this.cachedHeaders !== undefined) return this.cachedHeaders[name];
+
+    const isOfBody = name === HttpHeader.contentLength || name === HttpHeader.transferEncoding;
+
+    if (isOfBody && BodyReader.isForbidden(this.webRequest.method)) return undefined;
+
+    return this.readHeaders().get(name) ?? undefined;
   }
 
   // Null unless it came from a trusted proxy
@@ -418,9 +422,8 @@ export class BunHttpRequest extends RequestStream {
   public is(...types: readonly (string | readonly string[])[]): string | false | null {
     // One of no bytes counts too, as in Express
     const hasBody =
-      !BodyReader.isForbidden(this.webRequest.method) &&
-      (this.readHeader(HttpHeader.transferEncoding) !== undefined ||
-        this.readHeader(HttpHeader.contentLength) !== undefined);
+      this.readHeader(HttpHeader.transferEncoding) !== undefined ||
+      this.readHeader(HttpHeader.contentLength) !== undefined;
 
     if (!hasBody) return null;
 
