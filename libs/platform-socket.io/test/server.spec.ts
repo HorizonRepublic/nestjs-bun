@@ -710,6 +710,70 @@ describe('Servers of BunIoAdapter', () => {
     await sut.close();
   });
 
+  describe('when it closes with much still to send', () => {
+    @WebSocketGateway()
+    class LastGateway {
+      @WebSocketServer()
+      public server!: Server;
+
+      @SubscribeMessage('slow')
+      public join(): number {
+        return 1;
+      }
+
+      public say(): void {
+        this.server.emit('large', Buffer.alloc(3e7));
+        this.server.emit('last');
+      }
+    }
+
+    it.each<[string, (sut: TestingSockets) => Promise<unknown>]>([
+      ['the application', (sut): Promise<unknown> => sut.app.close()],
+      ['the gateway itself', (sut): Promise<unknown> => sut.app.get(LastGateway).server.close()],
+    ])('lets its clients read all when %s closes it', async (_who, close) => {
+      // Given
+      const sut = await TestingSockets.start({ providers: [LastGateway] });
+      const client = await sut.open('/', { transports: ['websocket'] });
+      const events: string[] = [];
+
+      client.on('last', () => events.push('last'));
+      client.on('disconnect', (reason) => events.push(reason));
+      sut.app.get(LastGateway).say();
+
+      // When
+      await close(sut);
+
+      // Then
+      await TestingSockets.until(() => events.length === 2);
+      expect(events).toEqual(['last', 'transport close']);
+      await sut.close();
+    });
+
+    it('waits for one that reads nothing no longer than shutdownTimeout', async () => {
+      // Given
+      const sut = await TestingSockets.start(
+        { providers: [LastGateway] },
+        {},
+        { shutdownTimeout: 300 },
+      );
+
+      const slow = await openSlow(sut.port);
+
+      sut.app.get(LastGateway).say();
+
+      const startedAt = performance.now();
+
+      // When
+      await sut.app.close();
+
+      // Then
+      const took = performance.now() - startedAt;
+
+      slow.end();
+      expect(took).toBeWithin(290, 2000);
+    });
+  });
+
   describe('for a handler that sends the next message on "drain"', () => {
     const outcome = { isDoubled: false, sent: 0, turns: 0, isWritable: true, isConnected: false };
     const context = new AsyncLocalStorage<string>();

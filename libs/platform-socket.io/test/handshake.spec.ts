@@ -82,6 +82,24 @@ describe('Handshake of BunIoAdapter', () => {
     await sut.close();
   });
 
+  it.each(['a.test:99999', 'a b', 'a%zz'])(
+    'refuses the host %p without a word in the log',
+    async (host) => {
+      // Given
+      const errors = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+      await start({});
+
+      // When
+      const { status } = await poll({ host });
+
+      // Then
+      expect(status).toBe(400);
+      expect(errors).not.toHaveBeenCalled();
+      errors.mockRestore();
+    },
+  );
+
   describe('origin', () => {
     it.each<[string, IoServerOptions['cors'] | undefined, number, number]>([
       [app, undefined, 403, 403],

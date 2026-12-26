@@ -228,6 +228,15 @@ export class BunHttpServer extends EventEmitter {
   }
 
   /**
+   * In milliseconds, for gateways, whose clients get as long to read.
+   *
+   * @internal
+   */
+  public get shutdownTimeout(): number {
+    return this.handlers.shutdownTimeout;
+  }
+
+  /**
    * For requests that do not come through this server.
    *
    * @internal

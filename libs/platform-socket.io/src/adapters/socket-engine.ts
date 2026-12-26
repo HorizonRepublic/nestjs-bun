@@ -154,6 +154,11 @@ export class SocketEngine {
     webRequest: Request,
     server: Bun.Server<unknown>,
   ): Promise<Response | undefined> {
+    // Such as with a Host that is none, which any client can send
+    if (!URL.canParse(webRequest.url)) {
+      return new Response(null, { status: HttpStatus.BAD_REQUEST });
+    }
+
     try {
       Object.assign(request, { _query: SocketEngine.readKnownQuery(webRequest) });
 

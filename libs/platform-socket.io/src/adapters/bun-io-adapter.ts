@@ -13,6 +13,7 @@ import type { IoClient, IoMessageHandler } from '../types/messages.ts';
 import type { BunIoAdapterOptions, IoServer, IoServerOptions } from '../types/options.ts';
 import { ClientMessages } from './client-messages.ts';
 import { EngineRouter } from './engine-router.ts';
+import { LastWrites } from './last-writes.ts';
 import { PacketGuard } from './packet-guard.ts';
 import { SocketEngine } from './socket-engine.ts';
 import { EngineSettings } from './utils/engine-settings.ts';
@@ -119,6 +120,9 @@ export class BunIoAdapter extends IoAdapter {
     if (port === undefined) return server;
 
     const engine = new SocketEngine(settings);
+    const { shutdownTimeout = 0 }: Partial<BunHttpServer> = this.httpServer ?? {};
+
+    engine.engine.lastWrites = new LastWrites(shutdownTimeout);
 
     // Without an application it must not open a port that nobody has asked for
     const router =
@@ -241,6 +245,7 @@ export class BunIoAdapter extends IoAdapter {
 
     attachment?.engine.stop();
     await super.close(server);
+    await attachment?.engine.engine.lastWrites.isOver;
 
     // Only now: until then a new server on the path would get its clients
     attachment?.router.remove(attachment.engine);

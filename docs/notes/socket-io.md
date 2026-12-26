@@ -78,4 +78,6 @@ export class RedisIoAdapter extends BunIoAdapter {
 - A client over `maxHttpBufferSize` leaves with the reason `transport close`, not `transport error`; one that polls gets a 413 and keeps its session.
 - A request that is refused before the handshake, as with an unknown transport, carries no CORS headers.
 - A gateway whose own port is taken stops the start with a `GatewayPortError`, which you can catch.
+- `app.close()` waits up to `shutdownTimeout` of the application until clients on WebSocket have what was sent to them, on Node up to 30 seconds. A client that reads nothing uses all of it.
+- A request whose `Host` is no valid host gets a 400.
 - With several processes, a client that polls has to reach the same one each time, as on Node.
