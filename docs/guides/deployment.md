@@ -33,7 +33,7 @@ app.enableShutdownHooks();
 
 Without this line a container that is stopped drops the requests that run. With it, SIGTERM calls `app.close()`: no new connections, up to `shutdownTimeout` (10 seconds) for running requests, then the `onApplicationShutdown()` hooks. Give the container longer than that; Kubernetes waits 30 seconds by default.
 
-A load balancer may send requests for a few more seconds. Wait for it in `beforeApplicationShutdown()`, while the application still answers and its health check already fails. `return503OnClosing: true` in the options of `NestFactory.create()` answers what comes in that time with a 503; without the wait it helps little, as the server then stops at once. See [HTTPS and closing](../notes/https.md#closing).
+A load balancer may send requests for a few more seconds. Wait for it in `beforeApplicationShutdown()`, while the application still answers and its health check already fails. `onModuleDestroy()` runs before that, so close what requests need, such as the database, in `onApplicationShutdown()`. `return503OnClosing: true` in the options of `NestFactory.create()` answers what comes in that time with a 503; without the wait it helps little, as the server then stops at once. See [HTTPS and closing](../notes/https.md#closing).
 
 ## Behind a proxy
 

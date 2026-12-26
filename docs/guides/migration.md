@@ -36,6 +36,8 @@ There is no build step any more:
 | `start:prod` | `node dist/main`     | `bun src/main.ts`         |
 | `build`      | `nest build`         | `tsc --noEmit`            |
 
+The plugins of `@nestjs/swagger` and `@nestjs/graphql` in `nest-cli.json` ran inside `nest build`, so they no longer run: without them the documentation of a DTO is empty where it has no decorators. Write `@ApiProperty()` or `@Field()` yourself, or generate the metadata with the `PluginMetadataGenerator` of `@nestjs/cli` and load it, as Nest describes for SWC.
+
 Options of `NestFactory.create()` such as `cors`, `bodyParser`, `rawBody` and `logger` work as before. Of `httpsOptions` Bun knows the usual ones, such as `key`, `cert` and `ca`, but no `pfx` and no `SNICallback`: [HTTPS](../notes/https.md).
 
 ## 3. Change the types
@@ -51,6 +53,8 @@ The last two are classes, so Nest's metadata can name them, with `import` as wit
 Change all types first: `tsc --noEmit` then lists every method of Express that is missing. Your own fields on the request, declared for Express before, are declared like this:
 
 ```ts
+import type { User } from './user.ts'; // without an import, the file would declare the package anew
+
 declare module '@nestjs-bun/platform' {
   interface BunHttpRequest {
     user?: User;
@@ -64,10 +68,10 @@ Search the project for `@Req()`, `@Res()`, `app.use(`, `getHttpAdapter()` and `g
 
 **From Express.** The request and the response have what Node gives, and these of Express:
 
-| Works                                                                                                                                                                     | Is not there; write instead                                                                                                                                                                                                                                                         |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `req.get()`, `header()`, `is()`, `query`, `params`, `body`, `ip`, `ips`, `protocol`, `secure`, `hostname`, `path`, `originalUrl`                                          | `req.accepts()` and its kind: the `accepts` package takes the request. `req.host`, `subdomains`, `xhr`, `fresh`, `range()`: read the header                                                                                                                                         |
-| `res.status()`, `send()`, `json()`, `sendStatus()`, `sendFile()`, `redirect()`, `cookie()`, `clearCookie()`, `set()`, `header()`, `append()`, `get()`, `type()`, `locals` | `res.render()`: `@Render()`. `res.download()` and `attachment()`: set `Content-Disposition`, see below. `res.location()`: `set()`. `res.links()` and `vary()`: `append()`, which keeps what is there, such as the `Vary: Origin` of CORS. `res.jsonp()`, `format()`: write them out |
+| Works                                                                                                                                                                     | Is not there; write instead                                                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `req.get()`, `header()`, `is()`, `query`, `params`, `body`, `ip`, `ips`, `protocol`, `secure`, `hostname`, `path`, `originalUrl`                                          | `req.accepts()` and its kind: the `accepts` package takes the request. `req.host`, `subdomains`, `xhr`, `fresh`, `range()`: read the header                                                                                                                                                                   |
+| `res.status()`, `send()`, `json()`, `sendStatus()`, `sendFile()`, `redirect()`, `cookie()`, `clearCookie()`, `set()`, `header()`, `append()`, `get()`, `type()`, `locals` | `res.render()`: `@Render()`. `res.download()` and `attachment()`: set `Content-Disposition`, see below. `res.location()`: `set('Location', encodeURI(url))`. `res.links()` and `vary()`: `append()`, which keeps what is there, such as the `Vary: Origin` of CORS. `res.jsonp()`, `format()`: write them out |
 
 - `app.set('trust proxy', 1)` becomes `new BunAdapter({ trustProxy: '10.0.0.0/8' })`: name the addresses. When you do not know them, `(_address, hop) => hop < 1` counts proxies as Express does with `1`; use it only where nobody can reach the application past the proxy. See [Behind a proxy](../notes/proxies.md).
 - `app.set('query parser', 'extended')` becomes the `querystringParser` option. Without it `?user[name]=John` stays flat. See [Query strings](../notes/query-strings.md).
@@ -75,7 +79,9 @@ Search the project for `@Req()`, `@Res()`, `app.use(`, `getHttpAdapter()` and `g
 - `res.download(path, name)` becomes `sendFile()` with a header. The `content-disposition` package writes names with any letters:
 
   ```ts
-  response.sendFile(file, { root: uploads, headers: { 'Content-Disposition': contentDisposition(name) } });
+  import { create } from 'content-disposition';
+
+  response.sendFile(file, { root: uploads, headers: { 'Content-Disposition': create(name) } });
   ```
 
   For an answer that you write yourself, such as a CSV, `response.setHeader('Content-Disposition', ...)` does.
@@ -107,7 +113,7 @@ A package that asks Nest for the name of the platform is told `node`. For one th
 
 ## 7. Behaviour to test
 
-- **Limits.** A body above 100 KB gets a 413, as on Express. New are the time limits: 10 seconds for a silent client, 60 for a body, 10 for running requests after `app.close()`. See [Limits and timeouts](../notes/limits.md).
+- **Limits.** A body above 100 KB gets a 413, as on Express. New are the limits on paths: a parameter above 100 characters is a 414, so raise `maxParamLength` for tokens in links; more than 32 segments are a 404, see `maxPathSegments`. New are the time limits too: 10 seconds for a silent client, 60 for a body, 10 for running requests after `app.close()`. See [Limits and timeouts](../notes/limits.md).
 - **Paths are case-sensitive**, as on `platform-node`: `/API/Products` is a 404 when the route is `/api/products`. Express finds it.
 - **No `ETag` on what handlers return**, so no 304 either. Express adds one to JSON and texts; set it yourself, or let the proxy do it. Files have theirs.
 - **Texts are `text/plain`**, also a 404 outside of the global prefix; Express says `text/html`. Set the type for HTML.
