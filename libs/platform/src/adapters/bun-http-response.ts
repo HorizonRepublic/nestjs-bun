@@ -649,7 +649,8 @@ export class BunHttpResponse extends ResponseStream {
     this.status(statusCode);
 
     // Before the headers, which must not stay for the answer of the error
-    this.assertStatus();
+    // One that is a number may still be put right by whoever wraps the answer
+    if (!this.isWrapped() || Number.isNaN(statusCode)) this.assertStatus();
 
     this.setHeader(HttpHeader.location, location);
 

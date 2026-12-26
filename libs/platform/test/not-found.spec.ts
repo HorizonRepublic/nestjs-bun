@@ -7,6 +7,7 @@ import { NestFactory } from '@nestjs/core';
 import { NodeAdapter } from '@nestjs/platform-node';
 
 import { ResponseStream } from '../src/adapters/response-stream.ts';
+import { TimeLimits } from '../src/adapters/utils/time-limits.ts';
 import type { BunHttpRequest, BunHttpResponse } from '../src/index.ts';
 import { BunAdapter } from '../src/index.ts';
 import type { NextFunction } from '../src/types/route.ts';
@@ -300,6 +301,37 @@ describe('An answer that was begun by who passed the request on', () => {
     expect(outcome).toBe('cut');
   });
 
+  it('is cut in the end for a client that takes nothing', async () => {
+    // Given
+    const longest = TimeLimits.longestTakeMs;
+    const isClosed = Promise.withResolvers<boolean>();
+    const app = await NestFactory.create(PagesModule, new BunAdapter(), { logger: false });
+
+    Reflect.set(TimeLimits, 'longestTakeMs', 400);
+
+    app.use((_request: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
+      response.on('close', () => {
+        isClosed.resolve(response.writableFinished);
+      });
+
+      response.write(Buffer.alloc(2e7));
+      next();
+    });
+
+    await app.listen(0, '127.0.0.1');
+
+    // When
+    const client = connect(Number(new URL(await app.getUrl()).port), '127.0.0.1');
+
+    client.on('error', () => undefined).write('GET /none HTTP/1.1\r\nHost: x\r\n\r\n');
+
+    // Then
+    expect(await isClosed.promise).toBeFalse();
+    Reflect.set(TimeLimits, 'longestTakeMs', longest);
+    client.destroy();
+    await app.close();
+  });
+
   it('goes out whole to a client that pauses for longer than that', async () => {
     // Given
     const size = 2e7;
@@ -370,7 +402,8 @@ describe('An answer that was begun by who passed the request on', () => {
       response.write('a');
       next();
 
-      const parts = ['b', 'c', 'd'];
+      // For longer than the limit
+      const parts = Array.from({ length: 12 }, () => 'b');
 
       const timer = setInterval(() => {
         const part = parts.shift();
@@ -383,7 +416,7 @@ describe('An answer that was begun by who passed the request on', () => {
     });
 
     // Then
-    expect(outcome).toBe('abcde');
+    expect(outcome).toBe(`a${'b'.repeat(12)}e`);
   });
 });
 
