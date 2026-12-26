@@ -6,6 +6,7 @@ import { RawHttp } from '../../testing/raw-http.ts';
 import type { RouteHandler } from '../../types/route.ts';
 import type { BunHttpResponse } from '../bun-http-response.ts';
 import { BunAdapter } from '../bun.adapter.ts';
+import { ClientConnection } from '../client-connection.ts';
 import { TimeLimits } from '../utils/time-limits.ts';
 
 // Keeps the connection alive after the answer, unlike RawHttp.send()
@@ -247,6 +248,27 @@ describe('BunAdapter lifecycle', () => {
     // Then
     expect(answer).toBe('cut');
     expect(seen).toEqual(['response', 'first', 'second']);
+  });
+
+  it('gives the socket also for a response that shows another, as with Express', async () => {
+    // Given
+    const origin = await listen((_request, response) => {
+      Object.defineProperty(response, 'socket', { value: null });
+    });
+
+    const sockets: unknown[] = [];
+
+    sut.getHttpServer().setTimeout(20, (socket) => {
+      sockets.push(socket);
+      socket.destroy();
+    });
+
+    // When
+    const answer = await fetch(origin).catch(() => 'cut');
+
+    // Then
+    expect(answer).toBe('cut');
+    expect(sockets).toEqual([expect.any(ClientConnection)]);
   });
 
   it('gives the callback of setTimeout() the socket, and leaves the answer to it', async () => {

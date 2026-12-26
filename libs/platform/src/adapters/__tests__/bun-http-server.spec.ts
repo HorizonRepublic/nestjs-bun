@@ -48,6 +48,7 @@ describe('BunHttpServer', () => {
 
     // When
     Object.assign(sut, { maxConnections: Infinity, maxRequestsPerSocket: 0 });
+    Object.assign(sut, { maxConnections: undefined, maxRequestsPerSocket: null });
 
     // Then
     expect([sut.maxConnections, sut.maxRequestsPerSocket]).toEqual([undefined, 0]);

@@ -58,7 +58,7 @@ export abstract class ResponseStream extends WatchedEmitter {
    *
    * @internal
    */
-  public onSilence: ((socket: ClientConnection) => boolean) | null = null;
+  public onSilence: (() => boolean) | null = null;
 
   /**
    * Ended and then destroyed, with a moment to go out: not lost yet.
@@ -336,7 +336,7 @@ export abstract class ResponseStream extends WatchedEmitter {
   private static tellServer({ socket, onSilence }: ResponseStream): boolean {
     if (socket instanceof ClientConnection) socket.announceTimeout();
 
-    return onSilence?.(socket) ?? false;
+    return onSilence?.() ?? false;
   }
 
   private static cutSilent(response: ResponseStream): void {

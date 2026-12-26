@@ -72,9 +72,6 @@ export class BunHttpServer extends EventEmitter {
   private answerLimit = 0;
   private headersLimit = 0;
 
-  private readonly tellSilence = (socket: ClientConnection): boolean =>
-    this.emit(BunHttpServer.events.timeout, socket);
-
   private refusesRequests = false;
 
   // Bun calls a handler in the context it was given in: that of listen(), as on Node, and never that
@@ -206,8 +203,8 @@ export class BunHttpServer extends EventEmitter {
     return undefined;
   }
 
-  public set maxConnections(count: number | undefined) {
-    if (count !== undefined && count !== Infinity) {
+  public set maxConnections(count: number | null | undefined) {
+    if ((count ?? Infinity) !== Infinity) {
       throw new UnsupportedFeatureError('"maxConnections" of the HTTP server');
     }
   }
@@ -217,8 +214,8 @@ export class BunHttpServer extends EventEmitter {
     return 0;
   }
 
-  public set maxRequestsPerSocket(count: number) {
-    if (count !== 0) {
+  public set maxRequestsPerSocket(count: number | null | undefined) {
+    if ((count ?? 0) !== 0) {
       throw new UnsupportedFeatureError('"maxRequestsPerSocket" of the HTTP server');
     }
   }
@@ -248,7 +245,10 @@ export class BunHttpServer extends EventEmitter {
   private limitAnswer(response: BunHttpResponse): void {
     if (this.answerLimit === 0) return;
 
-    response.onSilence = this.tellSilence;
+    // Now, as Express replaces the prototype of the response
+    const { socket } = response;
+
+    response.onSilence = (): boolean => this.emit(BunHttpServer.events.timeout, socket);
     response.setTimeout(this.answerLimit);
   }
 
