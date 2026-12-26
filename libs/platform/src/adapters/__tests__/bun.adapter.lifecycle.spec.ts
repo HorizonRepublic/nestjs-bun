@@ -167,31 +167,39 @@ describe('BunAdapter lifecycle', () => {
     expect(answer).toBe(expected);
   });
 
-  it('answers 413 to a slow client whatever setTimeout() of the server', async () => {
-    // Given
-    sut.initHttpServer({});
-    sut.registerParserMiddleware('', false);
-    sut.post('/', () => undefined);
+  it.each([
+    ['/', 413],
 
-    await Loopback.listen(sut.getHttpServer());
-    sut.getHttpServer().setTimeout(100);
+    // Without Nest nobody makes a 400 of it
+    ['/%zz', 500],
+  ])(
+    'refuses the body to %s of a slow client whatever setTimeout() of the server',
+    async (path, status) => {
+      // Given
+      sut.initHttpServer({});
+      sut.registerParserMiddleware('', false);
+      sut.post('/', () => undefined);
 
-    const { closed, socket } = await connect(
-      Loopback.readPort(sut.getHttpServer()),
-      'POST / HTTP/1.1\r\nHost: h.test\r\nConnection: close\r\n' +
-        `Content-Type: application/json\r\nContent-Length: ${6 * 2 ** 15}\r\n\r\n`,
-    );
+      await Loopback.listen(sut.getHttpServer());
+      sut.getHttpServer().setTimeout(100);
 
-    // When
-    for (let count = 0; count < 6; count++) {
-      // oxlint-disable-next-line no-await-in-loop -- one part after the other
-      await Bun.sleep(50);
-      socket.write('a'.repeat(2 ** 15));
-    }
+      const { closed, socket } = await connect(
+        Loopback.readPort(sut.getHttpServer()),
+        `POST ${path} HTTP/1.1\r\nHost: h.test\r\nConnection: close\r\n` +
+          `Content-Type: application/json\r\nContent-Length: ${6 * 2 ** 15}\r\n\r\n`,
+      );
 
-    // Then
-    expect(await closed).toStartWith('HTTP/1.1 413');
-  });
+      // When
+      for (let count = 0; count < 6; count++) {
+        // oxlint-disable-next-line no-await-in-loop -- one part after the other
+        await Bun.sleep(50);
+        socket.write('a'.repeat(2 ** 15));
+      }
+
+      // Then
+      expect(await closed).toStartWith(`HTTP/1.1 ${status}`);
+    },
+  );
 
   it('cuts a client that stops in the middle of a body that a parser reads', async () => {
     // Given

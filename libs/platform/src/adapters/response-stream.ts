@@ -404,6 +404,19 @@ export abstract class ResponseStream extends WatchedEmitter {
   }
 
   /**
+   * Whom to tell of each part of the request, when there is a time limit.
+   *
+   * @internal
+   */
+  public get partListener(): (() => void) | undefined {
+    if (!this.isLimited) return undefined;
+
+    return () => {
+      this.refreshTimeout();
+    };
+  }
+
+  /**
    * Whether parts have to be told of, as they come or go.
    *
    * @internal

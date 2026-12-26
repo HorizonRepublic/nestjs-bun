@@ -116,18 +116,9 @@ export class BodyParsers {
     return BodyReader.losesEarlyAnswer(request.webRequest);
   }
 
-  // For the time limit of the answer, if it has one
-  private static listenForParts({ res }: BunHttpRequest): (() => void) | undefined {
-    if (!res.isLimited) return undefined;
-
-    return () => {
-      res.refreshTimeout();
-    };
-  }
-
   private static async refuseAtEnd(error: unknown, request: BunHttpRequest): Promise<never> {
     if (request.isShared) await BodyReader.outlast(request);
-    else await BodyReader.drop(request.webRequest, BodyParsers.listenForParts(request));
+    else await BodyReader.drop(request.webRequest, request.res.partListener);
 
     request.liftLimit();
 
@@ -214,7 +205,7 @@ export class BodyParsers {
     if (length !== null && !request.isMeasured) BodyReader.assertLength(length, limit);
 
     const { webRequest } = request;
-    const onPart = BodyParsers.listenForParts(request);
+    const onPart = request.res.partListener;
 
     const bytes = request.isMeasured
       ? BodyReader.read(webRequest, length, limit, onPart)
@@ -305,7 +296,7 @@ export class BodyParsers {
       request.isBodyRefused = true;
 
       if (BodyParsers.holdsAnswer(request)) {
-        await BodyReader.drop(request.webRequest, BodyParsers.listenForParts(request));
+        await BodyReader.drop(request.webRequest, request.res.partListener);
       }
 
       request.giveUp();

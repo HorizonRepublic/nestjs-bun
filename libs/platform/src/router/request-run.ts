@@ -243,11 +243,11 @@ export class RequestRun implements MiddlewareExits {
   }
 
   // The client has to hear what is wrong with its URL, not with its body
-  private static dropBody({ webRequest }: BunHttpRequest): Promise<unknown> | null {
+  private static dropBody({ webRequest, res }: BunHttpRequest): Promise<unknown> | null {
     const mayMissAnswer =
       BodyReader.isExpected(webRequest) && BodyReader.losesEarlyAnswer(webRequest);
 
-    return mayMissAnswer ? BodyReader.drop(webRequest) : null;
+    return mayMissAnswer ? BodyReader.drop(webRequest, res.partListener) : null;
   }
 
   // One that is refused at once fails like one that is refused later
