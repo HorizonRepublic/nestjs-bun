@@ -49,6 +49,9 @@ export class RouteTable {
   private static readonly escapedText = /\\[^*?(]/g;
   private static readonly anyText = ' ';
 
+  // May end the name of a param
+  private static readonly escapedDivider = /\\([-.])/g;
+
   // Those between whole segments: "/a{/:id}" and "/a/{:id}", but not "/:x{b}"
   private static readonly braces = /(?<=\/)\{|\{(?=\/)|\}(?=[/{}]|$)/g;
 
@@ -336,7 +339,10 @@ export class RouteTable {
     if (known !== undefined) return known;
 
     const path = RouteTable.readPath(route);
-    const text = path.replaceAll(RouteTable.escapedText, RouteTable.anyText);
+
+    const text = path
+      .replaceAll(RouteTable.escapedDivider, '$1')
+      .replaceAll(RouteTable.escapedText, RouteTable.anyText);
 
     const isPlain =
       RouteTable.mixedPath.test(text) ||
