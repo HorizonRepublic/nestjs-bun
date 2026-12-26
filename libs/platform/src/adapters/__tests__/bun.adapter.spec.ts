@@ -110,6 +110,26 @@ describe('BunAdapter', () => {
     expect(mapped).toMatchObject({ message: error.message, cause: error });
   });
 
+  it.each([
+    ['a SyntaxError', new SyntaxError('no JSON'), { status: 400 }],
+    [
+      'one of http-errors',
+      new SyntaxError('no JSON'),
+      { status: 400, statusCode: 400, expose: true },
+    ],
+    ['a URIError', new URIError('no text'), { status: 400 }],
+  ])('maps %s of middleware for a broken input to BadRequestException', (_what, error, fields) => {
+    // Given
+    const sent = Object.assign(error, fields);
+
+    // When
+    const mapped = sut.mapException(sent);
+
+    // Then
+    expect(mapped).toBeInstanceOf(BadRequestException);
+    expect(mapped).toMatchObject({ message: error.message, cause: sent });
+  });
+
   it('leaves other errors to the exception filters unchanged', () => {
     // Given
     const error = new SyntaxError('thrown by a handler');

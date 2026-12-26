@@ -182,6 +182,8 @@ export class SocketEngine {
     } catch (error) {
       // An answer like any other, which must not fill the log
       if (error instanceof CorsRefusalError) {
+        if (error.isFailure) this.logger.error(error.cause);
+
         return this.refuseFor(request, SocketEngine.badRequest, {
           name: SocketEngine.failedMiddleware,
           error: error.cause,
@@ -390,6 +392,8 @@ export class SocketEngine {
         if (!this.engine.middleware.isEmpty) this.engine.middleware.addTo(request, headers);
 
         outcome.isUpgraded = bunServer.upgrade(upgraded, { headers, data: socketData });
+
+        request.isUpgraded = outcome.isUpgraded;
 
         return outcome.isUpgraded;
       },

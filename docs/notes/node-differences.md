@@ -24,7 +24,7 @@ What an application that moves from `@nestjs/platform-node` may notice in its re
 
 - **Buffers given to `write()`** must stay as they are until its callback runs, also when it returned `true`.
 - **A status from 600 to 999** is answered with a 500, as Bun sends none of them: change it before you pass on the status of another site.
-- **`statusMessage`** has no effect: Bun sends the standard text of a status.
+- **Setting `statusMessage`** has no effect: Bun sends the standard text of a status.
 - **`return new Response('text')`** goes out as `application/octet-stream`, as Bun does not tell its type: set `content-type`, or return the text itself.
 - **`getHeader()`** gives text, also for a number, and one text for a list, except for `Set-Cookie`. The length of a whole answer is not among the headers.
 - **`end()` without a type** sends a text as `text/plain` and bytes as `application/octet-stream`, where Node sends no type and a browser guesses one. Set the type for HTML and images.

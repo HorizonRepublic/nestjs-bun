@@ -254,8 +254,10 @@ describe('Handshake of BunIoAdapter', () => {
         },
       ],
       ['rejects', (): Promise<never> => Promise.reject(new TypeError('secret'))],
-    ])('lets nobody in when the function %s', async (_name, fail) => {
+    ])('refuses as with an error when the function %s, and logs it', async (_name, fail) => {
       // Given
+      const log = jest.spyOn(Logger.prototype, 'error').mockReturnValue();
+
       await start({
         cors: {
           // oxlint-disable-next-line typescript/no-misused-promises -- async functions are passed too
@@ -267,8 +269,14 @@ describe('Handshake of BunIoAdapter', () => {
       const response = await upgrade({ origin: app });
 
       // Then
-      expect([response.status, await response.text()]).toEqual([500, '']);
+      expect([response.status, await response.json()]).toEqual([
+        400,
+        { code: 3, message: 'Bad request' },
+      ]);
+
       expect(seen).toEqual([]);
+      expect(log.mock.calls).toEqual([[new TypeError('secret')]]);
+      log.mockRestore();
     });
 
     it('answers a preflight with optionsSuccessStatus', async () => {
@@ -692,6 +700,29 @@ describe('Handshake of BunIoAdapter', () => {
 
     // Then
     expect(await TestingSockets.once(client, 'disconnect')).toBe('transport close');
+  });
+
+  it('is no failure of its request when a client leaves later', async () => {
+    // Given
+    const events: string[] = [];
+
+    await start({});
+
+    atConnection = ({ request }): void => {
+      for (const event of ['aborted', 'error', 'close']) {
+        request.on(event, () => events.push(event));
+      }
+    };
+
+    const client = await sut.open('/', { transports: ['websocket'] });
+
+    // When
+    client.disconnect();
+    await disconnected.promise;
+    await Bun.sleep(5);
+
+    // Then
+    expect(events).toEqual([]);
   });
 
   it('gives the address behind a trusted proxy', async () => {

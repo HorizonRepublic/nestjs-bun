@@ -86,12 +86,27 @@ export class BodyParsers {
     try {
       const match = this.find(contentType, request);
 
-      return match === null ? null : BodyParsers.readMatch(match, request, length);
+      return match === null ? null : BodyParsers.readOnce(match, request, length);
     } catch (error) {
       // Refused before anything was read of it, such as for its length
       if (BodyParsers.holdsAnswer(request)) return BodyParsers.refuseAtEnd(error, request);
 
       request.liftLimit();
+
+      throw error;
+    }
+  }
+
+  // Not of a charset that this parser does not know: another one may take it
+  private static readOnce(
+    match: BodyMatch,
+    request: BunHttpRequest,
+    length: string | null,
+  ): Promise<unknown> {
+    try {
+      return BodyParsers.readMatch(match, request, length);
+    } catch (error) {
+      request.isBodyRefused = true;
 
       throw error;
     }
@@ -110,9 +125,11 @@ export class BodyParsers {
     throw error;
   }
 
-  // Middleware has set a body, or has read it as a raw or multipart reader does
+  // Refused, set by middleware, or read as a raw or multipart reader does
   private static isDone(request: BunHttpRequest): boolean {
-    return (request.isTaken && !request.isLost) || request.isSet(request.body);
+    return (
+      request.isBodyRefused || (request.isTaken && !request.isLost) || request.isSet(request.body)
+    );
   }
 
   private static readMatch(
@@ -271,6 +288,8 @@ export class BodyParsers {
     try {
       body = await reading;
     } catch (error) {
+      request.isBodyRefused = true;
+
       if (BodyParsers.holdsAnswer(request)) await BodyReader.drop(request.webRequest);
 
       request.giveUp();

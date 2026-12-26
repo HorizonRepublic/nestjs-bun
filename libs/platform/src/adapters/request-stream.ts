@@ -67,6 +67,20 @@ export abstract class RequestStream extends LazyReadable {
    */
   public receivedSize = 0;
 
+  /**
+   * Whether a parser has refused the body: no later one may take it.
+   *
+   * @internal
+   */
+  public isBodyRefused = false;
+
+  /**
+   * Whether its connection is a WebSocket by now, whose end is no failure of the request.
+   *
+   * @internal
+   */
+  public isUpgraded = false;
+
   // Left by Node's streams, so its answer still goes out
   protected isDetached = false;
 
@@ -103,8 +117,9 @@ export abstract class RequestStream extends LazyReadable {
     if (this.isParsed || (this.webRequest.bodyUsed && this.parsing === null)) this.endStream();
 
     // Whoever asks "destroyed" or reads has to learn of a client that leaves, also without a listener
-    if (this.webRequest.signal.aborted && !this.res.writableFinished) this.leave();
-    else this.follow(RequestStream.closeEvent);
+    if (this.webRequest.signal.aborted && !this.res.writableFinished && !this.isUpgraded) {
+      this.leave();
+    } else this.follow(RequestStream.closeEvent);
 
     // Our own property by now, no longer this getter
     return Reflect.get(this, RequestStream.stateProperty);
@@ -195,7 +210,7 @@ export abstract class RequestStream extends LazyReadable {
 
   /** Whether the client left before its answer, or was dropped. */
   public get aborted(): boolean {
-    return this.isCut || this.webRequest.signal.aborted;
+    return this.isCut || (this.webRequest.signal.aborted && !this.isUpgraded);
   }
 
   /**
@@ -419,22 +434,26 @@ export abstract class RequestStream extends LazyReadable {
     this.isFollowed = true;
 
     this.res.once('close', () => {
-      // A parser has it whole, and it is still on its way to who listens
-      if (this.parsing !== null && this.res.writableFinished && this.isShared) {
-        this.closeAtEnd(this.parsing);
-
-        return;
-      }
-
-      const isLost = this.isStreamed && !this.readableEnded;
-
-      // Bun drops what is left of a body with the answer: whoever waits for the end must learn of it
-      const isFailure = isLost || !(this.res.writableFinished || this.isParsed);
-
-      if (isFailure) this.destroy(new RequestAbortedError());
-      else if (this.isParsed || this.isStreamed) this.destroy();
-      else this.dump();
+      if (!this.isUpgraded) this.endWithAnswer();
     });
+  }
+
+  private endWithAnswer(): void {
+    // A parser has it whole, and it is still on its way to who listens
+    if (this.parsing !== null && this.res.writableFinished && this.isShared) {
+      this.closeAtEnd(this.parsing);
+
+      return;
+    }
+
+    const isLost = this.isStreamed && !this.readableEnded;
+
+    // Bun drops what is left of a body with the answer: whoever waits for the end must learn of it
+    const isFailure = isLost || !(this.res.writableFinished || this.isParsed);
+
+    if (isFailure) this.destroy(new RequestAbortedError());
+    else if (this.isParsed || this.isStreamed) this.destroy();
+    else this.dump();
   }
 
   // Whoever only waits for the end starts nothing

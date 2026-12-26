@@ -380,6 +380,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   public override mapException(error: unknown): unknown {
     const isBadRequest =
       error instanceof MalformedPathError ||
+      HttpErrors.isMalformedInput(error) ||
       (RequestBodyError.isOne(error) && error.statusCode === HttpStatus.BAD_REQUEST);
 
     if (isBadRequest) return new BadRequestException(error.message, { cause: error });

@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 
 import type { WsMessageHandler } from '@nestjs/common';
 
-import { from, lastValueFrom, map, of } from 'rxjs';
+import { EMPTY, from, lastValueFrom, map, of } from 'rxjs';
 import type { Observable } from 'rxjs';
 
 import { GatewayConflictError } from '../../errors/gateway-conflict.error.ts';
@@ -115,6 +115,26 @@ describe('BunWsAdapter', () => {
       // @ts-expect-error -- from code without types
       sut.setMessageParser('json');
     }).toThrow(InvalidWsOptionError);
+  });
+
+  it('refuses a subclass whose check of messages would never run', () => {
+    // Given
+    class CheckingAdapter extends BunWsAdapter {
+      public bindMessageHandler(): Observable<never> {
+        return EMPTY;
+      }
+    }
+
+    // One that calls it itself
+    class CallingAdapter extends CheckingAdapter {
+      public override bindMessageHandlers(): void {
+        this.bindMessageHandler();
+      }
+    }
+
+    // Then
+    expect(() => new CheckingAdapter().createWithoutListener()).toThrow('bindMessageHandler()');
+    expect(() => new CallingAdapter().createWithoutListener()).not.toThrow();
   });
 
   it('runs the transform of a subclass on what a handler gives', async () => {
