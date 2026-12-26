@@ -146,7 +146,7 @@ A package that asks Nest for the name of the platform is told `node`. For one th
 
 ## 8. Tests
 
-`supertest` with `app.getHttpServer()` works. `app.inject()` answers without a port: [Testing without a server](../notes/testing.md). The adapter starts on Bun alone, so run Jest with `bunx --bun jest` and Vitest with `bunx --bun vitest run`, or move from Jest to `bun test`, which is faster and knows `describe`, `it`, `expect` and `jest.fn()`.
+`supertest` with `app.getHttpServer()` works. `app.inject()` answers without a port: [Testing without a server](../notes/testing.md). The adapter starts on Bun alone, so run Jest with `bunx --bun jest` and Vitest with `bunx --bun vitest run`, or move from Jest to `bun test`, which knows `describe`, `it`, `expect` and `jest.fn()`.
 
 **`bun test` does not find Nest's `*.e2e-spec.ts`**, and says nothing about it: it looks for `.spec`, `_spec`, `.test` and `_test` before the extension. Name the files, or rename them to `*.e2e.spec.ts`, and check that as many tests run as before:
 
