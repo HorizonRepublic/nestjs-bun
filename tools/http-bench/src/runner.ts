@@ -118,6 +118,7 @@ export abstract class BenchRunner {
       url: BenchRunner.buildUrl(config, route.path),
       threads: config.threads,
       connections: config.connections,
+      headers: route.headers ?? {},
       script: route.script,
     };
 
