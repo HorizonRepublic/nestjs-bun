@@ -61,10 +61,19 @@ export class TestingClient {
 
   /** A short text message, as a client that writes to the socket itself has to send it. */
   public static frame(text: string): Buffer {
-    const [fin, masked] = [0x81, 0x80];
+    return TestingClient.mask(0x81, Buffer.from(text));
+  }
 
-    // A mask of zeros leaves the text as it is
-    return Buffer.concat([Buffer.from([fin, masked + text.length, 0, 0, 0, 0]), Buffer.from(text)]);
+  /** The answer to a ping. */
+  public static framePong(payload: Buffer): Buffer {
+    return TestingClient.mask(0x8a, payload);
+  }
+
+  private static mask(kind: number, payload: Buffer): Buffer {
+    const masked = 0x80;
+
+    // A mask of zeros leaves the bytes as they are
+    return Buffer.concat([Buffer.from([kind, masked + payload.length, 0, 0, 0, 0]), payload]);
   }
 
   public send(event: string, data?: unknown): void {

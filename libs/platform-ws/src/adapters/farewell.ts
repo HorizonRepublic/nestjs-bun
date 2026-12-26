@@ -1,0 +1,50 @@
+import type { BunWsClient } from './bun-ws-client.ts';
+
+/** Lets the clients of a server that closes get what they wait for, and closes each after that. */
+export class Farewell {
+  // Bun has no event for it, and handlers may start others until the last one ends
+  private static readonly checkMs = 10;
+  private static readonly longestWayMs = 250;
+
+  private readonly deadline: number;
+
+  // When the last goodbye has reached its client: closing the server before that may lose it
+  private arrivesAt = 0;
+
+  public constructor(
+    private readonly clients: ReadonlySet<BunWsClient>,
+    gracePeriod: number,
+  ) {
+    this.deadline = performance.now() + gracePeriod;
+  }
+
+  public async run(): Promise<void> {
+    for (const { queue } of this.clients) queue.stop();
+
+    while (performance.now() < this.deadline && this.dismissDone()) {
+      // oxlint-disable-next-line no-await-in-loop -- looks again after a pause
+      await Bun.sleep(Farewell.checkMs);
+    }
+
+    await Bun.sleep(Math.max(0, Math.min(this.arrivesAt, this.deadline) - performance.now()));
+  }
+
+  // Each as soon as it can go: what it sends is not handled any more, but another instance would
+  private dismissDone(): boolean {
+    let isBusy = false;
+
+    for (const client of this.clients) {
+      if (client.queue.checkDone()) this.dismiss(client);
+      else isBusy = true;
+    }
+
+    return isBusy;
+  }
+
+  private dismiss(client: BunWsClient): void {
+    const wayMs = Math.min(client.queue.answerMs, Farewell.longestWayMs);
+
+    client.dismiss();
+    this.arrivesAt = Math.max(this.arrivesAt, performance.now() + wayMs);
+  }
+}

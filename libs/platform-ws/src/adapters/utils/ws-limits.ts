@@ -154,7 +154,7 @@ export class WsLimits {
     throw new InvalidWsOptionError(option, value, 'milliseconds from 1000, or 0 to switch it off');
   }
 
-  // Without a limit for idle clients: on Linux nothing else tells of one that has left
+  // Without a limit for idle clients nothing else ends one that is there, or gone, and never reads
   private static fallBack(stalledTimeout: number): number {
     return stalledTimeout === 0 ? 0 : Math.max(WsLimits.defaultIdle, stalledTimeout) / Time.second;
   }

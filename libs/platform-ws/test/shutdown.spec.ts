@@ -1,3 +1,6 @@
+import { once } from 'node:events';
+import type { Socket } from 'node:net';
+
 import { Logger } from '@nestjs/common';
 import type { OnApplicationShutdown } from '@nestjs/common';
 import { SubscribeMessage, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
@@ -28,6 +31,35 @@ class SlowGateway implements OnGatewayDisconnect {
     return { event: 'done', data: null };
   }
 }
+
+// Reads a megabyte a second, so that much waits in the system, and sends all the time
+const readSlowly = async (client: Socket): Promise<Buffer> => {
+  const bytesPerMs = 1000;
+  const pingFrame = Buffer.from([0x89, 0x24]);
+  const parts: Buffer[] = [];
+
+  const talking = setInterval(() => {
+    client.write(TestingClient.frame('hello'));
+  }, 20);
+
+  client.on('data', (part: Buffer) => {
+    const start = part.indexOf(pingFrame);
+
+    parts.push(part);
+    client.pause();
+
+    setTimeout(() => {
+      if (start !== -1) client.write(TestingClient.framePong(part.subarray(start + 2, start + 38)));
+
+      client.resume();
+    }, part.length / bytesPerMs);
+  });
+
+  await once(client, 'close');
+  clearInterval(talking);
+
+  return Buffer.concat(parts);
+};
 
 describe('app.close() with BunWsAdapter', () => {
   let sut: TestingGateways;
@@ -124,7 +156,7 @@ describe('app.close() with BunWsAdapter', () => {
 
   it('with gracefulShutdown gives a slow client the time to read its answers', async () => {
     // Given
-    await start({ gracefulShutdown: true });
+    await start({ gracefulShutdown: true, gracePeriod: 1000 });
 
     const size = 2 ** 23;
     const stalled = await TestingClient.openStalled(sut.port);
@@ -147,6 +179,26 @@ describe('app.close() with BunWsAdapter', () => {
     // Then
     expect(received).toBeGreaterThan(size);
     stalled.destroy();
+  });
+
+  it('with gracefulShutdown gives all to a slow client that goes on sending', async () => {
+    // Given
+    await start({ gracefulShutdown: true });
+
+    const size = 1e6;
+    const received = readSlowly(await TestingClient.openStalled(sut.port));
+
+    for (const waiting of sut.app.get(SlowGateway).server.clients) waiting.send('x'.repeat(size));
+
+    // When
+    await sut.app.close();
+
+    // Then
+    const bytes = await received;
+    const goodbye = bytes.subarray(bytes.lastIndexOf(0x88));
+
+    expect(bytes.filter((byte) => byte === 'x'.charCodeAt(0)).length).toBeGreaterThanOrEqual(size);
+    expect(goodbye.readUInt16BE(2)).toBe(1001);
   });
 
   it('waits no longer than gracePeriod', async () => {

@@ -16,6 +16,7 @@ import type { WsMessageParser } from '../types/message.ts';
 import type { BunGatewayOptions, BunWsAdapterOptions } from '../types/options.ts';
 import { BunWsClient } from './bun-ws-client.ts';
 import { BunWsServer } from './bun-ws-server.ts';
+import { Farewell } from './farewell.ts';
 import { Handshake } from './handshake.ts';
 import { UpgradeRouter } from './upgrade-router.ts';
 import { BunServerGuard } from './utils/bun-server.ts';
@@ -39,9 +40,6 @@ export class BunWsAdapter extends AbstractWsAdapter {
 
   // What the "ws" package answers a plain request with; HttpStatus of Nest lacks it
   private static readonly upgradeRequired = 426;
-
-  // How often close() looks whether the handlers are done
-  private static readonly drainCheckMs = 10;
 
   private static readonly knownOptions: Readonly<Record<keyof BunGatewayOptions, true>> = {
     path: true,
@@ -219,7 +217,7 @@ export class BunWsAdapter extends AbstractWsAdapter {
     server.close();
 
     if (this.limits.gracePeriod !== null) {
-      await BunWsAdapter.drain(server, this.limits.gracePeriod);
+      await new Farewell(server.clients, this.limits.gracePeriod).run();
     }
 
     for (const client of server.clients) client.dismiss();
@@ -228,30 +226,6 @@ export class BunWsAdapter extends AbstractWsAdapter {
     await new Promise<void>((resolve) => {
       setImmediate(resolve);
     });
-  }
-
-  // Bun has no event for it, and handlers may start others until the last one ends
-  private static async drain({ clients }: BunWsServer, gracePeriod: number): Promise<void> {
-    const deadline = performance.now() + gracePeriod;
-
-    for (const { queue } of clients) queue.stop();
-
-    while (performance.now() < deadline && BunWsAdapter.dismissIdle(clients)) {
-      // oxlint-disable-next-line no-await-in-loop -- looks again after a pause
-      await Bun.sleep(BunWsAdapter.drainCheckMs);
-    }
-  }
-
-  // Each as soon as it can go: what it sends is not handled any more, but another instance would
-  private static dismissIdle(clients: ReadonlySet<BunWsClient>): boolean {
-    let isBusy = false;
-
-    for (const client of clients) {
-      if (client.queue.isIdle) client.dismiss();
-      else isBusy = true;
-    }
-
-    return isBusy;
   }
 
   public override async dispose(): Promise<void> {

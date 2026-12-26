@@ -61,6 +61,11 @@ export class MessageQueue {
   private stalledMs = MessageQueue.notStalled;
   private lastLeft = 0;
 
+  // Of the ping before the goodbye
+  private lastProbe: string | null = null;
+  private probedAt = 0;
+  private answeredMs: number | null = null;
+
   public constructor(
     private readonly socket: QueueSocket,
     private readonly limits: QueueLimits,
@@ -70,9 +75,35 @@ export class MessageQueue {
     this.limit = limits.maxConcurrentMessages;
   }
 
-  /** Nothing runs or waits, and the client has got every answer. */
-  public get isIdle(): boolean {
-    return this.active === 0 && !this.hasWaiting() && this.outbox.size === 0;
+  /**
+   * Nothing runs or waits, and the client has got every answer. Only its pong tells the last: Bun
+   * knows what the system has taken, and closing the server cuts what is still there.
+   */
+  public checkDone(): boolean {
+    if (this.active > 0 || this.hasWaiting() || this.outbox.size > 0) return false;
+
+    // Its pong would not be read
+    if (this.isSocketPaused) return true;
+
+    if (this.lastProbe === null) {
+      this.lastProbe = Bun.randomUUIDv7();
+      this.probedAt = performance.now();
+      this.socket.ping(this.lastProbe);
+    }
+
+    return this.answeredMs !== null;
+  }
+
+  /** How long its pong took, so how long a goodbye takes at most. */
+  public get answerMs(): number {
+    return this.answeredMs ?? 0;
+  }
+
+  /** The client has read all that was sent before the ping. */
+  public hearPong(payload: Buffer): void {
+    if (this.lastProbe === null || payload.toString() !== this.lastProbe) return;
+
+    this.answeredMs ??= performance.now() - this.probedAt;
   }
 
   public get isPaused(): boolean {

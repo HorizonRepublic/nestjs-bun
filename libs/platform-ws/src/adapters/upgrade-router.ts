@@ -101,6 +101,7 @@ export class UpgradeRouter implements GatewayHandler {
         data.client?.emit(BunWsClient.events.ping, payload);
       },
       pong: ({ data }, payload): void => {
+        data.client?.queue.hearPong(payload);
         data.client?.emit(BunWsClient.events.pong, payload);
       },
 
