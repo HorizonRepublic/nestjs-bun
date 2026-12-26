@@ -379,6 +379,17 @@ describe('Handshake of BunIoAdapter', () => {
   });
 
   describe('allowRequest', () => {
+    it.each([false, null])('lets clients in when it is off by %p', async (off) => {
+      // Given
+      await start(Object({ allowRequest: off }));
+
+      // When
+      const answer = await poll();
+
+      // Then
+      expect(answer.status).toBe(200);
+    });
+
     it('refuses with its message', async () => {
       // Given
       await start({

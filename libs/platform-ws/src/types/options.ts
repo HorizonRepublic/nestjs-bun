@@ -110,6 +110,8 @@ export interface BunGatewayOptions {
   /** The address a port of its own listens on; all by default. */
   host?: string;
   maxPayload?: number;
-  verifyClient?: VerifyClient;
-  handleProtocols?: HandleProtocols;
+
+  /** Lets everybody in when it is off, by `null` or `false` too. */
+  verifyClient?: VerifyClient | false | null;
+  handleProtocols?: HandleProtocols | false | null;
 }

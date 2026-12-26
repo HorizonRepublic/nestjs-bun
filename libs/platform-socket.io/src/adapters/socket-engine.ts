@@ -507,7 +507,8 @@ export class SocketEngine {
     const { allowRequest } = this.settings;
     const request = this.requests.get(webRequest);
 
-    if (allowRequest === undefined) return null;
+    // Off by "isProduction && check" too, which the types do not say
+    if (!allowRequest) return null;
     if (request === undefined) return SocketEngine.forbidden.message;
 
     try {

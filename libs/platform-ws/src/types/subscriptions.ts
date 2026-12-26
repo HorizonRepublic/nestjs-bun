@@ -17,8 +17,8 @@ export interface SubscriptionServerOptions {
 
   /** What Nest asks of a server of your own; it is always so here. */
   noServer?: true;
-  verifyClient?: VerifyClient;
-  handleProtocols?: HandleProtocols;
+  verifyClient?: VerifyClient | false | null;
+  handleProtocols?: HandleProtocols | false | null;
 }
 
 /**
