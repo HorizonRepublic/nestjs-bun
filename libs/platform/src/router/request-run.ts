@@ -1,4 +1,5 @@
 import { BunHttpRequest } from '../adapters/bun-http-request.ts';
+import { BodyReader } from '../body-parser/body-reader.ts';
 import { FailedCallbackError } from '../errors/failed-callback.error.ts';
 import { MiddlewareRun } from '../middleware/middleware-run.ts';
 import type { MiddlewareStack } from '../middleware/middleware-stack.ts';
@@ -223,9 +224,10 @@ export class RequestRun implements MiddlewareExits {
       return;
     }
 
-    // For a URL that cannot be read that is what the client has to hear, not what its body is like
     const body =
-      this.current.skipsMiddleware === true ? null : RequestRun.readBody(middleware, request);
+      this.current.skipsMiddleware === true
+        ? RequestRun.dropBody(request)
+        : RequestRun.readBody(middleware, request);
 
     if (body === null) this.callRoute();
     else void this.callWithBody(body);
@@ -238,6 +240,14 @@ export class RequestRun implements MiddlewareExits {
     if (middleware.isEmpty || skipsMiddleware === true) return false;
 
     return entry === null || !middleware.isBeside(entry.route);
+  }
+
+  // The client has to hear what is wrong with its URL, not with its body
+  private static dropBody({ webRequest }: BunHttpRequest): Promise<unknown> | null {
+    const mayMissAnswer =
+      BodyReader.isExpected(webRequest) && BodyReader.losesEarlyAnswer(webRequest);
+
+    return mayMissAnswer ? BodyReader.drop(webRequest) : null;
   }
 
   // One that is refused at once fails like one that is refused later

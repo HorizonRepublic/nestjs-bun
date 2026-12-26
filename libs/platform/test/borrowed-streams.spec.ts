@@ -90,12 +90,14 @@ describe('A stream of the application that is an answer', () => {
     // Given
     const context = new AsyncLocalStorage<string>();
     const isCleaned = Promise.withResolvers<unknown>();
+    const parts = { asked: 0 };
 
     // oxlint-disable-next-line require-await -- Readable.from() takes both
     const generate = async function* generate(): AsyncGenerator<string> {
       try {
         for (;;) {
           // It waits here, as the client reads only once
+          parts.asked++;
           yield 'x'.repeat(100_000);
         }
       } finally {
@@ -114,11 +116,20 @@ describe('A stream of the application that is an answer', () => {
 
     client.write(`GET ${pathname} HTTP/1.1\r\nHost: x\r\n\r\n`);
 
+    client.once('data', () => client.pause());
+
+    // Until nothing more is asked of it
+    let before = -1;
+
+    while (parts.asked === 0 || parts.asked !== before) {
+      before = parts.asked;
+
+      // oxlint-disable-next-line no-await-in-loop -- looks again after a pause
+      await Bun.sleep(20);
+    }
+
     // When
-    client.once('data', () => {
-      client.pause();
-      setTimeout(() => client.destroy(), 20);
-    });
+    client.destroy();
 
     // Then
     expect(await isCleaned.promise).toBe('the tenant');

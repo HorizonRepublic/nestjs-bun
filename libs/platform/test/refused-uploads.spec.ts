@@ -64,9 +64,9 @@ describe('A client that closes the connection and reads only once it has sent a 
   });
 
   // Paused, as such a client does not look at what comes
-  const begin = (headers: readonly string[]): Socket => {
+  const begin = (headers: readonly string[], path = '/'): Socket => {
     const client = connect(port, Loopback.host).pause();
-    const lines = ['POST / HTTP/1.1', 'Host: h.test', 'Connection: close', ...headers];
+    const lines = [`POST ${path} HTTP/1.1`, 'Host: h.test', 'Connection: close', ...headers];
 
     client.write(`${lines.join('\r\n')}\r\n\r\n`);
 
@@ -76,6 +76,7 @@ describe('A client that closes the connection and reads only once it has sent a 
   const length = `Content-Length: ${part.length * partCount}`;
   const json = 'Content-Type: application/json';
   const listens = 'X-Listens: yes';
+  const unreadable = 'its URL';
 
   it.each([
     ['its length', [json, length], HttpStatus.PAYLOAD_TOO_LARGE],
@@ -93,10 +94,11 @@ describe('A client that closes the connection and reads only once it has sent a 
       [json, length, 'Content-Encoding: x', listens],
       HttpStatus.UNSUPPORTED_MEDIA_TYPE,
     ],
-  ])('gets the answer when it is refused for %s', async (_reason, headers, status) => {
+    [unreadable, [json, length], HttpStatus.BAD_REQUEST],
+  ])('gets the answer when it is refused for %s', async (reason, headers, status) => {
     // Given
     const isChunked = headers.includes('Transfer-Encoding: chunked');
-    const client = begin(headers);
+    const client = begin(headers, reason === unreadable ? '/%zz' : '/');
 
     for (let count = 0; count < partCount; count++) {
       if (isChunked) client.write(`${part.length.toString(16)}\r\n`);
