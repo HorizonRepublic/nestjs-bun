@@ -110,6 +110,7 @@ export interface InjectedCookie {
   httpOnly?: boolean;
   partitioned?: boolean;
   sameSite?: string;
+  priority?: string;
 }
 
 /**

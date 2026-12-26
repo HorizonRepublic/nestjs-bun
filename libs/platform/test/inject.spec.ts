@@ -78,7 +78,12 @@ class InjectController {
   public cookies(@Res() response: BunHttpResponse): void {
     response.cookie('sid', 'a b', { httpOnly: true, path: '/', maxAge: 1000, sameSite: 'lax' });
     response.cookie('theme', 'dark');
-    response.append('Set-Cookie', 'odd=a%3Db; Secure; Partitioned; Domain=cats.example');
+
+    response.append(
+      'Set-Cookie',
+      'odd=a%3Db; Secure; Priority=High; Partitioned; Domain=cats.example',
+    );
+
     response.send('ok');
   }
 
@@ -512,6 +517,51 @@ describe('app.inject()', () => {
     expect(sent).toEqual(expected);
     await served.close();
     await rm(folder, { recursive: true });
+  });
+
+  it.each(['3', '30'])('refuses a payload of another size than its header: %s', async (length) => {
+    // Given
+    const options = {
+      method: 'POST' as const,
+      url: '/upload',
+      headers: { 'content-type': 'application/json', 'content-length': length },
+      payload: '{"a":1}',
+    };
+
+    // When
+    const answers = await Promise.all([sut.inject(options), node.inject(options)]);
+
+    // Then
+    expect(answers.map(({ statusCode, body }) => [statusCode, body])).toEqual([
+      [400, expect.stringContaining('request size did not match content length')],
+      [400, expect.stringContaining('request size did not match content length')],
+    ]);
+  });
+
+  it('refuses such a payload also when middleware listens to it', async () => {
+    // Given
+    const app = await NestFactory.create<NestBunApplication>(InjectModule, new BunAdapter(), {
+      logger: false,
+    });
+
+    app.use((request: BunHttpRequest, _response: unknown, next: () => void) => {
+      request.on('data', () => undefined);
+      next();
+    });
+
+    await app.init();
+
+    // When
+    const { statusCode } = await app.inject({
+      method: 'POST',
+      url: '/upload',
+      headers: { 'content-type': 'application/json', 'content-length': '30' },
+      payload: '{"a":1}',
+    });
+
+    // Then
+    expect(statusCode).toBe(400);
+    await app.close();
   });
 
   it.each(['text/plain', 'application/json'])(

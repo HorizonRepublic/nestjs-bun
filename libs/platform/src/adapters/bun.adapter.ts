@@ -26,7 +26,9 @@ import { LegacyRouteConverter } from '@nestjs/core/internal';
 
 import { BodyParsers } from '../body-parser/body-parsers.ts';
 import { BodyReader } from '../body-parser/body-reader.ts';
+import { FailedCallbackError } from '../errors/failed-callback.error.ts';
 import { MalformedPathError } from '../errors/malformed-path.error.ts';
+import { ParamTooLongError } from '../errors/param-too-long.error.ts';
 import { RequestBodyError } from '../errors/request-body.error.ts';
 import { SendFileError } from '../errors/send-file.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
@@ -34,6 +36,7 @@ import { InjectChain } from '../inject/inject-chain.ts';
 import { CorsPolicy } from '../middleware/cors-policy.ts';
 import { AdapterMethods } from '../nest/adapter-methods.ts';
 import { RouteFactory } from '../nest/route-factory.ts';
+import { NextSignal } from '../router/next-signal.ts';
 import { PathMatcher } from '../router/path-matcher.ts';
 import { RequestRouter } from '../router/request-router.ts';
 import { RequestTarget } from '../router/request-target.ts';
@@ -68,6 +71,7 @@ import { BunHttpRequest } from './bun-http-request.ts';
 import { BunHttpResponse } from './bun-http-response.ts';
 import { BunHttpServer } from './bun-http-server.ts';
 import { FileReply } from './file-reply.ts';
+import { FinalAnswer } from './final-answer.ts';
 import { NodeBridge } from './node-bridge.ts';
 import { NotFoundScope } from './not-found-scope.ts';
 import { PrefixedHandlers } from './prefixed-handlers.ts';
@@ -159,7 +163,7 @@ export class BunAdapter extends AbstractHttpAdapter<
         handleError: (error, request, response): Promise<void> =>
           this.handleError(error, request, response),
         logError: (error): void => {
-          this.logger.error(error);
+          this.logger.error(FinalAnswer.describe(error));
         },
       },
       own.maxParamLength,
@@ -549,7 +553,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   private openHooks(): RequestHooks {
-    this.hooks ??= new RequestHooks();
+    this.hooks ??= new RequestHooks(this);
 
     return this.hooks;
   }
@@ -878,13 +882,16 @@ export class BunAdapter extends AbstractHttpAdapter<
     const handler = this.notFoundHandlers.find(RequestTarget.cutQuery(request.url));
 
     if (handler === null) {
-      NotFoundScope.answerOutside(request);
+      FinalAnswer.sendNotFound(request);
 
       return;
     }
 
-    await handler(request, response, () => {
-      response.end();
+    await handler(request, response, (error?: unknown) => {
+      const isOpen = NextSignal.isError(error) && !response.headersSent;
+
+      if (isOpen) void this.handleError(error, request, response);
+      else FinalAnswer.send(request);
     });
   }
 
@@ -902,7 +909,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   ): Promise<void> {
     // Express swapped its prototype, so a filter could only fail and hide the error
     if (!(response instanceof BunHttpResponse)) {
-      this.failRequest(error, response);
+      this.failRequest(error, request, response);
 
       return;
     }
@@ -914,16 +921,19 @@ export class BunAdapter extends AbstractHttpAdapter<
       const handler = this.errorHandlers.findAny(BunAdapter.readSentPath(request));
 
       if (handler === null) {
-        BunHttpResponse.abandon(response);
+        FinalAnswer.send(request, error);
 
         return;
       }
 
-      await handler(error, request, response, () => {
-        response.end();
+      // As on NodeAdapter, no filter makes a path of what is refused for its length
+      const refusal = error instanceof ParamTooLongError ? error : undefined;
+
+      await handler(error, request, response, (passedOn?: unknown) => {
+        FinalAnswer.send(request, NextSignal.isError(passedOn) ? passedOn : refusal);
       });
     } catch (failure) {
-      this.failRequest(failure, response);
+      this.failRequest(failure, request, response);
     }
   }
 
@@ -936,22 +946,30 @@ export class BunAdapter extends AbstractHttpAdapter<
     return RequestTarget.isDecodable(path) ? path : '';
   }
 
+  private static explain(reason: unknown): unknown {
+    if (reason) return reason;
+
+    return new FailedCallbackError();
+  }
+
   // Without this, a failing filter would leave the request unanswered and the log empty
-  private failRequest(failure: unknown, response: BunHttpResponse): void {
-    this.logger.error(failure);
+  private failRequest(reason: unknown, request: BunHttpRequest, response: BunHttpResponse): void {
+    // A filter may throw nothing, which is no next() either
+    const failure = BunAdapter.explain(reason);
 
     try {
-      const isAnswer = failure instanceof HttpException && HttpErrors.isStatus(failure.getStatus());
+      const isOpen = response instanceof BunHttpResponse && !response.headersSent;
 
-      if (isAnswer && !response.headersSent) {
-        response.sendStatus(failure.getStatus());
+      if (isOpen) {
+        FinalAnswer.send(request, failure);
 
         return;
       }
     } catch {
-      // An exception or a response that is broken itself: answered below
+      // A response that is broken itself: answered below
     }
 
+    this.logger.error(FinalAnswer.describe(failure));
     BunHttpResponse.abandon(response);
   }
 }

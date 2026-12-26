@@ -1,8 +1,7 @@
-import { HttpException, HttpStatus } from '@nestjs/common';
-
 import type { TokenData } from 'path-to-regexp';
 
 import type { BunHttpRequest } from '../adapters/bun-http-request.ts';
+import { ParamTooLongError } from '../errors/param-too-long.error.ts';
 import type { ReadBody } from '../types/middleware.ts';
 import type { RequestRoute } from '../types/request.ts';
 import type { NextFunction, RouteHandler } from '../types/route.ts';
@@ -19,7 +18,6 @@ import { RouteTable } from './route-table.ts';
 export class RequestRouter {
   // Its target is a host, whatever it looks like; Node closes such a connection
   private static readonly connectMethod = 'CONNECT';
-  private static readonly paramTooLongMessage = 'Route parameter too long';
 
   public readonly firstStage: RouteStage;
   private lastStage: RouteStage;
@@ -139,7 +137,7 @@ export class RequestRouter {
   }
 
   private static answerParamTooLong(this: void): never {
-    throw new HttpException(RequestRouter.paramTooLongMessage, HttpStatus.URI_TOO_LONG);
+    throw new ParamTooLongError();
   }
 
   // A new one each time: middleware may write to the params

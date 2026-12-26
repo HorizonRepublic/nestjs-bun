@@ -195,7 +195,7 @@ describe('BunAdapter', () => {
     expect(sut.getHeader(response, 'x-one')).toBe('1, 2');
   });
 
-  it('answers 500 without a body when a handler fails before Nest installs its error handler', async () => {
+  it('answers 500 without the message when a handler fails before Nest installs its error handler', async () => {
     // Given
     sut.initHttpServer({});
 
@@ -222,7 +222,7 @@ describe('BunAdapter', () => {
       HttpStatus.INTERNAL_SERVER_ERROR,
     ]);
 
-    expect(bodies).toEqual(['', '']);
+    expect(bodies).toEqual(['Internal Server Error', 'Internal Server Error']);
 
     await sut.close();
   });
@@ -418,7 +418,7 @@ describe('BunAdapter', () => {
       // Then
       expect(await wildcard.json()).toEqual({ path: ['a', 'b'] });
       expect(await trailingSlash.json()).toEqual({ id: '7' });
-      expect(tooLong.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+      expect(tooLong.status).toBe(HttpStatus.URI_TOO_LONG);
     } finally {
       await sut.close();
     }
@@ -1116,7 +1116,7 @@ describe('BunAdapter when a handler calls next()', () => {
     expect(await response.text()).toBe('second');
   });
 
-  it('answers when the error and not-found handlers only call next()', async () => {
+  it('answers with a 404 when the error and not-found handlers only call next()', async () => {
     // Given
     sut.setErrorHandler((_error, _request, _response, next) => {
       next();
@@ -1135,7 +1135,10 @@ describe('BunAdapter when a handler calls next()', () => {
     const responses = await Promise.all([fetch(`${origin}/fails`), fetch(`${origin}/ends`)]);
 
     // Then
-    expect(responses.map(({ status }) => status)).toEqual([HttpStatus.OK, HttpStatus.OK]);
+    expect(responses.map(({ status }) => status)).toEqual([
+      HttpStatus.NOT_FOUND,
+      HttpStatus.NOT_FOUND,
+    ]);
   });
 
   it.each(['/none', '/a//b'])('hands %s to the not-found handler', async (path) => {

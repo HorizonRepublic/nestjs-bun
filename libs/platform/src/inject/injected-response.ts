@@ -99,6 +99,7 @@ export class InjectedResponse implements InjectResponse {
     ['expires', (cookie, text): void => void (cookie.expires = new Date(text))],
     ['max-age', (cookie, text): void => void (cookie.maxAge = Number(text))],
     ['samesite', (cookie, text): void => void (cookie.sameSite = text)],
+    ['priority', (cookie, text): void => void (cookie.priority = text)],
     ['secure', (cookie): void => void (cookie.secure = true)],
     ['httponly', (cookie): void => void (cookie.httpOnly = true)],
     ['partitioned', (cookie): void => void (cookie.partitioned = true)],

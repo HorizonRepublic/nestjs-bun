@@ -202,7 +202,9 @@ export class BodyParsers {
     // Bun.serve reads no more than the header says, others may
     if (length !== null && !request.isMeasured) BodyReader.assertLength(length, limit);
 
-    const bytes = BodyReader.read(request.webRequest, request.isMeasured ? length : null, limit);
+    const bytes = request.isMeasured
+      ? BodyReader.read(request.webRequest, length, limit)
+      : BodyReader.readUnmeasured(request.webRequest, length, limit);
 
     request.lend(bytes);
 
@@ -215,7 +217,11 @@ export class BodyParsers {
     limit: number,
   ): Promise<Uint8Array> {
     try {
-      return await BodyReader.readShared(request, length, limit);
+      const bytes = await BodyReader.readShared(request, length, limit);
+
+      if (!request.isMeasured) BodyReader.assertMatch(bytes, length);
+
+      return bytes;
     } catch (error) {
       if (BodyParsers.holdsAnswer(request)) await BodyReader.outlast(request);
 

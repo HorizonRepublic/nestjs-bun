@@ -1,13 +1,6 @@
-import { HttpStatus } from '@nestjs/common';
-
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import { PathMatcher } from '../router/path-matcher.ts';
-import { RequestTarget } from '../router/request-target.ts';
 import { RoutePath } from '../router/route-path.ts';
-import type { BunHttpRequest } from './bun-http-request.ts';
-import { HttpHeader } from './utils/http-header.ts';
-import { MediaType } from './utils/media-type.ts';
-import { RedirectUrl } from './utils/redirect-url.ts';
 
 /**
  * The paths below the global prefix, whose 404 goes through Nest's exception filters.
@@ -55,19 +48,5 @@ export class NotFoundScope {
 
   public covers(path: string): boolean {
     return this.matchers.some((matcher) => matcher.match(path) !== null);
-  }
-
-  /** Shows the path as it was sent, and lets no browser take it for a page. */
-  public static answerOutside(request: BunHttpRequest): void {
-    const path = RequestTarget.cutQuery(request.requestedUrl);
-
-    // Not status(), which middleware may have replaced
-    request.res.statusCode = HttpStatus.NOT_FOUND;
-
-    request.res
-      .setHeader(HttpHeader.contentType, MediaType.plainText)
-      .setHeader(HttpHeader.contentSecurityPolicy, "default-src 'none'")
-      .setHeader(HttpHeader.contentTypeOptions, 'nosniff')
-      .end(`Cannot ${request.method} ${RedirectUrl.encode(path)}`);
   }
 }

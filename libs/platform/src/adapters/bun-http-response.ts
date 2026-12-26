@@ -775,8 +775,13 @@ export class BunHttpResponse extends ResponseStream {
     this.callReplacedEnd(Reply.isBinary(body) ? Reply.viewBytes(body) : body);
   }
 
-  // One of a session library works once: without this the client of a failed answer waits for ever
-  private callReplacedEnd(body?: string | BinaryBody): unknown {
+  /**
+   * Ends the answer, also when middleware has replaced `end()` by one that works only once: without
+   * this the client of a failed answer waits for ever.
+   *
+   * @internal
+   */
+  public callReplacedEnd(body?: string | BinaryBody): unknown {
     // One that the filter has set, not one left of the answer that failed
     const given = this.hasHeadFailed ? this.getHeader(HttpHeader.contentEncoding) : undefined;
     const encoding = given === this.failedEncoding ? undefined : given;
