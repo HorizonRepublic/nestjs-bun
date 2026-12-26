@@ -86,8 +86,10 @@ export class UpgradeRouter implements GatewayHandler {
         UpgradeRouter.receive(socket, message);
       },
       drain: ({ data }): void => {
-        data.client?.settle();
-        data.client?.queue.catchUp();
+        if (data.client === null) return;
+
+        BunWsClient.settle(data.client);
+        BunWsClient.readQueue(data.client).catchUp();
       },
       close: (socket, code, reason): void => {
         this.stalled.remove(socket);
@@ -102,9 +104,9 @@ export class UpgradeRouter implements GatewayHandler {
       },
       pong: ({ data }, payload): void => {
         // The application has not sent the ping of the goodbye
-        if (data.client?.queue.hearPong(payload) === true) return;
+        if (data.client === null || BunWsClient.readQueue(data.client).hearPong(payload)) return;
 
-        data.client?.emit(BunWsClient.events.pong, payload);
+        data.client.emit(BunWsClient.events.pong, payload);
       },
 
       // A listener of the application failed; without this the process would end
@@ -233,8 +235,8 @@ export class UpgradeRouter implements GatewayHandler {
     if (client === null) return;
 
     server.disconnect(client);
-    client.queue.abandon();
-    client.settle(new SocketClosedError());
+    BunWsClient.readQueue(client).abandon();
+    BunWsClient.settle(client, new SocketClosedError());
 
     // Later, as with "ws": whoever closes a client may wait for its "close" only after that
     process.nextTick(() => {
@@ -266,7 +268,7 @@ export class UpgradeRouter implements GatewayHandler {
     try {
       UpgradeRouter.announce(client, message);
     } finally {
-      client.queue.push(message);
+      BunWsClient.readQueue(client).push(message);
     }
   }
 

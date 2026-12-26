@@ -18,6 +18,10 @@ type QueueLimits = Pick<
   'maxConcurrentMessages' | 'maxSendBufferSize' | 'parse' | 'stalledSeconds'
 >;
 
+interface AnsweringClient {
+  send(text: string): void;
+}
+
 type Handlers = ReadonlyMap<string, WsMessageHandler['callback']>;
 
 /**
@@ -45,6 +49,8 @@ export class MessageQueue {
   private readonly gateways: Handlers[] = [];
   private readonly streams = new Set<Subscription>();
   private waiting: (() => void)[] = [];
+  private client: AnsweringClient | null = null;
+  private plainSend: AnsweringClient['send'] | null = null;
 
   private readonly parse: WsMessageParser;
   private readonly limit: number;
@@ -78,6 +84,13 @@ export class MessageQueue {
   ) {
     this.parse = limits.parse;
     this.limit = limits.maxConcurrentMessages;
+  }
+
+  /** An application may replace send() of its client, which then has to see the answers too. */
+  public answerThrough(client: AnsweringClient): void {
+    this.client = client;
+    // oxlint-disable-next-line typescript/unbound-method -- only compared
+    this.plainSend = client.send;
   }
 
   /** No handler runs or waits. */
@@ -304,10 +317,17 @@ export class MessageQueue {
 
     if (!event) return;
 
+    // Each gateway gets data of its own, as with WsAdapter: one may change what it was given
+    let own: typeof event | null = event;
+
     for (const handlers of this.gateways) {
       const callback = handlers.get(event.event);
 
-      if (callback !== undefined) void this.run(callback, event.data, event.event);
+      if (callback === undefined) continue;
+
+      own ??= this.read(message) ?? event;
+      void this.run(callback, own.data, event.event);
+      own = null;
     }
   }
 
@@ -388,6 +408,13 @@ export class MessageQueue {
 
     // A function gives no JSON
     if (typeof text !== 'string') return;
+
+    if (this.client !== null && this.client.send !== this.plainSend) {
+      this.client.send(text);
+      this.checkUnread();
+
+      return;
+    }
 
     const status = this.outbox.send(text);
 

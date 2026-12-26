@@ -10,7 +10,7 @@ import { InvalidWsOptionError } from '../../errors/invalid-ws-option.error.ts';
 import { MissingBunServerError } from '../../errors/missing-bun-server.error.ts';
 import { UnsupportedGatewayOptionError } from '../../errors/unsupported-gateway-option.error.ts';
 import { BunWsAdapter } from '../bun-ws-adapter.ts';
-import type { BunWsClient } from '../bun-ws-client.ts';
+import { BunWsClient } from '../bun-ws-client.ts';
 
 describe('BunWsAdapter', () => {
   it.each([
@@ -155,7 +155,9 @@ describe('BunWsAdapter', () => {
       (_handlers: ReadonlyMap<string, WsMessageHandler['callback']>) => undefined,
     );
 
-    const client: object = { queue: { bind } };
+    const client: object = {};
+    const queue: object = { bind };
+    const read = jest.spyOn(BunWsClient, 'readQueue').mockReturnValue(Object.assign(queue));
 
     // When
     new MarkingAdapter().bindMessageHandlers(
@@ -171,6 +173,8 @@ describe('BunWsAdapter', () => {
     );
 
     const answer = bind.mock.calls[0]?.[0].get('a')?.(null);
+
+    read.mockRestore();
 
     // Then
     expect(await lastValueFrom(from(answer ?? []))).toEqual(['b', 'marked']);
