@@ -1,18 +1,22 @@
 import { constants } from 'node:crypto';
+import { once } from 'node:events';
 import type { ConnectionOptions } from 'node:tls';
 import { connect, DEFAULT_CIPHERS } from 'node:tls';
+import { inspect } from 'node:util';
 
 import type { NestApplicationOptions } from '@nestjs/common';
-import { Controller, Get, Module, Req } from '@nestjs/common';
+import { Body, Controller, Get, Module, Post, Req } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
 import request from 'supertest';
 
 import { InvalidTlsOptionError } from '../src/errors/invalid-tls-option.error.ts';
 import { UnsupportedFeatureError } from '../src/errors/unsupported-feature.error.ts';
-import type { BunHttpRequest, NestBunApplication } from '../src/index.ts';
+import type { BunAdapterOptions, BunHttpRequest, NestBunApplication } from '../src/index.ts';
 import { BunAdapter } from '../src/index.ts';
 import { TestCertificates } from '../src/testing/test-certificates.ts';
+
+const largeSize = 20 * 2 ** 20;
 
 @Controller()
 class SeenController {
@@ -21,6 +25,18 @@ class SeenController {
     const { protocol, secure, socket } = request;
 
     return { protocol, secure, encrypted: socket.encrypted };
+  }
+
+  @Post('slow')
+  public async work(@Body() body: unknown): Promise<object> {
+    await Bun.sleep(7000);
+
+    return { body: body ?? null };
+  }
+
+  @Get('large')
+  public sendLarge(): string {
+    return 'x'.repeat(largeSize);
   }
 }
 
@@ -46,14 +62,18 @@ describe('HTTPS on BunAdapter', () => {
     app = undefined;
   });
 
-  const listen = async (httpsOptions: HttpsOptions): Promise<string> => {
-    const sut = await NestFactory.create<NestBunApplication>(SeenModule, new BunAdapter(), {
+  const listen = async (
+    httpsOptions: HttpsOptions,
+    options: BunAdapterOptions = {},
+  ): Promise<string> => {
+    const sut = await NestFactory.create<NestBunApplication>(SeenModule, new BunAdapter(options), {
       httpsOptions,
       logger: false,
       abortOnError: false,
     });
 
     app = sut;
+    sut.useBodyParser('text');
     await sut.listen(0, '127.0.0.1');
 
     return sut.getUrl();
@@ -92,6 +112,133 @@ describe('HTTPS on BunAdapter', () => {
 
     return cipher;
   };
+
+  it('shows no private key in logs of the server, the adapter or a request', async () => {
+    // Given
+    const { key, cert } = certificates.server;
+    const shown: string[] = [];
+
+    const sut = await NestFactory.create<NestBunApplication>(SeenModule, new BunAdapter(), {
+      httpsOptions: { key, cert },
+      logger: false,
+    });
+
+    app = sut;
+
+    sut.use((incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+      const seen = [incoming, incoming.socket, sut.getHttpServer(), sut.getHttpAdapter()];
+
+      shown.push(...seen.map((value) => inspect(value, { depth: 20 })));
+      shown.push(JSON.stringify(incoming.socket), JSON.stringify(sut.getHttpServer()));
+      next();
+    });
+
+    await sut.listen(0, '127.0.0.1');
+
+    // When
+    await fetch(await sut.getUrl(), { tls: { ca: certificates.ca } });
+
+    // Then
+    expect(shown).toHaveLength(6);
+    expect(shown.filter((text) => text.includes('PRIVATE KEY'))).toEqual([]);
+  });
+
+  it('ends the connections that somebody still watches when the application closes', async () => {
+    // Given
+    const note = jest.fn();
+    const { key, cert } = certificates.server;
+
+    const sut = await NestFactory.create<NestBunApplication>(SeenModule, new BunAdapter(), {
+      httpsOptions: { key, cert },
+      logger: false,
+    });
+
+    sut.use((incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+      incoming.socket.on('close', note);
+      next();
+    });
+
+    await sut.listen(0, '127.0.0.1');
+    await (await fetch(await sut.getUrl(), { tls: { ca: certificates.ca } })).text();
+
+    // When
+    await sut.close();
+
+    // Then
+    expect(note).toHaveBeenCalledTimes(1);
+  });
+
+  // Without the wait of the server the end is lost now and then only, and on Linux: a failure here
+  // is real, though a run that passes proves little
+  it('sends a large answer to its end to a slow client while the application closes', async () => {
+    // Given
+    const { port } = new URL(await listen(certificates.server));
+    const client = connect({ port: Number(port), host: '127.0.0.1', ca: certificates.ca });
+    let received = 0;
+
+    client.on('error', () => undefined);
+    client.write('GET /large HTTP/1.1\r\nHost: x\r\n\r\n');
+
+    client.on('data', ({ length }) => {
+      received += length;
+      client.pause();
+      setTimeout(() => client.resume(), length / 8000);
+    });
+
+    const isClosed = new Promise((resolve) => {
+      client.once('close', resolve);
+    });
+
+    await Bun.sleep(300);
+
+    // When
+    await app?.close();
+    app = undefined;
+    await isClosed;
+
+    // Then
+    expect(received).toBeGreaterThan(largeSize);
+  }, 20_000);
+
+  // In real time, as only Bun knows when it cuts a connection
+  it.each([
+    ['application/json', { a: 1 }],
+    ['text/plain', '{"a":1}'],
+  ])(
+    'waits for a handler that works longer than bodyTimeout with a body of %s',
+    async (type, body) => {
+      // Given
+      const origin = await listen(certificates.server, { bodyTimeout: 1000 });
+
+      // When: at once after the handshake
+      const response = await fetch(`${origin}/slow`, {
+        method: 'POST',
+        headers: { 'content-type': type },
+        body: '{"a":1}',
+        tls: { ca: certificates.ca },
+      });
+
+      // Then
+      expect(await response.json()).toEqual({ body });
+    },
+    20_000,
+  );
+
+  it('cuts a client that never sends the body a parser waits for', async () => {
+    // Given
+    const limits = { bodyTimeout: 1000, idleTimeout: 0 };
+    const { port } = new URL(await listen(certificates.server, limits));
+    const client = connect({ port: Number(port), host: '127.0.0.1', ca: certificates.ca });
+
+    // When
+    client.write(
+      'POST /slow HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 9\r\n\r\n{',
+    );
+
+    // Then
+    await once(client.resume(), 'close');
+    expect(client.bytesRead).toBe(0);
+  }, 20_000);
 
   it('serves over TLS and tells the application', async () => {
     // Given
@@ -230,6 +377,10 @@ describe('HTTPS on BunAdapter', () => {
     ['a switch that is a text', { key: 'x', cert: 'x', requestCert: 'true' }],
     ['flags that are a text', { key: 'x', cert: 'x', secureOptions: 'SSL_OP_NO_TLSv1_2' }],
     ['flags that are no number', { key: 'x', cert: 'x', secureOptions: Number.NaN }],
+    ['an empty list of authorities', { key: 'x', cert: 'x', ca: '' }],
+    ['an empty list of revoked ones', { key: 'x', cert: 'x', crl: '' }],
+    ['an empty version', { key: 'x', cert: 'x', minVersion: '' }],
+    ['an empty highest version', { key: 'x', cert: 'x', maxVersion: '' }],
     ['a switch that is null', { key: 'x', cert: 'x', rejectUnauthorized: null }],
   ])('does not start with %s', async (_kind, options: object) => {
     await expect(listen(options)).rejects.toBeInstanceOf(InvalidTlsOptionError);
@@ -254,8 +405,9 @@ describe('HTTPS on BunAdapter', () => {
     await expect(listen(options)).rejects.toBeInstanceOf(UnsupportedFeatureError);
   });
 
-  it.each([DEFAULT_CIPHERS, 'HIGH:!aNULL', 'TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384'])(
-    'starts with the ciphers %s',
+  // An empty text, as of a variable that is not set, means the default
+  it.each([DEFAULT_CIPHERS, 'HIGH:!aNULL', 'TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384', ''])(
+    'starts with the ciphers %p',
     async (ciphers) => {
       // Given
       const origin = await listen({ ...certificates.server, ciphers });

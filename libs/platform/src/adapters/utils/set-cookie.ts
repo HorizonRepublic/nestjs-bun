@@ -1,5 +1,6 @@
 import { InvalidCookieError } from '../../errors/invalid-cookie.error.ts';
-import type { CookieOptions } from '../../types/cookie.ts';
+import type { BunCookieOptions } from '../../types/cookie.ts';
+import { Time } from './time.ts';
 
 /**
  * Writes the value of a Set-Cookie header.
@@ -7,7 +8,6 @@ import type { CookieOptions } from '../../types/cookie.ts';
  * Why not Bun.Cookie: it adds SameSite=Lax to every cookie and silently leaves the priority out.
  */
 export abstract class SetCookie {
-  private static readonly secondMs = 1000;
   private static readonly algorithm = 'sha256';
   private static readonly padding = /[=]+$/;
   private static readonly name = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
@@ -29,7 +29,7 @@ export abstract class SetCookie {
     ['none', 'None'],
   ]);
 
-  public static serialize(name: string, value: string, options: CookieOptions): string {
+  public static serialize(name: string, value: string, options: BunCookieOptions): string {
     const checkedName = SetCookie.check('name', SetCookie.name, name);
 
     const checkedValue = SetCookie.check(
@@ -46,13 +46,13 @@ export abstract class SetCookie {
     ].join('; ');
   }
 
-  private static *listLifetime({ maxAge, expires }: CookieOptions): Generator<string> {
+  private static *listLifetime({ maxAge, expires }: BunCookieOptions): Generator<string> {
     if (maxAge !== undefined && maxAge !== null) {
       const milliseconds = SetCookie.readNumber(maxAge);
 
       if (!Number.isFinite(milliseconds)) throw new InvalidCookieError('maxAge');
 
-      yield `Max-Age=${Math.floor(milliseconds / SetCookie.secondMs)}`;
+      yield `Max-Age=${Math.floor(milliseconds / Time.second)}`;
       yield `Expires=${SetCookie.formatDate(new Date(Date.now() + milliseconds))}`;
     } else if (expires) {
       yield `Expires=${SetCookie.formatDate(expires)}`;
@@ -64,12 +64,12 @@ export abstract class SetCookie {
     return Number(value);
   }
 
-  private static *listScope({ domain, path }: CookieOptions): Generator<string> {
+  private static *listScope({ domain, path }: BunCookieOptions): Generator<string> {
     if (domain) yield `Domain=${SetCookie.check('domain', SetCookie.domain, domain)}`;
     if (path !== '') yield `Path=${SetCookie.check('path', SetCookie.path, path ?? '/')}`;
   }
 
-  private static *listRules(options: CookieOptions): Generator<string> {
+  private static *listRules(options: BunCookieOptions): Generator<string> {
     const { httpOnly, secure, partitioned, priority, sameSite } = options;
 
     if (httpOnly) yield 'HttpOnly';

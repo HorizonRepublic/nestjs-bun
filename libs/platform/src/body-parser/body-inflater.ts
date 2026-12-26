@@ -80,7 +80,14 @@ export abstract class BodyInflater {
     const decompress = isAllowed ? BodyInflater.formats.get(encoding) : undefined;
 
     if (decompress === undefined) {
-      throw new RequestBodyError(HttpStatus.UNSUPPORTED_MEDIA_TYPE, 'content encoding unsupported');
+      throw new RequestBodyError(
+        HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+        'content encoding unsupported',
+        {
+          type: RequestBodyError.types.encoding,
+          details: { encoding },
+        },
+      );
     }
 
     return decompress;
@@ -136,14 +143,17 @@ export abstract class BodyInflater {
     return new Promise((resolve, reject) => {
       decompress(bytes, { maxOutputLength }, (error, result) => {
         if (error === null && result.length <= limit) resolve(result);
-        else reject(BodyInflater.describe(error));
+        else reject(BodyInflater.describe(error, limit));
       });
     });
   }
 
-  private static describe(error: NodeJS.ErrnoException | null): RequestBodyError {
+  private static describe(error: NodeJS.ErrnoException | null, limit: number): RequestBodyError {
     return error === null || error.code === 'ERR_BUFFER_TOO_LARGE'
-      ? BodyReader.buildTooLargeError()
-      : new RequestBodyError(HttpStatus.BAD_REQUEST, 'invalid compressed body', { cause: error });
+      ? BodyReader.buildTooLargeError({ limit })
+      : new RequestBodyError(HttpStatus.BAD_REQUEST, 'invalid compressed body', {
+          cause: error,
+          type: RequestBodyError.types.stream,
+        });
   }
 }

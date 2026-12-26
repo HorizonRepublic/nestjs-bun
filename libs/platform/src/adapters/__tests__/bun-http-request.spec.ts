@@ -135,6 +135,7 @@ describe('BunHttpRequest', () => {
     const sut = TestingRequest.create(undefined, { 'set-cookie': 'a=1' });
 
     // Then
+    expect(sut.get('set-cookie')).toEqual(['a=1']);
     expect(sut.get('Set-Cookie')).toEqual(['a=1']);
   });
 

@@ -1,9 +1,9 @@
 # Static files
 
-`app.useStaticAssets('public')` serves the files of a folder, `app.useStaticAssets('public', { prefix: '/assets' })` below a path. The options are those of `serve-static`; one that is not known stops the start.
+`app.useStaticAssets('public')` serves the files of a folder, `app.useStaticAssets('public', { prefix: '/assets' })` below a path, and `app.useStaticAssets('icon.svg', { prefix: '/favicon.ico' })` a single file. The options are those of `serve-static`; one that is not known stops the start.
 
 - A request without a file goes on to the routes, unless `fallthrough` is `false`.
-- Files and folders whose name starts with a dot are not served, unless `dotfiles` is `'allow'`.
+- Files and folders whose name starts with a dot are not served, unless `dotfiles` is `'allow'`. The folder or file you name yourself always is.
 - Every GET and HEAD below the prefix looks at the disk first, and once more for each of the `extensions` when there is no file. Give the folder a prefix of its own when the application also has an API.
 - In front of many visitors, let a CDN or a proxy serve the files.
 

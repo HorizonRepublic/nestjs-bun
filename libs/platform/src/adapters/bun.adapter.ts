@@ -26,7 +26,9 @@ import { LegacyRouteConverter } from '@nestjs/core/internal';
 
 import { BodyParsers } from '../body-parser/body-parsers.ts';
 import { BodyReader } from '../body-parser/body-reader.ts';
+import { FailedCallbackError } from '../errors/failed-callback.error.ts';
 import { MalformedPathError } from '../errors/malformed-path.error.ts';
+import { ParamTooLongError } from '../errors/param-too-long.error.ts';
 import { RequestBodyError } from '../errors/request-body.error.ts';
 import { SendFileError } from '../errors/send-file.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
@@ -34,17 +36,14 @@ import { InjectChain } from '../inject/inject-chain.ts';
 import { CorsPolicy } from '../middleware/cors-policy.ts';
 import { AdapterMethods } from '../nest/adapter-methods.ts';
 import { RouteFactory } from '../nest/route-factory.ts';
+import { NextSignal } from '../router/next-signal.ts';
 import { PathMatcher } from '../router/path-matcher.ts';
 import { RequestRouter } from '../router/request-router.ts';
 import { RequestTarget } from '../router/request-target.ts';
 import { RouteLadder } from '../router/route-ladder.ts';
 import { RoutePath } from '../router/route-path.ts';
 import { VersionFilter } from '../router/version-filter.ts';
-import type {
-  BunBodyParserOptionsMap,
-  BunBodyParserType,
-  FormParser,
-} from '../types/body-parser.ts';
+import type { BunBodyParserOptionsMap, BunBodyParserType } from '../types/body-parser.ts';
 import type { Callback } from '../types/callback.ts';
 import type { GatewayHandler, ListenCallback } from '../types/http-server.ts';
 import type { InjectOptions } from '../types/inject.ts';
@@ -65,13 +64,14 @@ import type {
   VersionedHandler,
 } from '../types/route.ts';
 import type { FirstHandler, LadderRung, RungParams } from '../types/router.ts';
-import type { StaticAssetsOptions } from '../types/static-assets.ts';
-import type { ViewData, ViewOptions } from '../types/views.ts';
+import type { BunStaticAssetsOptions } from '../types/static-assets.ts';
+import type { ViewData, BunViewOptions } from '../types/views.ts';
 import { ViewRenderer } from '../views/view-renderer.ts';
 import { BunHttpRequest } from './bun-http-request.ts';
 import { BunHttpResponse } from './bun-http-response.ts';
 import { BunHttpServer } from './bun-http-server.ts';
 import { FileReply } from './file-reply.ts';
+import { FinalAnswer } from './final-answer.ts';
 import { NodeBridge } from './node-bridge.ts';
 import { NotFoundScope } from './not-found-scope.ts';
 import { PrefixedHandlers } from './prefixed-handlers.ts';
@@ -81,6 +81,7 @@ import { AdapterSettings } from './utils/adapter-settings.ts';
 import { CallbackOnce } from './utils/callback-once.ts';
 import { HttpErrors } from './utils/http-errors.ts';
 import { HttpHeader } from './utils/http-header.ts';
+import { HttpMethod } from './utils/http-method.ts';
 import { MediaType } from './utils/media-type.ts';
 import { Reply } from './utils/reply.ts';
 import { TimeLimits } from './utils/time-limits.ts';
@@ -93,14 +94,14 @@ import { TlsSettings } from './utils/tls-settings.ts';
  * @example
  * const app = await NestFactory.create(AppModule, new BunAdapter());
  * await app.listen(3000);
+ *
+ * @publicApi
  */
 export class BunAdapter extends AbstractHttpAdapter<
   BunHttpServer,
   BunHttpRequest,
   BunHttpResponse
 > {
-  private static readonly lowestErrorStatus: number = HttpStatus.BAD_REQUEST;
-
   // Where a handler registered without a path is mounted, as in Express
   private static readonly rootPath = '/';
 
@@ -116,10 +117,16 @@ export class BunAdapter extends AbstractHttpAdapter<
   // Read before a tool can replace one
   private static readonly methods = new AdapterMethods(BunAdapter.prototype);
 
+  // What Swagger at the root adds next to its page: "//index.html", or "/api//LICENSE". Any other route
+  // with an empty segment is refused, as it could be meant to protect something
+  private static readonly rootSwagger = /\/\/(?:index\.html|LICENSE)$/;
+
   private readonly logger = new Logger(BunAdapter.name);
   private readonly settings: RequestSettings;
   private readonly router: RequestRouter;
-  private readonly bodyParsers = new BodyParsers();
+
+  // In the order of the middleware, which may stand between them
+  private readonly bodyParsers: BodyParsers[] = [];
   private readonly views = new ViewRenderer();
   private readonly platformType: PlatformType;
   private readonly maxPathSegments: number;
@@ -145,6 +152,7 @@ export class BunAdapter extends AbstractHttpAdapter<
       parseQuery,
       limits,
       proxies,
+      getServer: (): BunHttpServer => this.getHttpServer(),
       reportError: (error, request): void => {
         void this.handleError(this.mapDirectory(error, request), request, request.res);
       },
@@ -157,11 +165,10 @@ export class BunAdapter extends AbstractHttpAdapter<
         checkSecurity: (request, response): void => {
           this.runSecurityHook(request, response);
         },
-        readBody: (request): Promise<unknown> | null => this.bodyParsers.read(request),
         handleError: (error, request, response): Promise<void> =>
           this.handleError(error, request, response),
         logError: (error): void => {
-          this.logger.error(error);
+          this.logger.error(FinalAnswer.describe(error));
         },
       },
       own.maxParamLength,
@@ -175,6 +182,9 @@ export class BunAdapter extends AbstractHttpAdapter<
 
   /** Nest waits for it before it registers the routes. */
   public override async init(): Promise<void> {
+    // What was added before comes before the controllers, or a check among it could be passed by
+    this.router.seal();
+
     if (this.hasFastRoutes) await RouteFactory.serve(this, BunAdapter.methods);
   }
 
@@ -183,11 +193,15 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     this.refusesOnClosing = return503OnClosing === true;
 
+    // Now, as wrong options have to stop the start
+    const tls = httpsOptions ? TlsSettings.read(httpsOptions) : null;
+
     this.httpServer = new BunHttpServer({
-      tls: httpsOptions ? TlsSettings.read(httpsOptions) : null,
+      readTls: (): Bun.TLSOptions | null => tls,
       limits: this.settings.limits,
       shutdownTimeout: options.forceCloseConnections === true ? 0 : this.shutdownTimeout,
-      readMaxBodySize: (): number => this.bodyParsers.highestLimit,
+      readMaxBodySize: (): number =>
+        Math.max(0, ...this.bodyParsers.map(({ highestLimit }) => highestLimit)),
       buildRoutes: (): NativeRoutes => this.buildRoutes(),
       fetch: (request, server): Promise<Response | undefined> =>
         this.handleTable(request, server, null, BunAdapter.noParams),
@@ -284,6 +298,9 @@ export class BunAdapter extends AbstractHttpAdapter<
 
   /** Nest calls it before the shutdown hooks run, which may take a while. */
   public override beforeClose(): void {
+    // Or a request that reuses a connection would not get its 503
+    this.httpServer.announceClose(!this.refusesOnClosing);
+
     if (this.refusesOnClosing) this.httpServer.refuseRequests();
   }
 
@@ -329,34 +346,52 @@ export class BunAdapter extends AbstractHttpAdapter<
     const excludedPaths = excludedRoutes.map(({ path }) => this.normalizePath(path));
 
     this.notFoundHandlers.add(handler, NotFoundScope.create(prefix, excludedPaths));
+    this.router.seal();
   }
 
   public override registerParserMiddleware(_prefix?: string, rawBody = false): void {
-    if (!this.bodyParsers.has('json')) this.useBodyParser('json', rawBody);
-    if (!this.bodyParsers.has('urlencoded')) this.useBodyParser('urlencoded', rawBody);
+    if (!this.hasBodyParser('json')) this.useBodyParser('json', rawBody);
+    if (!this.hasBodyParser('urlencoded')) this.useBodyParser('urlencoded', rawBody);
   }
 
-  /** What `app.useBodyParser(type, options, parseForm)` calls. */
+  private hasBodyParser(type: BunBodyParserType): boolean {
+    return this.bodyParsers.some((parsers) => parsers.has(type));
+  }
+
+  /** What `app.useBodyParser(type, options)` calls. */
   public useBodyParser<Type extends BunBodyParserType>(
     type: Type,
     rawBody: boolean,
     options: BunBodyParserOptionsMap[Type] = {},
-    parseForm?: FormParser,
   ): this {
-    this.bodyParsers.add(type, options, rawBody, parseForm);
-    this.router.addBodyReader();
+    this.openBodyParsers().add(type, options, rawBody);
 
     return this;
+  }
+
+  // Those that follow each other are one step, which is faster
+  private openBodyParsers(): BodyParsers {
+    const last = this.bodyParsers.at(-1);
+
+    if (last !== undefined && this.router.takesMoreParsers) return last;
+
+    const parsers = new BodyParsers();
+
+    this.bodyParsers.push(parsers);
+    this.router.addBodyReader((request) => parsers.read(request));
+
+    return parsers;
   }
 
   public override mapException(error: unknown): unknown {
     const isBadRequest =
       error instanceof MalformedPathError ||
-      (error instanceof RequestBodyError && error.statusCode === HttpStatus.BAD_REQUEST);
+      HttpErrors.isMalformedInput(error) ||
+      (RequestBodyError.isOne(error) && error.statusCode === HttpStatus.BAD_REQUEST);
 
     if (isBadRequest) return new BadRequestException(error.message, { cause: error });
 
-    if (error instanceof RequestBodyError) {
+    if (RequestBodyError.isOne(error)) {
       return new HttpException(error.message, error.statusCode, { cause: error });
     }
 
@@ -380,49 +415,58 @@ export class BunAdapter extends AbstractHttpAdapter<
 
   public override getRequestUrl(request: BunHttpRequest): string {
     // Not originalUrl, which middleware may write: exclude() goes by it
-    return request.target;
+    return request.requestedUrl;
   }
 
-  public override status(response: BunHttpResponse, statusCode: number): void {
+  public override status(response: BunHttpResponse, statusCode: number): BunHttpResponse {
     response.statusCode = statusCode;
+
+    return response;
   }
 
-  public override reply(response: BunHttpResponse, body: unknown, statusCode?: number): void {
+  /**
+   * Gives a promise only for a `send()` or `json()` that middleware has made async: it may fail.
+   * One of `send()` is lost for an object, which goes through `json()` first, as on Node.
+   */
+  public override reply(response: BunHttpResponse, body: unknown, statusCode?: number): unknown {
+    const outcome = this.answerWith(response, body, statusCode);
+
+    // First, as nearly every answer gives itself
+    return outcome !== response && Reply.isThenable(outcome) ? outcome : undefined;
+  }
+
+  private answerWith(response: BunHttpResponse, body: unknown, statusCode?: number): unknown {
     if (statusCode !== undefined) response.statusCode = statusCode;
 
     if (body instanceof StreamableFile) {
       new FileReply(body, response).send();
 
-      return;
+      return undefined;
     }
 
-    if (body === null || body === undefined) {
-      response.replyEmpty();
-    } else if (Reply.isBinary(body)) {
-      response.send(body);
-    } else if (Reply.isScalar(body)) {
-      response.send(String(body));
-    } else {
-      BunAdapter.replyObject(response, body, statusCode);
-    }
+    if (body === null || body === undefined) return response.replyEmpty();
+    if (Reply.isBinary(body)) return response.send(body);
+    if (Reply.isScalar(body)) return response.send(String(body));
+
+    return BunAdapter.replyObject(response, body, statusCode);
   }
 
-  private static replyObject(response: BunHttpResponse, body: object, statusCode = 0): void {
-    const isFailed = response.statusCode >= BunAdapter.lowestErrorStatus;
+  private static replyObject(response: BunHttpResponse, value: object, statusCode = 0): unknown {
+    const isFailed = response.statusCode >= HttpErrors.lowest;
+    const isError = isFailed && value instanceof Error;
+    const body = isError ? Reply.describeStatus(response.statusCode) : value;
     const contentType = response.getHeader(HttpHeader.contentType);
 
     // The handler may have set text/html before it failed, and errors often quote the request
     if (
       typeof contentType === 'string' &&
       !MediaType.isJson(contentType) &&
-      Math.max(statusCode, Reply.readStatus(body)) >= BunAdapter.lowestErrorStatus
+      Math.max(statusCode, Reply.readStatus(body)) >= HttpErrors.lowest
     ) {
       response.removeHeader(HttpHeader.contentType);
     }
 
-    response.json(
-      isFailed && body instanceof Error ? Reply.describeStatus(response.statusCode) : body,
-    );
+    return response.json(body);
   }
 
   public override end(response: BunHttpResponse, message?: string): void {
@@ -444,27 +488,54 @@ export class BunAdapter extends AbstractHttpAdapter<
     return response.getHeader(name);
   }
 
-  public override setHeader(response: BunHttpResponse, name: string, value: HeaderValue): void {
-    response.set(name, value);
+  public override setHeader(
+    response: BunHttpResponse,
+    name: string,
+    value: HeaderValue,
+  ): BunHttpResponse {
+    return response.set(name, value);
   }
 
-  public override appendHeader(response: BunHttpResponse, name: string, value: HeaderValue): void {
-    response.appendHeader(name, value);
+  public override appendHeader(
+    response: BunHttpResponse,
+    name: string,
+    value: HeaderValue,
+  ): BunHttpResponse {
+    return response.appendHeader(name, value);
   }
 
-  /** Runs functions before the routes, also when none matches; below one path or a list of them. */
+  /**
+   * Runs functions before the routes, also when none matches; below one path or a list of them. An
+   * empty list names no path, so nothing runs.
+   */
   public override use(...args: readonly unknown[]): void {
     const [first, ...handlers] = args;
     const paths = [first].flat(Infinity);
 
-    // An empty list names no path, so its middleware runs for all of them
-    if (paths.length > 0 && paths.every((path) => typeof path === 'string')) {
+    // As on NodeAdapter: running for all paths could let in who has no right to
+    const isEmptyList = Array.isArray(first) && first.length === 0;
+
+    if (isEmptyList) {
+      this.router.use(handlers.flat(), new PathMatcher([], true));
+    } else if (paths.every((path) => typeof path === 'string')) {
+      // All paths on NodeAdapter and none on Express, so nobody can mean it
+      if (Array.isArray(first) && BunAdapter.hasEmptyList(first)) {
+        throw new UnsupportedFeatureError('app.use() with an empty list among its paths');
+      }
+
       const isRoot = first === '' || first === BunAdapter.rootPath;
 
       this.router.use(handlers.flat(), isRoot ? null : new PathMatcher(paths, true));
     } else {
       this.router.use(args.flat());
     }
+  }
+
+  private static hasEmptyList(value: unknown): boolean {
+    if (!Array.isArray(value)) return value === undefined;
+
+    // Not some() alone, which leaves out holes
+    return value.length === 0 || Array.from(value).some((one) => BunAdapter.hasEmptyList(one));
   }
 
   /** What `consumer.apply(...).forRoutes(...)` registers each of its paths with. */
@@ -488,9 +559,22 @@ export class BunAdapter extends AbstractHttpAdapter<
     };
   }
 
-  /** Runs before everything else, also for a request no route takes. */
+  /** Runs before everything else, also for a request no route takes; several run in their order. */
   public override registerSecurityHook(hook: SecurityRequestHook<BunHttpRequest>): void {
-    this.securityHook = hook;
+    const { securityHook: earlier } = this;
+
+    // Nest registers one of its own, which must not take the place of that of the application
+    this.securityHook =
+      earlier === null
+        ? hook
+        : (request, response): Error | undefined => {
+            const rejection = earlier(request, response);
+
+            // Not for undefined alone: false lets a request in too, and must not skip the next one
+            if (rejection) return rejection;
+
+            return hook(request, response);
+          };
   }
 
   /** Runs before everything else; the request goes on once it calls its last argument. */
@@ -504,7 +588,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   private openHooks(): RequestHooks {
-    this.hooks ??= new RequestHooks();
+    this.hooks ??= new RequestHooks(this);
 
     return this.hooks;
   }
@@ -531,8 +615,8 @@ export class BunAdapter extends AbstractHttpAdapter<
     });
   }
 
-  /** Serves the files of a folder: `app.useStaticAssets('public', { prefix: '/assets' })`. */
-  public override useStaticAssets(folder: string, options: StaticAssetsOptions = {}): this {
+  /** Serves the files of a folder, or one file: `app.useStaticAssets('public', { prefix: '/assets' })`. */
+  public override useStaticAssets(folder: string, options: BunStaticAssetsOptions = {}): this {
     const assets = new StaticAssets(folder, options);
 
     this.use(options.prefix ?? BunAdapter.rootPath, assets.handle.bind(assets));
@@ -541,7 +625,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   /** Chooses the engine of `@Render()`: `'ejs'`, or `{ engine: { ejs }, root: 'views' }`. */
-  public override setViewEngine(engine: string | ViewOptions): this {
+  public override setViewEngine(engine: string | BunViewOptions): this {
     this.views.setEngine(engine);
 
     return this;
@@ -555,8 +639,10 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   /** A value every view gets, unless `response.locals` or the handler give another. */
-  public setLocal(name: string, value: unknown): void {
+  public setLocal(name: string, value: unknown): this {
     this.views.setLocal(name, value);
+
+    return this;
   }
 
   public override async render(
@@ -570,7 +656,10 @@ export class BunAdapter extends AbstractHttpAdapter<
       response.setHeader(HttpHeader.contentType, MediaType.html);
     }
 
-    response.send(html);
+    const sending: unknown = response.send(html);
+
+    // Of middleware that has made it async, and may fail
+    if (sending !== response) await sending;
   }
 
   public override applyVersionFilter(
@@ -603,6 +692,12 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     // Such a route matches "/" too, where its wildcard is empty
     const variants = RoutePath.expand(wildcard === null ? path : `{${path}}`);
+
+    if (methods.join() === HttpMethod.get && BunAdapter.rootSwagger.test(path)) {
+      this.logger.debug(`Left out the route "${path}", which has an empty segment.`);
+
+      return;
+    }
 
     // Refused here rather than answered 404 on every request
     if (!variants.some((variant) => RoutePath.isReachable(variant, this.maxPathSegments))) {
@@ -672,26 +767,48 @@ export class BunAdapter extends AbstractHttpAdapter<
    */
   public inject(options: string | InjectOptions = {}): InjectChain {
     return new InjectChain(options, (webRequest, server) =>
-      this.dispatch(webRequest, server, RequestTarget.parse(webRequest.url).path),
+      this.receive(webRequest, server, RequestTarget.parse(webRequest.url).path),
     );
   }
 
   // For a server of node:http
   private createListener(): NodeListener {
-    return NodeBridge.createListener(async (webRequest, server, path) =>
-      this.httpServer.isRefusing
-        ? BunHttpServer.buildUnavailable()
-        : this.dispatch(webRequest, server, path),
-    );
+    return NodeBridge.createListener((...args) => this.receive(...args));
+  }
+
+  private async receive(
+    webRequest: Request,
+    server: RequestServer,
+    path: string,
+    prepare?: (request: BunHttpRequest) => void,
+  ): Promise<Response> {
+    if (this.httpServer.isRefusing) return BunHttpServer.buildUnavailable();
+
+    return this.dispatch(webRequest, server, path, prepare);
   }
 
   // Without Bun.serve; the path as sent shows what the URL of a Request has lost
-  private dispatch(webRequest: Request, server: RequestServer, path: string): Promise<Response> {
+  private dispatch(
+    webRequest: Request,
+    server: RequestServer,
+    path: string,
+    prepare?: (request: BunHttpRequest) => void,
+  ): Promise<Response> {
     const target = RequestTarget.parse(webRequest.url);
     const { rung, params } = RouteLadder.matchPath(path, this.maxPathSegments);
     const first = this.router.lookUp(webRequest, target, rung, params);
 
-    return this.handleRequest(first, webRequest, server, target.text);
+    const request = new BunHttpRequest(
+      webRequest,
+      first.params,
+      server,
+      this.settings,
+      target.text,
+    );
+
+    prepare?.(request);
+
+    return this.start(first, request, server);
   }
 
   // As on Node, neither middleware nor routes see such a request
@@ -705,30 +822,60 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     // A gateway may ask for it at any time, but Bun forgets it with the upgrade
     request.rememberClient();
-    this.limitTime(webRequest, server);
+    request.upgrade = webRequest.headers.has(HttpHeader.upgrade);
+    request.res.isForGateway = true;
+    this.limitTime(request, server);
+
+    const { idle, download } = this.settings.limits;
+    let limit = idle;
 
     try {
-      return await handler.handle(request, webRequest, server, path);
+      const response = await handler.handle(request, webRequest, server, path);
+      const length = Number(response?.headers.get(HttpHeader.contentLength) ?? 0);
+
+      if (TimeLimits.isLargeSize(length)) {
+        limit = download;
+        request.noteLargeWhole();
+      }
+
+      return response;
     } finally {
       // Or a client it refused could keep the connection for good
-      server.timeout(webRequest, this.settings.limits.idle);
+      server.timeout(webRequest, limit);
     }
   }
 
-  // The answer goes out once it is sent, even when the handler still has work to do
   private handleRequest(
     first: FirstHandler,
     webRequest: Request,
     server: RequestServer,
     target: string,
   ): Promise<Response> {
-    const request = new BunHttpRequest(webRequest, first.params, server, this.settings, target);
+    return this.start(
+      first,
+      new BunHttpRequest(webRequest, first.params, server, this.settings, target),
+      server,
+    );
+  }
+
+  // The answer goes out once it is sent, even when the handler still has work to do
+  private start(
+    first: FirstHandler,
+    request: BunHttpRequest,
+    server: RequestServer,
+  ): Promise<Response> {
     const result = request.res.takeResult();
 
     // Before the hooks, which take their time too and may answer by themselves
-    this.limitTime(webRequest, server);
+    this.limitTime(request, server);
 
-    this.httpServer.announce(request);
+    const isWatched = this.httpServer.announce(request);
+
+    // The URL that a listener has left is routed by, so checks have to go by it too. Once, behind the
+    // hook if there is one; and not for Express, which has replaced the prototype
+    if (isWatched && this.hooks?.onRequest == null && request instanceof BunHttpRequest) {
+      request.keepUrl();
+    }
 
     if (this.hooks === null) {
       this.router.run(first, request);
@@ -736,19 +883,21 @@ export class BunAdapter extends AbstractHttpAdapter<
       request.show();
 
       this.hooks.start(request, request.res, (error) => {
-        if (error) void this.handleError(error, request, request.res);
-        else this.router.run(first, request, true);
+        if (error) this.router.fail(first, request, error);
+        else this.router.run(first, request);
       });
     }
 
     return result;
   }
 
-  // Bun lifts the limit itself once a body is in; before that a silent client must not stay
-  private limitTime(request: Request, server: RequestServer): void {
-    const { limits } = this.settings;
+  // Bun lifts the limit itself once a body is in, over TLS not always; before that a silent client
+  // must not stay
+  private limitTime(request: BunHttpRequest, server: RequestServer): void {
+    const { webRequest } = request;
 
-    server.timeout(request, BodyReader.isExpected(request) ? limits.body : TimeLimits.none);
+    request.expectsBody = BodyReader.isExpected(webRequest);
+    server.timeout(webRequest, request.expectsBody ? this.settings.limits.body : TimeLimits.none);
   }
 
   private runSecurityHook(request: BunHttpRequest, response: BunHttpResponse): void {
@@ -758,7 +907,8 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     const rejection = this.securityHook(request, response);
 
-    if (rejection !== undefined) throw rejection;
+    // Any falsy value lets it in, as on Node
+    if (rejection) throw rejection;
   }
 
   private async handleNotFound(request: BunHttpRequest, response: BunHttpResponse): Promise<void> {
@@ -770,18 +920,25 @@ export class BunAdapter extends AbstractHttpAdapter<
     }
 
     // Middleware answers it, and still called next()
-    if (response.headersSent) return;
-
-    const handler = this.notFoundHandlers.find(RequestTarget.cutQuery(request.url));
-
-    if (handler === null) {
-      NotFoundScope.answerOutside(request);
+    if (response.headersSent) {
+      response.expectEnd();
 
       return;
     }
 
-    await handler(request, response, () => {
-      response.end();
+    const handler = this.notFoundHandlers.find(RequestTarget.cutQuery(request.url));
+
+    if (handler === null) {
+      FinalAnswer.sendNotFound(request);
+
+      return;
+    }
+
+    await handler(request, response, (error?: unknown) => {
+      const isOpen = NextSignal.isError(error) && !response.headersSent;
+
+      if (isOpen) void this.handleError(error, request, response);
+      else FinalAnswer.send(request);
     });
   }
 
@@ -799,26 +956,31 @@ export class BunAdapter extends AbstractHttpAdapter<
   ): Promise<void> {
     // Express swapped its prototype, so a filter could only fail and hide the error
     if (!(response instanceof BunHttpResponse)) {
-      this.failRequest(error, response);
+      this.failRequest(error, request, response);
 
       return;
     }
 
     // Inside too: nobody catches what fails here, which would end the process
     try {
+      if (request instanceof BunHttpRequest) request.leaveHook();
+
       const handler = this.errorHandlers.findAny(BunAdapter.readSentPath(request));
 
       if (handler === null) {
-        BunHttpResponse.abandon(response);
+        FinalAnswer.send(request, error);
 
         return;
       }
 
-      await handler(error, request, response, () => {
-        response.end();
+      // As on NodeAdapter, no filter makes a path of what is refused for its length
+      const refusal = error instanceof ParamTooLongError ? error : undefined;
+
+      await handler(error, request, response, (passedOn?: unknown) => {
+        FinalAnswer.send(request, NextSignal.isError(passedOn) ? passedOn : refusal);
       });
     } catch (failure) {
-      this.failRequest(failure, response);
+      this.failRequest(failure, request, response);
     }
   }
 
@@ -826,14 +988,35 @@ export class BunAdapter extends AbstractHttpAdapter<
   private static readSentPath(request: BunHttpRequest): string {
     if (!(request instanceof BunHttpRequest)) return '';
 
-    const path = RequestTarget.cutQuery(request.target);
+    const path = RequestTarget.cutQuery(request.servedUrl);
 
     return RequestTarget.isDecodable(path) ? path : '';
   }
 
+  private static explain(reason: unknown): unknown {
+    if (reason) return reason;
+
+    return new FailedCallbackError();
+  }
+
   // Without this, a failing filter would leave the request unanswered and the log empty
-  private failRequest(failure: unknown, response: BunHttpResponse): void {
-    this.logger.error(failure);
+  private failRequest(reason: unknown, request: BunHttpRequest, response: BunHttpResponse): void {
+    // A filter may throw nothing, which is no next() either
+    const failure = BunAdapter.explain(reason);
+
+    try {
+      const isOpen = response instanceof BunHttpResponse && !response.headersSent;
+
+      if (isOpen) {
+        FinalAnswer.send(request, failure);
+
+        return;
+      }
+    } catch {
+      // A response that is broken itself: answered below
+    }
+
+    this.logger.error(FinalAnswer.describe(failure));
     BunHttpResponse.abandon(response);
   }
 }

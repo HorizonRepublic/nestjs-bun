@@ -1,3 +1,5 @@
+import { Logger } from '@nestjs/common';
+
 import { ServerAlreadyListeningError } from '../../errors/server-already-listening.error.ts';
 import { Loopback } from '../../testing/loopback.ts';
 import type { BunServeHandlers, GatewayHandler } from '../../types/http-server.ts';
@@ -5,7 +7,7 @@ import { BunHttpServer } from '../bun-http-server.ts';
 import { TimeLimits } from '../utils/time-limits.ts';
 
 const handlers: BunServeHandlers = {
-  tls: null,
+  readTls: () => null,
   limits: new TimeLimits(),
   shutdownTimeout: BunHttpServer.defaultShutdownTimeout,
   readMaxBodySize: () => 0,
@@ -38,6 +40,73 @@ describe('BunHttpServer', () => {
     expect(() => {
       sut.keepAliveTimeout = 256_000;
     }).toThrow('keepAliveTimeout');
+  });
+
+  it('refuses limits that Bun does not have, but for none', () => {
+    // Given
+    const sut = new BunHttpServer(handlers);
+
+    // When
+    Object.assign(sut, { maxConnections: Infinity, maxRequestsPerSocket: 0 });
+    Object.assign(sut, { maxConnections: undefined, maxRequestsPerSocket: null });
+
+    // Then
+    expect([sut.maxConnections, sut.maxRequestsPerSocket]).toEqual([undefined, 0]);
+    expect(() => Object.assign(sut, { maxConnections: 100 })).toThrow('maxConnections');
+    expect(() => Object.assign(sut, { maxConnections: 0 })).toThrow('maxConnections');
+    expect(() => Object.assign(sut, { maxRequestsPerSocket: 10 })).toThrow('maxRequestsPerSocket');
+    expect(() => sut.setTimeout(NaN)).toThrow('timeout');
+  });
+
+  it('keeps the limit of silent connections whatever setTimeout() says', () => {
+    // Given
+    const sut = new BunHttpServer({ ...handlers, limits: new TimeLimits() });
+    const before = [sut.keepAliveTimeout, sut.requestTimeout];
+
+    // When
+    sut.setTimeout(600_000);
+    sut.timeout = 0;
+
+    // Then
+    expect([sut.keepAliveTimeout, sut.requestTimeout]).toEqual(before);
+    expect(sut.timeout).toBe(0);
+  });
+
+  it('warns about a headersTimeout that is shorter than what Bun keeps', () => {
+    // Given
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    const sut = new BunHttpServer({ ...handlers, limits: new TimeLimits() });
+
+    // When
+    sut.headersTimeout = 60_000;
+    const callsBefore = warn.mock.calls.length;
+
+    sut.headersTimeout = 2000;
+
+    const calls = warn.mock.calls.length;
+
+    warn.mockRestore();
+
+    // Then
+    expect([callsBefore, calls]).toEqual([0, 1]);
+    expect(sut.headersTimeout).toBe(sut.keepAliveTimeout);
+  });
+
+  it('warns whichever of the two limits comes first', () => {
+    // Given
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    const sut = new BunHttpServer({ ...handlers, limits: new TimeLimits() });
+
+    // When
+    sut.headersTimeout = 20_000;
+    sut.keepAliveTimeout = 65_000;
+
+    const calls = warn.mock.calls.length;
+
+    warn.mockRestore();
+
+    // Then
+    expect(calls).toBe(1);
   });
 
   it('serves requests and reports its address once listening', async () => {

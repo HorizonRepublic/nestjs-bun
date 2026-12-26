@@ -46,6 +46,69 @@ describe('RouteTable.lookup', () => {
     ['GET', '/files/:id'],
   ];
 
+  it.each<[string, string, Outcome]>([
+    ['/a/{:id/}', '/a', 'none'],
+    ['/a/{:id/}', '/a/', [1, {}]],
+    ['/a/{:id/}', '/a/b', 'none'],
+    ['/a/{:id/}', '/a/b/', [1, { id: 'b' }]],
+    ['/a/{b/}', '/a', 'none'],
+    ['/a/{b/}', '/a/b/', [1, {}]],
+    ['/a{/:id}/', '/a', [1, {}]],
+    ['/a{/:id}/', '/a/b', [1, { id: 'b' }]],
+  ])('asks for the final "/" that is part of a group: %s and %s', (route, path, expected) => {
+    expect(describeLookup([['GET', route]], 'GET', path)).toEqual(expected);
+  });
+
+  it.each<[string, string, string, Outcome]>([
+    ['/a/{:id/}', '/a/b', '/a/b/', [2, {}]],
+    ['/a/{:id/}', '/a/b', '/a/b', [2, {}]],
+    ['/a/{:id/}', '/a/b', '/a/c/', [1, { id: 'c' }]],
+    ['/:x/{b/}', '/a/{*s}', '/a/b/', [2, { s: ['b', ''] }]],
+    ['/a/:id', '/a/{b/}', '/a/b', [1, { id: 'b' }]],
+    ['/a/{:id/}', '/a/:id', '/a/b/', [2, { id: 'b' }]],
+    ['/a/{:id/}', '/a', '/a/', [2, {}]],
+    ['/:x/{:y/}', '/a/{:id/}', '/a/b/', [1, { x: 'a', y: 'b' }]],
+  ])('ranks %s and %s for %s as NodeAdapter does', (first, second, path, expected) => {
+    expect(
+      describeLookup(
+        [
+          ['GET', first],
+          ['GET', second],
+        ],
+        'GET',
+        path,
+      ),
+    ).toEqual(expected);
+  });
+
+  it.each<[string, string, Outcome]>([
+    ['{/:lang}{/:page{.:format}}', '/about.html', [1, { lang: 'about.html' }]],
+    [
+      '{/:lang}{/:page{.:format}}',
+      '/en/about.html',
+      [1, { lang: 'en', page: 'about', format: 'html' }],
+    ],
+    ['/files{/:dir}{/:name.:ext}', '/files/a.json', [1, { dir: 'a.json' }]],
+    ['/files{/:dir}{/:name.:ext}', '/files/b/a.json', [1, { dir: 'b', name: 'a', ext: 'json' }]],
+    ['{/:one}{/a:two}', '/a%2db', [1, { one: 'a-b' }]],
+    ['/:name{.:ext}', '/a.json', [1, { name: 'a', ext: 'json' }]],
+    ['{/:lang}{/admin}{/:page{.:format}}', '/admin', [1, {}]],
+  ])('gives the params of %s to the first group that takes %s', (route, path, expected) => {
+    expect(describeLookup([['GET', route]], 'GET', path)).toEqual(expected);
+
+    // Next to another route the same
+    expect(
+      describeLookup(
+        [
+          ['GET', route],
+          ['GET', '/other/:x.:y/z'],
+        ],
+        'GET',
+        path,
+      ),
+    ).toEqual(expected);
+  });
+
   it.each<[string, Outcome]>([
     ['/files/public', [2, {}]],
     ['/files/public/', [2, {}]],

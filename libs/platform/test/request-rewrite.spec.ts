@@ -17,6 +17,7 @@ import request from 'supertest';
 
 import { BunAdapter } from '../src/adapters/bun.adapter.ts';
 import type { BunHttpRequest, BunHttpResponse, NestBunApplication } from '../src/index.ts';
+import { Loopback } from '../src/testing/loopback.ts';
 import { RawHttp } from '../src/testing/raw-http.ts';
 import type { NextFunction } from '../src/types/route.ts';
 
@@ -280,7 +281,7 @@ describe('Middleware that changes the request on BunAdapter', () => {
     async (_what, update) => {
       // Given
       app.use(change(update));
-      await app.listen(0);
+      await app.listen(0, Loopback.host);
 
       const { port } = new URL(await app.getUrl());
 
@@ -340,7 +341,7 @@ describe('Middleware that changes the request on BunAdapter', () => {
       next();
     });
 
-    await app.listen(0);
+    await app.listen(0, Loopback.host);
 
     const origin = await app.getUrl();
     const ids = Array.from({ length: 60 }, (_, index) => String(index));

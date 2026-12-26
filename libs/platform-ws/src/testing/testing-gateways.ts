@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import type { ModuleMetadata } from '@nestjs/common';
+import type { ModuleMetadata, NestApplicationOptions } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
 import { BunAdapter } from '@nestjs-bun/platform';
@@ -18,6 +18,7 @@ export class TestingGateways {
   public static async start(
     metadata: ModuleMetadata,
     options: BunWsAdapterOptions = {},
+    appOptions: NestApplicationOptions = {},
   ): Promise<TestingGateways> {
     @Module(metadata)
     class TestModule {}
@@ -25,6 +26,7 @@ export class TestingGateways {
     const app = await NestFactory.create<NestBunApplication>(TestModule, new BunAdapter(), {
       logger: false,
       abortOnError: false,
+      ...appOptions,
     });
 
     app.useWebSocketAdapter(new BunWsAdapter(app, options));

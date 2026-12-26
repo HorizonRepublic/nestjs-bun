@@ -42,6 +42,12 @@ export interface RouteEntry {
   /** Lacks an optional group and has text next to a param, so a fuller path may fit too. */
   readonly isShortened: boolean;
 
+  /**
+   * The whole path, for a route whose optional groups can take the same segments in several ways,
+   * as in "{/:lang}{/:page.:ext}": it decides about the params, as on NodeAdapter.
+   */
+  readonly ownPattern: LoosePattern | null;
+
   /** Where it is stored, shared with routes that differ only in methods or param names. */
   readonly slots: MethodSlots;
 }
@@ -51,6 +57,9 @@ export interface RouteMatch {
   readonly handler: RouteHandler;
   readonly params: RouteParams;
   readonly entry: RouteEntry;
+
+  /** For a further handler of the same path, which sees what the one before did to them. */
+  readonly keepsParams?: boolean;
 }
 
 /** What answers a request first; without an entry it is no route, so next() has none to try. */
@@ -76,6 +85,14 @@ export interface EscapedSegment {
 /** One way to read the path of a middleware, as its optional groups give several. */
 export interface PathWay {
   match(path: string): PathMatch | null;
+}
+
+/** One of the paths that the path of a middleware stands for. */
+export interface MountPath {
+  readonly variant: TokenData;
+
+  /** The name of a wildcard that is all of it, and so takes the first "/" as an empty item. */
+  readonly wildcard: string | null;
 }
 
 /** What a middleware path took of a request path. */
@@ -123,3 +140,9 @@ export interface LadderRung {
 
 /** The segments a rung matched, as Bun.serve decoded them from the raw target. */
 export type RungParams = Readonly<Record<string, string>>;
+
+/** The rung that takes a path, or none. */
+export interface RungMatch {
+  readonly rung: LadderRung | null;
+  readonly params: RungParams;
+}

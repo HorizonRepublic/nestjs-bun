@@ -1,5 +1,4 @@
 import { MiddlewareStack } from '../middleware/middleware-stack.ts';
-import type { RouteHandler } from '../types/route.ts';
 import { RouteTable } from './route-table.ts';
 
 /**
@@ -9,15 +8,11 @@ import { RouteTable } from './route-table.ts';
  * routes of Swagger. Middleware after a route opens the next stage.
  */
 export class RouteStage {
-  public readonly middleware: MiddlewareStack;
+  public readonly middleware: MiddlewareStack = new MiddlewareStack();
   public readonly table: RouteTable;
   private follower: RouteStage | null = null;
 
-  public constructor(
-    private readonly readBody: RouteHandler,
-    maxParamLength: number,
-  ) {
-    this.middleware = new MiddlewareStack(readBody);
+  public constructor(maxParamLength: number) {
     this.table = new RouteTable(maxParamLength);
   }
 
@@ -27,7 +22,7 @@ export class RouteStage {
   }
 
   public append(): RouteStage {
-    this.follower = new RouteStage(this.readBody, this.table.maxParamLength);
+    this.follower = new RouteStage(this.table.maxParamLength);
 
     return this.follower;
   }

@@ -30,7 +30,7 @@ class GreetingResolver {
 })
 class GreetingModule {}
 
-describe.each(TestApp.namedAdapters)('GraphQL with Apollo on %s', (_name, createAdapter) => {
+describe.each(TestApp.adapters)('GraphQL with Apollo on %s', (_name, createAdapter) => {
   let app: INestApplication;
 
   beforeAll(async () => {

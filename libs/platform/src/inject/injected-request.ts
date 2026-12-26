@@ -4,13 +4,14 @@ import { HttpHeader } from '../adapters/utils/http-header.ts';
 import { MediaType } from '../adapters/utils/media-type.ts';
 import { Reply } from '../adapters/utils/reply.ts';
 import { BodyReader } from '../body-parser/body-reader.ts';
+import { StreamClosedError } from '../errors/stream-closed.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import type {
   InjectCookies,
   InjectOptions,
   InjectQuery,
   InjectUrl,
-  SentCookie,
+  InjectCookie,
 } from '../types/inject.ts';
 import type { RequestServer } from '../types/request.ts';
 
@@ -20,6 +21,9 @@ import type { RequestServer } from '../types/request.ts';
  * Why: the adapter then runs the same code as for a real one.
  */
 export abstract class InjectedRequest {
+  // Of payloads, by their stream
+  private static readonly failures = new WeakMap<object, Error>();
+
   private static readonly defaultMethod = 'GET';
   private static readonly defaultOrigin = 'http://localhost';
   private static readonly https = 'https:';
@@ -58,10 +62,15 @@ export abstract class InjectedRequest {
     const method = (options.method ?? InjectedRequest.defaultMethod).toUpperCase();
     const headers = InjectedRequest.buildHeaders(options, url);
 
+    const payload = InjectedRequest.pickPayload(options);
+
+    // One that is not sent may fail too, which nobody else would hear
+    if (Reply.isPipe(payload)) payload.on('error', () => undefined);
+
     // As with Bun.serve, a GET has no body; asked first, or a stream would stay open
     const body = BodyReader.isForbidden(method)
       ? null
-      : InjectedRequest.buildBody(options.payload ?? options.body, headers);
+      : InjectedRequest.buildBody(payload, headers);
 
     return new Request(url.href, {
       method,
@@ -70,8 +79,20 @@ export abstract class InjectedRequest {
     });
   }
 
+  // An empty text is none, as for light-my-request
+  private static pickPayload({ payload, body }: InjectOptions): unknown {
+    return payload === '' ? body : (payload ?? body);
+  }
+
+  /** The error of a payload that has failed by itself, such as a file that is missing. */
+  public static findFailure(options: InjectOptions): Error | undefined {
+    const source = InjectedRequest.pickPayload(options);
+
+    return Reply.isPipe(source) ? InjectedRequest.failures.get(source) : undefined;
+  }
+
   /** The side of Bun.serve that a request asks about its client. */
-  public static buildServer(options: InjectOptions): RequestServer {
+  public static buildServer(options: InjectOptions, whenRead: Promise<boolean>): RequestServer {
     const address = options.remoteAddress ?? InjectedRequest.defaultAddress;
     const family = address.includes(InjectedRequest.ipv6Separator) ? 'IPv6' : 'IPv4';
 
@@ -79,6 +100,7 @@ export abstract class InjectedRequest {
       requestIP: () => ({ address, family, port: 0 }),
       timeout: () => undefined,
       protocol: 'http',
+      whenRead,
     };
   }
 
@@ -108,12 +130,13 @@ export abstract class InjectedRequest {
     );
   }
 
-  private static joinUrl({ pathname, protocol, hostname, port, query }: InjectUrl): URL {
+  private static joinUrl({ pathname, protocol, hostname, port, search, query }: InjectUrl): URL {
     const url = InjectedRequest.parseUrl(pathname);
 
     if (protocol !== undefined) url.protocol = protocol;
     if (hostname !== undefined) url.hostname = hostname;
     if (port !== undefined) url.port = String(port);
+    if (search !== undefined) url.search = search;
     if (query !== undefined) InjectedRequest.addQuery(url, query);
 
     return url;
@@ -163,7 +186,7 @@ export abstract class InjectedRequest {
   }
 
   private static addCookies(headers: Headers, cookies: InjectCookies, pathname: string): void {
-    const list: readonly SentCookie[] = Array.isArray(cookies)
+    const list: readonly InjectCookie[] = Array.isArray(cookies)
       ? cookies
       : Object.entries(cookies).map(([name, cookie]) =>
           typeof cookie === 'object'
@@ -190,7 +213,7 @@ export abstract class InjectedRequest {
   }
 
   private static buildBody(payload: unknown, headers: Headers): Bun.BodyInit | null {
-    if (payload === undefined || payload === null) return null;
+    if (payload === undefined || payload === null || payload === '') return null;
 
     if (typeof payload === 'string') return InjectedRequest.measure(payload, headers);
 
@@ -238,12 +261,39 @@ export abstract class InjectedRequest {
     return body as Bun.BodyInit;
   }
 
+  // Such as of the "readable-stream" package, which may also close without an end
+  private static pipeForeign(source: NodeJS.ReadableStream, bytes: PassThrough): void {
+    const stop = (): void => {
+      if (!bytes.writableEnded) bytes.destroy(new StreamClosedError());
+    };
+
+    source.once('close', stop);
+    source.pipe(bytes);
+
+    // One that was closed before tells it no more; pipe() ends a read one until then
+    if (Reflect.get(source, 'destroyed') === true) setImmediate(stop);
+  }
+
   // Text becomes bytes on the way, and the "form-data" package gives no Readable
   private static toWebStream(source: NodeJS.ReadableStream): Bun.BodyInit {
     const bytes = new PassThrough();
 
-    // An error of the source ends the body with it
-    pipeline(source, bytes, () => undefined);
+    // One that has failed before, as by a signal, tells it no more
+    const earlier: unknown = Reflect.get(source, 'errored');
+
+    if (earlier instanceof Error) InjectedRequest.failures.set(source, earlier);
+
+    source.once('error', (error: Error) => {
+      // Else it was stopped, as the application has refused the body
+      if (!bytes.destroyed) InjectedRequest.failures.set(source, error);
+
+      // It ends the body with it
+      bytes.destroy(error);
+    });
+
+    // A form of "form-data" may end within pipe(), which pipeline() would not notice
+    if (source instanceof Readable) pipeline(source, bytes, () => undefined);
+    else InjectedRequest.pipeForeign(source, bytes);
 
     return Readable.toWeb(bytes);
   }

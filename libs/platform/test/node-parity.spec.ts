@@ -285,6 +285,28 @@ describe('What Node code expects of BunAdapter', () => {
       expect(handled).not.toHaveBeenCalled();
     });
 
+    it('have the adapter as "this"', async () => {
+      // Given
+      const seen: unknown[] = [];
+
+      adapter.setOnRequestHook(function (this: unknown, _incoming, _response, done) {
+        seen.push(this);
+        done();
+      });
+
+      adapter.setOnResponseHook(function (this: unknown) {
+        seen.push(this);
+      });
+
+      // When
+      await read('/items');
+      await Bun.sleep(1);
+
+      // Then
+      expect(seen).toHaveLength(2);
+      expect(seen.every((one) => one === adapter)).toBeTrue();
+    });
+
     it('keep the middleware of a route they send a request to', async () => {
       // Given
       app.use('/items', (_incoming: unknown, response: BunHttpResponse) => {

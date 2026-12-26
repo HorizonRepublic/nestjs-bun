@@ -27,6 +27,7 @@ export abstract class TlsSettings {
   private static readonly cipherOrder = 'honorCipherOrder';
   private static readonly required = ['key', 'cert'] as const;
   private static readonly switches = ['requestCert', 'rejectUnauthorized', 'honorCipherOrder'];
+  private static readonly notEmpty = ['ca', 'crl', 'minVersion', 'maxVersion'] as const;
   private static readonly certificates = ['key', 'cert', 'ca', 'crl'] as const;
 
   // Bun always offers these for TLS 1.3, whatever "ciphers" says of them
@@ -42,7 +43,9 @@ export abstract class TlsSettings {
 
   public static read(given: object): Bun.TLSOptions {
     const options = Object.fromEntries(
-      Object.entries(given).filter(([, value]) => value !== undefined),
+      Object.entries(given).filter(
+        ([name, value]) => value !== undefined && !TlsSettings.isUnset(name, value),
+      ),
     );
 
     TlsSettings.assertUsable(options);
@@ -92,6 +95,11 @@ export abstract class TlsSettings {
       }
     }
 
+    // Bun would not name it, and without "ca" it would trust other authorities
+    for (const name of TlsSettings.notEmpty) {
+      if (options[name] === '') throw new InvalidTlsOptionError(name, 'a value, or left out');
+    }
+
     const { ciphers, secureOptions } = options;
 
     if (secureOptions !== undefined && !TlsSettings.isFlags(secureOptions)) {
@@ -112,6 +120,11 @@ export abstract class TlsSettings {
     );
 
     return named.size > 0 && named.symmetricDifference(TlsSettings.fixedCiphers).size > 0;
+  }
+
+  // As by an empty variable of the environment; Bun would refuse all clients of TLS 1.2
+  private static isUnset(name: string, value: unknown): boolean {
+    return name === 'ciphers' && value === '';
   }
 
   private static isFlags(value: unknown): boolean {

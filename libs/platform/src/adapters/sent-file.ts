@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createReadStream } from 'node:fs';
 import type { Stats } from 'node:fs';
 import { extname } from 'node:path';
@@ -11,7 +12,7 @@ import type { HeaderValue } from '../types/response.ts';
 import type {
   ByteRange,
   FileVersion,
-  SendFileCallback,
+  BunSendFileCallback,
   SendFileSettings,
 } from '../types/send-file.ts';
 import type { BunHttpResponse } from './bun-http-response.ts';
@@ -38,7 +39,7 @@ export class SentFile {
     HttpHeader.contentType,
   ];
 
-  private static readonly lowestSuccess = 200;
+  private static readonly lowestSuccess: number = HttpStatus.OK;
   private static readonly highestSuccess = 299;
 
   private isDone = false;
@@ -47,12 +48,17 @@ export class SentFile {
   // Takes back the headers of the file, or an error would be cached as if it were the file
   private undo: (() => void) | null = null;
 
+  // The client may leave in the context of the server, which has no store of the request
+  private readonly runInScope: ReturnType<typeof AsyncLocalStorage.snapshot> | null;
+
   public constructor(
     private readonly response: BunHttpResponse,
     private readonly path: string,
     private readonly settings: SendFileSettings,
-    private readonly callback: SendFileCallback | null,
-  ) {}
+    private readonly callback: BunSendFileCallback | null,
+  ) {
+    this.runInScope = callback === null ? null : AsyncLocalStorage.snapshot();
+  }
 
   public async send(): Promise<void> {
     try {
@@ -250,10 +256,16 @@ export class SentFile {
 
   // Bun looks at the Range of a whole file itself, and knows nothing of our options and ETag
   private wouldBunSplit(): boolean {
-    const { headers } = this.response.req;
+    const { headers, webRequest } = this.response.req;
 
+    const sent = webRequest.headers.get(HttpHeader.range);
+
+    // Middleware may have changed it, but Bun goes by the one that was sent
     return (
-      Boolean(headers['range']) && (!this.settings.acceptsRanges || Boolean(headers['if-range']))
+      sent !== null &&
+      (headers[HttpHeader.range] !== sent ||
+        !this.settings.acceptsRanges ||
+        Boolean(headers[HttpHeader.ifRange]))
     );
   }
 
@@ -273,13 +285,13 @@ export class SentFile {
 
     source.once('error', (error) => {
       // Half a file must not look complete
-      if (response.headersSent) response.destroy();
+      if (response.headersSent) response.cutOff();
       else this.finish(error);
     });
 
     // First, as pipe() ends the answer there: the file may have become shorter
     source.once('end', () => {
-      if (source.bytesRead <= end - start) response.destroy();
+      if (source.bytesRead <= end - start) response.cutOff();
     });
 
     response.once('close', () => {
@@ -297,11 +309,13 @@ export class SentFile {
 
     if (error !== undefined && !this.response.headersSent) this.undo?.();
 
-    if (this.callback !== null) void this.runCallback(this.callback, error);
+    const { callback } = this;
+
+    if (callback !== null) this.runInScope?.(() => void this.runCallback(callback, error));
     else if (error !== undefined) this.report(error);
   }
 
-  private async runCallback(callback: SendFileCallback, error: unknown): Promise<void> {
+  private async runCallback(callback: BunSendFileCallback, error: unknown): Promise<void> {
     try {
       await (error instanceof Error ? callback(error) : callback());
     } catch (failure) {

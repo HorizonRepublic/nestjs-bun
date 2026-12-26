@@ -1,5 +1,6 @@
-import type { RequestHeaders } from '../../types/request.ts';
+import type { BunHttpHeaders } from '../../types/request.ts';
 import type { ByteRange, FileVersion } from '../../types/send-file.ts';
+import { HttpHeader } from './http-header.ts';
 
 /** What a client asks about a file it knows: a newer one only, or a part of it (RFC 9110). */
 export abstract class FileConditions {
@@ -9,10 +10,12 @@ export abstract class FileConditions {
 
   // Read as loosely as Bun does
   private static readonly bytesUnit = /^\s*bytes\s*=/i;
-  private static readonly oneRange = /^\s*(\d*)\s*-\s*(\d*)\s*$/;
+
+  // Trimmed before: spaces that two parts of it could take would cost ever more time
+  private static readonly oneRange = /^(\d*)\s*-\s*(\d*)$/;
 
   /** The client wanted another version than the one there is now. */
-  public static areFailed(headers: RequestHeaders, version: FileVersion): boolean {
+  public static areFailed(headers: BunHttpHeaders, version: FileVersion): boolean {
     const match = headers['if-match'];
 
     if (match) return !FileConditions.isListed(match, version.etag);
@@ -22,8 +25,8 @@ export abstract class FileConditions {
   }
 
   /** The client has this version already. */
-  public static isFresh(headers: RequestHeaders, version: FileVersion): boolean {
-    if (FileConditions.noCache.test(headers['cache-control'] ?? '')) return false;
+  public static isFresh(headers: BunHttpHeaders, version: FileVersion): boolean {
+    if (FileConditions.noCache.test(headers[HttpHeader.cacheControl] ?? '')) return false;
 
     const match = headers['if-none-match'];
 
@@ -46,13 +49,13 @@ export abstract class FileConditions {
 
   /** Undefined for the whole file, null when it has no such part. */
   public static readRange(
-    headers: RequestHeaders,
+    headers: BunHttpHeaders,
     version: FileVersion,
     size: number,
   ): ByteRange | null | undefined {
     // A part of another version would not fit to what the client has
-    return FileConditions.isSameVersion(headers['if-range'], version)
-      ? FileConditions.parseRange(headers['range'] ?? '', size)
+    return FileConditions.isSameVersion(headers[HttpHeader.ifRange], version)
+      ? FileConditions.parseRange(headers[HttpHeader.range] ?? '', size)
       : undefined;
   }
 
@@ -86,7 +89,7 @@ export abstract class FileConditions {
 
   // One that runs backwards is refused too, as Bun does with some of them
   private static parseOne(text: string, size: number): ByteRange | null | undefined {
-    const [, first = '', last = ''] = FileConditions.oneRange.exec(text) ?? [];
+    const [, first = '', last = ''] = FileConditions.oneRange.exec(text.trim()) ?? [];
 
     if (first + last === '') return undefined;
 

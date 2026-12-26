@@ -1,11 +1,20 @@
 import type { MiddlewareConsumer, NestModule } from '@nestjs/common';
-import { Body, Controller, Get, Module, Param, Post, RequestMethod } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpStatus,
+  Module,
+  Param,
+  Post,
+  RequestMethod,
+} from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
 import request from 'supertest';
 
 import { BunAdapter } from '../src/adapters/bun.adapter.ts';
-import type { BunHttpRequest, NestBunApplication } from '../src/index.ts';
+import type { BunHttpRequest, BunHttpResponse, NestBunApplication } from '../src/index.ts';
 import type { NextFunction } from '../src/types/route.ts';
 
 const handled = jest.fn();
@@ -101,6 +110,49 @@ describe('MiddlewareConsumer on BunAdapter', () => {
     // When / Then
     expect(await visit('/users/7', '/users/7/')).toEqual(['/users/7', '/users/7/']);
   });
+
+  it.each(['files/private/{:name}', 'files/private/'])(
+    'lets no spelling of the path %s through to a wildcard route',
+    async (path) => {
+      // Given
+      @Controller('files')
+      class FilesController {
+        @Get('*path')
+        public read(): string {
+          return 'a file';
+        }
+      }
+
+      @Module({ controllers: [FilesController] })
+      class FilesModule implements NestModule {
+        public configure(consumer: MiddlewareConsumer): void {
+          consumer
+            .apply((_request: unknown, response: BunHttpResponse) => {
+              response.status(HttpStatus.UNAUTHORIZED).end();
+            })
+            .forRoutes({ path, method: RequestMethod.GET });
+        }
+      }
+
+      const guarded = await NestFactory.create<NestBunApplication>(FilesModule, new BunAdapter(), {
+        logger: false,
+      });
+
+      await guarded.init();
+
+      // When
+      const statuses = await Promise.all(
+        ['/files/private/', '/files/private//', '/files/public'].map(
+          async (url) => (await guarded.inject(url)).statusCode,
+        ),
+      );
+
+      // Then
+      expect(statuses).toEqual([HttpStatus.UNAUTHORIZED, HttpStatus.UNAUTHORIZED, HttpStatus.OK]);
+
+      await guarded.close();
+    },
+  );
 
   it('never gives middleware the parameters of another one', async () => {
     // Given

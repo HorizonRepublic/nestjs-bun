@@ -1,22 +1,33 @@
 export { BunAdapter } from './adapters/bun.adapter.ts';
 
-export type { BunHttpRequest } from './adapters/bun-http-request.ts';
+export { BunHttpRequest } from './adapters/bun-http-request.ts';
 
-export type { BunHttpResponse } from './adapters/bun-http-response.ts';
+export { BunHttpResponse } from './adapters/bun-http-response.ts';
 
-export type { BunHttpServer } from './adapters/bun-http-server.ts';
+export { BunHttpServer } from './adapters/bun-http-server.ts';
 
-export type { BunAdapterOptions, QueryParser, TrustProxy } from './types/options.ts';
+export type { ClientConnection } from './adapters/client-connection.ts';
 
-export type { CookieOptions } from './types/cookie.ts';
+export type { BunHttpServerAddress } from './types/http-server.ts';
 
-export type { DotfilesRule, SendFileCallback, SendFileOptions } from './types/send-file.ts';
+export type { BunHttpHeaders, RequestApp, RequestRoute } from './types/request.ts';
 
-export { OriginPolicy } from './adapters/utils/origin-policy.ts';
+export type { HeaderValue } from './types/response.ts';
+
+export type { NextFunction, RouteParams } from './types/route.ts';
+
+export type {
+  PlatformType,
+  BunAdapterOptions,
+  QueryParser,
+  BunTrustProxy,
+} from './types/options.ts';
+
+export type { BunCookieOptions } from './types/cookie.ts';
+
+export type { DotfilesRule, BunSendFileCallback, BunSendFileOptions } from './types/send-file.ts';
 
 export type { AllowedOrigins, OriginCheck } from './types/origin.ts';
-
-export type { GatewayHandler } from './types/http-server.ts';
 
 export type { InjectChain } from './inject/inject-chain.ts';
 
@@ -26,19 +37,22 @@ export type {
   InjectHeaders,
   InjectOptions,
   InjectQuery,
+  InjectQueryValue,
   InjectResponse,
   InjectUrl,
+  InjectCookie,
 } from './types/inject.ts';
 
-export type { StaticAssetsOptions } from './types/static-assets.ts';
+export type { BunStaticAssetsOptions } from './types/static-assets.ts';
 
-export type { ViewOptions } from './types/views.ts';
+export type { BunViewOptions } from './types/views.ts';
 
 export type { BunListenOptions } from './types/listen.ts';
 
 export type { NestBunApplication } from './types/application.ts';
 
 export type {
+  BodyMatcher,
   BunBodyParserOptions,
   BunBodyParserOptionsMap,
   BunBodyParserType,
@@ -47,6 +61,8 @@ export type {
   BunUrlencodedParserOptions,
   FormParser,
 } from './types/body-parser.ts';
+
+export { GatewayPortError } from './errors/gateway-port.error.ts';
 
 export { InvalidCookieError } from './errors/invalid-cookie.error.ts';
 

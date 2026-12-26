@@ -165,9 +165,12 @@ describe('app.listen() on BunAdapter', () => {
     await other.close();
   });
 
-  it.each([['abc'], [{ port: 0, readableAll: true }]])('refuses %j', async (target) => {
-    await expect(app.listen(target)).rejects.toBeInstanceOf(UnsupportedFeatureError);
-  });
+  it.each([['abc'], [''], [' '], [{ port: 0, readableAll: true }]])(
+    'refuses %j',
+    async (target) => {
+      await expect(app.listen(target)).rejects.toBeInstanceOf(UnsupportedFeatureError);
+    },
+  );
 
   it('refuses a port out of range', async () => {
     await expect(app.listen({ port: 70_000 })).rejects.toBeInstanceOf(RangeError);

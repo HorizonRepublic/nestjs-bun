@@ -11,7 +11,6 @@ import type { RouteHandler } from '../types/route.ts';
 export abstract class VersionFilter {
   // Pieces of an Accept header; a separator inside quotes is part of a value
   private static readonly acceptParts = /(?:"(?:\\[^]|[^"\\])*"?|[^",;])+|[,;]/g;
-  private static readonly headerName = /^[\w!#$%&'*+.^`|~-]+$/;
   private static readonly parameterStart = ';';
   private static readonly rangeStart = ',';
   private static readonly quote = '"';
@@ -81,7 +80,7 @@ export abstract class VersionFilter {
 
   // Bun would refuse to look for another one, at every request
   private static checkName(header: string): string {
-    if (!VersionFilter.headerName.test(header)) {
+    if (!HttpHeader.isName(header)) {
       throw new UnsupportedFeatureError(`Versioning by the header "${header}"`);
     }
 

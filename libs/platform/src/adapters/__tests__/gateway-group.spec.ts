@@ -33,15 +33,17 @@ describe('GatewayGroup', () => {
     });
   });
 
-  it('keeps an idle limit when all handlers have one', () => {
+  it.each<[string, GatewayHandler['websocket'][], number, boolean]>([
+    ['when all have one', [{ idleTimeout: 60 }, { idleTimeout: 120 }], 120, true],
+    ['next to Socket.IO', [{ idleTimeout: 60 }, { idleTimeout: 0, sendPings: false }], 60, true],
+    ['unless one wants none', [{ idleTimeout: 60 }, { idleTimeout: 0 }], 0, true],
+    ['but not for Socket.IO alone', [{ idleTimeout: 0, sendPings: false }], 0, false],
+  ])('keeps an idle limit %s', (_case, settings, idleTimeout, sendPings) => {
     // Given
-    const sut = new GatewayGroup([
-      buildHandler('one', { idleTimeout: 60 }),
-      buildHandler('two', { idleTimeout: 120, sendPings: false }),
-    ]);
+    const sut = new GatewayGroup(settings.map((one) => buildHandler('one', one)));
 
     // When / Then
-    expect(sut.websocket).toMatchObject({ idleTimeout: 120, sendPings: false });
+    expect(sut.websocket).toMatchObject({ idleTimeout, sendPings });
   });
 
   it('asks the one that takes every path last', async () => {

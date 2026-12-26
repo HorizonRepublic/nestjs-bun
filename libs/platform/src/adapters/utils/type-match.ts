@@ -14,6 +14,11 @@ export abstract class TypeMatch {
     ['multipart', 'multipart/*'],
   ]);
 
+  /** Whether it is "type/subtype", in lower case and without parameters. */
+  public static isValid(type: string): boolean {
+    return TypeMatch.valid.test(type);
+  }
+
   /** The first type that fits, or the type of the body itself for one with a "*" or a "+". */
   public static find(contentType: string | undefined, types: readonly string[]): string | false {
     const [actual = ''] = (contentType ?? '')
@@ -21,7 +26,7 @@ export abstract class TypeMatch {
       .split(TypeMatch.parameterStart, 1)
       .map((text) => text.trim());
 
-    if (!TypeMatch.valid.test(actual)) return false;
+    if (!TypeMatch.isValid(actual)) return false;
     if (types.length === 0) return actual;
 
     const found = types.find(

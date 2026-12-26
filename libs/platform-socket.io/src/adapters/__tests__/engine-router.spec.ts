@@ -9,6 +9,10 @@ describe('EngineRouter.owns', () => {
     ['a socket with another engine', { engine: {} }, false],
     ['no data', undefined, false],
   ])('tells %s', (_what, data, expected) => {
-    expect(new EngineRouter(1).owns(data)).toBe(expected);
+    expect(
+      new EngineRouter({ maxSendBufferSize: 1, stalledBufferSize: 1, stalledTimeout: 0 }).owns(
+        data,
+      ),
+    ).toBe(expected);
   });
 });

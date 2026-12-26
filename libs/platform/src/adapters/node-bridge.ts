@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { pipeline } from 'node:stream/promises';
 
 import { HttpStatus } from '@nestjs/common';
@@ -11,6 +12,7 @@ import type {
   NodeOutgoing,
 } from '../types/node-listener.ts';
 import type { RequestServer } from '../types/request.ts';
+import type { BunHttpRequest } from './bun-http-request.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { HttpMethod } from './utils/http-method.ts';
 
@@ -20,6 +22,8 @@ import { HttpMethod } from './utils/http-method.ts';
  * Why: wrappers for serverless platforms and tests take an application as such a function.
  */
 export abstract class NodeBridge {
+  private static readonly invalidTrailer = 'ERR_HTTP_TRAILER_INVALID';
+
   private static readonly defaultHost = 'localhost';
   private static readonly pathStart = '/';
   private static readonly absoluteTarget = /^https?:\/\/[^/?#]+(.*)$/i;
@@ -31,6 +35,38 @@ export abstract class NodeBridge {
   private static readonly framing: ReadonlySet<string> = new Set([
     HttpHeader.contentLength,
     HttpHeader.transferEncoding,
+  ]);
+
+  // Ours too, but on Node what the server in front has set hides them. Not "params",
+  // which routes write
+  private static readonly sharedNames: ReadonlySet<string> = new Set([
+    'body',
+    'hostname',
+    'ip',
+    'ips',
+    'originalUrl',
+    'path',
+    'protocol',
+    'query',
+    'rawBody',
+    'secure',
+  ]);
+
+  // What every message of Node has
+  private static readonly messageNames: ReadonlySet<string> = new Set([
+    '_closed',
+    '_consuming',
+    '_dumped',
+    '_events',
+    '_eventsCount',
+    '_maxListeners',
+    '_readableState',
+    'aborted',
+    'httpVersionMajor',
+    'httpVersionMinor',
+    'joinDuplicateHeaders',
+    'statusCode',
+    'statusMessage',
   ]);
 
   public static createListener(dispatch: NodeDispatch): NodeListener {
@@ -53,6 +89,7 @@ export abstract class NodeBridge {
 
     const target = NodeBridge.readTarget(incoming.url ?? '');
     const request = NodeBridge.buildRequest(incoming, target, parts, left.signal);
+    const { promise: whenRead, resolve } = Promise.withResolvers<boolean>();
 
     try {
       const response =
@@ -60,18 +97,72 @@ export abstract class NodeBridge {
           ? new Response(null, { status: HttpStatus.BAD_REQUEST })
           : await dispatch(
               request,
-              NodeBridge.buildServer(incoming),
+              NodeBridge.buildServer(incoming, whenRead),
               RequestTarget.cutQuery(target),
+              (ours) => {
+                NodeBridge.handOver(incoming, ours);
+              },
             );
 
       await NodeBridge.send(response, outgoing, incoming.method);
+      resolve(true);
 
       // Left unread, a body would hold back the next request of the connection
       await NodeBridge.drain(parts);
     } catch {
       // The client has left, or half an answer must not look complete
       outgoing.destroy();
+    } finally {
+      resolve(false);
     }
+  }
+
+  /** What the server in front has set on its request, such as a parsed body or a user, is on ours too. */
+  private static handOver(incoming: NodeIncoming, request: BunHttpRequest): void {
+    if (incoming.readableEnded) request.markRead();
+
+    request.baseUrl = NodeBridge.readText(incoming, 'baseUrl') ?? '';
+
+    for (const name of Object.getOwnPropertyNames(incoming)) {
+      if (NodeBridge.isGiven(name, request)) NodeBridge.share(incoming, name, request);
+    }
+
+    // Of another BunAdapter it is no property of the request itself
+    if (NodeBridge.readText(incoming, 'originalUrl') !== undefined) {
+      NodeBridge.share(incoming, 'originalUrl', request);
+    }
+  }
+
+  private static isGiven(name: string, request: BunHttpRequest): boolean {
+    return (
+      NodeBridge.sharedNames.has(name) || !(name in request || NodeBridge.messageNames.has(name))
+    );
+  }
+
+  private static readText(incoming: NodeIncoming, name: string): string | undefined {
+    const text: unknown = Reflect.get(incoming, name);
+
+    return typeof text === 'string' ? text : undefined;
+  }
+
+  // Wrappers for serverless platforms set the bytes, and leave them to a parser as a stream too
+  private static findUnread(incoming: NodeIncoming): Uint8Array | undefined {
+    // Not the value of a getter, which some platforms parse the body in
+    const body: unknown = Object.getOwnPropertyDescriptor(incoming, 'body')?.value;
+
+    return body instanceof Uint8Array && !incoming.readableEnded ? body : undefined;
+  }
+
+  // One property for both: either side may replace it, or work it out only when it is asked for
+  private static share(incoming: NodeIncoming, name: string, request: BunHttpRequest): void {
+    Object.defineProperty(request, name, {
+      configurable: true,
+      enumerable: true,
+      get: (): unknown => Reflect.get(incoming, name),
+      set: (value: unknown): void => {
+        Object.assign(incoming, { [name]: value });
+      },
+    });
   }
 
   private static async drain(parts: AsyncIterator<Uint8Array>): Promise<void> {
@@ -145,8 +236,8 @@ export abstract class NodeBridge {
     );
   }
 
-  private static buildServer({ socket }: NodeIncoming): RequestServer {
-    const { remoteAddress: address, remotePort: port = 0, encrypted } = socket;
+  private static buildServer(incoming: NodeIncoming, whenRead: Promise<boolean>): RequestServer {
+    const { remoteAddress: address, remotePort: port = 0, encrypted } = incoming.socket;
 
     return {
       requestIP: () =>
@@ -157,7 +248,26 @@ export abstract class NodeBridge {
       // The server that took the request has its own limits
       timeout: () => undefined,
       protocol: encrypted === true ? 'https' : 'http',
+      whenRead,
+      unreadBody: NodeBridge.findUnread(incoming),
+      frontUrl: NodeBridge.readText(incoming, 'originalUrl'),
+      frontBase: NodeBridge.readText(incoming, 'baseUrl'),
+      runAsArrived: AsyncLocalStorage.snapshot(),
     };
+  }
+
+  // An error here would end the process
+  private static flush(outgoing: NodeOutgoing): void {
+    try {
+      if (!outgoing.headersSent) outgoing.flushHeaders?.();
+    } catch (error) {
+      // With the first part Node leaves out a trailer that a client of HTTP/1.0 cannot take
+      const code = error instanceof Error && 'code' in error ? error.code : undefined;
+
+      if (code !== NodeBridge.invalidTrailer) {
+        outgoing.destroy(error instanceof Error ? error : undefined);
+      }
+    }
   }
 
   private static async send(
@@ -182,7 +292,16 @@ export abstract class NodeBridge {
       await response.body?.cancel();
       outgoing.end();
     } else {
-      await pipeline(response.body, outgoing);
+      // Its head would wait for the first part, and an event stream may have none for long
+      const flushing = setImmediate(() => {
+        NodeBridge.flush(outgoing);
+      });
+
+      try {
+        await pipeline(response.body, outgoing);
+      } finally {
+        clearImmediate(flushing);
+      }
     }
   }
 }

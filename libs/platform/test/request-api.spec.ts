@@ -5,7 +5,7 @@ import { BunAdapter } from '../src/index.ts';
 import type {
   BunHttpRequest,
   BunHttpResponse,
-  CookieOptions,
+  BunCookieOptions,
   NestBunApplication,
 } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
@@ -240,6 +240,14 @@ describe('The rest of the request and response API', () => {
   });
 });
 
+const buildPost = (type: string): BunHttpRequest =>
+  TestingRequest.wrap(
+    new Request('http://h.test/', {
+      method: 'POST',
+      headers: { 'content-type': type, 'content-length': '2' },
+    }),
+  );
+
 describe('request.is()', () => {
   it.each<[string, string[], string | false]>([
     ['application/json; charset=utf-8', ['json'], 'json'],
@@ -258,10 +266,7 @@ describe('request.is()', () => {
     ['a/b', ['a/b/c', 'a'], false],
   ])('compares %s with %j', (contentType, types, expected) => {
     // Given
-    const sut = TestingRequest.create(undefined, {
-      'content-type': contentType,
-      'content-length': '2',
-    });
+    const sut = buildPost(contentType);
 
     // Then
     expect(sut.is(...types)).toBe(expected);
@@ -270,7 +275,7 @@ describe('request.is()', () => {
 
   it('takes a missing type for one that does not fit', () => {
     // Given
-    const sut = TestingRequest.create(undefined, { 'content-type': 'a/b', 'content-length': '2' });
+    const sut = buildPost('a/b');
     const missing: string[] = JSON.parse('[null]');
 
     // Then
@@ -282,7 +287,11 @@ describe('request.is()', () => {
   });
 });
 
-const write = (value: unknown, options?: CookieOptions, secret?: unknown): string | undefined => {
+const write = (
+  value: unknown,
+  options?: BunCookieOptions,
+  secret?: unknown,
+): string | undefined => {
   const { res } = TestingRequest.create();
 
   Object.assign(res.req, { secret });
@@ -292,7 +301,7 @@ const write = (value: unknown, options?: CookieOptions, secret?: unknown): strin
 };
 
 describe('response.cookie()', () => {
-  it.each<[unknown, CookieOptions, string]>([
+  it.each<[unknown, BunCookieOptions, string]>([
     ['a b;\u00e9', {}, 'sid=a%20b%3B%C3%A9; Path=/'],
     [undefined, { path: '' }, 'sid=undefined'],
     [
@@ -328,7 +337,7 @@ describe('response.cookie()', () => {
     expect(() => write('v', { signed: true }, secret)).toThrow('secret');
   });
 
-  it.each<[string, CookieOptions]>([
+  it.each<[string, BunCookieOptions]>([
     ['path', { path: '/a; Domain=evil.test' }],
     ['path', { path: '/a\r\nX: 1' }],
     ['domain', { domain: 'x;y' }],

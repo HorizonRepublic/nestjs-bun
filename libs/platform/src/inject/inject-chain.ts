@@ -16,6 +16,8 @@ import { InjectedResponse } from './injected-response.ts';
  * @example
  * await app.inject('/cats');
  * await app.inject().post('/cats').payload({ name: 'Tom' }).end();
+ *
+ * @publicApi
  */
 export class InjectChain implements Promise<InjectResponse> {
   public readonly [Symbol.toStringTag] = 'InjectChain';
@@ -62,6 +64,10 @@ export class InjectChain implements Promise<InjectResponse> {
 
   public delete(url: string): this {
     return this.change({ method: 'DELETE', url });
+  }
+
+  public trace(url: string): this {
+    return this.change({ method: 'TRACE', url });
   }
 
   public options(url: string): this {
@@ -123,10 +129,36 @@ export class InjectChain implements Promise<InjectResponse> {
   }
 
   private async send(): Promise<InjectResponse> {
+    try {
+      const response = await this.ask();
+      const failure = InjectedRequest.findFailure(this.settings);
+
+      if (failure === undefined) return response;
+
+      throw failure;
+    } catch (error) {
+      // Of the test, not of the application
+      throw InjectedRequest.findFailure(this.settings) ?? error;
+    }
+  }
+
+  private async ask(): Promise<InjectResponse> {
     const request = InjectedRequest.build(this.settings);
 
-    const response = await this.dispatch(request, InjectedRequest.buildServer(this.settings));
+    const { promise: whenRead, resolve } = Promise.withResolvers<boolean>();
+    const server = InjectedRequest.buildServer(this.settings, whenRead);
 
-    return InjectedResponse.read(response, request.method);
+    try {
+      const response = await InjectedResponse.read(
+        await this.dispatch(request, server),
+        request.method,
+      );
+
+      resolve(true);
+
+      return response;
+    } finally {
+      resolve(false);
+    }
   }
 }

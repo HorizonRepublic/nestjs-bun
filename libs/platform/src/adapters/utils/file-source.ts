@@ -1,3 +1,4 @@
+import type { Stats } from 'node:fs';
 import { read, ReadStream } from 'node:fs';
 import type { Readable } from 'node:stream';
 
@@ -11,21 +12,40 @@ import { FileAccess } from './file-access.ts';
  */
 export abstract class FileSource {
   // Opening one of these gives the file of that descriptor, on Linux and on others
-  private static readonly descriptorFolder: string =
-    process.platform === 'linux' ? '/proc/self/fd/' : '/dev/fd/';
+  private static readonly isLinux: boolean = process.platform === 'linux';
+
+  private static readonly descriptorFolder: string = FileSource.isLinux
+    ? '/proc/self/fd/'
+    : '/dev/fd/';
 
   private static readonly fileSystemSymbol = 'kFs';
+  private static readonly largestPage = 2 ** 16;
+
+  /** Whoever listens to one of these reads the stream, and gets nothing when Bun sends the file. */
+  public static readonly readingEvents: ReadonlySet<string | symbol> = new Set([
+    'data',
+    'readable',
+    'end',
+  ]);
 
   /** Whether the bytes of a stream are those of a file, and nobody waits for them. */
   public static isUntouched(source: Readable): source is FileStream {
     return (
       source instanceof ReadStream &&
       FileSource.ownsDescriptor(source) &&
+      source.readableFlowing === null &&
+      !FileSource.hasListeners(source) &&
+      FileSource.givesFile(source)
+    );
+  }
+
+  /** Whether a stream that nobody has begun to read would give the bytes of its file. */
+  public static givesFile(source: ReadStream): boolean {
+    return (
       source.bytesRead === 0 &&
       source.readableLength === 0 &&
-      source.readableFlowing === null &&
       source.readableEncoding === null &&
-      !FileSource.hasListeners(source) &&
+      Reflect.get(source, 'pos') === Reflect.get(source, 'start') &&
       FileSource.readsPlainly(source)
     );
   }
@@ -37,7 +57,7 @@ export abstract class FileSource {
 
   // Its events would not come, or too early
   private static hasListeners(source: Readable): boolean {
-    return ['data', 'readable', 'end', 'close'].some((event) => source.listenerCount(event) > 0);
+    return [...FileSource.readingEvents, 'close'].some((event) => source.listenerCount(event) > 0);
   }
 
   // A class or a file system of its own may decrypt the bytes or hide some
@@ -52,7 +72,15 @@ export abstract class FileSource {
       typeof fileSystem === 'object' &&
       fileSystem !== null &&
       Reflect.get(fileSystem, 'read') === read &&
-      Object.getPrototypeOf(source) === ReadStream.prototype
+      Object.getPrototypeOf(source) === ReadStream.prototype &&
+      !FileSource.hasOwnMethods(source)
+    );
+  }
+
+  // Replaced on the stream itself, any of them may change what is read
+  private static hasOwnMethods(source: ReadStream): boolean {
+    return Object.getOwnPropertyNames(source).some(
+      (name) => typeof Reflect.get(source, name) === 'function',
     );
   }
 
@@ -68,10 +96,14 @@ export abstract class FileSource {
       // Not by path: on macOS two calls at once for one path of /dev/fd can fail
       const status = await Bun.file(descriptor).stat();
 
-      if (!status.isFile()) return null;
+      if (!status.isFile() || FileSource.isUnsure(status)) return null;
 
       // Bun opens it again, for which the process may have lost the permission
       await FileAccess.assertReadable(path, status);
+
+      // One that was deleted cannot be opened again on every file system. Elsewhere it always can, and
+      // reading here would move the position of the stream
+      if (status.nlink === 0 && FileSource.isLinux) await file.slice(0, 1).bytes();
 
       const isWhole = start === 0 && end >= status.size;
 
@@ -80,6 +112,12 @@ export abstract class FileSource {
       // The stream itself reports what is wrong with the file
       return null;
     }
+  }
+
+  // Files of the system say that they are empty, as in /proc, or tell the size of a page without any
+  // blocks, as in /sys: only reading tells
+  private static isUnsure({ size, blocks }: Stats): boolean {
+    return size === 0 || (blocks === 0 && size <= FileSource.largestPage);
   }
 
   private static waitForDescriptor(source: FileStream): Promise<number> {

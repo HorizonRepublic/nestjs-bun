@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { truncateSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, rm, symlink, unlink, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -14,7 +15,7 @@ import type {
   BunHttpRequest,
   BunHttpResponse,
   NestBunApplication,
-  SendFileOptions,
+  BunSendFileOptions,
 } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 import type { NextFunction } from '../src/types/route.ts';
@@ -57,7 +58,7 @@ describe('response.sendFile() on BunAdapter', () => {
     ask({ method, headers });
 
   const sendDigits =
-    (options?: SendFileOptions): Handler =>
+    (options?: BunSendFileOptions): Handler =>
     (response) => {
       response.sendFile('digits.txt', { root, ...options });
     };
@@ -121,6 +122,21 @@ describe('response.sendFile() on BunAdapter', () => {
     });
   });
 
+  it('takes null for an option that is not set', async () => {
+    // Given
+    const unset = { root: null, start: null, end: null, maxAge: null };
+
+    await start((response, home) => {
+      Reflect.apply(response.sendFile.bind(response), undefined, [join(home, 'digits.txt'), unset]);
+    });
+
+    // When
+    const response = await ask();
+
+    // Then
+    expect([response.status, await response.text()]).toEqual([200, '0123456789']);
+  });
+
   it('tells about it on HEAD', async () => {
     // Given
     await start(sendDigits());
@@ -158,10 +174,21 @@ describe('response.sendFile() on BunAdapter', () => {
     });
   });
 
-  it.each<[SendFileOptions, string | null]>([
+  it.each<[BunSendFileOptions, string | null]>([
     [{ maxAge: 5999 }, 'public, max-age=5'],
     [{ maxAge: '1d', immutable: true }, 'public, max-age=86400, immutable'],
     [{ maxAge: Infinity }, 'public, max-age=31536000'],
+    [{ maxAge: -1 }, 'public, max-age=0'],
+    [{ maxAge: '' }, 'public, max-age=0'],
+    [{ maxAge: '1500' }, 'public, max-age=1'],
+    [{ maxAge: '1500 msecs' }, 'public, max-age=1'],
+    [{ maxAge: '3000 milliseconds' }, 'public, max-age=3'],
+    [{ maxAge: '2 mins' }, 'public, max-age=120'],
+    [{ maxAge: '.5h' }, 'public, max-age=1800'],
+    [{ maxAge: '2 hrs' }, 'public, max-age=7200'],
+    [{ maxAge: '7 days' }, 'public, max-age=604800'],
+    [{ maxAge: '1D' }, 'public, max-age=86400'],
+    [{ maxAge: '1yr' }, 'public, max-age=31536000'],
     [{ cacheControl: false, maxAge: 5000 }, null],
   ])('with %p sends the Cache-Control %p', async (options, expected) => {
     // Given
@@ -296,7 +323,35 @@ describe('response.sendFile() on BunAdapter', () => {
     },
   );
 
-  it.each<[SendFileOptions, Record<string, string>, number, string, string | null]>([
+  it.each([
+    [
+      'taken the range away',
+      (headers: BunHttpRequest['headers']): void => {
+        delete headers['range'];
+      },
+    ],
+    [
+      'made it unreadable',
+      (headers: BunHttpRequest['headers']): void => {
+        headers['range'] = 'none';
+      },
+    ],
+  ])('sends the whole file when middleware has %s', async (_what, change) => {
+    // Given
+    await start((response) => {
+      change(response.req.headers);
+      response.sendFile('digits.txt', { root });
+    });
+
+    // When
+    const response = await askWith({ range: 'bytes=0-0' });
+
+    // Then
+    expect([response.status, await response.text()]).toEqual([200, '0123456789']);
+    expect(response.headers.get('content-range')).toBeNull();
+  });
+
+  it.each<[BunSendFileOptions, Record<string, string>, number, string, string | null]>([
     [{ start: 2, end: 6 }, {}, 200, '23456', null],
     [{ start: 7 }, {}, 200, '789', null],
     [{ end: 0 }, {}, 200, '0', null],
@@ -331,7 +386,7 @@ describe('response.sendFile() on BunAdapter', () => {
     expect([status, headers.get('content-range')]).toEqual([416, 'bytes */5']);
   });
 
-  it.each<[string, SendFileOptions, number]>([
+  it.each<[string, BunSendFileOptions, number]>([
     ['page', { extensions: ['txt', 'html'] }, 200],
     ['page', { extensions: 'html' }, 200],
     ['page', { extensions: ['txt'] }, 404],
@@ -411,7 +466,7 @@ describe('response.sendFile() on BunAdapter', () => {
     expect([response.status, await response.text()]).toEqual([200, body]);
   });
 
-  it.each<[string, SendFileOptions, number]>([
+  it.each<[string, BunSendFileOptions, number]>([
     ['../secret.txt', {}, 403],
     ['docs/../../secret.txt', {}, 403],
     ['/../secret.txt', {}, 403],
@@ -518,26 +573,30 @@ describe('response.sendFile() on BunAdapter', () => {
     expect(names.filter((name) => headers.has(name))).toEqual([]);
   });
 
-  it.each([{ 'bad\nname': 'x' }, { 'x-bad': 'a\nb' }, { 'x-bad': ['a', 'b\nc'] }])(
-    'throws to the handler for the headers %p, and sets none',
-    async (headers) => {
-      // Given
-      await start((response) => {
-        try {
-          response.sendFile('digits.txt', { root, headers: { 'x-good': '1', ...headers } });
-        } catch (error) {
-          response.send(error instanceof TypeError ? 'caught' : 'other');
-        }
-      });
+  it.each([
+    { 'bad\nname': 'x' },
+    { 'x-bad': 'a\nb' },
+    { 'x-bad': ['a', 'b\nc'] },
+    { 'x-bad': 'a\n' },
+    { 'x-bad': 'a\u007F' },
+    Object({ 'x-bad': undefined }),
+  ])('throws to the handler for the headers %p, and sets none', async (headers) => {
+    // Given
+    await start((response) => {
+      try {
+        response.sendFile('digits.txt', { root, headers: { 'x-good': '1', ...headers } });
+      } catch (error) {
+        response.send(error instanceof TypeError ? 'caught' : 'other');
+      }
+    });
 
-      // When
-      const response = await ask();
+    // When
+    const response = await ask();
 
-      // Then
-      expect(await response.text()).toBe('caught');
-      expect(response.headers.get('x-good')).toBeNull();
-    },
-  );
+    // Then
+    expect(await response.text()).toBe('caught');
+    expect(response.headers.get('x-good')).toBeNull();
+  });
 
   it('answers a directory like a path no route takes', async () => {
     // Given
@@ -613,9 +672,16 @@ describe('response.sendFile() on BunAdapter', () => {
       },
     ],
     [
-      'a negative maxAge',
+      'a maxAge of very many digits, at once',
       (response, home): void => {
-        response.sendFile(home, { maxAge: -1 });
+        // Read in more than one way, this would take minutes
+        response.sendFile(home, { maxAge: `${'1'.repeat(200_000)}x` });
+      },
+    ],
+    [
+      'a maxAge that is no number',
+      (response, home): void => {
+        response.sendFile(home, { maxAge: Number.NaN });
       },
     ],
     [
@@ -752,6 +818,29 @@ describe('response.sendFile() on BunAdapter', () => {
       // Then
       expect(await told.promise).toMatchObject({ code: 'ECONNABORTED' });
     });
+  });
+
+  it('calls back in the context of its call when the answer is cut from another', async () => {
+    // Given
+    const context = new AsyncLocalStorage<string>();
+    const told = Promise.withResolvers<unknown>();
+
+    await start((response) => {
+      context.run('the request', () => {
+        response.sendFile('digits.txt', { root }, (error) => {
+          told.resolve([error?.message, context.getStore()]);
+        });
+      });
+
+      // Before the file is found
+      response.destroy();
+    });
+
+    // When
+    await Promise.allSettled([ask()]);
+
+    // Then
+    expect(await told.promise).toEqual(['Request aborted', 'the request']);
   });
 
   it('does not ask a filter for ever whose own file is missing', async () => {

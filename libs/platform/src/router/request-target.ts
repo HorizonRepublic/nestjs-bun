@@ -72,6 +72,19 @@ export class RequestTarget {
     }
   }
 
+  /** Whether a URL that code of the application may have changed still names one path. */
+  public static isReadable(target: unknown): target is string {
+    if (typeof target !== 'string') return false;
+
+    try {
+      RequestTarget.refuseMalformed(target, RequestTarget.cutQuery(target));
+
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /** Whether a path can be compared with others at all. */
   public static isDecodable(path: string): boolean {
     try {

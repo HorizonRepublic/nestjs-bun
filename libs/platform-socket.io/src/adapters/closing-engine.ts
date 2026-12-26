@@ -3,24 +3,48 @@ import type { ServerOptions } from '@socket.io/bun-engine';
 
 import type { BunHttpRequest } from '@nestjs-bun/platform';
 
-import type { EngineHandler } from '../types/engine.ts';
+import { UnsupportedGatewayOptionError } from '../errors/unsupported-gateway-option.error.ts';
+import type { EngineHandler, EngineRefusal } from '../types/engine.ts';
 import { EngineMiddleware } from './engine-middleware.ts';
+import { LastWrites } from './last-writes.ts';
 
 /** The engine of `@socket.io/bun-engine` that knows its clients and lets go of them at once. */
 export class ClosingEngine extends Engine {
   /** @internal */
   public readonly middleware: EngineMiddleware = new EngineMiddleware();
 
-  private readonly sockets = new Set<object>();
+  private static readonly refusalEvent = 'connection_error';
+  private static readonly polling = 'polling';
+  private static readonly lostClient = 'data request aborted';
 
-  public constructor(options: Partial<ServerOptions>) {
+  private readonly sockets = new Map<string, object>();
+
+  /** @internal */
+  public readonly lastWrites: LastWrites = new LastWrites();
+
+  /**
+   * No client may come any more: the application has closed the server.
+   *
+   * @internal
+   */
+  public get isClosed(): boolean {
+    return this.wasClosed;
+  }
+
+  private wasClosed = false;
+
+  /** The engine only knows the request of Bun, but listeners want that of the application. */
+  public constructor(
+    options: Partial<ServerOptions>,
+    private readonly findRequest: (webRequest: Request) => BunHttpRequest | undefined,
+  ) {
     super(options);
 
     this.on('connection', (socket): void => {
-      this.sockets.add(socket);
+      this.sockets.set(socket.id, socket);
 
       socket.once('close', () => {
-        this.sockets.delete(socket);
+        this.sockets.delete(socket.id);
       });
     });
   }
@@ -35,6 +59,23 @@ export class ClosingEngine extends Engine {
    */
   public use(handler: EngineHandler): void {
     this.middleware.add(handler);
+  }
+
+  /** @internal */
+  public hasClient(id: string | null): boolean {
+    return id !== null && this.sockets.has(id);
+  }
+
+  /**
+   * A client on polling has left within a message, which the engine has not got.
+   *
+   * @internal
+   */
+  public loseClient(id: string | null): void {
+    const { transport } = Object(this.sockets.get(id ?? ''));
+
+    // One that has moved on to WebSocket is still there
+    if (transport?.name === ClosingEngine.polling) transport.onError(ClosingEngine.lostClient);
   }
 
   /**
@@ -64,16 +105,52 @@ export class ClosingEngine extends Engine {
     }
   }
 
+  /** @internal */
+  public override emitReserved(event: string, ...args: readonly unknown[]): boolean {
+    const [first, ...others] = args;
+
+    const given =
+      event === ClosingEngine.refusalEvent ? [this.describeRefusal(first), ...others] : args;
+
+    // oxlint-disable-next-line typescript/unbound-method -- its types know only some of the events
+    return Reflect.apply(super.emit, this, [event, ...given]);
+  }
+
+  private describeRefusal(refusal: unknown): object {
+    const { req, ...rest }: { req?: unknown } = Object(refusal);
+
+    return { ...rest, req: req instanceof Request ? (this.findRequest(req) ?? req) : req };
+  }
+
+  /**
+   * Tells listeners of "connection_error" why a client was refused, as the engine does for its own checks.
+   *
+   * @internal
+   */
+  public announceRefusal(request: BunHttpRequest, reason: EngineRefusal, context: object): void {
+    this.emitReserved(ClosingEngine.refusalEvent, { req: request, ...reason, context });
+  }
+
+  /** Not taken over in silence: the ids would stay as they are. */
+  public set generateId(_create: unknown) {
+    throw new UnsupportedGatewayOptionError(
+      'engine.generateId',
+      'the ids of the engine are random already',
+    );
+  }
+
   /** As engine.io has it, for metrics. */
   public get clientsCount(): number {
     return this.sockets.size;
   }
 
   public override close(): void {
+    this.wasClosed = true;
+    this.lastWrites.hurry(Number.POSITIVE_INFINITY);
     super.close();
 
     // The rest waits for a poll that cannot come any more, and would keep the process alive
     // oxlint-disable-next-line typescript/unbound-method -- applied to the socket, whose own is protected
-    for (const socket of this.sockets) Reflect.apply(super.emit, socket, ['drain']);
+    for (const socket of this.sockets.values()) Reflect.apply(super.emit, socket, ['drain']);
   }
 }

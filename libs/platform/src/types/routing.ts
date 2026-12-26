@@ -9,9 +9,6 @@ export interface RoutingActions {
   /** Throws for a request the security hook rejects. */
   checkSecurity(request: BunHttpRequest, response: BunHttpResponse): void;
 
-  /** The parsed body; null when there is nothing to wait for. */
-  readBody(request: BunHttpRequest): Promise<unknown> | null;
-
   handleError(error: unknown, request: BunHttpRequest, response: BunHttpResponse): Promise<void>;
 
   /** For an error that comes after the one that was answered. */

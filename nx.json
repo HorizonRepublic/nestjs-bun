@@ -22,7 +22,7 @@
         "cwd": "{projectRoot}",
         "commands": [
           "rm -rf \"$NX_WORKSPACE_ROOT/dist/{projectRoot}\"",
-          "bun build --library --target=bun --outdir=\"$NX_WORKSPACE_ROOT/dist/{projectRoot}\" src/index.ts",
+          "bun build --library --target=bun --outdir=\"$NX_WORKSPACE_ROOT/dist/{projectRoot}\" src/index.ts $(ls src/internal.ts 2>/dev/null)",
           "cp \"$NX_WORKSPACE_ROOT/LICENSE\" \"$NX_WORKSPACE_ROOT/dist/{projectRoot}/LICENSE\""
         ],
         "parallel": false

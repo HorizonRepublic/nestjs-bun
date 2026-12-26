@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Readable } from 'node:stream';
 import { Transform } from 'node:stream';
 
@@ -28,30 +29,13 @@ export class FileReply {
   public send(): void {
     const { source, response } = this;
 
-    if (this.hasLostClient()) {
-      source.on('error', () => undefined).destroy();
+    if (this.isTooLate()) {
+      this.release();
 
       return;
     }
 
-    // Here an exception filter can still answer
-    response.assertStatus();
-
-    // One that failed before emits nothing more
-    if (source.destroyed && !source.readableEnded) {
-      this.fail(source.errored ?? new StreamClosedError());
-
-      return;
-    }
-
-    if (response.forbidsBody()) {
-      response.end();
-      source.destroy();
-
-      return;
-    }
-
-    this.setHeaders();
+    if (!this.begin()) return;
 
     // Asked first: following the source adds listeners
     const isFile = FileSource.isUntouched(source);
@@ -65,9 +49,48 @@ export class FileReply {
     else this.sendParts();
   }
 
-  // Its "close" has come before, and would leave the source open
-  private hasLostClient(): boolean {
-    return this.response.destroyed && !this.response.headersSent;
+  // False when nothing of the source is sent. Here an exception filter can still answer an error,
+  // but nobody would close the source
+  private begin(): boolean {
+    const { source, response } = this;
+
+    try {
+      response.assertStatus();
+
+      // One that failed before emits nothing more
+      if (source.destroyed && !source.readableEnded) {
+        this.fail(source.errored ?? new StreamClosedError());
+
+        return false;
+      }
+
+      if (response.forbidsBody()) {
+        response.end();
+        source.destroy();
+
+        return false;
+      }
+
+      this.setHeaders();
+
+      return true;
+    } catch (error) {
+      this.release();
+
+      throw error;
+    }
+  }
+
+  private release(): void {
+    this.source.on('error', () => undefined).destroy();
+  }
+
+  // The client has left, or has its answer from elsewhere, such as middleware with a time limit:
+  // the "close" that would release the source may have come before
+  private isTooLate(): boolean {
+    const { closed, destroyed, writableEnded } = this.response;
+
+    return closed || destroyed || writableEnded;
   }
 
   // Such as a StreamableFile made of bytes: sent whole, it keeps its length
@@ -83,6 +106,9 @@ export class FileReply {
   }
 
   private setHeaders(): void {
+    // It goes on after a first part: what else it could tell comes too late
+    if (this.response.headersSent && this.response.hasHeader(HttpHeader.contentType)) return;
+
     const { type, disposition, length } = this.file.getHeaders();
 
     this.setHeader(HttpHeader.contentType, type);
@@ -103,31 +129,89 @@ export class FileReply {
       this.fail(error);
     });
 
-    // Closed early without an error, it would leave the client waiting
+    // Closed early without an error, it would leave the client waiting, unless that has left first
     source.once('close', () => {
-      if (!source.readableEnded && !source.errored && !response.writableEnded) {
+      const isAwaited = !response.writableEnded && !response.destroyed;
+
+      if (isAwaited && !source.readableEnded && !source.errored) {
         this.fail(new StreamClosedError());
       }
     });
 
+    // Bun tells that a client has left in no context, but the source may clean up by its store
+    const runInScope = AsyncLocalStorage.snapshot();
+
     // pipe() leaves the source open when the client leaves
     response.once('close', () => {
-      if (!source.readableEnded) source.destroy();
+      if (!source.readableEnded) runInScope(() => source.destroy());
     });
   }
 
   private async sendFile(source: FileStream): Promise<void> {
+    const guard = this.guard(source);
     const file = await FileSource.open(source);
 
-    // It failed or its client left while we looked
-    if (source.destroyed) return;
+    guard.release();
 
-    try {
-      if (file === null || this.response.headersSent) this.sendParts();
+    // It failed or its client left while we looked
+    if (guard.isRead() || source.destroyed) return;
+
+    this.attempt(() => {
+      const isOwn = file === null || !FileSource.givesFile(source);
+
+      if (isOwn || this.response.headersSent || this.isUnsplit()) this.sendParts();
       else this.response.sendBlob(file);
+    });
+  }
+
+  private attempt(send: () => void): void {
+    try {
+      send();
     } catch (failure) {
       this.giveUp(failure);
     }
+  }
+
+  // Somebody else may begin to read it while its file is looked for. Then the client gets its parts,
+  // from before the first one flows, as Bun would find the file where they have got to
+  private guard(source: Readable): { isRead(): boolean; release(): void } {
+    let isRead = false;
+
+    const release = (): void => {
+      source.off('newListener', notice).off('resume', share);
+    };
+
+    const share = (): void => {
+      if (isRead) return;
+
+      isRead = true;
+      release();
+
+      this.attempt(() => {
+        this.sendParts();
+      });
+    };
+
+    const notice = (event: string | symbol): void => {
+      if (FileSource.readingEvents.has(event)) share();
+    };
+
+    source.on('newListener', notice).on('resume', share);
+
+    return { isRead: () => isRead, release };
+  }
+
+  // Bun answers a Range by itself, also one that the application does not want
+  private isUnsplit(): boolean {
+    const { response } = this;
+    const { headers, webRequest } = response.req;
+
+    const sent = webRequest.headers.get(HttpHeader.range);
+
+    return (
+      sent !== null &&
+      (headers[HttpHeader.range] !== sent || response.getHeader(HttpHeader.acceptRanges) === 'none')
+    );
   }
 
   private sendParts(): void {

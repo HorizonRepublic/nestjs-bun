@@ -3,8 +3,9 @@ import { Readable } from 'node:stream';
 
 import { StreamableFile } from '@nestjs/common';
 
+import { InvalidChunkError } from '../../errors/invalid-chunk.error.ts';
 import { UnsupportedFeatureError } from '../../errors/unsupported-feature.error.ts';
-import type { BinaryBody } from '../../types/response.ts';
+import type { BinaryBody, StatusBody } from '../../types/response.ts';
 import { MediaType } from './media-type.ts';
 
 /** What kind of value a Nest handler returned, which decides how the reply is encoded. */
@@ -12,6 +13,16 @@ export abstract class Reply {
   private static readonly unknownStatus = 'Error';
   private static readonly pipeMethod = 'pipe';
   private static readonly encodedText = 'text/plain';
+
+  /** Also of a library such as Bluebird: what may still fail. */
+  public static isThenable(value: unknown): value is PromiseLike<unknown> {
+    return (
+      value !== null &&
+      (typeof value === 'object' || typeof value === 'function') &&
+      'then' in value &&
+      typeof value.then === 'function'
+    );
+  }
 
   /** Strings, numbers, booleans and bigints go out as plain text. */
   public static isScalar(body: unknown): body is string | number | boolean | bigint {
@@ -25,7 +36,25 @@ export abstract class Reply {
 
   /** Byte containers go out as `application/octet-stream`. */
   public static isBinary(body: unknown): body is BinaryBody {
-    return ArrayBuffer.isView(body) || body instanceof ArrayBuffer;
+    return (
+      ArrayBuffer.isView(body) || body instanceof ArrayBuffer || body instanceof SharedArrayBuffer
+    );
+  }
+
+  /** Throws for what end() and write() cannot send, as those of Node do. */
+  public static assertChunk(chunk: unknown): void {
+    if (typeof chunk === 'string' || Reply.isBinary(chunk)) return;
+
+    throw new InvalidChunkError(chunk === null ? 'null' : typeof chunk);
+  }
+
+  /** The same bytes, not copied. */
+  public static viewBytes(body: BinaryBody): Uint8Array {
+    if (body instanceof Uint8Array) return body;
+
+    return ArrayBuffer.isView(body)
+      ? new Uint8Array(body.buffer, body.byteOffset, body.byteLength)
+      : new Uint8Array(body);
   }
 
   /** A stream of Node, or what has its pipe(), such as the "form-data" package. */
@@ -86,8 +115,15 @@ export abstract class Reply {
     return typeof status === 'number' ? status : 0;
   }
 
+  /** The same of an error, which may name it as `status` too. */
+  public static readErrorStatus(error: unknown): number {
+    const { status }: { status?: unknown } = Object(error);
+
+    return Reply.readStatus(error) || (typeof status === 'number' ? status : 0);
+  }
+
   /** What replaces an Error: its fields may hold secrets, such as a failed call's config. */
-  public static describeStatus(statusCode: number): { statusCode: number; message: string } {
+  public static describeStatus(statusCode: number): StatusBody {
     return { statusCode, message: STATUS_CODES[statusCode] ?? Reply.unknownStatus };
   }
 }

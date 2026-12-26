@@ -448,12 +448,28 @@ describe('BunHttpResponse', () => {
     expect(await (await sut.takeResult()).text()).toBe('first');
   });
 
-  it.each([{ id: 2 }, undefined])('refuses a second reply of %p after a JSON one', (body) => {
+  it('takes an empty header for none when it appends', () => {
+    // Given
+    sut.setHeader('x-one', '');
+
+    // When / Then
+    expect(sut.append('X-One', '2').getHeader('x-one')).toBe('2');
+  });
+
+  it('refuses a second reply after a JSON one', () => {
     // Given
     sut.json({ id: 1 });
 
     // When / Then
-    expect(() => sut.send(body)).toThrow(ResponseAlreadySentError);
+    expect(() => sut.send({ id: 2 })).toThrow(ResponseAlreadySentError);
+  });
+
+  it.each([undefined, null])('takes a send() of %p after the end, as NodeAdapter does', (body) => {
+    // Given
+    sut.json({ id: 1 });
+
+    // When / Then
+    expect(() => sut.send(body)).not.toThrow();
   });
 
   it.each(['a\tb', 'caf\u00e9'])('takes the header value %j, as Node does', (value) => {

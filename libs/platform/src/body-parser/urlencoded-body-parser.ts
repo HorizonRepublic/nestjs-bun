@@ -1,19 +1,41 @@
 import { HttpStatus } from '@nestjs/common';
 
+import { HttpErrors } from '../adapters/utils/http-errors.ts';
+import { OptionNames } from '../adapters/utils/option-names.ts';
 import { QueryString } from '../adapters/utils/query.ts';
 import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.error.ts';
+import { InvalidBodyError } from '../errors/invalid-body.error.ts';
 import { RequestBodyError } from '../errors/request-body.error.ts';
 import type { BunUrlencodedParserOptions, FormParser } from '../types/body-parser.ts';
 import { BodyParser } from './body-parser.ts';
 import { Charset } from './charset.ts';
 import { ContentType } from './content-type.ts';
+import { JsonGuard } from './json-guard.ts';
 
 /** Parses HTML forms: flat, or with the function the application gives. */
 export class UrlencodedBodyParser extends BodyParser {
+  private static readonly names = new OptionNames<BunUrlencodedParserOptions>(
+    "useBodyParser('urlencoded')",
+    {
+      limit: true,
+      type: true,
+      inflate: true,
+      extended: true,
+      parser: true,
+      parameterLimit: true,
+      defaultCharset: true,
+      charsetSentinel: true,
+      interpretNumericEntities: true,
+    },
+  );
+
   private static readonly defaultType = 'application/x-www-form-urlencoded';
   private static readonly defaultParameterLimit = 1000;
   private static readonly separator = '&';
-  private static readonly protoKey = '__proto__';
+
+  // As of JSON.parse(), "strictDepth" and decodeURIComponent()
+  private static readonly inputErrors = [SyntaxError, RangeError, URIError];
+  private static readonly refusal = 'The body is not a valid form';
   private static readonly latin1Escape = /%(?:([89a-f][\da-f])|(?![\da-f]{2}))/gi;
 
   // What a browser makes of a check mark in each charset
@@ -25,17 +47,15 @@ export class UrlencodedBodyParser extends BodyParser {
   private static readonly highestCodePoint = 0x10_ffff;
   private static readonly surrogate = /^[\ud800-\udfff]$/;
 
+  private readonly parseForm: FormParser;
   private readonly readsSentinel: boolean;
   private readonly readsEntities: boolean;
   private readonly parameterLimit: number;
   private readonly defaultCharset: string;
 
-  public constructor(
-    options: BunUrlencodedParserOptions,
-    keepsRawBody: boolean,
-    private readonly parseForm: FormParser = UrlencodedBodyParser.parseFlat,
-  ) {
+  public constructor(options: BunUrlencodedParserOptions, keepsRawBody: boolean) {
     super(options, UrlencodedBodyParser.defaultType, keepsRawBody);
+    UrlencodedBodyParser.names.assertKnown(options);
     UrlencodedBodyParser.assertFlat(options.extended);
 
     const {
@@ -43,6 +63,7 @@ export class UrlencodedBodyParser extends BodyParser {
       defaultCharset = Charset.utf8,
       charsetSentinel = false,
       interpretNumericEntities = false,
+      parser = UrlencodedBodyParser.parseFlat,
     } = options;
 
     BodyParser.assertSwitch('charsetSentinel', charsetSentinel);
@@ -60,6 +81,12 @@ export class UrlencodedBodyParser extends BodyParser {
       );
     }
 
+    if (typeof parser !== 'function') {
+      throw new InvalidAdapterOptionError('parser', parser, 'a function that takes the text');
+    }
+
+    // Called alone, so that no object of the options becomes its "this"
+    this.parseForm = (text): unknown => parser(text);
     this.readsSentinel = charsetSentinel;
     this.readsEntities = interpretNumericEntities;
     this.parameterLimit = parameterLimit;
@@ -73,7 +100,7 @@ export class UrlencodedBodyParser extends BodyParser {
     throw new InvalidAdapterOptionError(
       'extended',
       extended,
-      'a parser as the third argument of useBodyParser(), such as (text) => qs.parse(text)',
+      'the option "parser" for nested forms, such as (text) => qs.parse(text)',
     );
   }
 
@@ -88,6 +115,22 @@ export class UrlencodedBodyParser extends BodyParser {
   public override parse(body: Uint8Array | string, charset: string): unknown {
     const text = Charset.decode(body, charset);
 
+    try {
+      return this.parseText(text, charset);
+    } catch (error) {
+      // With the text as it came, not as it was made ready for the parser
+      if (error instanceof InvalidBodyError) throw new InvalidBodyError(error.message, text);
+
+      // Any other is a mistake in code, which has to be logged
+      const isOfInput =
+        UrlencodedBodyParser.inputErrors.some((type) => error instanceof type) &&
+        !HttpErrors.isStatus(Reflect.get(Object(error), 'statusCode'));
+
+      throw isOfInput ? new InvalidBodyError(UrlencodedBodyParser.refusal, text, error) : error;
+    }
+  }
+
+  private parseText(text: string, charset: string): unknown {
     this.assertParameterCount(text);
 
     if (!this.readsSentinel) return this.parseAs(text, charset);
@@ -127,7 +170,9 @@ export class UrlencodedBodyParser extends BodyParser {
 
     for (let at = text.indexOf(separator); at !== -1; at = text.indexOf(separator, at + 1)) {
       if (++count > this.parameterLimit) {
-        throw new RequestBodyError(HttpStatus.PAYLOAD_TOO_LARGE, 'too many parameters');
+        throw new RequestBodyError(HttpStatus.PAYLOAD_TOO_LARGE, 'too many parameters', {
+          type: RequestBodyError.types.parameters,
+        });
       }
     }
   }
@@ -135,11 +180,8 @@ export class UrlencodedBodyParser extends BodyParser {
   private static parseFlat(this: void, text: string): Record<string, unknown> {
     const form = QueryString.parse(text);
 
-    if (Object.hasOwn(form, UrlencodedBodyParser.protoKey)) {
-      throw new RequestBodyError(
-        HttpStatus.BAD_REQUEST,
-        'Object contains forbidden prototype property',
-      );
+    if (Object.hasOwn(form, JsonGuard.protoKey)) {
+      throw new InvalidBodyError(JsonGuard.refusal, text);
     }
 
     // A plain object, as NodeAdapter gives: handlers may call body.hasOwnProperty()

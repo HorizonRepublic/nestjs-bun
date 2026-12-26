@@ -3,16 +3,26 @@ import type { ReadStream } from 'node:fs';
 
 import type { StreamableFile } from '@nestjs/common';
 
-/** One header line, or one line per item. */
+/**
+ * One header line, or one line per item.
+ *
+ * @publicApi
+ */
 export type HeaderValue = string | number | readonly string[];
 
 /** Bytes a response can carry as they are. */
-export type BinaryBody = NodeJS.ArrayBufferView | ArrayBuffer;
+export type BinaryBody = NodeJS.ArrayBufferView | ArrayBufferLike;
 
 /** The short text a redirect carries for clients that do not follow it. */
 export interface RedirectNoteContent {
   readonly contentType: string;
   readonly body: string;
+}
+
+/** The body of an answer that tells nothing but its status. */
+export interface StatusBody {
+  readonly statusCode: number;
+  readonly message: string;
 }
 
 /** One entry of an Accept header. */

@@ -6,7 +6,9 @@
 | `response.sendFile(path, options, callback)` | a file on the disk, with caching, 304 and ranges            |
 | `response.send(stream)`                      | a stream of Node.js or the web, or a `Blob`, with `@Res()`  |
 
-Bun reads a file itself, so it goes out with its length and without passing through JavaScript.
+A `StreamableFile` of `createReadStream()` answers a `Range` header by itself, with a 206 or a 416; on Node it is always sent whole. One that covers only a part of its file is not split further. A stream that you have changed, with a method of its own or a listener, is sent whole here too, without a length. Begin to read it yourself in the same turn as you send it: later Bun has the file, and the stream gives you nothing.
+
+Bun reads a file itself, so it goes out with its length and without passing through JavaScript, unless middleware such as `compression` wants to see every part. It has a `Content-Disposition: inline` unless you set another: without one Bun would tell the name of the file.
 
 ## `response.sendFile()`
 
@@ -22,7 +24,7 @@ It works as in Express: the type comes from the extension, `ETag` and `Last-Modi
 - **Give a `root` when the path comes from a request.** Nothing leads out of it: `..` is a 403. Symbolic links are followed, so nobody else should be able to create them there.
 - **Names that start with a dot are a 404**, for folders of the path too; `dotfiles` allows them or answers 403.
 - **A missing file goes to your exception filters** as a 404 that does not tell the path. With a callback, answering is up to you: `(error) => { ... }`, where `error.code` is `ENOENT`.
-- **Without an error the callback runs once the file is handed to Bun**, and may delete it. Bun does not tell when the last byte is out, nor that it could not open the file after all, such as for an ACL or without a free descriptor: the client then gets a bare 500, and the log has the error.
+- **Without an error the callback runs once the file is handed to Bun**, and may delete it. Do not write new content to the same path there: a client that still downloads gets a mix of both, so give each export a name of its own. Bun does not tell when the last byte is out, nor that it could not open the file after all, such as for an ACL or without a free descriptor: the client then gets a bare 500, and the log has the error.
 
 | Option                 | Default        |                                                        |
 | ---------------------- | -------------- | ------------------------------------------------------ |
@@ -42,6 +44,7 @@ It works as in Express: the type comes from the extension, `ETag` and `Last-Modi
 - An unknown option throws, as a mistyped `root` would open more than you meant.
 - An error answer carries neither the `ETag` nor the `Cache-Control` of the file.
 - Conditions and ranges count for `GET` and `HEAD` only.
+- A range for more of the end than there is, as `bytes=-500` of a shorter file, gets all of it with a 206, where Express gives a 416.
 - Several ranges at once get the whole file, unless they touch, as in Express.
 - A whole file sent instead of a range, as its `If-Range` is old or `acceptRanges` is off, may come without a length.
 - `response.send(stream)` sends the stream, where Express would send its fields as JSON. It takes the type of a `Blob`, but Bun sends all but small ones without a length; `sendFile()` keeps it and is faster for a file on the disk.

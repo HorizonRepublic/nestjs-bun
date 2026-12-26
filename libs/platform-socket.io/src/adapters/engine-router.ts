@@ -1,9 +1,13 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { HttpStatus, Logger } from '@nestjs/common';
 
-import type { BunHttpRequest, GatewayHandler } from '@nestjs-bun/platform';
+import type { BunHttpRequest } from '@nestjs-bun/platform';
+import { StalledClients } from '@nestjs-bun/platform/internal';
+import type { GatewayHandler } from '@nestjs-bun/platform/internal';
 
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
-import type { SocketData } from '../types/engine.ts';
+import type { SendLimits, SocketData } from '../types/engine.ts';
 import { SocketEngine } from './socket-engine.ts';
 
 /** The Socket.IO servers on one port: brings each request to the server of its path. */
@@ -15,14 +19,32 @@ export class EngineRouter implements GatewayHandler {
   private readonly logger = new Logger(EngineRouter.name);
   private readonly engines = new Map<string, SocketEngine>();
 
-  public constructor(private readonly maxSendBufferSize: number) {}
+  // What any engine so far asks for: Bun takes it when it starts, and one may close and open again
+  private largestPayload = 0;
+  private compresses = false;
+
+  private readonly stalled: StalledClients<Bun.ServerWebSocket<SocketData>>;
+
+  public constructor(private readonly limits: SendLimits) {
+    const { stalledBufferSize, stalledTimeout } = limits;
+
+    this.stalled = new StalledClients(stalledBufferSize, stalledTimeout, (socket) => {
+      this.logger.warn(
+        `A client was dropped, as more than ${stalledBufferSize} bytes waited for it, and did not become less for ${stalledTimeout} ms.`,
+      );
+
+      socket.terminate();
+    });
+  }
 
   // One for all paths, as Bun has it; a smaller one is checked for each message
   public get maxPayload(): number {
-    return Math.max(...this.engines.values().map(({ maxPayload }) => maxPayload));
+    return this.largestPayload;
   }
 
   public get websocket(): Bun.WebSocketHandler<SocketData> {
+    const runAsStarted = AsyncLocalStorage.snapshot();
+
     return {
       maxPayloadLength: this.maxPayload,
 
@@ -31,17 +53,29 @@ export class EngineRouter implements GatewayHandler {
       sendPings: false,
 
       // Without the second, Bun would silently leave messages out
-      backpressureLimit: this.maxSendBufferSize,
+      backpressureLimit: this.limits.maxSendBufferSize,
       closeOnBackpressureLimit: true,
-      perMessageDeflate: this.engines.values().some(({ compression }) => compression !== null),
+      perMessageDeflate: this.compresses,
 
       open: (socket): void => {
+        // It may start a timer for all clients, and middleware may have entered a context
+        runAsStarted(() => {
+          this.stalled.add(socket);
+        });
+
         socket.data.engine.open(socket);
       },
       message: (socket, message): void => {
         EngineRouter.receive(socket, message);
       },
+      drain: (socket): void => {
+        socket.data.flow?.settle();
+      },
+      pong: (socket, payload): void => {
+        socket.data.engine.engine.lastWrites.hearPong(socket, payload);
+      },
       close: (socket, code, reason): void => {
+        this.stalled.remove(socket);
         socket.data.engine.engine.onWebSocketClose(socket, code, reason);
       },
 
@@ -72,15 +106,20 @@ export class EngineRouter implements GatewayHandler {
     }
   }
 
-  public add(engine: SocketEngine): void {
-    // It would silently take the clients of the other, past its checks
+  // It would silently take the clients of the other, past its checks
+  public assertFree(engine: SocketEngine): void {
     if (this.engines.has(engine.path)) {
       throw new GatewayConflictError(
         `Two Socket.IO servers on the path "${engine.path}"; use namespaces, or the same options.`,
       );
     }
+  }
 
+  public add(engine: SocketEngine): void {
+    this.assertFree(engine);
     this.engines.set(engine.path, engine);
+    this.largestPayload = Math.max(this.largestPayload, engine.maxPayload);
+    this.compresses ||= engine.compression !== null;
   }
 
   public remove(engine: SocketEngine): void {

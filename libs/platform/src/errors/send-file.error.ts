@@ -1,6 +1,10 @@
 import type { HttpStatus } from '@nestjs/common';
 
-/** A file that cannot be sent, shaped like the errors of the `send` package. */
+/**
+ * A file that cannot be sent, shaped like the errors of the `send` package.
+ *
+ * @publicApi
+ */
 export class SendFileError extends Error {
   public override readonly name = 'SendFileError';
 

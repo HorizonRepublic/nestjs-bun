@@ -22,6 +22,7 @@
     "isolatedModules": true,
     "isolatedDeclarations": true,
     "declaration": true,
+    "stripInternal": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "noEmit": true,

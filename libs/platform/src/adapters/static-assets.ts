@@ -7,18 +7,19 @@ import { RequestTarget } from '../router/request-target.ts';
 import type { FoundFile } from '../types/found-file.ts';
 import type { NextFunction } from '../types/route.ts';
 import type { SendFileSettings } from '../types/send-file.ts';
-import type { StaticAssetsOptions } from '../types/static-assets.ts';
+import type { BunStaticAssetsOptions } from '../types/static-assets.ts';
 import type { BunHttpRequest } from './bun-http-request.ts';
 import type { BunHttpResponse } from './bun-http-response.ts';
 import { SentFile } from './sent-file.ts';
 import { FileFinder } from './utils/file-finder.ts';
 import { FileOptions } from './utils/file-options.ts';
+import { HttpErrors } from './utils/http-errors.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { HttpMethod } from './utils/http-method.ts';
 import { MediaType } from './utils/media-type.ts';
 import { RedirectUrl } from './utils/redirect-url.ts';
 
-type SetHeadersArguments = Parameters<NonNullable<StaticAssetsOptions['setHeaders']>>;
+type SetHeadersArguments = Parameters<NonNullable<BunStaticAssetsOptions['setHeaders']>>;
 
 /**
  * Middleware that serves the files of a folder, as `serve-static` does.
@@ -27,8 +28,6 @@ type SetHeadersArguments = Parameters<NonNullable<StaticAssetsOptions['setHeader
  */
 export class StaticAssets {
   private static readonly folderEnd = '/';
-
-  private static readonly lowestServerError: number = HttpStatus.INTERNAL_SERVER_ERROR;
 
   private static readonly hiddenSeparator = /\\|%2f/i;
 
@@ -41,14 +40,8 @@ export class StaticAssets {
   private readonly setHeaders: ((...args: SetHeadersArguments) => unknown) | undefined;
   private readonly logger = new Logger(StaticAssets.name);
 
-  public constructor(folder: string, options: StaticAssetsOptions) {
-    const {
-      prefix: _prefix,
-      fallthrough = true,
-      redirect = true,
-      setHeaders: hook,
-      ...fileOptions
-    } = options;
+  public constructor(folder: string, options: BunStaticAssetsOptions) {
+    const { prefix: _prefix, fallthrough, redirect, setHeaders: hook, ...fileOptions } = options;
 
     if (typeof folder !== 'string' || folder === '') {
       throw new InvalidAdapterOptionError('path', folder, 'the folder of the static assets');
@@ -59,8 +52,10 @@ export class StaticAssets {
     }
 
     this.settings = FileOptions.read({ ...fileOptions, root: folder });
-    this.fallsThrough = fallthrough;
-    this.redirects = redirect;
+
+    // Whatever else configuration gives leaves them on, as in serve-static
+    this.fallsThrough = fallthrough !== false;
+    this.redirects = redirect !== false;
     this.setHeaders = hook;
   }
 
@@ -181,12 +176,16 @@ export class StaticAssets {
   private static isServerError(error: unknown): boolean {
     const status: number = error instanceof SendFileError ? error.statusCode : 0;
 
-    return status >= StaticAssets.lowestServerError;
+    return status >= HttpErrors.lowestServerError;
   }
 
   private static redirectToFolder({ originalUrl, res }: BunHttpRequest): void {
     // Something else may have answered while the disk was read
-    if (res.headersSent) return;
+    if (res.headersSent) {
+      res.expectEnd();
+
+      return;
+    }
 
     const [path = '', ...query] = originalUrl.split('?');
     const folder = `${path}/`.replace(StaticAssets.leadingSlashes, '/');

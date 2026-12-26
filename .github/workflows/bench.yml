@@ -5,11 +5,11 @@ on:
   push:
     branches: [main]
     paths:
-      - libs/platform/src/**
-      - libs/platform/package.json
+      - libs/*/src/**
+      - libs/*/package.json
       - package.json
       - '**/tsconfig*.json'
-      - libs/platform/bench/**
+      - libs/*/bench/**
       - tools/micro-bench/**
       - bun.lock
       - .github/workflows/bench.yml
@@ -21,7 +21,7 @@ jobs:
   compare:
     name: Bench (previous commit vs main)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       BENCH_BUDGET_MS: 1000 # longer than the local default: CI numbers decide on regressions
     steps:
@@ -40,19 +40,32 @@ jobs:
         run: |
           git worktree add "$RUNNER_TEMP/base" HEAD~1
           (cd "$RUNNER_TEMP/base" && bun install --frozen-lockfile)
-          mkdir -p "$RUNNER_TEMP/results"
 
       # Taking turns, so that a slow minute of the runner does not hit one side only.
       # One runner and the new Bun for both sides: a Bun upgrade shows no change
       - name: Bench both commits
         run: |
-          for round in 1 2; do
-            bun tools/micro-bench/src/main.ts "$RUNNER_TEMP/base/libs/platform/bench" --json "$RUNNER_TEMP/results/base-$round.json" --budget "$BENCH_BUDGET_MS"
-            bun tools/micro-bench/src/main.ts libs/platform/bench --json "$RUNNER_TEMP/results/head-$round.json" --budget "$BENCH_BUDGET_MS"
+          for folder in libs/*/bench; do
+            results="$RUNNER_TEMP/results/$(basename "$(dirname "$folder")")"
+
+            if [ ! -d "$RUNNER_TEMP/base/$folder" ]; then
+              echo "$folder is new, so there is nothing to compare with"
+              continue
+            fi
+
+            for round in 1 2; do
+              bun tools/micro-bench/src/main.ts "$RUNNER_TEMP/base/$folder" --json "$results/base-$round.json" --budget "$BENCH_BUDGET_MS"
+              bun tools/micro-bench/src/main.ts "$folder" --json "$results/head-$round.json" --budget "$BENCH_BUDGET_MS"
+            done
           done
 
       - name: Compare
         shell: bash # with pipefail, so tee keeps the comparison's exit code
         run: |
           echo '### Micro benchmarks: previous commit vs main (ns, fastest of two medians)' >> "$GITHUB_STEP_SUMMARY"
-          bun tools/micro-bench/src/compare-main.ts "$RUNNER_TEMP/results" | tee -a "$GITHUB_STEP_SUMMARY"
+          status=0
+          for results in "$RUNNER_TEMP"/results/*; do
+            printf '\n#### %s\n\n' "$(basename "$results")" >> "$GITHUB_STEP_SUMMARY"
+            bun tools/micro-bench/src/compare-main.ts "$results" | tee -a "$GITHUB_STEP_SUMMARY" || status=1
+          done
+          exit "$status"

@@ -1,4 +1,8 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Writable } from 'node:stream';
+
+import { StreamClosedError } from '../errors/stream-closed.error.ts';
+import { TimeLimits } from './utils/time-limits.ts';
 
 /**
  * The body of an answer sent in parts, as Bun reads it.
@@ -11,25 +15,50 @@ import { Writable } from 'node:stream';
 export class ResponseBody extends Writable {
   private static readonly lastPartMs = 1;
 
+  private static readonly runHere = (act: () => void): void => {
+    act();
+  };
+
   /** Null when the client gets no body, as for HEAD: the parts are then dropped. */
   public readonly stream: ReadableStream<Uint8Array> | null;
   private controller: ReadableStreamDefaultController<Uint8Array> | null = null;
-  private takeNext: (() => void) | null = null;
-  private hasParts = false;
+  private takeNext: ((error?: Error) => void) | null = null;
+  private size = 0;
 
-  public constructor(
-    isSent: boolean,
-    private readonly onLast: () => void,
-  ) {
+  /** Called when the client has taken a part that others wait behind. */
+  public onTake: (() => void) | null = null;
+
+  // Of the last write() or end(): Bun asks for more in the context that opened the stream
+  private runInScope: (act: () => void) => void = ResponseBody.runHere;
+
+  public constructor(isSent: boolean) {
     super();
     this.stream = isSent ? this.openStream() : null;
   }
 
-  public override _write(part: Uint8Array, _encoding: string, callback: () => void): void {
+  /** Whether a client may take long for what has been written so far. */
+  public get isLarge(): boolean {
+    return TimeLimits.isLargeSize(this.size + this.writableLength);
+  }
+
+  /** What follows from this call, such as "drain" and "finish", sees the store of its caller. */
+  public keepScope(): ReturnType<typeof AsyncLocalStorage.snapshot> {
+    const scope = AsyncLocalStorage.snapshot();
+
+    this.runInScope = scope;
+
+    return scope;
+  }
+
+  public override _write(
+    part: Uint8Array,
+    _encoding: string,
+    callback: (error?: Error) => void,
+  ): void {
     const { controller } = this;
 
     controller?.enqueue(part);
-    this.hasParts = true;
+    this.size += part.byteLength;
 
     // A client that reads slowly holds back the source, not our memory
     if (controller !== null && (controller.desiredSize ?? 0) <= 0) {
@@ -40,7 +69,6 @@ export class ResponseBody extends Writable {
   }
 
   public override _final(callback: () => void): void {
-    this.onLast();
     this.controller?.close();
     callback();
   }
@@ -48,6 +76,9 @@ export class ResponseBody extends Writable {
   // Cuts the connection, or half an answer would look complete
   public override _destroy(error: Error | null, callback: (error: Error | null) => void): void {
     if (!this.writableFinished) this.cut();
+
+    // Whoever waits to write the next part would wait for ever
+    this.releaseNext(error ?? new StreamClosedError());
 
     callback(error);
   }
@@ -62,21 +93,41 @@ export class ResponseBody extends Writable {
       controller.error();
     };
 
-    if (this.hasParts) setTimeout(error, ResponseBody.lastPartMs);
+    if (this.size > 0) setTimeout(error, ResponseBody.lastPartMs);
     else error();
   }
 
-  private openStream(): ReadableStream<Uint8Array> {
-    return new ReadableStream({
-      start: (controller): void => {
-        this.controller = controller;
-      },
-      pull: (): void => {
-        const { takeNext } = this;
+  private releaseNext(error?: Error): void {
+    const { takeNext } = this;
 
-        this.takeNext = null;
-        takeNext?.();
+    this.takeNext = null;
+    takeNext?.(error);
+  }
+
+  private openStream(): ReadableStream<Uint8Array> {
+    return new ReadableStream(
+      {
+        start: (controller): void => {
+          this.controller = controller;
+        },
+        pull: (): void => {
+          try {
+            if (this.takeNext !== null) this.onTake?.();
+
+            this.runInScope(() => {
+              this.releaseNext();
+            });
+          } catch (error) {
+            // An error of the application: here it would end this stream without a trace
+            queueMicrotask(() => {
+              throw error;
+            });
+          }
+        },
       },
-    });
+
+      // Asks for the next part only once Bun is done with the last, whose bytes the writer may reuse
+      { highWaterMark: 0 },
+    );
   }
 }

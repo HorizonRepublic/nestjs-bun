@@ -1,6 +1,13 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { once } from 'node:events';
+import { unlink } from 'node:fs/promises';
 // oxlint-disable-next-line no-restricted-imports -- the server of others that the adapter is mounted on
 import { createServer } from 'node:http';
+// oxlint-disable-next-line no-restricted-imports -- see above
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { connect } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
 import type { ArgumentsHost, ExceptionFilter } from '@nestjs/common';
@@ -19,6 +26,7 @@ import {
   StreamableFile,
 } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { NodeAdapter } from '@nestjs/platform-node';
 
 import type { BunHttpRequest, BunHttpResponse, NestBunApplication } from '../src/index.ts';
 import { BunAdapter } from '../src/index.ts';
@@ -27,6 +35,12 @@ import { RawHttp } from '../src/testing/raw-http.ts';
 import type { NodeListener } from '../src/types/node-listener.ts';
 
 let left = Promise.withResolvers<void>();
+
+// The client has the head of /quiet
+let headSeen = Promise.withResolvers<void>();
+
+const largeSize = 2 ** 25;
+let fileSent = Promise.withResolvers<unknown>();
 
 @Controller()
 class ItemsController {
@@ -38,6 +52,30 @@ class ItemsController {
   @Post('items')
   public add(@Body() body: unknown): unknown {
     return body;
+  }
+
+  @Post('given')
+  public tell(@Req() request: BunHttpRequest): object {
+    const { rawBody, originalUrl, url, method, query, ip } = request;
+    const body = Reflect.get(request, 'body');
+    const user = Reflect.get(request, 'user');
+    const isKept = request.body === body;
+
+    request.body = { changed: body };
+    if (user !== undefined) Reflect.set(request, 'user', 'replaced');
+
+    return {
+      body: request.body,
+      isKept,
+      raw: rawBody?.toString(),
+      complete: request.complete,
+      originalUrl,
+      url,
+      method,
+      query,
+      ip,
+      user,
+    };
   }
 
   @Get('cookies')
@@ -64,6 +102,20 @@ class ItemsController {
     setTimeout(() => response.destroy(), 5);
   }
 
+  @Get('large')
+  public async sendLarge(@Res() response: BunHttpResponse): Promise<void> {
+    const path = join(tmpdir(), `node-listener-${process.pid}`);
+
+    await Bun.write(path, new Uint8Array(largeSize));
+
+    response
+      .setTimeout(20, () => response.status(HttpStatus.SERVICE_UNAVAILABLE).send('late'))
+      .sendFile(path, async (error?: NodeJS.ErrnoException) => {
+        fileSent.resolve(error?.code);
+        await unlink(path);
+      });
+  }
+
   @Get('endless')
   public wait(@Res() response: BunHttpResponse): void {
     response.once('close', () => {
@@ -71,6 +123,12 @@ class ItemsController {
     });
 
     response.write('part');
+  }
+
+  @Get('quiet')
+  public stayQuiet(@Res() response: BunHttpResponse): void {
+    response.type('text/event-stream').flushHeaders();
+    void headSeen.promise.then(() => response.end('at last'));
   }
 
   @Get('mismeasured')
@@ -100,6 +158,71 @@ class ItemsController {
 @Module({ controllers: [ItemsController] })
 class ItemsModule {}
 
+const readBytes = async (request: IncomingMessage): Promise<Buffer> => {
+  const parts: Uint8Array[] = [];
+
+  for await (const part of request) parts.push(part);
+
+  return Buffer.concat(parts);
+};
+
+const prepareAll = async (request: IncomingMessage): Promise<void> => {
+  Object.assign(request, {
+    rawBody: await readBytes(request),
+    body: { parsed: true },
+    originalUrl: '/front/given',
+    query: { from: 'front' },
+    ip: '10.0.0.9',
+    user: { id: 7 },
+  });
+};
+
+const keepBytes = async (request: IncomingMessage): Promise<void> => {
+  Object.assign(request, { rawBody: await readBytes(request) });
+};
+
+// As platforms do that parse a body only for those who ask
+const parseLater = (request: IncomingMessage): void => {
+  const settle = (value: unknown): void => {
+    Object.defineProperty(request, 'body', {
+      configurable: true,
+      enumerable: true,
+      writable: true,
+      value,
+    });
+  };
+
+  Object.defineProperty(request, 'body', {
+    configurable: true,
+    enumerable: true,
+    get: () => {
+      const body = { parsed: 'when asked for' };
+
+      settle(body);
+
+      return body;
+    },
+    set: settle,
+  });
+};
+
+const setBytes = (request: IncomingMessage): void => {
+  Object.assign(request, { body: Buffer.from('{"name":"Tom"}') });
+};
+
+// A body that cannot be parsed matters only to those who ask for it
+const failLater = async (request: IncomingMessage): Promise<void> => {
+  await readBytes(request);
+
+  Object.defineProperty(request, 'body', {
+    configurable: true,
+    enumerable: true,
+    get: () => {
+      throw new SyntaxError('no JSON');
+    },
+  });
+};
+
 const nameFilter = (name: string): ExceptionFilter => ({
   catch: (error: Error, host: ArgumentsHost): void => {
     const response: BunHttpResponse = host.switchToHttp().getResponse();
@@ -112,7 +235,10 @@ describe('BunAdapter mounted on a server of node:http', () => {
   const apps: NestBunApplication[] = [];
   const servers: ReturnType<typeof createServer>[] = [];
 
-  const createApp = async (adapter: BunAdapter, prefix?: string): Promise<NestBunApplication> => {
+  const createApp = async (
+    adapter: BunAdapter | NodeAdapter,
+    prefix?: string,
+  ): Promise<NestBunApplication> => {
     const app = await NestFactory.create<NestBunApplication>(ItemsModule, adapter, {
       logger: false,
     });
@@ -123,9 +249,18 @@ describe('BunAdapter mounted on a server of node:http', () => {
     return app;
   };
 
-  const serve = async (adapter: BunAdapter): Promise<number> => {
-    const listener: NodeListener = adapter.getInstance();
-    const server = createServer(listener);
+  const serve = async (
+    adapter: BunAdapter | NodeAdapter,
+    prepare?: (request: IncomingMessage) => void | Promise<void>,
+  ): Promise<number> => {
+    const answer: NodeListener = adapter.getInstance();
+
+    const listener = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
+      await prepare?.(request);
+      answer(request, response);
+    };
+
+    const server = createServer((request, response) => void listener(request, response));
 
     servers.push(server);
 
@@ -148,6 +283,8 @@ describe('BunAdapter mounted on a server of node:http', () => {
 
   afterEach(async () => {
     left = Promise.withResolvers<void>();
+    headSeen = Promise.withResolvers<void>();
+    fileSent = Promise.withResolvers();
 
     for (const server of servers.splice(0)) {
       server.closeAllConnections();
@@ -176,6 +313,57 @@ describe('BunAdapter mounted on a server of node:http', () => {
     });
   });
 
+  it('sends the head of an answer whose first part is still to come', async () => {
+    // Given
+    const port = await start();
+
+    // When
+    const response = await fetch(`http://${Loopback.host}:${port}/quiet`);
+
+    headSeen.resolve();
+
+    // Then
+    expect(await response.text()).toBe('at last');
+  });
+
+  it.each([
+    ['ERR_HTTP_TRAILER_INVALID', 'at last'],
+    ['ERR_INVALID_CHAR', 'cut'],
+    [undefined, 'cut'],
+  ])('survives a head that a library in front fails with %p', async (code, expected) => {
+    // Given
+    const adapter = new BunAdapter();
+    const tried = Promise.withResolvers<void>();
+
+    await (await createApp(adapter)).init();
+
+    const answer: NodeListener = adapter.getInstance();
+
+    const server = createServer((request, response) => {
+      response.flushHeaders = (): never => {
+        tried.resolve();
+
+        throw Object.assign(new TypeError('no head'), { code });
+      };
+
+      answer(request, response);
+    });
+
+    servers.push(server);
+    server.listen(0, Loopback.host);
+    await once(server, 'listening');
+
+    // When
+    const { port } = Object(server.address());
+    const response = fetch(`http://${Loopback.host}:${port}/quiet`).then((sut) => sut.text());
+
+    await tried.promise;
+    headSeen.resolve();
+
+    // Then
+    expect(await response.catch(() => 'cut')).toBe(expected);
+  });
+
   it.each([
     ['a body of known length', JSON.stringify({ name: 'Tom' })],
     [
@@ -195,6 +383,125 @@ describe('BunAdapter mounted on a server of node:http', () => {
 
     // Then
     expect([response.status, await response.json()]).toEqual([HttpStatus.CREATED, { name: 'Tom' }]);
+  });
+
+  describe('with a request the server in front has prepared', () => {
+    const text = '{"name":"Tom"}';
+
+    it.each([
+      ['all that it has set', prepareAll],
+      ['only the bytes of a body that it has read', keepBytes],
+      ['a body that is parsed when somebody asks', parseLater],
+      ['nothing', undefined],
+    ])('gives the handler %s, as NodeAdapter does', async (_case, prepare) => {
+      // Given
+      const ask = async (adapter: BunAdapter | NodeAdapter): Promise<unknown> => {
+        await (await createApp(adapter)).init();
+
+        const response = await fetch(
+          `http://${Loopback.host}:${await serve(adapter, prepare)}/given`,
+          {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: text,
+          },
+        );
+
+        return response.json();
+      };
+
+      // When
+      const actual = await ask(new BunAdapter());
+
+      // Then
+      expect(actual).toEqual(await ask(new NodeAdapter()));
+      expect(actual).toHaveProperty('isKept', true);
+    });
+
+    it('knows the URL as the server in front got it, as NodeAdapter does', async () => {
+      // Given
+      const seen: unknown[] = [];
+
+      const ask = async (adapter: BunAdapter | NodeAdapter): Promise<void> => {
+        const app = await createApp(adapter);
+
+        app.use((request: BunHttpRequest, _response: unknown, next: () => void) => {
+          seen.push(Reflect.apply(adapter.getRequestUrl.bind(adapter), undefined, [request]));
+          seen.push(request.baseUrl);
+          next();
+        });
+
+        app.use('/given', (request: BunHttpRequest, _response: unknown, next: () => void) => {
+          seen.push(request.baseUrl);
+          next();
+        });
+
+        await app.init();
+
+        const port = await serve(adapter, (request) => {
+          Object.assign(request, { originalUrl: '/front/given', baseUrl: '/front', url: '/given' });
+        });
+
+        await fetch(`http://${Loopback.host}:${port}/front/given`, { method: 'POST' });
+      };
+
+      // When
+      await ask(new BunAdapter());
+      await ask(new NodeAdapter());
+
+      // Then
+      const expected = ['/front/given', '/front', '/front/given'];
+
+      expect(seen).toEqual([...expected, ...expected]);
+    });
+
+    it('shares what it has set, whoever replaces it', async () => {
+      // Given
+      const adapter = new BunAdapter();
+      const fronts: IncomingMessage[] = [];
+
+      await (await createApp(adapter)).init();
+
+      const port = await serve(adapter, (request) => {
+        fronts.push(Object.assign(request, { user: { id: 7 } }));
+      });
+
+      // When
+      const response = await fetch(`http://${Loopback.host}:${port}/given`, { method: 'POST' });
+
+      // Then
+      expect(await response.json()).toHaveProperty('user', { id: 7 });
+      expect(fronts.map((request) => Reflect.get(request, 'user'))).toEqual(['replaced']);
+    });
+
+    it.each<[string, (request: IncomingMessage) => void | Promise<void>, string, string, string]>([
+      [
+        'parses bytes of JSON that nobody has read',
+        setBytes,
+        'application/json',
+        '{"name":"Tom"}',
+        '/items',
+      ],
+      ['gives bytes that no parser takes', setBytes, 'text/plain', '"type":"Buffer"', '/given'],
+      ['needs no body that nobody asks for', failLater, 'application/json', 'answered', '/unread'],
+    ])('%s', async (_what, prepare, type, expected, path) => {
+      // Given
+      const adapter = new BunAdapter();
+
+      await (await createApp(adapter)).init();
+
+      const port = await serve(adapter, prepare);
+
+      // When
+      const response = await fetch(`http://${Loopback.host}:${port}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': type },
+        body: text,
+      });
+
+      // Then
+      expect(await response.text()).toMatch(expected);
+    });
   });
 
   it('refuses a body past the limit', async () => {
@@ -256,6 +563,36 @@ describe('BunAdapter mounted on a server of node:http', () => {
     // Then
     expect(response.status).toBe(HttpStatus.OK);
     await expect(left.promise).resolves.toBeUndefined();
+  });
+
+  it('tells the callback of sendFile() that the client has left', async () => {
+    // Given
+    const port = await start();
+    const client = connect(port, Loopback.host);
+
+    client.write('GET /large HTTP/1.1\r\nHost: x\r\n\r\n');
+    await once(client, 'readable');
+
+    // When
+    client.destroy();
+
+    // Then
+    expect(await fileSent.promise).toBe('ECONNABORTED');
+  });
+
+  it('gives a file more time than setTimeout() gives an answer', async () => {
+    // Given: read more slowly than the limit
+    const port = await start();
+    const response = await fetch(`http://${Loopback.host}:${port}/large`);
+
+    await Bun.sleep(60);
+
+    // When
+    const { length } = await response.bytes();
+
+    // Then
+    expect(length).toBe(largeSize);
+    expect(await fileSent.promise).toBeUndefined();
   });
 
   it.each([
@@ -506,5 +843,51 @@ describe('BunAdapter mounted on a server of node:http', () => {
 
     // Then
     expect(bodies).toEqual(['shop', 'shop/admin']);
+  });
+
+  it('tells of the end of an answer outside of the context of another request that destroys it', async () => {
+    // Given
+    const context = new AsyncLocalStorage<string>();
+    const arrival = Promise.withResolvers<BunHttpResponse>();
+    const isClosed = Promise.withResolvers<void>();
+    const stores: unknown[] = [];
+    const adapter = new BunAdapter();
+    const app = await createApp(adapter);
+
+    app.use('/hangs', (request: BunHttpRequest, response: BunHttpResponse) => {
+      request.socket.on('close', () => {
+        stores.push(context.getStore());
+        isClosed.resolve();
+      });
+
+      response.on('close', () => stores.push(context.getStore()));
+      response.write('part');
+      arrival.resolve(response);
+    });
+
+    app.use('/cuts', async (_request: BunHttpRequest, response: BunHttpResponse) => {
+      const other = await arrival.promise;
+
+      context.run('another', () => other.destroy());
+      response.end('done');
+    });
+
+    await app.init();
+
+    const origin = `http://${Loopback.host}:${await serve(adapter)}`;
+
+    const cut = fetch(`${origin}/hangs`)
+      .then((answer) => answer.text())
+      .catch(() => 'cut');
+
+    await arrival.promise;
+
+    // When
+    await fetch(`${origin}/cuts`);
+
+    // Then
+    expect(await cut).toBe('cut');
+    await isClosed.promise;
+    expect(stores).toEqual([undefined, undefined]);
   });
 });

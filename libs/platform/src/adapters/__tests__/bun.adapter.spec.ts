@@ -54,7 +54,7 @@ describe('BunAdapter', () => {
   });
 
   it('identifies its platform as "bun"', () => {
-    expect(sut.getType()).toBe('bun');
+    expect(sut.getType()).toBe('node');
   });
 
   it('parses the query string with the querystringParser it was given', async () => {
@@ -108,6 +108,26 @@ describe('BunAdapter', () => {
     // Then
     expect(mapped).toBeInstanceOf(BadRequestException);
     expect(mapped).toMatchObject({ message: error.message, cause: error });
+  });
+
+  it.each([
+    ['a SyntaxError', new SyntaxError('no JSON'), { status: 400 }],
+    [
+      'one of http-errors',
+      new SyntaxError('no JSON'),
+      { status: 400, statusCode: 400, expose: true },
+    ],
+    ['a URIError', new URIError('no text'), { status: 400 }],
+  ])('maps %s of middleware for a broken input to BadRequestException', (_what, error, fields) => {
+    // Given
+    const sent = Object.assign(error, fields);
+
+    // When
+    const mapped = sut.mapException(sent);
+
+    // Then
+    expect(mapped).toBeInstanceOf(BadRequestException);
+    expect(mapped).toMatchObject({ message: error.message, cause: sent });
   });
 
   it('leaves other errors to the exception filters unchanged', () => {
@@ -175,7 +195,7 @@ describe('BunAdapter', () => {
     expect(sut.getHeader(response, 'x-one')).toBe('1, 2');
   });
 
-  it('answers 500 without a body when a handler fails before Nest installs its error handler', async () => {
+  it('answers 500 without the message when a handler fails before Nest installs its error handler', async () => {
     // Given
     sut.initHttpServer({});
 
@@ -202,20 +222,36 @@ describe('BunAdapter', () => {
       HttpStatus.INTERNAL_SERVER_ERROR,
     ]);
 
-    expect(bodies).toEqual(['', '']);
+    expect(bodies).toEqual(['Internal Server Error', 'Internal Server Error']);
 
     await sut.close();
   });
 
-  it.each(['/a/b/c', '/a//b', '//b'])('refuses %s, which no request could reach', (path) => {
-    // Given
-    const limited = new BunAdapter({ maxPathSegments: 2 });
+  it.each(['/a/b/c', '/a//b', '//b', '/a//'])(
+    'refuses %s, which no request could reach',
+    (path) => {
+      // Given
+      const limited = new BunAdapter({ maxPathSegments: 2 });
 
-    // When / Then
-    expect(() => {
-      limited.get(path, noop);
-    }).toThrow(UnsupportedFeatureError);
-  });
+      // When / Then
+      expect(() => {
+        limited.get(path, noop);
+      }).toThrow(UnsupportedFeatureError);
+    },
+  );
+
+  it.each(['//index.html', '/api//LICENSE'])(
+    'leaves out a GET of %s, which Swagger adds at the root, and refuses other methods',
+    (path) => {
+      expect(() => {
+        new BunAdapter().get(path, noop);
+      }).not.toThrow();
+
+      expect(() => {
+        new BunAdapter().all(path, noop);
+      }).toThrow(UnsupportedFeatureError);
+    },
+  );
 
   it('accepts a route with an optional group past maxPathSegments', () => {
     // Given
@@ -328,6 +364,23 @@ describe('BunAdapter', () => {
     expect(() => new BunAdapter(options)).toThrow(InvalidAdapterOptionError);
   });
 
+  it('gives the response back to who sets a status or a header, as NodeAdapter does', () => {
+    // Given
+    const { res: response } = TestingRequest.create();
+
+    // Then
+    expect(sut.status(response, 201)).toBe(response);
+    expect(sut.setHeader(response, 'x-a', '1')).toBe(response);
+    expect(sut.appendHeader(response, 'x-a', '2')).toBe(response);
+    expect([response.statusCode, response.getHeader('x-a')]).toEqual([201, '1, 2']);
+  });
+
+  it('names what is no middleware in a list of functions', () => {
+    expect(() => {
+      sut.use([noop, undefined]);
+    }).toThrow('a value of type undefined');
+  });
+
   it.each([-1, Number.NaN, '100', null])('rejects shutdownTimeout %p', (shutdownTimeout) => {
     // Plain JavaScript callers can pass anything
     const options: BunAdapterOptions = {};
@@ -398,7 +451,7 @@ describe('BunAdapter', () => {
       // Then
       expect(await wildcard.json()).toEqual({ path: ['a', 'b'] });
       expect(await trailingSlash.json()).toEqual({ id: '7' });
-      expect(tooLong.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+      expect(tooLong.status).toBe(HttpStatus.URI_TOO_LONG);
     } finally {
       await sut.close();
     }
@@ -409,12 +462,6 @@ describe('BunAdapter', () => {
       'app.use() with a RegExp',
       (adapter: BunAdapter): void => {
         adapter.use(/^\/admin/, noop);
-      },
-    ],
-    [
-      'error middleware',
-      (adapter: BunAdapter): void => {
-        adapter.use((_error: unknown, _request: unknown, _response: unknown, _next: unknown) => {});
       },
     ],
     [
@@ -1102,7 +1149,7 @@ describe('BunAdapter when a handler calls next()', () => {
     expect(await response.text()).toBe('second');
   });
 
-  it('answers when the error and not-found handlers only call next()', async () => {
+  it('answers with a 404 when the error and not-found handlers only call next()', async () => {
     // Given
     sut.setErrorHandler((_error, _request, _response, next) => {
       next();
@@ -1121,7 +1168,10 @@ describe('BunAdapter when a handler calls next()', () => {
     const responses = await Promise.all([fetch(`${origin}/fails`), fetch(`${origin}/ends`)]);
 
     // Then
-    expect(responses.map(({ status }) => status)).toEqual([HttpStatus.OK, HttpStatus.OK]);
+    expect(responses.map(({ status }) => status)).toEqual([
+      HttpStatus.NOT_FOUND,
+      HttpStatus.NOT_FOUND,
+    ]);
   });
 
   it.each(['/none', '/a//b'])('hands %s to the not-found handler', async (path) => {

@@ -13,6 +13,7 @@ import {
 import request from 'supertest';
 
 import type { BunHttpRequest, BunHttpResponse } from '../src/index.ts';
+import { Loopback } from '../src/testing/loopback.ts';
 import { TestingApp } from '../src/testing/testing-app.ts';
 
 // The filter from Nest's documentation
@@ -65,7 +66,7 @@ describe('Response API in a Nest application', () => {
 
   beforeAll(async () => {
     sut = await TestingApp.create(ResponseApiController);
-    await sut.listen(0);
+    await sut.listen(0, Loopback.host);
   });
 
   afterAll(async () => {

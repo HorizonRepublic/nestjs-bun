@@ -1,4 +1,8 @@
-/** What a send callback gets once the client has gone. */
+/**
+ * What a send callback gets once the client has gone.
+ *
+ * @publicApi
+ */
 export class SocketClosedError extends Error {
   public override readonly name = 'SocketClosedError';
 

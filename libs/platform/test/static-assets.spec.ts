@@ -9,6 +9,7 @@ import { NestFactory } from '@nestjs/core';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { NodeAdapter } from '@nestjs/platform-node';
 
+import { ResponseStream } from '../src/adapters/response-stream.ts';
 import { StaticAssets } from '../src/adapters/static-assets.ts';
 import { InvalidAdapterOptionError } from '../src/errors/invalid-adapter-option.error.ts';
 import { InvalidSendFileError } from '../src/errors/invalid-send-file.error.ts';
@@ -16,7 +17,7 @@ import type {
   BunHttpRequest,
   BunHttpResponse,
   NestBunApplication,
-  StaticAssetsOptions,
+  BunStaticAssetsOptions,
 } from '../src/index.ts';
 import { BunAdapter } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
@@ -85,6 +86,7 @@ describe('app.useStaticAssets()', () => {
       Bun.write(join(root, 'secret.txt'), 'secret'),
       Bun.write(join(folder, 'app.js'), 'let a = 1;'),
       Bun.write(join(folder, 'about.html'), '<p>about</p>'),
+      Bun.write(join(folder, 'page.v2.html'), '<p>page</p>'),
       Bun.write(join(folder, 'a b.txt'), 'space'),
       Bun.write(join(folder, 'docs', 'index.html'), '<p>docs</p>'),
       Bun.write(join(folder, '.env'), 'KEY=1'),
@@ -125,15 +127,15 @@ describe('app.useStaticAssets()', () => {
     await Promise.all([bun.close(), node.close()]);
   });
 
-  const listen = async (options: StaticAssetsOptions): Promise<void> => {
-    bun.useStaticAssets(folder, options);
+  const listen = async (options: BunStaticAssetsOptions, path = folder): Promise<void> => {
+    bun.useStaticAssets(path, options);
 
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the same options by another type
-    node.useStaticAssets(folder, options as Parameters<typeof node.useStaticAssets>[1]);
+    node.useStaticAssets(path, options as Parameters<typeof node.useStaticAssets>[1]);
     await Promise.all([bun.listen(0, Loopback.host), node.listen(0, Loopback.host)]);
   };
 
-  it.each<[string, StaticAssetsOptions, RequestInit]>([
+  it.each<[string, BunStaticAssetsOptions, RequestInit]>([
     ['/app.js', {}, {}],
     ['/app.js?v=1', {}, {}],
     ['/a%20b.txt', {}, {}],
@@ -185,7 +187,44 @@ describe('app.useStaticAssets()', () => {
     expect(actual).toEqual(await ask(node, path, init));
   });
 
-  it.each<[string, StaticAssetsOptions, RequestInit, number]>([
+  it.each([null, 0, ''])('takes %p for "fallthrough" and "redirect" as not set', async (unset) => {
+    // Given
+    Reflect.apply(bun.useStaticAssets.bind(bun), undefined, [
+      folder,
+      { fallthrough: unset, redirect: unset },
+    ]);
+
+    await bun.init();
+
+    // When
+    const [route, inner] = await Promise.all([bun.inject('/api'), bun.inject('/docs')]);
+
+    // Then
+    expect([route.body, inner.statusCode]).toEqual(['route', 301]);
+  });
+
+  it.each<[string, string, BunStaticAssetsOptions]>([
+    ['/app.js', 'app.js', { prefix: '/app.js' }],
+    ['/app.js?v=1', 'app.js', { prefix: '/app.js', fallthrough: false }],
+    ['/app.js/', 'app.js', { prefix: '/app.js' }],
+    ['/start', 'link.js', { prefix: '/start' }],
+    ['/hidden', '.env', { prefix: '/hidden' }],
+    ['/about', 'about', { prefix: '/about', extensions: ['htm', 'html'] }],
+    ['/docs', 'docs/', { prefix: '/docs', extensions: ['html'], redirect: false }],
+    ['/page', 'page.v2', { prefix: '/page', extensions: ['html'] }],
+    ['/none', 'none/', { prefix: '/none', extensions: ['html'] }],
+  ])('answers %s with the file %s and %j as serve-static does', async (path, name, options) => {
+    // Given
+    await listen(options, join(folder, name));
+
+    // When
+    const actual = await ask(bun, path, {});
+
+    // Then
+    expect(actual).toEqual(await ask(node, path, {}));
+  });
+
+  it.each<[string, BunStaticAssetsOptions, RequestInit, number]>([
     ['/app.js', {}, { headers: { range: 'bytes=99-' } }, 416],
     ['/assets/app.js', { prefix: 'assets' }, {}, 200],
   ])('answers %s with %j and %j by itself', async (path, options, init, status) => {
@@ -284,6 +323,28 @@ describe('app.useStaticAssets()', () => {
     },
   );
 
+  it('cuts an answer that middleware has begun for a folder and nobody ends', async () => {
+    // Given
+    const wait = Number(Reflect.get(ResponseStream, 'silentMs'));
+
+    Reflect.set(ResponseStream, 'silentMs', 100);
+
+    bun.use((_request: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
+      response.write('begun');
+      next();
+    });
+
+    bun.useStaticAssets(folder);
+    await bun.listen(0, Loopback.host);
+
+    // When
+    const outcome = fetch(`${await bun.getUrl()}/docs`).then((response) => response.text());
+
+    // Then
+    await expect(outcome).rejects.toThrow('closed');
+    Reflect.set(ResponseStream, 'silentMs', wait);
+  });
+
   it('leaves the answer of other middleware alone', async () => {
     // Given
     bun.use((_request: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
@@ -347,6 +408,48 @@ describe('app.useStaticAssets()', () => {
 
     // When / Then
     expect((await bun.inject('/about')).body).toBe('<p>about</p>');
+  });
+
+  it('does not take a file that cannot be read for a missing one, as serve-static', async () => {
+    // Given
+    await listen({ extensions: ['txt', 'html'] });
+
+    // When
+    const [actual, expected] = await Promise.all(
+      [bun, node].map((app) => fetch(`${Loopback.buildOrigin(app.getHttpServer())}/locked`)),
+    );
+
+    // Then
+    expect(actual?.status).toBe(expected?.status);
+    expect(actual?.status).not.toBe(404);
+  });
+
+  it('goes on after a link that leads nowhere, as serve-static', async () => {
+    // Given
+    await symlink('circle.txt', join(folder, 'circle.txt'));
+    await Bun.write(join(folder, 'circle.html'), 'circle');
+    await utimes(join(folder, 'circle.html'), 1_700_000_000, 1_700_000_000);
+    await listen({ extensions: ['txt', 'html'] });
+
+    // When
+    const [actual, expected] = await Promise.all([bun, node].map((app) => ask(app, '/circle')));
+
+    // Then
+    expect(actual).toEqual(expected ?? {});
+    expect(actual).toHaveProperty('status', 200);
+  });
+
+  it('does not redirect when only a longer name is that of a folder, as serve-static', async () => {
+    // Given
+    await mkdir(join(folder, 'api.html'));
+    await listen({ extensions: ['html'] });
+
+    // When
+    const [actual, expected] = await Promise.all([bun, node].map((app) => ask(app, '/api')));
+
+    // Then
+    expect(actual).toEqual(expected ?? {});
+    expect(actual).toHaveProperty('text', 'route');
   });
 
   it('tries the extensions in turn', async () => {
@@ -445,7 +548,7 @@ describe('app.useStaticAssets()', () => {
     expect(seen).toEqual([failure]);
   });
 
-  it.each<[Partial<StaticAssetsOptions>, Record<string, string>, string]>([
+  it.each<[Partial<BunStaticAssetsOptions>, Record<string, string>, string]>([
     [{}, { range: 'bytes=0-' }, 'bytes 0-3/4'],
     [{ start: 0, end: 3 }, {}, 'null'],
   ])(
@@ -493,6 +596,35 @@ describe('app.useStaticAssets()', () => {
     // Then
     expect(response.statusCode).toBe(200);
     expect(errors).toHaveBeenCalledWith(failure);
+  });
+
+  it.each<[string, BunStaticAssetsOptions, string]>([
+    ['redirects to', {}, '/closed'],
+    ['gives an index of', {}, '/closed/'],
+    ['passes on', { redirect: false }, '/closed'],
+  ])('%s a folder that may be entered but not listed', async (_what, options, path) => {
+    // Given
+    const closed = join(folder, 'closed');
+
+    await Bun.write(join(closed, 'index.html'), 'index');
+    await chmod(closed, 0o311);
+    await listen(options);
+
+    // When
+    const ask = async (origin: string): Promise<unknown[]> => {
+      const { status, headers } = await fetch(`${origin}${path}`, { redirect: 'manual' });
+
+      return [status, headers.get('location')];
+    };
+
+    const [actual, expected] = await Promise.all(
+      [bun, node].map((app) => ask(Loopback.buildOrigin(app.getHttpServer()))),
+    );
+
+    // Then
+    await chmod(closed, 0o755);
+    await rm(closed, { recursive: true });
+    expect(actual).toEqual(expected);
   });
 
   it.each([

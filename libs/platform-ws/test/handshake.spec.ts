@@ -57,6 +57,12 @@ describe('Handshake of BunWsAdapter', () => {
         callback(false);
       },
     ],
+    ...[null, 0, 700, 99].map((status): [string, VerifyClient] => [
+      `false and the status ${String(status)} to the callback`,
+      (_info, callback): void => {
+        Reflect.apply(callback, undefined, [false, status]);
+      },
+    ]),
   ])('refuses a client when verifyClient gives %s', async (_name, verifyClient) => {
     // Given
     await start({ verifyClient });
@@ -86,6 +92,21 @@ describe('Handshake of BunWsAdapter', () => {
     expect(response.status).toBe(429);
     expect(response.headers.get('retry-after')).toBe('5');
     expect(await response.text()).toBe('later');
+  });
+
+  it.each([499, 440, 599])('refuses with a status that has no name: %d', async (status) => {
+    // Given
+    await start({
+      verifyClient: (_info, callback): void => {
+        callback(false, status, 'expired');
+      },
+    });
+
+    // When
+    const response = await ask();
+
+    // Then
+    expect([response.status, await response.text()]).toEqual([status, 'expired']);
   });
 
   it.each<[string, VerifyClient]>([
@@ -165,7 +186,11 @@ describe('Handshake of BunWsAdapter', () => {
 
   it.each([
     ['http://127.0.0.1:5173', 101],
+    ['ws://127.0.0.1', 101],
+    ['wss://127.0.0.1:5173', 101],
     ['https://app.test', 403],
+    ['wss://app.test', 403],
+    ['capacitor://127.0.0.1', 403],
   ])('by default answers a page of %s with %d', async (origin, status) => {
     // Given
     await start({});
@@ -232,6 +257,29 @@ describe('Handshake of BunWsAdapter', () => {
 
     // Then
     expect((await ask({ 'sec-websocket-protocol': protocols })).status).toBe(400);
+    expect(seen).toEqual([]);
+  });
+
+  it.each([false, null])('lets clients in when the checks are off by %p', async (off) => {
+    // Given
+    await start({ verifyClient: off, handleProtocols: off });
+
+    // When
+    const response = await ask({ 'sec-websocket-protocol': 'v1, v2' });
+
+    // Then
+    expect([response.status, response.headers.get('sec-websocket-protocol')]).toEqual([101, 'v1']);
+  });
+
+  it('lets nobody in when verifyClient is on but no function', async () => {
+    // Given
+    await start(Object({ verifyClient: 'yes' }));
+
+    // When
+    const response = await ask();
+
+    // Then
+    expect(response.status).toBe(500);
     expect(seen).toEqual([]);
   });
 

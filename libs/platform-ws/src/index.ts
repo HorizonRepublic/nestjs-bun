@@ -5,15 +5,16 @@ export { BunSubscriptionServer } from './adapters/bun-subscription-server.ts';
 export type {
   SubscriptionAttachOptions,
   SubscriptionServerOptions,
+  UpgradeCallback,
 } from './types/subscriptions.ts';
 
-export type { BunWsClient } from './adapters/bun-ws-client.ts';
+export { BunWsClient } from './adapters/bun-ws-client.ts';
 
-export type { BunWsServer } from './adapters/bun-ws-server.ts';
+export { BunWsServer } from './adapters/bun-ws-server.ts';
 
 export type {
-  SendCallback,
-  SendOptions,
+  WsSendCallback,
+  WsSendOptions,
   WsMessage,
   WsMessageParser,
   WsPayload,
@@ -28,6 +29,6 @@ export type {
   VerifyClient,
 } from './types/options.ts';
 
-export { GatewayPortError } from './errors/gateway-port.error.ts';
+export { GatewayPortError } from '@nestjs-bun/platform';
 
 export { SocketClosedError } from './errors/socket-closed.error.ts';

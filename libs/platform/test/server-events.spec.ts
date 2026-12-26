@@ -60,6 +60,26 @@ describe('Events of the HTTP server', () => {
     expect(seen).toEqual(['/cats', 'finished 200', '/none', 'finished 404']);
   });
 
+  it.each([['no middleware'], ['middleware for another path']])(
+    'goes by the URL that a listener has set, with %s',
+    async (kind) => {
+      // Given
+      if (kind !== 'no middleware') app.use('/admin', jest.fn());
+
+      app.getHttpServer().on('request', (request: BunHttpRequest) => {
+        request.url = '/cats';
+      });
+
+      await app.listen(0, '127.0.0.1');
+
+      // When
+      const sut = await fetch(`${await app.getUrl()}/slow`);
+
+      // Then
+      expect(await sut.text()).toBe('cats');
+    },
+  );
+
   it('takes a listener that comes after listen()', async () => {
     // Given
     const onRequest = jest.fn();
@@ -100,16 +120,33 @@ describe('Events of the HTTP server', () => {
     },
   );
 
-  it.each([
-    [undefined, 'bun'] as const,
-    ['node', 'node'] as const,
-    ['express', 'express'] as const,
-  ])('with platformType: %p tells integrations "%s"', (platformType, expected) => {
-    // Given
-    const sut = new BunAdapter(platformType === undefined ? {} : { platformType });
+  it.each([[undefined, 'node'] as const, ['bun', 'bun'] as const, ['express', 'express'] as const])(
+    'with platformType: %p tells integrations "%s"',
+    (platformType, expected) => {
+      // Given
+      const sut = new BunAdapter(platformType === undefined ? {} : { platformType });
 
-    // When / Then
-    expect(sut.getType()).toBe(expected);
+      // When / Then
+      expect(sut.getType()).toBe(expected);
+    },
+  );
+
+  it('shows the server of the application on the socket of a request', async () => {
+    // Given
+    const seen: unknown[] = [];
+
+    app.use(({ socket }: BunHttpRequest, _response: unknown, next: () => void) => {
+      seen.push(socket.server);
+      next();
+    });
+
+    await app.listen(0, '127.0.0.1');
+
+    // When
+    await fetch(await app.getUrl());
+
+    // Then
+    expect(seen).toEqual([app.getHttpServer()]);
   });
 
   it('refuses another platformType', () => {

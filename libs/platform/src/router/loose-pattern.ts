@@ -15,6 +15,10 @@ export class LoosePattern implements PathWay {
   // Text a request may also send escaped, which a routing path then keeps so
   private static readonly escapable = /[#$%&+,:;=?@]/;
 
+  // Each route and middleware asks for the same one, which a client can make long
+  private static lastPath = '';
+  private static lastRoutingPath = '';
+
   private readonly matchPath: MatchFunction<RouteParams>;
 
   // For middleware alone: other forms of a path that a route may match too
@@ -63,14 +67,14 @@ export class LoosePattern implements PathWay {
 
   /** The parameters of a request that a route takes, or null. */
   public matchRoute(path: string): RouteParams | null {
-    const result = this.matchPath(PathDecoder.decodeKeepingReserved(path));
+    const result = this.matchPath(LoosePattern.decode(path));
 
     return result === false ? null : result.params;
   }
 
   /** For middleware, which runs for every spelling a route may take ("%40" for "@"). */
   public match(path: string): PathMatch | null {
-    const routingPath = PathDecoder.decodeKeepingReserved(path);
+    const routingPath = LoosePattern.decode(path);
     const result = this.matchPath(routingPath) || this.matchOtherForms(routingPath);
 
     if (result === false) return null;
@@ -81,13 +85,25 @@ export class LoosePattern implements PathWay {
     };
   }
 
+  private static decode(path: string): string {
+    if (path !== LoosePattern.lastPath) {
+      LoosePattern.lastRoutingPath = PathDecoder.decodeKeepingReserved(path);
+      LoosePattern.lastPath = path;
+    }
+
+    return LoosePattern.lastRoutingPath;
+  }
+
   private matchOtherForms(routingPath: string): MatchResult<RouteParams> | false {
     // Without an escape they are the path that has just been compared
     if (this.matchDecoded === null || !routingPath.includes('%')) return false;
 
     const decoded = PathDecoder.decodeReserved(routingPath);
 
-    return this.matchDecoded(decoded) || this.matchDecoded(decoded.replaceAll('%25', '%'));
+    return (
+      this.matchDecoded(decoded) ||
+      this.matchDecoded(decoded.replaceAll(PathDecoder.encodedPercent, '%'))
+    );
   }
 
   // Counted in segments, as the matched text is decoded and the request path is not

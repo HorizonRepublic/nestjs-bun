@@ -2,8 +2,10 @@ import { Controller, Get, Module, Post } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
 import { BunAdapter } from '../src/index.ts';
-import type { NestBunApplication, GatewayHandler } from '../src/index.ts';
+import type { NestBunApplication } from '../src/index.ts';
+import type { GatewayHandler } from '../src/internal.ts';
 import { Loopback } from '../src/testing/loopback.ts';
+import { TestCertificates } from '../src/testing/test-certificates.ts';
 
 @Controller()
 class PageController {
@@ -25,6 +27,7 @@ describe('Gateway handler on BunAdapter', () => {
   let app: NestBunApplication;
   let requests: unknown[];
   let timeouts: number[];
+  let handler: GatewayHandler;
 
   const ask = async (path: string, init?: RequestInit): Promise<string> =>
     (await fetch(`${await app.getUrl()}${path}`, init)).text();
@@ -33,11 +36,11 @@ describe('Gateway handler on BunAdapter', () => {
     requests = [];
     timeouts = [];
 
-    const handler: GatewayHandler = {
+    handler = {
       websocket: {},
-      owns: () => true,
-      serves: (path, { headers }) => path === '/chat' && !headers.has('x-page'),
-      handle: async ({ url, query, ip }, webRequest, server) => {
+      owns: (): boolean => true,
+      serves: (path, { headers }): boolean => path === '/chat' && !headers.has('x-page'),
+      handle: async ({ url, query, ip }, webRequest, server): Promise<Response> => {
         jest.spyOn(server, 'timeout').mockImplementation((_request, seconds) => {
           timeouts.push(seconds);
         });
@@ -46,7 +49,9 @@ describe('Gateway handler on BunAdapter', () => {
 
         if (query['fail'] !== undefined) throw new TypeError('on purpose');
 
-        return new Response('a gateway');
+        return new Response('a gateway', {
+          headers: { 'content-length': query['large'] === undefined ? '9' : '9000000' },
+        });
       },
     };
 
@@ -84,6 +89,45 @@ describe('Gateway handler on BunAdapter', () => {
 
     // Then
     expect(timeouts).toEqual([7]);
+  });
+
+  it('gives a client time for a large answer', async () => {
+    // Given
+    const leaving = new AbortController();
+
+    // When
+    await fetch(`${await app.getUrl()}/chat?large=1`, { signal: leaving.signal }).catch(() => null);
+    leaving.abort();
+
+    // Then
+    expect(timeouts).toEqual([120]);
+  });
+
+  it.each([
+    ['https', '/chat?large', true],
+    ['https', '/chat', false],
+    ['http', '/chat?large', false],
+  ])('makes a closing server wait over %s after %s: %p', async (protocol, path, isWaiting) => {
+    // Given
+    const { ca, server } = await TestCertificates.create();
+
+    const sut = await NestFactory.create<NestBunApplication>(PageModule, new BunAdapter(), {
+      logger: false,
+      ...(protocol === 'https' ? { httpsOptions: server } : {}),
+    });
+
+    const httpServer = sut.getHttpServer();
+    const noteLargeAnswer = jest.spyOn(httpServer, 'noteLargeAnswer');
+
+    httpServer.handleGateways(handler);
+    await sut.listen(0, Loopback.host);
+
+    // When
+    await fetch(`${await sut.getUrl()}${path}`, { tls: { ca } }).catch(() => undefined);
+
+    // Then
+    expect(noteLargeAnswer).toHaveBeenCalledTimes(isWaiting ? 1 : 0);
+    await sut.close();
   });
 
   it('answers 500 when it fails, but not why', async () => {

@@ -73,6 +73,56 @@ describe('BunIoAdapter', () => {
     expect(() => sut.createIOServer(0)).toThrow(MissingBunServerError);
   });
 
+  it('leaves the names of its fields to a subclass', async () => {
+    // Given
+    class OwnAdapter extends BunIoAdapter {
+      private readonly options = 'mine';
+      private readonly messages = 'mine';
+      private readonly attachments = 'mine';
+
+      public list(): string[] {
+        return [this.options, this.messages, this.attachments];
+      }
+    }
+
+    const server: object = { handleGateways: jest.fn() };
+
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the part of the server it needs
+    const sut = new OwnAdapter(server as never);
+
+    // When
+    await sut.close(sut.createIOServer(0));
+
+    // Then
+    expect(sut.list()).toEqual(['mine', 'mine', 'mine']);
+  });
+
+  it('opens no port of its own without an application', () => {
+    expect(() => new BunIoAdapter().createIOServer(0)).toThrow(MissingBunServerError);
+  });
+
+  it.each([
+    ['allowedOrigins', '"cors" of the gateway'],
+    ['cors', 'an option of the gateway'],
+    ['maxSendBuffer', 'it takes'],
+  ])('has no option "%s", and tells so at startup', (name, hint) => {
+    // Given
+    const options: object = { [name]: '*' };
+
+    // When
+    const create = (): unknown => new BunIoAdapter(undefined, { ...options });
+
+    // Then
+    expect(create).toThrow(`BunIoAdapter has no option "${name}"`);
+    expect(create).toThrow(hint);
+  });
+
+  it('refuses a wrong trustProxy before a gateway needs it', () => {
+    expect(() => new BunIoAdapter(undefined, { trustProxy: ['nowhere'] })).toThrow(
+      'Option "trustProxy" of BunIoAdapter',
+    );
+  });
+
   it('gives a server nobody reaches in an application without HTTP', async () => {
     // Given
     const sut = new BunIoAdapter();
@@ -81,5 +131,12 @@ describe('BunIoAdapter', () => {
     // Then
     expect(() => server.emit('hello')).not.toThrow();
     await sut.close(server);
+  });
+
+  it('gives a slow client half a minute to catch up by default', () => {
+    expect(Reflect.get(BunIoAdapter, 'defaultLimits')).toMatchObject({
+      stalledBufferSize: 2 ** 23,
+      stalledTimeout: 30_000,
+    });
   });
 });

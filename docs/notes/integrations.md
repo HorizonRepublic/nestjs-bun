@@ -1,16 +1,8 @@
 # Integrations
 
-Most packages of the Nest ecosystem need nothing special: Passport, the throttler, Terminus and the validation pipes work as they are. Two things to know:
+Most packages of the Nest ecosystem need nothing special: GraphQL with Apollo, Passport, the throttler, Terminus, Swagger, `@nestjs/serve-static`, `@nestjs/storage` and the validation pipes work as they are. GraphQL subscriptions need one more step, see below. Two things to know:
 
-- **GraphQL** (`@nestjs/apollo`) starts only on platforms it has a name for. Tell it that the request and response are those of Nest's Node adapter, which they follow:
-
-  ```ts
-  const app = await NestFactory.create(AppModule, new BunAdapter({ platformType: 'node' }));
-  ```
-
-  `platformType` is what `getType()` of the adapter returns, "bun" unless given. Any package that asks for the platform by name can be helped the same way; "express" is for older ones.
-
-  Subscriptions need one more step, see below.
+- Some packages ask `getType()` of the adapter for the platform. It answers "node", as requests and responses follow Nest's Node adapter. A package that refuses "node", or knows only Express, may work with `new BunAdapter({ platformType: 'express' })`; with `'bun'` your own code can tell this adapter apart, but `@nestjs/apollo` does not start.
 
 - The HTTP server emits `request` for tools that watch requests. Listeners only watch: the route runs for every request, also when a listener answers it or the other listeners are removed. Requests that a WebSocket gateway takes, and those refused while the application closes, are not among them.
 
@@ -18,7 +10,7 @@ Most packages of the Nest ecosystem need nothing special: Passport, the throttle
 
 ## Another server in front
 
-`app.getHttpAdapter().getInstance()` is a function for `createServer()` of `node:http`, so wrappers for serverless platforms and `supertest` can take the application without `listen()`; call `app.init()` first. The other server then decides about timeouts and connections, answers go out in chunks without a length, and WebSocket gateways do not run.
+`app.getHttpAdapter().getInstance()` is a function for `createServer()` of `node:http`, so wrappers for serverless platforms and `supertest` can take the application without `listen()`; call `app.init()` first. The other server then decides about timeouts and connections, answers go out in chunks without a length, and WebSocket gateways do not run. What it has set on the request is there too, such as a user or a body that it has parsed, but for `params`, `route`, `hosts`, `app` and what it has set under a symbol. When it sets the bytes of a body and leaves the stream unread, as wrappers for serverless platforms do, a parser that takes the request still parses them; Node would give the bytes. `exclude()` of middleware and of the CSRF protection compares its `originalUrl`, when it has set one, so with a prefix that it has cut from `url`, as on Node.
 
 Several applications may share one adapter, each with its own global prefix: `init()` all of them, and call `listen()` on the one created last. An unknown path or an error in middleware goes to the exception filters of the application whose prefix the path has.
 
@@ -27,7 +19,7 @@ Several applications may share one adapter, each with its own global prefix: `in
 `Bun.serve` gives nobody a raw socket, which the "ws" package needs. Use our server in its place, and `BunWsAdapter`, which shares the port with it:
 
 ```ts
-const app = await NestFactory.create(AppModule, new BunAdapter({ platformType: 'node' }));
+const app = await NestFactory.create(AppModule, new BunAdapter());
 
 app.useWebSocketAdapter(new BunWsAdapter(app));
 

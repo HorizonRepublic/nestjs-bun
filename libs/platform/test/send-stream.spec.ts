@@ -154,6 +154,12 @@ describe('response.send() with a stream on BunAdapter', () => {
       "I'm a Teapot",
     ],
     [
+      'names its status as Express does',
+      (): Readable => buildFailing(Object.assign(new Error('secret'), { status: 403 })),
+      403,
+      'Forbidden',
+    ],
+    [
       'has a status that is none',
       (): Readable => buildFailing(Object.assign(new Error('secret'), { statusCode: 200 })),
       500,

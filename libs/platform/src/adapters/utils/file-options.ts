@@ -4,15 +4,17 @@ import { InvalidSendFileError } from '../../errors/invalid-send-file.error.ts';
 import type {
   ByteRange,
   DotfilesRule,
-  SendFileOptions,
+  BunSendFileOptions,
   SendFileSettings,
 } from '../../types/send-file.ts';
+import { HeaderLine } from './header-line.ts';
+import { Time } from './time.ts';
 
 /** Checks the options of `response.sendFile()` and fills in the defaults of Express. */
 export abstract class FileOptions {
   private static readonly dotfilesRules: readonly DotfilesRule[] = ['allow', 'deny', 'ignore'];
 
-  private static readonly known: Readonly<Record<keyof SendFileOptions, true>> = {
+  private static readonly known: Readonly<Record<keyof BunSendFileOptions, true>> = {
     root: true,
     dotfiles: true,
     headers: true,
@@ -29,20 +31,22 @@ export abstract class FileOptions {
   };
 
   // A year, the most a cache should be told
-  private static readonly longestSeconds = 31_536_000;
-  private static readonly duration = /^(\d+(?:\.\d+)?) ?(ms|s|m|h|d|w|y)?$/;
+  private static readonly longestSeconds: number = Time.toMs({ days: 365 }) / Time.second;
+
+  // The texts of the "ms" package, which Express reads them with: "1d", "7 days", "2 hrs"
+  private static readonly duration =
+    /^(-?(?:\d+(?:\.\d+)?|\.\d+)) *(milliseconds?|msecs?|ms|seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w|years?|yrs?|y)?$/i;
 
   private static readonly unitMs: Readonly<Record<string, number>> = {
-    ms: 1,
-    s: 1000,
-    m: 60_000,
-    h: 3_600_000,
-    d: 86_400_000,
-    w: 604_800_000,
-    y: 31_557_600_000,
+    s: Time.second,
+    m: Time.toMs({ minutes: 1 }),
+    h: Time.toMs({ hours: 1 }),
+    d: Time.toMs({ days: 1 }),
+    w: Time.toMs({ days: 7 }),
+    y: Time.toMs({ days: 365, hours: 6 }),
   };
 
-  public static read(options: SendFileOptions): SendFileSettings {
+  public static read(options: BunSendFileOptions): SendFileSettings {
     FileOptions.assertKnown(options);
 
     const { root, dotfiles = 'ignore', headers = {}, index = 'index.html' } = options;
@@ -52,7 +56,7 @@ export abstract class FileOptions {
     }
 
     return {
-      root: root === undefined || root === '' ? null : resolve(root),
+      root: root === undefined || FileOptions.isUnset(root) ? null : resolve(root),
       dotfiles,
       headers: FileOptions.copyHeaders(headers),
       cacheControl: options.cacheControl === false ? null : FileOptions.describeCache(options),
@@ -74,7 +78,9 @@ export abstract class FileOptions {
     throw new InvalidSendFileError('option "extensions"', 'a list of names, or false');
   }
 
-  private static readPart({ start = 0, end = Infinity }: SendFileOptions): ByteRange {
+  private static readPart(options: BunSendFileOptions): ByteRange {
+    const start = options.start ?? 0;
+    const end = options.end ?? Infinity;
     const isStart = Number.isSafeInteger(start) && start >= 0;
     const isEnd = end === Infinity || Number.isSafeInteger(end);
 
@@ -84,7 +90,7 @@ export abstract class FileOptions {
   }
 
   // A mistyped "root" or "dotfiles" would open more than was meant
-  private static assertKnown(options: SendFileOptions): void {
+  private static assertKnown(options: BunSendFileOptions): void {
     for (const [name, value] of Object.entries(options)) {
       if (value === undefined || Object.hasOwn(FileOptions.known, name)) continue;
 
@@ -93,31 +99,44 @@ export abstract class FileOptions {
   }
 
   // Checked while the handler can still catch it, and copied, so that this is what is sent
-  private static copyHeaders(given: NonNullable<SendFileOptions['headers']>): typeof given {
+  private static copyHeaders(given: NonNullable<BunSendFileOptions['headers']>): typeof given {
     const headers = { ...given };
     const probe = new Headers();
 
-    for (const [name, value] of Object.entries(headers)) probe.set(name, String(value));
+    for (const [name, value] of Object.entries(headers)) {
+      for (const line of [value].flat()) probe.append(name, HeaderLine.read(name, line));
+    }
 
     return headers;
   }
 
-  private static describeCache({ maxAge = 0, immutable = false }: SendFileOptions): string {
-    const seconds = Math.floor(FileOptions.readMs(maxAge) / 1000);
+  private static describeCache({ maxAge = 0, immutable = false }: BunSendFileOptions): string {
+    const seconds = Math.max(0, Math.floor(FileOptions.readMs(maxAge) / Time.second));
     const text = `public, max-age=${Math.min(seconds, FileOptions.longestSeconds)}`;
 
     return immutable ? `${text}, immutable` : text;
   }
 
+  // As by an empty variable of the environment
+  private static isUnset(value: unknown): boolean {
+    return value === null || value === '';
+  }
+
   private static readMs(maxAge: unknown): number {
-    if (typeof maxAge === 'number' && maxAge >= 0) return maxAge;
+    if (FileOptions.isUnset(maxAge)) return 0;
+    if (typeof maxAge === 'number' && !Number.isNaN(maxAge)) return maxAge;
 
-    const [, amount, unit = 'ms'] = FileOptions.duration.exec(String(maxAge)) ?? [];
+    const text = typeof maxAge === 'string' ? maxAge : '';
+    const [, amount, unit = ''] = FileOptions.duration.exec(text) ?? [];
 
-    if (typeof maxAge !== 'string' || amount === undefined) {
+    if (amount === undefined) {
       throw new InvalidSendFileError('option "maxAge"', 'milliseconds, or a text such as "1d"');
     }
 
-    return Number(amount) * (FileOptions.unitMs[unit] ?? 1);
+    const name = unit.toLowerCase();
+
+    return /^m(?:s|illi)/.test(name)
+      ? Number(amount)
+      : Number(amount) * (FileOptions.unitMs[name.charAt(0)] ?? 1);
   }
 }

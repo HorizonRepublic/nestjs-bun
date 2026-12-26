@@ -53,7 +53,7 @@ describe('GraphQL subscriptions next to Socket.IO', () => {
   let origin: string;
 
   beforeAll(async () => {
-    app = await TestApp.start(ChatModule, new BunAdapter({ platformType: 'node' }), (created) => {
+    app = await TestApp.start(ChatModule, new BunAdapter(), (created) => {
       created.useWebSocketAdapter(new BunIoAdapter(created));
       BunSubscriptionServer.attach(created, { allowedOrigins: ['https://app.example.com'] });
     });

@@ -39,7 +39,14 @@ describe.each(TestApp.adapters)('Swagger on %s', (_name, createAdapter) => {
 
     // When
     const parts = await Promise.all(
-      links.map(async ([, link = '']) => fetch(new URL(link, page.url))),
+      links.map(async ([, link = '']) => {
+        const part = await fetch(new URL(link, page.url));
+
+        // To its end, or a server that waits for its answers would not close
+        await part.arrayBuffer();
+
+        return part;
+      }),
     );
 
     // Then
@@ -74,5 +81,29 @@ describe.each(TestApp.adapters)('Swagger on %s', (_name, createAdapter) => {
     // Then
     expect(json).toMatchObject({ info: { title: 'Cats' }, paths: { '/cats': { get: {} } } });
     expect(yaml).toContain('/cats:');
+  });
+});
+
+describe.each(TestApp.adapters)('Swagger at the root on %s', (_name, createAdapter) => {
+  it.each(['', '/'])('shows its page and the routes for the path %j', async (path) => {
+    // Given
+    const app = await TestApp.start(CatsModule, createAdapter(), (created) => {
+      const config = new DocumentBuilder().setTitle('Cats').build();
+
+      SwaggerModule.setup(path, created, SwaggerModule.createDocument(created, config));
+    });
+
+    const origin = await app.getUrl();
+
+    // When
+    const [page, script, cats] = await Promise.all(
+      ['/', '/swagger-ui-init.js', '/cats'].map((url) => fetch(origin + url)),
+    );
+
+    // Then
+    expect([page?.status, script?.status, cats?.status]).toEqual([200, 200, 200]);
+    expect(await page?.text()).toContain('swagger-ui');
+    await Promise.all([script?.text(), cats?.text()]);
+    await app.close();
   });
 });

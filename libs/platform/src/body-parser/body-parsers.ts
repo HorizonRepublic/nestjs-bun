@@ -8,7 +8,6 @@ import type {
   BodyMatch,
   BunBodyParserOptionsMap,
   BunBodyParserType,
-  FormParser,
 } from '../types/body-parser.ts';
 import { BodyInflater } from './body-inflater.ts';
 import type { BodyParser } from './body-parser.ts';
@@ -47,9 +46,8 @@ export class BodyParsers {
     type: string,
     options: BunBodyParserOptionsMap[BunBodyParserType],
     keepsRawBody: boolean,
-    parseForm?: FormParser,
   ): void {
-    const parser = BodyParsers.create(type, options, keepsRawBody, parseForm);
+    const parser = BodyParsers.create(type, options, keepsRawBody);
 
     this.parsers.push(parser);
     this.types.add(type);
@@ -64,9 +62,6 @@ export class BodyParsers {
   public read(request: BunHttpRequest): Promise<unknown> | null {
     if (this.parsers.length === 0 || BodyReader.isForbidden(request.originalMethod)) return null;
 
-    // Middleware took the body as a stream, as a raw or multipart reader does
-    if (request.isStreamed) return null;
-
     // Each header is read once: this runs on every request with a body
     const { headers } = request.webRequest;
     const contentType = headers.get(HttpHeader.contentType) ?? '';
@@ -77,42 +72,123 @@ export class BodyParsers {
 
     if (length === null && !headers.has(HttpHeader.transferEncoding)) return null;
 
-    const match = this.find(contentType, request);
+    // Only now, as the body may be one that is worked out when it is asked for
+    if (BodyParsers.isDone(request)) return null;
 
-    if (match === null) return null;
+    return this.readTyped(contentType, request, length);
+  }
 
-    return BodyParsers.readMatch(match, request, length, headers.get(HttpHeader.contentEncoding));
+  private readTyped(
+    contentType: string,
+    request: BunHttpRequest,
+    length: string | null,
+  ): Promise<unknown> | null {
+    try {
+      const match = this.find(contentType, request);
+
+      return match === null ? null : BodyParsers.readOnce(match, request, length);
+    } catch (error) {
+      // Refused before anything was read of it, such as for its length
+      if (BodyParsers.holdsAnswer(request)) return BodyParsers.refuseAtEnd(error, request);
+
+      request.liftLimit();
+
+      throw error;
+    }
+  }
+
+  // Not of a charset that this parser does not know: another one may take it
+  private static readOnce(
+    match: BodyMatch,
+    request: BunHttpRequest,
+    length: string | null,
+  ): Promise<unknown> {
+    try {
+      return BodyParsers.readMatch(match, request, length);
+    } catch (error) {
+      request.isBodyRefused = true;
+
+      throw error;
+    }
+  }
+
+  private static holdsAnswer(request: BunHttpRequest): boolean {
+    return BodyReader.losesEarlyAnswer(request.webRequest);
+  }
+
+  private static async refuseAtEnd(error: unknown, request: BunHttpRequest): Promise<never> {
+    if (request.isShared) await BodyReader.outlast(request);
+    else await BodyReader.drop(request.webRequest, request.res.partListener);
+
+    request.liftLimit();
+
+    throw error;
+  }
+
+  // Refused, set by middleware, or read as a raw or multipart reader does
+  private static isDone(request: BunHttpRequest): boolean {
+    return (
+      request.isBodyRefused || (request.isTaken && !request.isLost) || request.isSet(request.body)
+    );
+  }
+
+  private static isUnwatched({ wasShown, isShared, isMeasured, res }: BunHttpRequest): boolean {
+    return !wasShown && !isShared && isMeasured && !res.isLimited;
   }
 
   private static readMatch(
     match: BodyMatch,
     request: BunHttpRequest,
     length: string | null,
-    encoding: string | null,
   ): Promise<unknown> {
+    // Half of a body must not pass for none
+    if (request.isLost) throw BodyParsers.buildAbortedError();
+
     const { limit, inflates } = match.parser;
+    const encoding = request.webRequest.headers.get(HttpHeader.contentEncoding);
     const decompress = BodyInflater.find(encoding, inflates);
 
-    // Bun decodes UTF-8 itself, faster than we can from the bytes
+    // Bun decodes UTF-8 itself, faster than we can from the bytes. Not for middleware, which may
+    // still ask for the bytes as they were sent, nor with a limit, which has to hear of each part
     const isUtf8Text =
       decompress === null &&
       match.charset === Charset.utf8 &&
       !match.parser.keepsRawBody &&
-      !request.isShared;
+      BodyParsers.isUnwatched(request);
 
     if (isUtf8Text && length !== null) {
-      const text = BodyReader.readText(request.webRequest, length, limit);
-
-      return BodyParsers.parse(text, match, request);
+      return BodyParsers.parse(
+        BodyReader.readText(request.webRequest, length, limit),
+        match,
+        request,
+      );
     }
 
     if (decompress === null) {
       return BodyParsers.parse(BodyParsers.readBytes(request, length, limit), match, request);
     }
 
-    const compressed = BodyParsers.readBytes(request, length, BodyInflater.widenLimit(limit));
+    const compressed = BodyParsers.readCompressed(request, length, limit);
 
     return BodyParsers.parse(BodyInflater.inflate(compressed, decompress, limit), match, request);
+  }
+
+  // It may take a little more than the limit as it is sent, but its error names the limit that is set
+  private static async readCompressed(
+    request: BunHttpRequest,
+    length: string | null,
+    limit: number,
+  ): Promise<Uint8Array> {
+    try {
+      return await BodyParsers.readBytes(request, length, BodyInflater.widenLimit(limit));
+    } catch (error) {
+      const isTooLarge =
+        error instanceof RequestBodyError && error.statusCode === HttpStatus.PAYLOAD_TOO_LARGE;
+
+      if (isTooLarge) Reflect.set(error, 'limit', limit);
+
+      throw error;
+    }
   }
 
   // Middleware that listens for the body as well gets the same bytes
@@ -121,21 +197,56 @@ export class BodyParsers {
     length: string | null,
     limit: number,
   ): Promise<Uint8Array> {
-    return request.isShared
-      ? BodyReader.readShared(request, limit)
-      : BodyReader.read(request.webRequest, length, limit);
+    if (request.isShared) {
+      return request.limitWhole(() => BodyParsers.readShared(request, length, limit));
+    }
+
+    // Bun.serve reads no more than the header says, others may
+    if (length !== null && !request.isMeasured) BodyReader.assertLength(length, limit);
+
+    const { webRequest } = request;
+    const onPart = request.res.partListener;
+
+    const bytes = request.isMeasured
+      ? BodyReader.read(webRequest, length, limit, onPart)
+      : BodyReader.readUnmeasured(webRequest, length, limit, onPart);
+
+    request.lend(bytes);
+
+    return bytes;
+  }
+
+  private static async readShared(
+    request: BunHttpRequest,
+    length: string | null,
+    limit: number,
+  ): Promise<Uint8Array> {
+    try {
+      const bytes = await BodyReader.readShared(request, length, limit);
+
+      if (!request.isMeasured) BodyReader.assertMatch(bytes, length);
+
+      return bytes;
+    } catch (error) {
+      if (BodyParsers.holdsAnswer(request)) await BodyReader.outlast(request);
+
+      throw error;
+    }
+  }
+
+  private static buildAbortedError(cause?: unknown): RequestBodyError {
+    return new RequestBodyError(HttpStatus.BAD_REQUEST, 'request aborted', {
+      cause,
+      type: RequestBodyError.types.aborted,
+      details: { code: 'ECONNABORTED' },
+    });
   }
 
   private static create(
     type: string,
     options: BunBodyParserOptionsMap[BunBodyParserType],
     keepsRawBody: boolean,
-    parseForm?: FormParser,
   ): BodyParser {
-    if (parseForm !== undefined && type !== 'urlencoded') {
-      throw new UnsupportedFeatureError(`A parser for useBodyParser('${type}')`);
-    }
-
     switch (type) {
       case 'json':
         return new JsonBodyParser(options, keepsRawBody);
@@ -144,7 +255,7 @@ export class BodyParsers {
       case 'raw':
         return new RawBodyParser(options, keepsRawBody);
       case 'urlencoded':
-        return new UrlencodedBodyParser(options, keepsRawBody, parseForm);
+        return new UrlencodedBodyParser(options, keepsRawBody);
       default:
         throw new UnsupportedFeatureError(`useBodyParser('${type}')`);
     }
@@ -182,10 +293,20 @@ export class BodyParsers {
     try {
       body = await reading;
     } catch (error) {
-      if (error instanceof RequestBodyError) throw error;
+      request.isBodyRefused = true;
 
-      throw new RequestBodyError(HttpStatus.BAD_REQUEST, 'request aborted', { cause: error });
+      if (BodyParsers.holdsAnswer(request)) {
+        await BodyReader.drop(request.webRequest, request.res.partListener);
+      }
+
+      request.refuse();
+
+      if (RequestBodyError.isOne(error)) throw error;
+
+      throw BodyParsers.buildAbortedError(error);
     }
+
+    request.finish();
 
     if (parser.keepsRawBody && typeof body !== 'string') {
       request.rawBody = BodyReader.viewAsBuffer(body);

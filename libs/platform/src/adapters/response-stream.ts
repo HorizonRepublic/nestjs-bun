@@ -5,7 +5,11 @@ import type { BinaryBody, EndCallback, WriteCallback } from '../types/response.t
 import type { BunHttpRequest } from './bun-http-request.ts';
 import { ClientConnection } from './client-connection.ts';
 import { ResponseBody } from './response-body.ts';
+import { HttpHeader } from './utils/http-header.ts';
 import { HttpMethod } from './utils/http-method.ts';
+import { Reply } from './utils/reply.ts';
+import { TimeLimits } from './utils/time-limits.ts';
+import { Time } from './utils/time.ts';
 import { WatchedEmitter } from './utils/watched-emitter.ts';
 
 /**
@@ -24,32 +28,80 @@ export abstract class ResponseStream extends WatchedEmitter {
     timeout: 'timeout',
   } as const;
 
-  protected result: Response | null = null;
+  // What an end gets to leave when the answer is destroyed
+  private static readonly lastPartMs = 10;
+
+  private static readonly silentMs: number = Time.toMs({ seconds: 5 });
+  private static readonly looks = 5;
+
+  private static readonly smallPiece = 2 ** 16;
+
+  // Without a time limit, which may still come: smaller ones cost a tenth more
+  private static readonly largePiece = 2 ** 20;
+
+  protected sentResponse: Response | null = null;
   protected resolveResult: ((response: Response) => void) | null = null;
-  private parts: ResponseBody | null = null;
-  private timer: NodeJS.Timeout | null = null;
+  private bodyParts: ResponseBody | null = null;
+  private limitTimer: NodeJS.Timeout | null = null;
+  private isExpected = false;
+  private moveCount = 0;
   private isWatched = false;
   private isFollowed = false;
   private isFinished = false;
   private isClosed = false;
   private isTimed = false;
+
+  /**
+   * Set by the server, which knows nothing of this answer.
+   *
+   * @internal
+   */
+  public hasCommonLimit = false;
+
+  private isLimitSpent = false;
   private hasFile = false;
+
+  /**
+   * What the server does after that time without a part; tells whether anybody has heard it.
+   *
+   * @internal
+   */
+  public onSilence: (() => boolean) | null = null;
+
+  /**
+   * Ended and then destroyed, with a moment to go out: not lost yet.
+   *
+   * @internal
+   */
+  public isLeaving = false;
+
+  /**
+   * That of a handshake or a poll: its client stays when it is out.
+   *
+   * @internal
+   */
+  public isForGateway = false;
 
   // Destroyed before anything was sent: as in Node, what comes later is no error, and lost
   protected isCut = false;
 
+  /** @internal */
   public constructor(public readonly req: BunHttpRequest) {
     super();
   }
 
   protected get isStreaming(): boolean {
-    return this.parts !== null;
+    return this.bodyParts !== null;
   }
 
   /** The status and headers, which can no longer change. */
   protected abstract prepareHead(): ResponseInit;
 
-  /** Whether the status is one that carries no body. */
+  /**
+   * Whether the status is one that carries no body.
+   *
+   * @internal
+   */
   public abstract forbidsBody(): boolean;
 
   /** Sends a part of the body; false asks to wait for "drain", as the client reads slower. */
@@ -64,7 +116,10 @@ export abstract class ResponseStream extends WatchedEmitter {
       return false;
     }
 
-    const parts = this.parts ?? this.openParts();
+    // Before the headers leave, or the filters could not answer
+    Reply.assertChunk(part);
+
+    const parts = this.bodyParts ?? this.openParts();
 
     return typeof encoding === 'function'
       ? this.writePart(parts, part, undefined, encoding)
@@ -78,16 +133,53 @@ export abstract class ResponseStream extends WatchedEmitter {
     callback?: WriteCallback,
   ): boolean {
     const isKnown = encoding !== undefined && Buffer.isEncoding(encoding);
-    const bytes = part instanceof ArrayBuffer ? new Uint8Array(part) : part;
+    const bytes = Reply.isBinary(part) ? Reply.viewBytes(part) : part;
+    const scope = parts.keepScope();
+
+    // Cheaper than AsyncResource.bind()
+    const done =
+      typeof callback === 'function'
+        ? (...given: Parameters<WriteCallback>): void => {
+            scope(callback, ...given);
+          }
+        : undefined;
 
     this.refreshTimeout();
 
-    return parts.write(bytes, isKnown ? encoding : 'utf8', callback);
+    const pieceSize =
+      this.limitTimer === null ? ResponseStream.largePiece : ResponseStream.smallPiece;
+
+    if (bytes.length > pieceSize) {
+      const whole =
+        typeof bytes === 'string' ? Buffer.from(bytes, isKnown ? encoding : 'utf8') : bytes;
+
+      return this.writePieces(parts, whole, pieceSize, done);
+    }
+
+    return parts.write(bytes, isKnown ? encoding : 'utf8', done);
+  }
+
+  // Each piece the client has taken counts for its time limit: whoever reads must not be cut
+  private writePieces(
+    parts: ResponseBody,
+    bytes: Uint8Array,
+    pieceSize: number,
+    callback?: WriteCallback,
+  ): boolean {
+    const lastStart = Math.floor((bytes.byteLength - 1) / pieceSize) * pieceSize;
+
+    for (let start = 0; start < lastStart; start += pieceSize) {
+      parts.write(bytes.subarray(start, start + pieceSize), () => {
+        this.refreshTimeout();
+      });
+    }
+
+    return parts.write(bytes.subarray(lastStart), callback);
   }
 
   // Often from a callback, where an error nobody listens for would end the process
   private refuseWrite(callback: WriteCallback | undefined): void {
-    const error = new ResponseAlreadySentError();
+    const error = new ResponseAlreadySentError(true);
 
     if (this.listenerCount(ResponseStream.events.error) > 0) {
       this.emit(ResponseStream.events.error, error);
@@ -100,19 +192,22 @@ export abstract class ResponseStream extends WatchedEmitter {
 
   /** The rest of end() once the answer goes out in parts. */
   protected endParts(last: string | BinaryBody | null, encoding: string | undefined): void {
-    if (this.parts === null) return;
+    if (this.bodyParts === null) return;
 
     // Whoever ends it because the client has left must not make it look complete
     if (this.req.webRequest.signal.aborted) {
-      this.parts.destroy();
+      this.bodyParts.destroy();
 
       return;
     }
 
     // Not this.write(): compression replaces it, and calls this end() when it is done
-    if (last !== null) this.writePart(this.parts, last, encoding);
+    if (last !== null) this.writePart(this.bodyParts, last, encoding);
 
-    this.parts.end();
+    // Now, not once the last part is taken: a client that reads no more would never be cut
+    this.req.settle(this.bodyParts.isLarge);
+    this.bodyParts.keepScope();
+    this.bodyParts.end();
   }
 
   protected callOnFinish(callback: EndCallback): void {
@@ -120,17 +215,46 @@ export abstract class ResponseStream extends WatchedEmitter {
     else this.once(ResponseStream.events.finish, callback);
   }
 
-  /** Sends the status and headers before there is a body. */
+  /** Sends the status and headers before there is a body; for HEAD, with the end of the answer. */
   public flushHeaders(): void {
-    if (this.result === null) this.openParts();
+    if (this.sentResponse === null) this.openParts();
   }
 
-  /** Cuts the connection, so that nobody takes half an answer for a whole one. */
+  /**
+   * Cuts the connection, so that nobody takes half an answer for a whole one. One that was ended
+   * gets a moment to leave first: on Node it is with the system by then.
+   */
   public destroy(error?: Error): this {
-    if (this.parts !== null) this.parts.destroy(error);
-    else if (this.result === null) this.cut(error);
+    const isGoingOut = this.bodyParts?.writableEnded === true && !this.bodyParts.destroyed;
+
+    if (!isGoingOut || this.req.webRequest.signal.aborted) {
+      this.cutOff(error);
+
+      return this;
+    }
+
+    this.isLeaving = true;
+
+    setTimeout(() => {
+      this.isLeaving = false;
+      if (!this.writableFinished) this.cutOff(error);
+    }, ResponseStream.lastPartMs);
 
     return this;
+  }
+
+  /**
+   * Also for an answer that was ended, whose client does not take it.
+   *
+   * @internal
+   */
+  public cutOff(error?: Error): void {
+    this.isLeaving = false;
+
+    this.req.socket.runOutside(() => {
+      if (this.bodyParts !== null) this.bodyParts.destroy(error);
+      else if (this.sentResponse === null) this.cut(error);
+    });
   }
 
   private cut(error: Error | undefined): void {
@@ -141,42 +265,165 @@ export abstract class ResponseStream extends WatchedEmitter {
   }
 
   public cork(): void {
-    this.parts?.cork();
+    this.bodyParts?.cork();
   }
 
   public uncork(): void {
-    this.parts?.uncork();
+    this.bodyParts?.uncork();
   }
 
-  /** Emits "timeout" after that long without a new part; cuts the answer when nobody listens. */
+  /**
+   * Emits "timeout" after that long without a new part; cuts the answer when nobody listens. Call it
+   * before a large part: of one that is on its way Bun only tells every megabyte or two.
+   */
   public setTimeout(milliseconds: number, callback?: () => void): this {
     const { timeout, close } = ResponseStream.events;
 
     if (callback !== undefined) this.on(timeout, callback);
 
+    this.hasCommonLimit = false;
+
     if (!this.isTimed) {
       this.isTimed = true;
 
       this.once(close, () => {
-        clearTimeout(this.timer ?? undefined);
+        clearTimeout(this.limitTimer ?? undefined);
       });
     }
 
-    clearTimeout(this.timer ?? undefined);
-    this.timer = null;
+    clearTimeout(this.limitTimer ?? undefined);
+    this.limitTimer = null;
 
-    if (milliseconds > 0 && !this.isClosed) {
-      this.timer = setTimeout(() => {
-        if (!this.emit(timeout, this.socket)) this.destroy();
-      }, milliseconds).unref();
+    // 0 is a choice, no number or one below is none
+    this.isLimitSpent = !(milliseconds >= 0);
+
+    if (milliseconds > 0 && !this.isClosed && !this.hasFile) {
+      this.limitTimer = setTimeout(
+        () => {
+          ResponseStream.expire(this);
+        },
+        Math.min(milliseconds, TimeLimits.longestTimer),
+      ).unref();
+
+      this.followTakes();
     }
 
     return this;
   }
 
-  /** Counts setTimeout() from now: parts of the request keep a connection alive too. */
+  // Whoever writes all at once writes no more, while the client goes on to read
+  private followTakes(): void {
+    if (this.bodyParts === null) return;
+
+    this.bodyParts.onTake = (): void => {
+      // Express replaces the prototype of the response
+      ResponseStream.prototype.refreshTimeout.call(this);
+    };
+  }
+
+  // Not methods: Express replaces the prototype of the response, and that of the request
+  private static expire(response: ResponseStream): void {
+    const { writableEnded: wasEnded } = response;
+
+    response.isLimitSpent = true;
+
+    let isHeard = response.emit(ResponseStream.events.timeout, response.socket);
+
+    try {
+      isHeard = ResponseStream.tellServer(response) || isHeard;
+    } finally {
+      // What the callback has sent goes out whole
+      if (!isHeard && (wasEnded || !response.writableEnded)) ResponseStream.cutSilent(response);
+    }
+  }
+
+  private static tellServer({ socket, onSilence }: ResponseStream): boolean {
+    if (socket instanceof ClientConnection) socket.announceTimeout();
+
+    return onSilence?.() ?? false;
+  }
+
+  private static cutSilent(response: ResponseStream): void {
+    // With the prototype of Express there is only the other
+    if (Object.prototype.isPrototypeOf.call(ResponseStream.prototype, response)) {
+      response.cutOff();
+    } else response.destroy();
+  }
+
+  /**
+   * Whoever has begun the answer has passed the request on, and nobody has taken it. Node cuts it at
+   * once; here it may still be ended, as long as parts come or are taken.
+   *
+   * @internal
+   */
+  public expectEnd(): void {
+    if (this.writableEnded || this.isClosed || this.isExpected) return;
+
+    this.isExpected = true;
+
+    let moves = this.moveCount;
+    let waiting = this.writableLength;
+    let since = performance.now();
+
+    const timer = setInterval(() => {
+      const hasMoved = moves !== this.moveCount || waiting !== this.writableLength;
+
+      // An application with a limit of its own, or with none by 0, has chosen how long it may take
+      const isChosen = this.isTimed && !this.hasCommonLimit && !this.isLimitSpent;
+
+      if (hasMoved || isChosen) {
+        moves = this.moveCount;
+        waiting = this.writableLength;
+        since = performance.now();
+      } else if (performance.now() - since >= ResponseStream.readPatience(waiting)) {
+        clearInterval(timer);
+        if (!this.writableEnded) this.cutOff();
+      }
+    }, ResponseStream.silentMs / ResponseStream.looks).unref();
+
+    this.once(ResponseStream.events.close, () => {
+      clearInterval(timer);
+    });
+  }
+
+  // What waits is up to the client, of which Linux tells only every megabyte or two
+  private static readPatience(waiting: number): number {
+    return waiting > 0 ? TimeLimits.longestTakeMs : ResponseStream.silentMs;
+  }
+
+  /**
+   * Counts setTimeout() from now: parts of the request keep a connection alive too.
+   *
+   * @internal
+   */
   public refreshTimeout(): void {
-    this.timer?.refresh();
+    this.moveCount++;
+    if (this.limitTimer === null) return;
+
+    this.isLimitSpent = false;
+    this.limitTimer.refresh();
+  }
+
+  /**
+   * Whom to tell of each part of the request, when there is a time limit.
+   *
+   * @internal
+   */
+  public get partListener(): (() => void) | undefined {
+    if (!this.isLimited) return undefined;
+
+    return () => {
+      this.refreshTimeout();
+    };
+  }
+
+  /**
+   * Whether parts have to be told of, as they come or go.
+   *
+   * @internal
+   */
+  public get isLimited(): boolean {
+    return this.limitTimer !== null;
   }
 
   /** The connection of the client, as on the request. */
@@ -184,12 +431,22 @@ export abstract class ResponseStream extends WatchedEmitter {
     return this.req.socket;
   }
 
+  /** Node's older name for the socket. */
+  public get connection(): ClientConnection {
+    return this.socket;
+  }
+
+  public set connection(value: unknown) {
+    Object.defineProperty(this, 'connection', { value, writable: true, configurable: true });
+  }
+
+  /** Also true once the client has left, as in Node: `finished()` would else take it for a success. */
   public get writable(): boolean {
-    return !this.writableEnded && !this.destroyed;
+    return !this.writableEnded;
   }
 
   public get writableEnded(): boolean {
-    return this.parts === null ? this.result !== null : this.parts.writableEnded;
+    return this.bodyParts === null ? this.sentResponse !== null : this.bodyParts.writableEnded;
   }
 
   /** As in Node, for libraries that ask before they wait for the end. */
@@ -198,24 +455,29 @@ export abstract class ResponseStream extends WatchedEmitter {
   }
 
   public get writableFinished(): boolean {
-    if (this.parts !== null) return this.parts.writableFinished;
+    if (this.bodyParts !== null) return this.bodyParts.writableFinished;
 
     // Without a listener nobody waits for the event that would tell
-    return this.result !== null && (this.isFinished || !this.isWatched);
+    return this.sentResponse !== null && (this.isFinished || !this.isWatched);
   }
 
   public get writableNeedDrain(): boolean {
-    return this.parts?.writableNeedDrain ?? false;
+    return this.bodyParts?.writableNeedDrain ?? false;
   }
 
   public get writableLength(): number {
-    return this.parts?.writableLength ?? 0;
+    return this.bodyParts?.writableLength ?? 0;
+  }
+
+  /** By it `stream.finished()` knows that "close" does not come any more. */
+  public get closed(): boolean {
+    return this.isClosed;
   }
 
   public get destroyed(): boolean {
-    if (this.parts !== null) return this.parts.destroyed;
+    if (this.bodyParts !== null) return this.isLeaving || this.bodyParts.destroyed;
 
-    return this.isClosed || (this.result === null && this.req.webRequest.signal.aborted);
+    return this.isClosed || (this.sentResponse === null && this.req.webRequest.signal.aborted);
   }
 
   protected override watch(event: string | symbol): void {
@@ -225,12 +487,12 @@ export abstract class ResponseStream extends WatchedEmitter {
 
     this.isWatched = true;
 
-    if (this.result === null) this.req.rememberClient();
-    else if (this.parts === null) this.announceEnd();
+    if (this.sentResponse === null) this.req.rememberClient();
+    else if (this.bodyParts === null) this.announceEnd();
   }
 
   private followClient(): void {
-    if (this.isFollowed || this.result !== null) return;
+    if (this.isFollowed || this.sentResponse !== null) return;
 
     this.isFollowed = true;
 
@@ -238,7 +500,7 @@ export abstract class ResponseStream extends WatchedEmitter {
 
     // Once the body is open, its stream tells
     const leave = (): void => {
-      if (this.result === null) this.close();
+      if (this.sentResponse === null) this.close();
     };
 
     if (signal.aborted) queueMicrotask(leave);
@@ -254,17 +516,26 @@ export abstract class ResponseStream extends WatchedEmitter {
 
   // Bun does not tell when the bytes are out, so "finish" means the answer is complete
   private announceEnd(): void {
-    const announce = (): void => {
+    const announce = (isSent: boolean): void => {
       if (this.isClosed) return;
 
-      this.isFinished = true;
-      this.emit(ResponseStream.events.finish);
-      this.close();
+      this.isFinished = isSent;
+
+      // Also when a listener throws: others release by "close" what they hold
+      try {
+        if (isSent) this.emit(ResponseStream.events.finish);
+      } finally {
+        this.close();
+      }
     };
 
     // Later for a file: a listener may delete it, and Bun opens it only now
-    if (this.hasFile) setImmediate(announce);
-    else queueMicrotask(announce);
+    if (this.hasFile) this.req.callOnceSent(announce);
+    else {
+      queueMicrotask(() => {
+        announce(true);
+      });
+    }
   }
 
   private close(): void {
@@ -281,19 +552,22 @@ export abstract class ResponseStream extends WatchedEmitter {
     return this.openWith(head, !this.isHead() && !this.forbidsBody());
   }
 
-  /** Whether the client wants no body, whatever is written. */
+  /**
+   * Whether the client wants no body, whatever is written.
+   *
+   * @internal
+   */
   public isHead(): boolean {
     return this.req.originalMethod === HttpMethod.head;
   }
 
   private openWith(head: ResponseInit, hasBody: boolean): ResponseBody {
-    const parts = new ResponseBody(hasBody, () => {
-      this.req.settle();
-    });
+    const parts = new ResponseBody(hasBody);
 
-    this.parts = parts;
+    this.bodyParts = parts;
+    if (this.limitTimer !== null) this.followTakes();
     this.forwardEvents(parts);
-    this.finish(new Response(parts.stream, head));
+    this.answerWith(new Response(parts.stream, head));
 
     // A source may be quiet for longer than an idle connection
     this.req.liftTimeout();
@@ -301,16 +575,34 @@ export abstract class ResponseStream extends WatchedEmitter {
     return parts;
   }
 
+  // Without a body nothing was cut, and the connection goes on
+  private endConnection({ stream }: ResponseBody): void {
+    if (stream === null) this.req.settle();
+    else this.req.endSoon();
+  }
+
   private forwardEvents(parts: ResponseBody): void {
     const { drain, finish, close, error } = ResponseStream.events;
     const { signal } = this.req.webRequest;
 
     parts.on(drain, () => this.emit(drain));
-    parts.on(finish, () => this.emit(finish));
+
+    parts.on(finish, () => {
+      if (parts.isLarge) this.req.noteLargeAnswer();
+
+      // The error would keep the parts from closing, and others wait for "close"
+      try {
+        this.emit(finish);
+      } catch (failure) {
+        parts.destroy();
+
+        throw failure;
+      }
+    });
 
     parts.on(close, () => {
-      // Bun cuts no client that has stopped reading, so the idle limit has to
-      if (!parts.writableFinished) this.req.settle();
+      // Bun cuts no client that has stopped reading, so a time limit has to
+      if (!parts.writableFinished) this.endConnection(parts);
 
       this.close();
     });
@@ -326,35 +618,60 @@ export abstract class ResponseStream extends WatchedEmitter {
     else signal.addEventListener(ClientConnection.abortEvent, leave, { once: true });
   }
 
-  /** The response, once a handler sends it. */
+  /**
+   * The response, once a handler sends it.
+   *
+   * @internal
+   */
   public takeResult(): Promise<Response> {
     return new Promise((resolve) => {
       this.resolveResult = resolve;
 
-      if (this.result !== null) resolve(this.result);
+      if (this.sentResponse !== null) resolve(this.sentResponse);
     });
   }
 
   /** Sends the one answer; a second is an error. */
-  protected finish(response: Response, hasFile = false): void {
+  protected answerWith(response: Response, isLarge = false, hasFile = false): void {
     if (this.isCut) return;
-    if (this.result !== null) throw new ResponseAlreadySentError();
+    if (this.sentResponse !== null) throw new ResponseAlreadySentError();
 
-    this.hasFile = hasFile;
+    this.beginFile(hasFile);
 
-    this.result = response;
+    this.sentResponse = response;
+    if (this.req.isLast) ResponseStream.askToLeave(response);
 
     // First: a broken request must not keep the answer
-    if (this.parts?.stream === null) this.answerAtEnd(this.parts, response);
-    else this.resolveResult?.(response);
+    this.passOn(response);
 
+    this.settleRequest(isLarge);
+
+    if (this.isWatched && this.bodyParts === null) this.announceAnswer();
+  }
+
+  private passOn(response: Response): void {
+    if (this.bodyParts?.stream === null) this.answerAtEnd(this.bodyParts, response);
+    else this.resolveResult?.(response);
+  }
+
+  // Or a client sends its next request on a connection that closes at that moment
+  private static askToLeave({ headers }: Response): void {
+    if (!headers.has(HttpHeader.connection)) headers.set(HttpHeader.connection, 'close');
+  }
+
+  private settleRequest(isLarge: boolean): void {
     try {
-      this.req.settle(hasFile);
+      this.req.settle(isLarge);
     } catch {
       // Express replaced its prototype; the answer is out
     }
+  }
 
-    if (this.isWatched && this.parts === null) this.announceAnswer();
+  // Nobody counts the parts of a file, so a large one would seem to stand still
+  private beginFile(hasFile: boolean): void {
+    this.hasFile = hasFile;
+
+    if (hasFile) clearTimeout(this.limitTimer ?? undefined);
   }
 
   // Bun forgets a request it has answered, so we would not learn that the client left

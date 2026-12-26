@@ -1,8 +1,8 @@
-import { HttpException, HttpStatus } from '@nestjs/common';
-
 import type { TokenData } from 'path-to-regexp';
 
 import type { BunHttpRequest } from '../adapters/bun-http-request.ts';
+import { ParamTooLongError } from '../errors/param-too-long.error.ts';
+import type { ReadBody } from '../types/middleware.ts';
 import type { RequestRoute } from '../types/request.ts';
 import type { NextFunction, RouteHandler } from '../types/route.ts';
 import type { FirstHandler, LadderRung, RungParams } from '../types/router.ts';
@@ -18,20 +18,17 @@ import { RouteTable } from './route-table.ts';
 export class RequestRouter {
   // Its target is a host, whatever it looks like; Node closes such a connection
   private static readonly connectMethod = 'CONNECT';
-  private static readonly paramTooLongMessage = 'Route parameter too long';
 
   public readonly firstStage: RouteStage;
   private lastStage: RouteStage;
-  private readsBody = false;
+  private canJoin = false;
+  private isSealed = false;
 
   public constructor(
     public readonly actions: RoutingActions,
     maxParamLength: number,
   ) {
-    this.firstStage = new RouteStage(
-      (request, _response, next) => this.readBody(request, next),
-      maxParamLength,
-    );
+    this.firstStage = new RouteStage(maxParamLength);
 
     this.lastStage = this.firstStage;
   }
@@ -42,15 +39,22 @@ export class RequestRouter {
 
   /** Adds middleware for the paths of a matcher, or for every path without one. */
   public use(handlers: readonly unknown[], matcher: PathMatcher | null = null): void {
+    this.canJoin = false;
     this.openStage().middleware.add(handlers, matcher);
   }
 
-  /** Bodies are read where the first parser was added: middleware before it sees none. */
-  public addBodyReader(): void {
-    if (this.readsBody) return;
+  /** Whether nothing was added after the last parsers, so that another one may join them. */
+  public get takesMoreParsers(): boolean {
+    return this.canJoin;
+  }
 
-    this.readsBody = true;
-    this.openStage().middleware.addBodyReader();
+  /** Bodies are read where their parser was added: middleware before it sees none. */
+  public addBodyReader(readBody: ReadBody): void {
+    this.canJoin = true;
+
+    this.openStage().middleware.addBodyReader(readBody, (request, _response, next) =>
+      RequestRouter.passOn(readBody(request), request, next),
+    );
   }
 
   public addRoute(
@@ -59,7 +63,19 @@ export class RequestRouter {
     handler: RouteHandler,
     description: RequestRoute,
   ): void {
+    this.canJoin = false;
+
+    if (this.isSealed) {
+      this.isSealed = false;
+      this.openStage();
+    }
+
     this.lastStage.table.add(methods, variants, handler, description);
+  }
+
+  /** The routes of the application are in: one that comes later takes only what they leave. */
+  public seal(): void {
+    this.isSealed = true;
   }
 
   // The routes that are there already do not wait for what comes now
@@ -101,8 +117,12 @@ export class RequestRouter {
   }
 
   /** After a hook the URL may be another, which then picks the first handler. */
-  public run(first: FirstHandler, request: BunHttpRequest, isHooked = false): void {
-    new RequestRun(this, first, request).start(isHooked);
+  public run(first: FirstHandler, request: BunHttpRequest): void {
+    new RequestRun(this, first, request).start();
+  }
+
+  public fail(first: FirstHandler, request: BunHttpRequest, error: unknown): void {
+    new RequestRun(this, first, request).startFailed(error);
   }
 
   /** What a stage answers a path with; without an entry it has no route for it. */
@@ -117,7 +137,7 @@ export class RequestRouter {
   }
 
   private static answerParamTooLong(this: void): never {
-    throw new HttpException(RequestRouter.paramTooLongMessage, HttpStatus.URI_TOO_LONG);
+    throw new ParamTooLongError();
   }
 
   // A new one each time: middleware may write to the params
@@ -126,9 +146,11 @@ export class RequestRouter {
   }
 
   // The body as a step of the middleware; no promise for a request without one
-  private readBody(request: BunHttpRequest, next: NextFunction): Promise<void> | undefined {
-    const body = this.actions.readBody(request);
-
+  private static passOn(
+    body: Promise<unknown> | null,
+    request: BunHttpRequest,
+    next: NextFunction,
+  ): Promise<void> | undefined {
     if (body !== null) return RequestRouter.passBody(body, request, next);
 
     next();

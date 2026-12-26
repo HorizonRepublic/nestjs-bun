@@ -3,16 +3,21 @@ import type { INestApplicationContext, WsMessageHandler } from '@nestjs/common';
 import { normalizePath } from '@nestjs/common/internal';
 import { AbstractWsAdapter } from '@nestjs/websockets';
 
-import { BunAdapter, OriginPolicy } from '@nestjs-bun/platform';
+import type { Observable } from 'rxjs';
+
+import { BunAdapter, GatewayPortError } from '@nestjs-bun/platform';
 import type { BunHttpServer } from '@nestjs-bun/platform';
+import { OriginPolicy, ProxyTrust } from '@nestjs-bun/platform/internal';
 
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
-import { GatewayPortError } from '../errors/gateway-port.error.ts';
 import { MissingBunServerError } from '../errors/missing-bun-server.error.ts';
 import { UnsupportedGatewayOptionError } from '../errors/unsupported-gateway-option.error.ts';
+import { UnsupportedMethodError } from '../errors/unsupported-method.error.ts';
+import type { WsMessageParser } from '../types/message.ts';
 import type { BunGatewayOptions, BunWsAdapterOptions } from '../types/options.ts';
 import { BunWsClient } from './bun-ws-client.ts';
 import { BunWsServer } from './bun-ws-server.ts';
+import { Farewell } from './farewell.ts';
 import { Handshake } from './handshake.ts';
 import { UpgradeRouter } from './upgrade-router.ts';
 import { BunServerGuard } from './utils/bun-server.ts';
@@ -25,16 +30,17 @@ interface OwnPort {
   readonly http: BunAdapter;
 }
 
-/** Serves Nest's WebSocket gateways on Bun: `app.useWebSocketAdapter(new BunWsAdapter(app))`. */
+/**
+ * Serves Nest's WebSocket gateways on Bun: `app.useWebSocketAdapter(new BunWsAdapter(app))`.
+ *
+ * @publicApi
+ */
 export class BunWsAdapter extends AbstractWsAdapter {
   // Nest's port for "the one of the application"
   private static readonly sharedPort = 0;
 
   // What the "ws" package answers a plain request with; HttpStatus of Nest lacks it
   private static readonly upgradeRequired = 426;
-
-  // How often close() looks whether the handlers are done
-  private static readonly drainCheckMs = 10;
 
   private static readonly knownOptions: Readonly<Record<keyof BunGatewayOptions, true>> = {
     path: true,
@@ -53,6 +59,8 @@ export class BunWsAdapter extends AbstractWsAdapter {
     perMessageDeflate: 'set it for the whole adapter',
   };
 
+  private static readonly unknownMethod = 'bindMessageHandler';
+
   private readonly logger = new Logger(BunWsAdapter.name);
   private readonly limits: WsLimits;
   private readonly origins: OriginPolicy;
@@ -65,6 +73,9 @@ export class BunWsAdapter extends AbstractWsAdapter {
   ) {
     super(app);
     this.limits = new WsLimits(options);
+
+    // Now, not when a gateway needs it: a wrong one has to stop the start
+    ProxyTrust.assertValid(options.trustProxy, BunWsAdapter.name);
     this.origins = new OriginPolicy(options.allowedOrigins);
 
     this.openForUpgrades(this.httpServer);
@@ -80,7 +91,7 @@ export class BunWsAdapter extends AbstractWsAdapter {
   public override create(port: number, options: BunGatewayOptions = {}): BunWsServer {
     const server = this.createWithoutListener(options);
 
-    if (port === BunWsAdapter.sharedPort) this.shareRouter().add(server);
+    if (port === BunWsAdapter.sharedPort) this.share(server, options);
     else this.serveOwnPort(port, server, options.host);
 
     return server;
@@ -89,6 +100,7 @@ export class BunWsAdapter extends AbstractWsAdapter {
   /** The server of a gateway in an application without HTTP, which no client can reach. */
   public override createWithoutListener(options: BunGatewayOptions = {}): BunWsServer {
     BunWsAdapter.assertKnownOptions(options);
+    this.assertKnownMethods();
 
     const { maxPayload = this.limits.maxPayload } = options;
 
@@ -97,6 +109,15 @@ export class BunWsAdapter extends AbstractWsAdapter {
       WsLimits.checkPayload(maxPayload),
       new Handshake(options),
     );
+  }
+
+  // Of a subclass written for WsAdapter: never called here, it could be a check of the messages
+  private assertKnownMethods(): void {
+    const isCalled = this.bindMessageHandlers !== BunWsAdapter.prototype.bindMessageHandlers;
+
+    if (!isCalled && BunWsAdapter.unknownMethod in this) {
+      throw new UnsupportedMethodError(BunWsAdapter.unknownMethod);
+    }
   }
 
   // One that does nothing could be the check that keeps strangers out
@@ -108,6 +129,24 @@ export class BunWsAdapter extends AbstractWsAdapter {
 
       throw new UnsupportedGatewayOptionError(name, hint);
     }
+  }
+
+  private share(
+    server: BunWsServer,
+    { maxPayload = this.options.maxPayload }: BunGatewayOptions,
+  ): void {
+    const router = this.shareRouter();
+
+    // Bun takes the limit once, when the application begins to listen
+    const taken = BunServerGuard.accepts(this.httpServer) ? this.httpServer.gatewayLimits : null;
+
+    if (taken && maxPayload !== undefined && server.maxPayload > taken.maxPayload) {
+      throw new GatewayConflictError(
+        'Declare the gateway with the largest "maxPayload" before the application listens.',
+      );
+    }
+
+    router.add(server);
   }
 
   private shareRouter(): UpgradeRouter {
@@ -175,34 +214,49 @@ export class BunWsAdapter extends AbstractWsAdapter {
     this.ownPorts.set(port, { host, router, http });
   }
 
+  /** Reads the messages of the clients that connect from now on. */
+  public setMessageParser(parser: WsMessageParser): void {
+    this.limits.setParser(parser);
+  }
+
   public override bindClientDisconnect(client: BunWsClient, callback: () => void): void {
     client.once(BunWsClient.events.close, callback);
   }
 
-  public override bindMessageHandlers(client: BunWsClient, handlers: WsMessageHandler[]): void {
-    client.queue.bind(new Map(handlers.map(({ message, callback }) => [message, callback])));
+  public override bindMessageHandlers(
+    client: BunWsClient,
+    handlers: WsMessageHandler[],
+    transform?: (data: unknown) => Observable<unknown>,
+  ): void {
+    // Nest's own transform does what the queue does faster; that of a subclass has to run
+    const isOverridden = this.bindMessageHandlers !== BunWsAdapter.prototype.bindMessageHandlers;
+
+    BunWsClient.readQueue(client).bind(
+      new Map(
+        handlers.map(({ message, callback }) => [
+          message,
+          isOverridden && transform !== undefined
+            ? (...args: Parameters<typeof callback>): Observable<unknown> =>
+                transform(callback(...args))
+            : callback,
+        ]),
+      ),
+    );
   }
 
   public override async close(server: BunWsServer): Promise<void> {
     server.close();
 
     if (this.limits.gracePeriod !== null) {
-      await BunWsAdapter.drain(server, this.limits.gracePeriod);
+      await new Farewell(server.clients, this.limits.gracePeriod).run();
     }
 
-    for (const client of server.clients) client.close(BunWsClient.goingAway, 'Going Away');
-  }
+    for (const client of server.clients) BunWsClient.dismiss(client);
 
-  // Bun has no event for it, and handlers may start others until the last one ends
-  private static async drain({ clients }: BunWsServer, gracePeriod: number): Promise<void> {
-    const deadline = performance.now() + gracePeriod;
-
-    for (const { queue } of clients) queue.stop();
-
-    while (performance.now() < deadline && clients.values().some(({ queue }) => !queue.isIdle)) {
-      // oxlint-disable-next-line no-await-in-loop -- looks again after a pause
-      await Bun.sleep(BunWsAdapter.drainCheckMs);
-    }
+    // Their "close" comes in the next tick: the shutdown hooks must not overtake handleDisconnect()
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
   }
 
   public override async dispose(): Promise<void> {

@@ -1,36 +1,53 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { EventEmitter } from 'node:events';
 
 import { HttpStatus, Logger } from '@nestjs/common';
 
-import type { BunHttpRequest, GatewayHandler, OriginPolicy } from '@nestjs-bun/platform';
+import type { BunHttpRequest } from '@nestjs-bun/platform';
+import { StalledClients } from '@nestjs-bun/platform/internal';
+import type { GatewayHandler, OriginPolicy } from '@nestjs-bun/platform/internal';
 
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
 import { SocketClosedError } from '../errors/socket-closed.error.ts';
 import type { WsMessage } from '../types/message.ts';
 import type { BunSocket, SocketData } from '../types/socket.ts';
+import { BacklogWatch } from './backlog-watch.ts';
 import { BunWsClient } from './bun-ws-client.ts';
 import { BunWsServer } from './bun-ws-server.ts';
 import { Handshake } from './handshake.ts';
 import { MessageQueue } from './message-queue.ts';
+import { Outbox } from './outbox.ts';
 import { UpgradeSocket } from './upgrade-socket.ts';
 import type { WsLimits } from './utils/ws-limits.ts';
 
 /** The gateways on one port: brings each client to the server of its path. */
 export class UpgradeRouter implements GatewayHandler {
   private static readonly messageTooBig = 1009;
-  private static readonly protocolHeader = 'sec-websocket-protocol';
+  private static readonly protocolHeader = 'Sec-WebSocket-Protocol';
   private static readonly upgradeHeader = 'upgrade';
   private static readonly webSocket = 'websocket';
 
   private readonly logger = new Logger(UpgradeRouter.name);
   private readonly servers = new Map<string, BunWsServer>();
 
+  private readonly stalled: StalledClients<BunSocket>;
+  private readonly watch = new BacklogWatch();
   private upgrades: EventEmitter | null = null;
 
   public constructor(
     private readonly limits: WsLimits,
     private readonly origins: OriginPolicy,
-  ) {}
+  ) {
+    const { stalledBufferSize, stalledTimeout } = limits;
+
+    this.stalled = new StalledClients(stalledBufferSize, stalledTimeout, (socket) => {
+      this.logger.warn(
+        `A client was dropped, as more than ${stalledBufferSize} bytes waited for it, and did not become less for ${stalledTimeout} ms.`,
+      );
+
+      socket.terminate();
+    });
+  }
 
   // One for all paths, as Bun has it; a smaller one is checked for each message
   public get maxPayload(): number {
@@ -46,6 +63,8 @@ export class UpgradeRouter implements GatewayHandler {
   }
 
   public get websocket(): Bun.WebSocketHandler<SocketData> {
+    const runAsStarted = AsyncLocalStorage.snapshot();
+
     return {
       maxPayloadLength: this.maxPayload,
       idleTimeout: this.limits.idleSeconds,
@@ -56,28 +75,38 @@ export class UpgradeRouter implements GatewayHandler {
       closeOnBackpressureLimit: true,
 
       open: (socket): void => {
+        // It may start a timer for all clients
+        runAsStarted(() => {
+          this.stalled.add(socket);
+        });
+
         this.open(socket);
       },
       message: (socket, message): void => {
         UpgradeRouter.receive(socket, message);
       },
       drain: ({ data }): void => {
-        data.client?.queue.checkBuffer();
-        data.client?.settle();
-      },
-      close: ({ data: { server, client } }, code, reason): void => {
-        if (client === null) return;
+        if (data.client === null) return;
 
-        server.disconnect(client);
-        client.queue.abandon();
-        client.settle(new SocketClosedError());
-        client.emit(BunWsClient.events.close, code, Buffer.from(reason));
+        BunWsClient.settle(data.client);
+        BunWsClient.readQueue(data.client).catchUp();
+      },
+      close: (socket, code, reason): void => {
+        this.stalled.remove(socket);
+
+        // Within the call that closes, which may be that of another client's handler
+        runAsStarted(() => {
+          this.forget(socket.data, code, reason);
+        });
       },
       ping: ({ data }, payload): void => {
         data.client?.emit(BunWsClient.events.ping, payload);
       },
       pong: ({ data }, payload): void => {
-        data.client?.emit(BunWsClient.events.pong, payload);
+        // The application has not sent the ping of the goodbye
+        if (data.client === null || BunWsClient.readQueue(data.client).hearPong(payload)) return;
+
+        data.client.emit(BunWsClient.events.pong, payload);
       },
 
       // A listener of the application failed; without this the process would end
@@ -139,10 +168,20 @@ export class UpgradeRouter implements GatewayHandler {
 
     if (server === null) return Handshake.answer({ status: HttpStatus.NOT_FOUND });
 
-    const refusal = await server.handshake.refuse(request, this.origins);
+    const { refusal, runInScope } = await server.handshake.judge(request, this.origins);
 
     if (refusal !== null) return Handshake.answer(refusal);
 
+    // Whatever a callback of the application sets is there in the next, up to handleConnection()
+    return runInScope(() => UpgradeRouter.upgrade(server, request, webRequest, bunServer));
+  }
+
+  private static upgrade(
+    server: BunWsServer,
+    request: BunHttpRequest,
+    webRequest: Request,
+    bunServer: Bun.Server<unknown>,
+  ): Response | undefined {
     // It may have closed while the client was checked
     if (!server.isAccepting()) return Handshake.answer({ status: HttpStatus.SERVICE_UNAVAILABLE });
 
@@ -154,12 +193,12 @@ export class UpgradeRouter implements GatewayHandler {
 
     server.attach(bunServer);
 
-    const isUpgraded = bunServer.upgrade(webRequest, {
-      data,
-      headers: { [UpgradeRouter.protocolHeader]: protocol },
-    });
+    const headers = server.buildHeaders(request, { [UpgradeRouter.protocolHeader]: protocol });
 
-    return isUpgraded ? undefined : Handshake.answer({ status: HttpStatus.BAD_REQUEST });
+    // Bun opens the client within the call
+    return bunServer.upgrade(webRequest, { data, headers })
+      ? undefined
+      : Handshake.answer({ status: HttpStatus.BAD_REQUEST });
   }
 
   // As Node does for a request without a server of its own
@@ -183,17 +222,44 @@ export class UpgradeRouter implements GatewayHandler {
 
     data.request = null;
 
-    const queue = new MessageQueue(socket, this.limits);
-    const client = new BunWsClient(socket, server.topicPrefix, queue, protocol);
+    const outbox = new Outbox(socket, this.watch);
+    const queue = new MessageQueue(socket, this.limits, outbox);
+    const client = new BunWsClient(socket, server.topicPrefix, outbox, queue, protocol);
 
     data.client = client;
     socket.subscribe(server.everyoneTopic);
 
     try {
-      if (request !== null) server.connect(client, request);
+      if (request !== null) {
+        // Now, as a gateway may close the client at once
+        request.isUpgraded = true;
+        server.connect(client, request);
+      }
     } catch (error) {
       this.logger.error(error);
       client.terminate();
+    }
+  }
+
+  private forget({ server, client }: SocketData, code: number, reason: string): void {
+    if (client === null) return;
+
+    server.disconnect(client);
+    BunWsClient.readQueue(client).abandon();
+    BunWsClient.settle(client, new SocketClosedError());
+
+    // Later, as with "ws": whoever closes a client may wait for its "close" only after that
+    process.nextTick(() => {
+      this.announceClose(client, code, reason);
+    });
+  }
+
+  // An error in a listener of the application must not end the process
+  private announceClose(client: BunWsClient, code: number, reason: string): void {
+    try {
+      client.emit(BunWsClient.events.close, code, Buffer.from(reason));
+    } catch (error) {
+      this.logger.error(error);
     }
   }
 
@@ -208,8 +274,15 @@ export class UpgradeRouter implements GatewayHandler {
       return;
     }
 
-    client.queue.push(message);
+    // First, so that a listener may refuse it, and one that a handler adds gets only the next
+    try {
+      UpgradeRouter.announce(client, message);
+    } finally {
+      BunWsClient.readQueue(client).push(message);
+    }
+  }
 
+  private static announce(client: BunWsClient, message: WsMessage): void {
     if (client.listenerCount(BunWsClient.events.message) === 0) return;
 
     // Text comes as bytes there too, as from the "ws" package

@@ -4,7 +4,11 @@
  * Why: JSON.parse() keeps "__proto__" as an own key, which a deep merge then follows.
  */
 export abstract class JsonGuard {
-  private static readonly proto = '__proto__';
+  public static readonly protoKey = '__proto__';
+
+  /** Said of a body with such a key, as NodeAdapter does. */
+  public static readonly refusal = 'Object contains forbidden prototype property';
+
   private static readonly constructorKey = 'constructor';
   private static readonly prototypeKey = 'prototype';
 
@@ -14,7 +18,7 @@ export abstract class JsonGuard {
   /** Whether the value parsed from text holds "__proto__" or "constructor.prototype". */
   public static isPoisoned(text: string, value: unknown): boolean {
     const isSuspect =
-      text.includes(JsonGuard.proto) ||
+      text.includes(JsonGuard.protoKey) ||
       text.includes(JsonGuard.constructorKey) ||
       text.includes(JsonGuard.asciiEscape);
 
@@ -29,7 +33,7 @@ export abstract class JsonGuard {
       const node = pending.pop();
 
       if (typeof node !== 'object' || node === null) continue;
-      if (Object.hasOwn(node, JsonGuard.proto)) return true;
+      if (Object.hasOwn(node, JsonGuard.protoKey)) return true;
       if (JsonGuard.hasPrototypeInConstructor(node)) return true;
 
       for (const child of Object.values(node)) {

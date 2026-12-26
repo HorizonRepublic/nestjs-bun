@@ -48,6 +48,22 @@ describe('BunAdapter replies', () => {
     expect(await sut.json()).toEqual({ statusCode: 502, message: 'Bad Gateway' });
   });
 
+  it('sends an Error that a handler returned as JSON, whatever type the route has', async () => {
+    // Given: @HttpCode(404) and @Header('Content-Type', 'text/html')
+    const response = TestingRequest.create().res;
+
+    response.status(HttpStatus.NOT_FOUND).setHeader('content-type', html);
+
+    // When
+    new BunAdapter().reply(response, new Error('secret'));
+
+    // Then
+    const sut = await response.takeResult();
+
+    expect(sut.headers.get('content-type')).toBe(jsonType);
+    expect(await sut.json()).toEqual({ statusCode: 404, message: 'Not Found' });
+  });
+
   it('names a status it does not know "Error"', async () => {
     const sut = await reply(new Error('refused'), 599);
 

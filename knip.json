@@ -22,6 +22,12 @@
         "entry": ["**/*.spec.ts"]
       }
     },
+    "libs/platform-socket.io": {
+      "entry": ["bench/*.bench.ts"],
+      "bun": {
+        "entry": ["**/*.spec.ts"]
+      }
+    },
     "libs/platform-ws": {
       "entry": ["bench/*.bench.ts"],
       "bun": {

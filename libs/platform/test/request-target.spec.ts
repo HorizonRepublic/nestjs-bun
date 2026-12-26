@@ -3,6 +3,7 @@ import { NestFactory } from '@nestjs/core';
 
 import { BunAdapter } from '../src/adapters/bun.adapter.ts';
 import type { BunHttpRequest, BunHttpResponse, NestBunApplication } from '../src/index.ts';
+import { Loopback } from '../src/testing/loopback.ts';
 import { RawHttp } from '../src/testing/raw-http.ts';
 import type { NextFunction } from '../src/types/route.ts';
 
@@ -50,7 +51,7 @@ describe('Request targets on BunAdapter', () => {
       response.end();
     });
 
-    await app.listen(0);
+    await app.listen(0, Loopback.host);
   });
 
   afterEach(async () => {

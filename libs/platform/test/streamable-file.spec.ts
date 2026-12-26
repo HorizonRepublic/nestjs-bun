@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import fileSystem, {
   chmodSync,
   createReadStream,
@@ -10,14 +11,26 @@ import fileSystem, {
 } from 'node:fs';
 import { mkdtemp, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { setTimeout as wait } from 'node:timers/promises';
 
-import { Controller, Get, HttpCode, HttpStatus, Logger, Res, StreamableFile } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Logger,
+  Req,
+  Res,
+  StreamableFile,
+  Header,
+} from '@nestjs/common';
 import type { INestApplication } from '@nestjs/common';
 
-import type { BunHttpResponse } from '../src/index.ts';
+import { FileAccess } from '../src/adapters/utils/file-access.ts';
+import type { BunHttpRequest, BunHttpResponse } from '../src/index.ts';
+import { BunAdapter } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 import { TestingApp } from '../src/testing/testing-app.ts';
 import { TestingRequest } from '../src/testing/testing-request.ts';
@@ -49,6 +62,8 @@ const failInHandler = async (): Promise<void> => {
   throw new RangeError('the handler broke');
 };
 
+let closed = Promise.withResolvers<void>();
+
 // Numbers the files of /racing
 let racers = 0;
 
@@ -57,6 +72,19 @@ class FilesController {
   @Get('whole')
   public sendWhole(): StreamableFile {
     return new StreamableFile(createReadStream(findPath('server-name.txt')));
+  }
+
+  @Get('unranged')
+  public sendUnranged(@Req() request: BunHttpRequest): StreamableFile {
+    delete request.headers['range'];
+
+    return this.sendWhole();
+  }
+
+  @Get('unsplit')
+  @Header('Accept-Ranges', 'none')
+  public sendUnsplit(): StreamableFile {
+    return this.sendWhole();
   }
 
   @Get('named')
@@ -215,6 +243,27 @@ class FilesController {
     return new StreamableFile(createReadStream(path));
   }
 
+  @Get('system')
+  public sendSystem(): StreamableFile {
+    const path = process.platform === 'linux' ? '/sys/class/net/lo/mtu' : 'server-name.txt';
+
+    return new StreamableFile(createReadStream(resolve(folder, path)));
+  }
+
+  @Get('deleted')
+  public async sendDeleted(): Promise<StreamableFile> {
+    const path = findPath('deleted.txt');
+
+    await writeFile(path, 'deleted');
+
+    const source = createReadStream(path);
+
+    await once(source, 'open');
+    await unlink(path);
+
+    return new StreamableFile(source);
+  }
+
   @Get('missing')
   public sendMissing(): StreamableFile {
     return new StreamableFile(createReadStream(findPath('none.txt')));
@@ -272,6 +321,24 @@ class FilesController {
   @Get('objects')
   public sendObjects(): StreamableFile {
     return new StreamableFile(Readable.from([{ a: 1 }]));
+  }
+
+  @Get('endless')
+  public sendEndless(): StreamableFile {
+    let isFirst = true;
+
+    const source = new Readable({
+      read(): void {
+        if (isFirst) this.push('a');
+        isFirst = false;
+      },
+    });
+
+    source.once('close', () => {
+      setImmediate(closed.resolve);
+    });
+
+    return new StreamableFile(source).setErrorHandler(watched);
   }
 
   @Get('strings')
@@ -350,6 +417,24 @@ describe('StreamableFile on BunAdapter', () => {
     expect(await sut.text()).toBe('789');
   });
 
+  it('sends the whole file when middleware has taken the range away', async () => {
+    // When
+    const sut = await fetch(`${origin}/unranged`, { headers: { range: 'bytes=7-' } });
+
+    // Then
+    expect([sut.status, await sut.text()]).toEqual([HttpStatus.OK, text]);
+  });
+
+  it('sends the whole file when the handler refuses ranges', async () => {
+    // When
+    const refused = await fetch(`${origin}/unsplit`, { headers: { range: 'bytes=7-' } });
+
+    // Then
+    expect(refused.status).toBe(HttpStatus.OK);
+    expect(refused.headers.get('accept-ranges')).toBe('none');
+    expect(await refused.text()).toBe(text);
+  });
+
   it.each([
     ['part', '234'],
     ['bytes', text],
@@ -379,6 +464,24 @@ describe('StreamableFile on BunAdapter', () => {
 
     // Then
     expect(await sut.text()).toBe(body);
+  });
+
+  it('asks no error handler when the client leaves', async () => {
+    // Given
+    closed = Promise.withResolvers<void>();
+    watched.mockClear();
+
+    const leaving = new AbortController();
+    const sut = await fetch(`${origin}/endless`, { signal: leaving.signal });
+
+    await sut.body?.getReader().read();
+
+    // When
+    leaving.abort();
+    await closed.promise;
+
+    // Then
+    expect(watched).not.toHaveBeenCalled();
   });
 
   it('leaves a descriptor of the application open', async () => {
@@ -471,6 +574,37 @@ describe('StreamableFile on BunAdapter', () => {
     expect(existsSync(findPath('temporary.txt'))).toBe(false);
   });
 
+  it('sends a file of the system, which tells a wrong size on Linux', async () => {
+    // When
+    const sut = await fetch(`${origin}/system`);
+
+    // Then
+    expect(await sut.text()).toMatch(/^\d+\n?$/);
+  });
+
+  it('sends a file that was deleted once its stream was open', async () => {
+    // When
+    const sut = await fetch(`${origin}/deleted`);
+
+    // Then
+    expect(await sut.text()).toBe('deleted');
+  });
+
+  it('sends the stream itself when its file cannot be opened again', async () => {
+    // Given
+    const access = jest
+      .spyOn(FileAccess, 'assertReadable')
+      .mockRejectedValueOnce(new Error('no longer there'));
+
+    // When
+    const sut = await fetch(`${origin}/deleted`);
+
+    // Then
+    expect(await sut.text()).toBe('deleted');
+    expect(access).toHaveBeenCalledTimes(1);
+    access.mockRestore();
+  });
+
   it.each(['strings', 'encoded'])('answers HEAD for /%s without reading it', async (path) => {
     // When
     const sut = await fetch(`${origin}/${path}`, { method: 'HEAD' });
@@ -518,6 +652,27 @@ describe('StreamableFile on BunAdapter', () => {
     // Then
     expect(await sut.text()).toBe(text);
     expect(parts).toEqual([text]);
+  });
+
+  it.each<[string, (response: BunHttpResponse) => void]>([
+    ['by middleware with a time limit', (response): void => void response.status(503).send('late')],
+    ['in parts', (response): void => void (response.write('a'), response.end())],
+    ['by nobody, as its client was cut', (response): void => void response.destroy()],
+  ])('is released when the request was answered %s before', async (_who, answer) => {
+    // Given
+    const { res } = TestingRequest.create();
+    const source = Readable.from(['never read']);
+
+    // Whoever listens takes the one "close" there is
+    res.on('close', () => undefined);
+    answer(res);
+    await new Promise(setImmediate);
+
+    // When
+    new BunAdapter().reply(res, new StreamableFile(source));
+
+    // Then
+    expect(source.destroyed).toBe(true);
   });
 
   describe('a source that fails', () => {

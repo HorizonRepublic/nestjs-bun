@@ -8,6 +8,7 @@ import type { FoundFile } from '../../types/found-file.ts';
 import type { SendFileSettings } from '../../types/send-file.ts';
 import { FileAccess } from './file-access.ts';
 import { FilePath } from './file-path.ts';
+import { HttpErrors } from './http-errors.ts';
 
 /** Finds the plain file a path stands for, or tells why there is none. */
 export abstract class FileFinder {
@@ -24,12 +25,12 @@ export abstract class FileFinder {
       return await FileFinder.findExact(path, settings);
     } catch (error) {
       const isMissing = error instanceof SendFileError && error.code === FileFinder.missingCode;
-      const isNamed = extname(path) === '' && !FileFinder.isFolder(path);
+      const isNamed = extname(path || (settings.root ?? '')) === '' && !FileFinder.isFolder(path);
 
       if (!isMissing || !isNamed || settings.extensions.length === 0) throw error;
 
-      return FileFinder.findFirst(
-        settings.extensions.map((extension) => FilePath.resolve(`${path}.${extension}`, settings)),
+      return FileFinder.findNamed(
+        settings.extensions.map((extension) => FilePath.extend(path, extension, settings)),
       );
     }
   }
@@ -51,14 +52,49 @@ export abstract class FileFinder {
     );
   }
 
+  private static async findNamed(paths: readonly string[]): Promise<FoundFile> {
+    try {
+      return await FileFinder.findFirst(paths);
+    } catch (error) {
+      if (!SendFileError.isDirectory(error)) throw error;
+
+      // The folder is that of the longer name: the client did not ask for one
+      throw new SendFileError(
+        HttpStatus.NOT_FOUND,
+        'The file to send does not exist',
+        FileFinder.missingCode,
+        error,
+      );
+    }
+  }
+
   private static async findFirst([path = '', ...others]: readonly string[]): Promise<FoundFile> {
     try {
       return await FileFinder.inspect(path);
     } catch (error) {
       if (others.length === 0) throw error;
 
+      // One that is there and cannot be read is not missing
+      if (!FileFinder.isMissing(error) && (await FileFinder.isFile(path))) throw error;
+
       return FileFinder.findFirst(others);
     }
+  }
+
+  private static async isFile(path: string): Promise<boolean> {
+    try {
+      return (await Bun.file(path).stat()).isFile();
+    } catch {
+      return false;
+    }
+  }
+
+  private static isMissing(error: unknown): boolean {
+    if (!(error instanceof SendFileError)) return false;
+
+    const status: number = error.statusCode;
+
+    return status < HttpErrors.lowestServerError;
   }
 
   private static async inspect(path: string): Promise<FoundFile> {
@@ -84,7 +120,8 @@ export abstract class FileFinder {
     try {
       const stats = await Bun.file(path).stat();
 
-      await FileAccess.assertReadable(path, stats);
+      // Nobody reads a folder, and one that cannot be listed may still be entered
+      if (stats.isFile()) await FileAccess.assertReadable(path, stats);
 
       return stats;
     } catch (error) {

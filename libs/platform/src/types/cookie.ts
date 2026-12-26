@@ -1,5 +1,9 @@
-/** Options of `response.cookie()`, by the names of Express. */
-export interface CookieOptions {
+/**
+ * Options of `response.cookie()`, by the names of Express.
+ *
+ * @publicApi
+ */
+export interface BunCookieOptions {
   /** Milliseconds the client keeps it. */
   maxAge?: number | null;
   expires?: Date | null;

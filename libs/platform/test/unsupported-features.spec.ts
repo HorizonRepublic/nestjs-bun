@@ -4,8 +4,10 @@ import { NestFactory } from '@nestjs/core';
 import request from 'supertest';
 
 import { BunAdapter } from '../src/adapters/bun.adapter.ts';
+import { UnknownOptionError } from '../src/errors/unknown-option.error.ts';
 import { UnsupportedFeatureError } from '../src/errors/unsupported-feature.error.ts';
 import type { BunHttpRequest, BunHttpResponse, NestBunApplication } from '../src/index.ts';
+import { Loopback } from '../src/testing/loopback.ts';
 import type { NextFunction } from '../src/types/route.ts';
 
 const checked = jest.fn();
@@ -34,7 +36,7 @@ describe('Unsupported features on BunAdapter, at startup', () => {
     ['http2', { http2: true }],
     ['maxParamLenght', { maxParamLenght: 5 }],
   ])('refuses the unknown option %s', (_name, options: object) => {
-    expect(() => new BunAdapter({ ...options })).toThrow(UnsupportedFeatureError);
+    expect(() => new BunAdapter({ ...options })).toThrow(UnknownOptionError);
   });
 
   it('takes an unknown option that is undefined, as a config may leave it', () => {
@@ -43,20 +45,18 @@ describe('Unsupported features on BunAdapter, at startup', () => {
     expect(() => new BunAdapter({ ...unset })).not.toThrow();
   });
 
-  it.each(['upgrade', 'checkContinue', 'clientError'])(
-    'refuses a listener of the server for "%s", which it never emits',
-    async (event) => {
-      const app = await createApp();
+  it.each([
+    ['upgrade', 'app.useWebSocketAdapter()'],
+    ['checkContinue', 'is not supported'],
+    ['clientError', 'is not supported'],
+  ])('refuses a listener of the server for "%s", which it never emits', async (event, message) => {
+    const app = await createApp();
 
-      expect(() => app.getHttpServer().on(event, () => undefined)).toThrow(UnsupportedFeatureError);
+    expect(() => app.getHttpServer().on(event, () => undefined)).toThrow(message);
+    expect(() => app.getHttpServer().once(event, () => undefined)).toThrow(message);
 
-      expect(() => app.getHttpServer().once(event, () => undefined)).toThrow(
-        UnsupportedFeatureError,
-      );
-
-      await app.close();
-    },
-  );
+    await app.close();
+  });
 
   it.each([
     ['application', { settings: {} }],
@@ -180,7 +180,7 @@ describe('Unsupported features on BunAdapter, in a request', () => {
       response.end('\u00e9', 'latin1');
     });
 
-    await app.listen(0);
+    await app.listen(0, Loopback.host);
 
     const origin = await app.getUrl();
 

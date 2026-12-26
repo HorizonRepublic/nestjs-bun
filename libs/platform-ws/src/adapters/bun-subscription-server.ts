@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 
-import { OriginPolicy } from '@nestjs-bun/platform';
 import type { BunHttpRequest } from '@nestjs-bun/platform';
+import { OptionNames, OriginPolicy } from '@nestjs-bun/platform/internal';
 
 import { ForeignSocketError } from '../errors/foreign-socket.error.ts';
 import { MissingBunServerError } from '../errors/missing-bun-server.error.ts';
@@ -23,14 +23,35 @@ import { WsLimits } from './utils/ws-limits.ts';
  *
  * @example
  * subscriptions: { 'graphql-ws': { server: new BunSubscriptionServer() } }
+ *
+ * @publicApi
  */
 export class BunSubscriptionServer extends BunWsServer {
   /** `graphql-ws` sets its `handleProtocols` here. */
   public readonly options: SubscriptionServerOptions & { readonly noServer: true };
 
+  private static readonly names = new OptionNames<SubscriptionServerOptions>(
+    'BunSubscriptionServer',
+    { path: true, maxPayload: true, noServer: true, verifyClient: true, handleProtocols: true },
+  );
+
+  private static readonly attachNames = new OptionNames<SubscriptionAttachOptions>(
+    'BunSubscriptionServer.attach()',
+    {
+      allowedOrigins: true,
+      maxPayload: true,
+      maxSendBufferSize: true,
+      stalledBufferSize: true,
+      stalledTimeout: true,
+      perMessageDeflate: true,
+    },
+  );
+
   private readonly callbacks = new WeakMap<BunHttpRequest, UpgradeCallback>();
 
   public constructor(options: SubscriptionServerOptions = {}) {
+    BunSubscriptionServer.names.assertKnown(options);
+
     const ownOptions = { ...options, noServer: true } as const;
     const { path = '', maxPayload = WsLimits.defaultMaxPayload } = options;
 
@@ -48,6 +69,8 @@ export class BunSubscriptionServer extends BunWsServer {
    * BunSubscriptionServer.attach(app, { allowedOrigins: ['https://app.example.com'] });
    */
   public static attach(app: INestApplication, options: SubscriptionAttachOptions = {}): void {
+    BunSubscriptionServer.attachNames.assertKnown(options);
+
     const server: unknown = app.getHttpServer();
 
     if (!BunServerGuard.accepts(server)) {
@@ -73,8 +96,7 @@ export class BunSubscriptionServer extends BunWsServer {
   }
 
   /** @internal */
-  public override connect(client: BunWsClient, request: BunHttpRequest): void {
-    this.clients.add(client);
+  protected override greet(client: BunWsClient, request: BunHttpRequest): void {
     this.callbacks.get(request)?.(client, request);
   }
 }

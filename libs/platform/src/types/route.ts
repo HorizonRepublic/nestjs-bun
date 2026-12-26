@@ -10,10 +10,18 @@ export type BunServer = Bun.Server<unknown> & {
   readonly address?: Bun.SocketAddress | string | null;
 };
 
-/** Route parameters by name; a wildcard gives the segments it took. */
+/**
+ * Route parameters by name; a wildcard gives the segments it took.
+ *
+ * @publicApi
+ */
 export type RouteParams = Record<string, string | string[]>;
 
-/** Continues with the next handler, or with the error handler when given an error. */
+/**
+ * Continues with the next handler, or with the error handler when given an error.
+ *
+ * @publicApi
+ */
 export type NextFunction = (error?: unknown) => void;
 
 /** A route or not-found handler that Nest registers. */

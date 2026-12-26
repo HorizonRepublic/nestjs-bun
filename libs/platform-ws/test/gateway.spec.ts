@@ -179,6 +179,7 @@ describe('Gateways on BunWsAdapter', () => {
       '[]',
       '{"event":{}}',
       '{"event":"__proto__"}',
+      `{"event":"echo","data":${'['.repeat(5000)}${']'.repeat(5000)}}`,
     ]) {
       client.socket.send(text);
     }

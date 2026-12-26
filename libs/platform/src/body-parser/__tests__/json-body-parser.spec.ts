@@ -104,13 +104,14 @@ describe('JsonBodyParser', () => {
     ],
     ['{}', HttpStatus.UNSUPPORTED_MEDIA_TYPE, { 'content-encoding': 'compress' }],
     ['{}', HttpStatus.BAD_REQUEST, { 'content-encoding': 'gzip' }],
+    [`${'['.repeat(5001)}${']'.repeat(5001)}`, HttpStatus.BAD_REQUEST, {}],
     ['{}', HttpStatus.BAD_REQUEST, { 'content-length': '2, 2' }],
   ])('refuses %j with %d', async (body, statusCode, headers) => {
     // When: some refusals come before the body is read, so they throw at once
     const result = (async (): Promise<unknown> => read(buildRequest(body, headers)))();
 
     // Then
-    await expect(result).rejects.toBeInstanceOf(RequestBodyError);
+    expect(RequestBodyError.isOne(await result.catch((error: unknown) => error))).toBe(true);
     await expect(result).rejects.toHaveProperty('statusCode', statusCode);
   });
 
@@ -199,9 +200,9 @@ describe('JsonBodyParser', () => {
     );
   });
 
-  it('reads a nesting too deep for recursion', async () => {
+  it('reads the deepest nesting there may be, and looks at all of it', async () => {
     // Given
-    const depth = 40_000;
+    const depth = 5000;
     const body = `${'['.repeat(depth)}"__proto__"${']'.repeat(depth)}`;
 
     // When / Then
@@ -258,9 +259,7 @@ describe('JsonBodyParser', () => {
   it('takes any JSON value without strict', async () => {
     expect(await read(buildRequest('"text"'), { strict: false })).toBe('text');
 
-    await expect(read(buildRequest(' '), { strict: false })).rejects.toBeInstanceOf(
-      RequestBodyError,
-    );
+    await expect(read(buildRequest(' '), { strict: false })).rejects.toBeInstanceOf(SyntaxError);
   });
 
   it('refuses "__proto__" also when the reviver would copy it out of sight', async () => {

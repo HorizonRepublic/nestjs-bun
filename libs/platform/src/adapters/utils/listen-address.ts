@@ -1,5 +1,5 @@
 import { UnsupportedFeatureError } from '../../errors/unsupported-feature.error.ts';
-import type { BunListenOptions, ListenTarget } from '../../types/listen.ts';
+import type { BunListenOptions, ListenTarget, PortTarget } from '../../types/listen.ts';
 
 /** Reads the first arguments of `listen()`: a port and a host, a Unix socket, or an object. */
 export abstract class ListenAddress {
@@ -44,10 +44,7 @@ export abstract class ListenAddress {
     };
   }
 
-  private static withHost(
-    port: number,
-    hostname: string | undefined,
-  ): { port: number; hostname?: string } {
+  private static withHost(port: number, hostname: string | undefined): PortTarget {
     return hostname === undefined ? { port } : { port, hostname };
   }
 
@@ -62,7 +59,12 @@ export abstract class ListenAddress {
   private static readPort(port: number | string | null | undefined): number {
     const number = Number(port ?? 0);
 
-    if (Number.isNaN(number)) throw new UnsupportedFeatureError('listen() without a port number');
+    // An empty text would be 0, and the server would start on a port nobody knows
+    const isBlank = typeof port === 'string' && port.trim() === '';
+
+    if (isBlank || Number.isNaN(number)) {
+      throw new UnsupportedFeatureError('listen() without a port number');
+    }
 
     return number;
   }
