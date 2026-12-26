@@ -1,5 +1,3 @@
-import { dirname } from 'node:path';
-
 import { Module } from '@nestjs/common';
 import type { INestApplication } from '@nestjs/common';
 import { SubscribeMessage, WebSocketGateway } from '@nestjs/websockets';
@@ -12,11 +10,8 @@ import { BunWsAdapter } from '@nestjs-bun/platform-ws';
 
 import { TestApp } from './testing/test-app.ts';
 
-// The copy Nest itself loads: workspaces installed apart have two, and it knows only its own class
-const nest = dirname(Bun.resolveSync('@nestjs/core/package.json', import.meta.dir));
-
 const { WsException }: typeof import('@nestjs/websockets') = await import(
-  Bun.resolveSync('@nestjs/websockets', nest)
+  TestApp.resolveNestCopy('@nestjs/websockets')
 );
 
 @WebSocketGateway()

@@ -68,6 +68,12 @@
       "matchPackageNames": ["@nestjs/**", "@apollo/server", "@as-integrations/express5", "graphql"],
       "matchUpdateTypes": ["major"],
       "groupName": "nest and graphql"
+    },
+    {
+      "description": "MikroORM asks for exactly the same version of all its packages",
+      "matchPackageNames": ["@mikro-orm/**"],
+      "matchUpdateTypes": ["major"],
+      "groupName": "mikro-orm"
     }
   ]
 }

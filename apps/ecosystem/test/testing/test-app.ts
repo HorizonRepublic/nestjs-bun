@@ -1,3 +1,5 @@
+import { dirname } from 'node:path';
+
 import type { INestApplication, NestApplicationOptions, Type } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { AbstractHttpAdapter } from '@nestjs/core';
@@ -21,6 +23,13 @@ export abstract class TestApp {
     if (create === undefined) throw new TypeError(`"${name}" is no adapter; see TestApp.adapters.`);
 
     return create();
+  }
+
+  /** The copy Nest itself loads: there may be two, and it knows only its own classes. */
+  public static resolveNestCopy(name: string): string {
+    const nest = dirname(Bun.resolveSync('@nestjs/core/package.json', import.meta.dir));
+
+    return Bun.resolveSync(name, nest);
   }
 
   public static async start<App extends INestApplication = INestApplication>(
