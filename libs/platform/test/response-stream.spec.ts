@@ -269,6 +269,14 @@ describe('BunHttpResponse as a stream', () => {
         'abc',
       ],
       [
+        'a stream, after writeHead()',
+        (response): void => {
+          response.type('text/csv').writeHead(200);
+          response.send(Readable.from(['b', 'c']));
+        },
+        'bc',
+      ],
+      [
         'a Blob',
         (response): void => {
           response.type('text/csv').write('a');
