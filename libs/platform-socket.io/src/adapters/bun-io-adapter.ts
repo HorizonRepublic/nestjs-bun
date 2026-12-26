@@ -258,7 +258,7 @@ export class BunIoAdapter extends IoAdapter {
     if (!lastWrites.isBusy) return;
 
     // The shutdown hooks have run already, so no handler may get a request while clients still read
-    this.#application.refuseRequests?.();
+    this.#application.refuseWhenClosing?.();
     await lastWrites.isOver;
   }
 
@@ -269,7 +269,17 @@ export class BunIoAdapter extends IoAdapter {
 
   public override async dispose(): Promise<void> {
     await super.dispose();
-    await Promise.all(this.#ownPorts.values().map(({ http }) => http.close()));
+
+    const deadline = this.#application.openDeadline?.();
+
+    await Promise.all(
+      this.#ownPorts.values().map(({ http }) => {
+        if (deadline !== undefined) http.getHttpServer().closeBy(deadline);
+
+        return http.close();
+      }),
+    );
+
     this.#ownPorts.clear();
   }
 }

@@ -861,6 +861,79 @@ describe('Servers of BunIoAdapter', () => {
       expect(status).toBe(503);
     });
 
+    it('serves the application on when only a gateway closes, and leaves it its time', async () => {
+      // Given
+      const isAsked = Promise.withResolvers<void>();
+
+      @Controller()
+      class SlowController {
+        @Get()
+        public async wait(): Promise<string> {
+          isAsked.resolve();
+          await Bun.sleep(100);
+
+          return 'done';
+        }
+      }
+
+      const sut = await TestingSockets.start(
+        { providers: [LastGateway], controllers: [SlowController] },
+        {},
+        { shutdownTimeout: 300 },
+      );
+
+      const slow = await openSlow(sut.port);
+      const { server } = sut.app.get(LastGateway);
+
+      sut.app.get(LastGateway).say();
+
+      // When
+      await Reflect.get(sut.app, 'config').getIoAdapter().close(server);
+      slow.end();
+
+      const answer = fetch(`http://127.0.0.1:${sut.port}/`);
+
+      await isAsked.promise;
+      await sut.app.close();
+
+      // Then
+      expect(await (await answer).text()).toBe('done');
+    });
+
+    it('gives a port of its own no time beyond that of the application', async () => {
+      // Given
+      const port = await Loopback.findFreePort();
+      const isAsked = Promise.withResolvers<void>();
+
+      @WebSocketGateway(port, {
+        allowRequest: (): void => {
+          isAsked.resolve();
+        },
+      })
+      class PendingGateway {}
+
+      const sut = await TestingSockets.start(
+        { providers: [PendingGateway] },
+        {},
+        { shutdownTimeout: 300 },
+      );
+
+      const answer = Promise.allSettled([
+        fetch(`http://127.0.0.1:${port}/socket.io/?EIO=4&transport=polling`),
+      ]);
+
+      await isAsked.promise;
+
+      const startedAt = performance.now();
+
+      // When
+      await sut.app.close();
+
+      // Then
+      expect(performance.now() - startedAt).toBeWithin(290, 2000);
+      await answer;
+    });
+
     it('waits once for clients and requests together', async () => {
       // Given
       const isAsked = Promise.withResolvers<void>();

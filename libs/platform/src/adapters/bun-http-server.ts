@@ -78,6 +78,7 @@ export class BunHttpServer extends EventEmitter {
   private stopped: Promise<void> = Promise.resolve();
   private hasSentLarge = false;
   private deadline: number | null = null;
+  private isClosing = false;
 
   /** @internal */
   public constructor(private readonly handlers: BunServeHandlers) {
@@ -195,6 +196,7 @@ export class BunHttpServer extends EventEmitter {
 
     this.runAsStarted = AsyncLocalStorage.snapshot();
     this.deadline = null;
+    this.isClosing = false;
 
     try {
       this.server = this.serve(ListenAddress.read(target, hostname));
@@ -230,14 +232,44 @@ export class BunHttpServer extends EventEmitter {
   }
 
   /**
+   * The application closes: from here on all share one deadline.
+   *
+   * @internal
+   */
+  public announceClose(): void {
+    this.isClosing = true;
+  }
+
+  /**
    * When closing has to be over, from the first who asks on: gateways close before the server.
+   * One that closes alone, while the application goes on, takes nothing from the time of others.
    *
    * @internal
    */
   public openDeadline(): number {
-    this.deadline ??= performance.now() + this.handlers.shutdownTimeout;
+    const deadline = this.deadline ?? performance.now() + this.handlers.shutdownTimeout;
 
-    return this.deadline;
+    if (this.isClosing) this.deadline = deadline;
+
+    return deadline;
+  }
+
+  /**
+   * For a server that closes together with that of an application.
+   *
+   * @internal
+   */
+  public closeBy(deadline: number): void {
+    this.deadline = deadline;
+  }
+
+  /**
+   * Refuses requests while gateways of a closing application still say goodbye.
+   *
+   * @internal
+   */
+  public refuseWhenClosing(): void {
+    if (this.isClosing) this.refuseRequests();
   }
 
   /**
