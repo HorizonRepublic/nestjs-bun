@@ -89,10 +89,24 @@ export class BodyParsers {
       return match === null ? null : BodyParsers.readMatch(match, request, length);
     } catch (error) {
       // Refused before anything was read of it, such as for its length
+      if (BodyParsers.holdsAnswer(request)) return BodyParsers.refuseAtEnd(error, request);
+
       request.liftLimit();
 
       throw error;
     }
+  }
+
+  // What somebody else reads comes to its end by itself
+  private static holdsAnswer(request: BunHttpRequest): boolean {
+    return !request.isShared && BodyReader.losesEarlyAnswer(request.webRequest);
+  }
+
+  private static async refuseAtEnd(error: unknown, request: BunHttpRequest): Promise<never> {
+    await BodyReader.drop(request.webRequest);
+    request.liftLimit();
+
+    throw error;
   }
 
   // Middleware has set a body, or has read it as a raw or multipart reader does
@@ -232,6 +246,8 @@ export class BodyParsers {
     try {
       body = await reading;
     } catch (error) {
+      if (BodyParsers.holdsAnswer(request)) await BodyReader.drop(request.webRequest);
+
       request.giveUp();
       request.liftLimit();
 

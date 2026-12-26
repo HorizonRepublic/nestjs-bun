@@ -115,6 +115,13 @@ export abstract class Reply {
     return typeof status === 'number' ? status : 0;
   }
 
+  /** The same of an error, which may name it as `status` too. */
+  public static readErrorStatus(error: unknown): number {
+    const { status }: { status?: unknown } = Object(error);
+
+    return Reply.readStatus(error) || (typeof status === 'number' ? status : 0);
+  }
+
   /** What replaces an Error: its fields may hold secrets, such as a failed call's config. */
   public static describeStatus(statusCode: number): StatusBody {
     return { statusCode, message: STATUS_CODES[statusCode] ?? Reply.unknownStatus };

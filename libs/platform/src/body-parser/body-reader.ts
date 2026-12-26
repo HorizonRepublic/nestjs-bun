@@ -21,11 +21,34 @@ export abstract class BodyReader {
   ]);
 
   private static readonly emptyLength = '0';
+  private static readonly closing = /(?:^|,)\s*close\s*(?:,|$)/i;
 
   /** Whether the client has a body to send, which may still be on its way. */
   public static isExpected(request: Request): boolean {
     // Not the headers of a GET: Bun builds them once they are asked for
     return !BodyReader.isForbidden(request.method) && BodyReader.isAnnounced(request.headers);
+  }
+
+  /**
+   * Whether an answer before the end of a large body gets lost: with "Connection: close" Bun stops
+   * reading then, and a client that reads only once it has sent everything waits until it is cut.
+   */
+  public static losesEarlyAnswer({ headers }: Request): boolean {
+    return BodyReader.closing.test(headers.get(HttpHeader.connection) ?? '');
+  }
+
+  /** Reads what is left of a refused body and keeps none of it, as Node's parsers do. */
+  public static async drop({ body, bodyUsed }: Request): Promise<void> {
+    if (body === null || bodyUsed) return;
+
+    const parts = body[Symbol.asyncIterator]();
+
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- one after the other, none is kept
+      while ((await parts.next()).done !== true);
+    } catch {
+      // The client has left
+    }
   }
 
   /** The same by the headers alone, for a method that may have a body. */
@@ -152,14 +175,21 @@ export abstract class BodyReader {
   private static async readStream(request: Request, limit: number): Promise<Uint8Array> {
     const sink = BodyReader.openSink();
     let size = 0;
+    let refusal: RequestBodyError | null = null;
 
     for await (const chunk of request.body ?? []) {
       size += chunk.length;
 
-      if (size > limit) throw BodyReader.buildTooLargeError({ limit, received: size });
+      if (size <= limit) {
+        sink.write(chunk);
+      } else {
+        refusal ??= BodyReader.buildTooLargeError({ limit, received: size });
 
-      sink.write(chunk);
+        if (!BodyReader.losesEarlyAnswer(request)) break;
+      }
     }
+
+    if (refusal !== null) throw refusal;
 
     return new Uint8Array(sink.end());
   }

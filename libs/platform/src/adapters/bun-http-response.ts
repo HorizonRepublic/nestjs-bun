@@ -64,6 +64,9 @@ export class BunHttpResponse extends ResponseStream {
   /** Public because Nest and middleware assign it directly. */
   public statusCode: number = HttpStatus.OK;
 
+  // Of writeHead(), which nothing set later changes
+  private headStatus: number = HttpStatus.OK;
+
   // Those of this answer alone, once it needs them
   private ownHeaders: Headers | null = null;
   private commonHeaders: HeaderSet = HeaderSet.empty;
@@ -374,7 +377,7 @@ export class BunHttpResponse extends ResponseStream {
     }
 
     const isDirectory = SendFileError.isDirectory(error);
-    const status = isDirectory ? HttpStatus.NOT_FOUND : Reply.readStatus(error);
+    const status = isDirectory ? HttpStatus.NOT_FOUND : Reply.readErrorStatus(error);
 
     response.statusCode =
       status >= HttpErrors.lowest && status <= BunHttpResponse.highestStatus
@@ -561,6 +564,7 @@ export class BunHttpResponse extends ResponseStream {
     if (this.headersSent) throw new ResponseAlreadySentError();
 
     this.statusCode = statusCode;
+    this.headStatus = statusCode;
 
     // Bun has no reason phrase of our choice; a caller may pass on one that was never set
     const only = typeof reasonOrHeaders === 'string' ? null : reasonOrHeaders;
@@ -615,7 +619,12 @@ export class BunHttpResponse extends ResponseStream {
   public redirect(url: string): void;
   public redirect(statusCode: number, url: string): void;
   public redirect(...target: [url: string] | [statusCode: number, url: string]): void {
-    const [statusCode, url] = target.length === 1 ? [HttpStatus.FOUND, target[0]] : target;
+    const [first, second] = target;
+
+    // Not by their number: a wrapper may pass on a second one that was never set
+    const [statusCode, url] =
+      second === undefined ? [HttpStatus.FOUND, first] : [Number(first), second];
+
     // oxlint-disable-next-line typescript/no-unnecessary-type-conversion -- it may be a URL, as Node takes one
     const text = String(url);
 
@@ -789,13 +798,17 @@ export class BunHttpResponse extends ResponseStream {
 
   /** @internal */
   public override forbidsBody(): boolean {
-    return BunHttpResponse.bodilessStatuses.has(this.statusCode);
+    return BunHttpResponse.bodilessStatuses.has(this.fixedStatus);
+  }
+
+  private get fixedStatus(): number {
+    return this.isHeadWritten ? this.headStatus : this.statusCode;
   }
 
   private buildInit(): ResponseInit {
-    this.assertStatus();
+    if (!this.isHeadWritten) this.assertStatus();
 
-    const { ownHeaders, statusCode: status } = this;
+    const { ownHeaders, fixedStatus: status } = this;
 
     return ownHeaders === null
       ? this.commonHeaders.getHead(status)

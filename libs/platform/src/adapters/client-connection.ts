@@ -1,4 +1,5 @@
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
+import type { BunHttpServerAddress } from '../types/http-server.ts';
 import type { RequestServer } from '../types/request.ts';
 import type { BunHttpServer } from './bun-http-server.ts';
 import { WatchedEmitter } from './utils/watched-emitter.ts';
@@ -62,7 +63,7 @@ export class ClientConnection extends WatchedEmitter {
   }
 
   // Kept, as Bun forgets it once the request is answered
-  private get address(): Bun.SocketAddress | null {
+  private get peer(): Bun.SocketAddress | null {
     this.rememberAddress();
 
     return this.cachedAddress;
@@ -78,15 +79,22 @@ export class ClientConnection extends WatchedEmitter {
   }
 
   public get remoteAddress(): string | undefined {
-    return this.address?.address;
+    return this.peer?.address;
   }
 
   public get remotePort(): number | undefined {
-    return this.address?.port;
+    return this.peer?.port;
   }
 
   public get remoteFamily(): string | undefined {
-    return this.address?.family;
+    return this.peer?.family;
+  }
+
+  /** Where the server listens; empty when it does not, or not on a port. */
+  public address(): BunHttpServerAddress | Record<string, never> {
+    const address = this.#server?.address() ?? null;
+
+    return typeof address === 'object' && address !== null ? address : {};
   }
 
   /** Undefined without TLS, as on a plain socket of Node. */
