@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
-import type { INestApplication } from '@nestjs/common';
+import type { ArgumentsHost, INestApplication } from '@nestjs/common';
 import {
   All,
   Body,
@@ -137,6 +137,14 @@ const createApp = async <App extends INestApplication>(
   await app.init();
 
   return app;
+};
+
+const takeApart = async (app: NestBunApplication | NestNodeApplication): Promise<unknown[]> => {
+  const answer = await app.inject('/seen/1');
+  const { json, payload } = answer;
+  const { body, cookies } = { ...(await app.inject('/cookies')) };
+
+  return [json(), JSON.parse(payload), body, cookies.length];
 };
 
 describe('app.inject()', () => {
@@ -545,6 +553,116 @@ describe('app.inject()', () => {
       statusCode: 400,
       message: 'URI error',
     });
+  });
+
+  it('gives an answer whose parts can be taken out and copied, as on Node', async () => {
+    // When
+    const actual = await takeApart(sut);
+
+    // Then
+    expect(actual).toEqual(await takeApart(node));
+  });
+
+  it.each(['application/json', 'text/plain'])(
+    'rejects with the error of a payload of %s that fails',
+    async (type) => {
+      // When
+      const answer = sut.inject({
+        method: 'POST',
+        url: '/upload',
+        headers: { 'content-type': type },
+        payload: createReadStream('/none/of/this'),
+      });
+
+      // Then
+      await expect(answer).rejects.toMatchObject({ code: 'ENOENT' });
+    },
+  );
+
+  it.each(['application/json', 'text/plain'])(
+    'rejects with the error of a payload of %s that the test has aborted',
+    async (type) => {
+      // Given: it fails before the request goes out, when nobody else listens yet
+      const payload = createReadStream(import.meta.path, { signal: AbortSignal.abort() });
+
+      payload.on('error', () => undefined);
+
+      // When
+      const answer = sut.inject({
+        method: 'POST',
+        url: '/upload',
+        headers: { 'content-type': type },
+        payload,
+      });
+
+      // Then
+      await expect(answer).rejects.toMatchObject({ name: 'AbortError' });
+    },
+  );
+
+  it('answers a GET whose payload fails', async () => {
+    // Given
+    const payload = createReadStream('/none/of/this');
+    const isClosed = Promise.withResolvers<void>();
+
+    payload.once('close', isClosed.resolve);
+
+    // When
+    const answer = await sut.inject({ url: '/text', payload });
+
+    await isClosed.promise;
+
+    // Then
+    expect(answer.body).toBe('plain text');
+  });
+
+  it('asks with TRACE', async () => {
+    // Given
+    const app = await createApp<NestBunApplication>(new BunAdapter());
+
+    app.use('/method', (request: BunHttpRequest, response: BunHttpResponse) => {
+      response.end(request.method);
+    });
+
+    // When
+    const answer = await app.inject().trace('/method');
+
+    // Then
+    expect(answer.body).toBe('TRACE');
+    await app.close();
+  });
+
+  it('gives the refusal of a large stream also when a filter takes its time', async () => {
+    // Given
+    const app = await NestFactory.create<NestBunApplication>(InjectModule, new BunAdapter(), {
+      logger: false,
+    });
+
+    app.useGlobalFilters({
+      catch: async (error: { getStatus?(): number }, host: ArgumentsHost): Promise<void> => {
+        await Bun.sleep(20);
+
+        host
+          .switchToHttp()
+          .getResponse<BunHttpResponse>()
+          .status(error.getStatus?.() ?? 500)
+          .end('from the filter');
+      },
+    });
+
+    await app.init();
+
+    // When
+    const answer = await app.inject({
+      method: 'POST',
+      url: '/upload',
+      headers: { 'content-type': 'application/json' },
+      payload: Readable.from(Array.from({ length: 64 }, () => Buffer.alloc(partSize, 'x'))),
+    });
+
+    // Then
+    expect([answer.statusCode, answer.body]).toEqual([413, 'from the filter']);
+    await app.close();
   });
 
   it('answers requests at the same time without mixing them up', async () => {
