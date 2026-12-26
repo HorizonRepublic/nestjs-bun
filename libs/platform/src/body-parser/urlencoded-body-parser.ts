@@ -1,5 +1,6 @@
-import { HttpStatus } from '@nestjs/common';
+import { HttpException, HttpStatus } from '@nestjs/common';
 
+import { HttpErrors } from '../adapters/utils/http-errors.ts';
 import { OptionNames } from '../adapters/utils/option-names.ts';
 import { QueryString } from '../adapters/utils/query.ts';
 import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.error.ts';
@@ -31,6 +32,7 @@ export class UrlencodedBodyParser extends BodyParser {
   private static readonly defaultType = 'application/x-www-form-urlencoded';
   private static readonly defaultParameterLimit = 1000;
   private static readonly separator = '&';
+  private static readonly refusal = 'The body is not a valid form';
   private static readonly latin1Escape = /%(?:([89a-f][\da-f])|(?![\da-f]{2}))/gi;
 
   // What a browser makes of a check mark in each charset
@@ -113,8 +115,17 @@ export class UrlencodedBodyParser extends BodyParser {
     try {
       return this.parseText(text, charset);
     } catch (error) {
+      const saysStatus =
+        RequestBodyError.isOne(error) ||
+        error instanceof HttpException ||
+        HttpErrors.isClientError(error);
+
+      if (saysStatus && !(error instanceof InvalidBodyError)) throw error;
+
       // With the text as it came, not as it was made ready for the parser
-      throw error instanceof InvalidBodyError ? new InvalidBodyError(error.message, text) : error;
+      throw error instanceof InvalidBodyError
+        ? new InvalidBodyError(error.message, text)
+        : new InvalidBodyError(UrlencodedBodyParser.refusal, text, error);
     }
   }
 

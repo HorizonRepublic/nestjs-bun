@@ -67,6 +67,13 @@ export abstract class RequestStream extends LazyReadable {
    */
   public receivedSize = 0;
 
+  /**
+   * Whether a parser has refused the body: no later one may take it.
+   *
+   * @internal
+   */
+  public isBodyRefused = false;
+
   // Left by Node's streams, so its answer still goes out
   protected isDetached = false;
 

@@ -1,5 +1,13 @@
 import type { RawBodyRequest } from '@nestjs/common';
-import { Body, Controller, HttpStatus, Module, Post, Req } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  HttpStatus,
+  Module,
+  Post,
+  Req,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
 import * as qs from 'qs';
@@ -121,6 +129,73 @@ describe('Body parsers of an application', () => {
     // Then
     expect(flat.body).toEqual({ 'user[name]': 'John' });
     expect(nested.body).toEqual({ user: { name: 'John' } });
+  });
+
+  it.each<[string, () => never, number]>([
+    [
+      'an error',
+      (): never => {
+        throw new RangeError('Input depth exceeded');
+      },
+      HttpStatus.BAD_REQUEST,
+    ],
+    [
+      'an HttpException',
+      (): never => {
+        throw new UnprocessableEntityException();
+      },
+      HttpStatus.UNPROCESSABLE_ENTITY,
+    ],
+  ])('answers %s of the parser of the application', async (_what, parser, status) => {
+    // Given
+    await create({});
+    app.useBodyParser('urlencoded', { parser });
+    await app.init();
+
+    // When
+    const response = await request(app.getHttpServer()).post('/echo').type('form').send('a=1');
+
+    // Then
+    expect(response.status).toBe(status);
+  });
+
+  it.each<[string, boolean, Record<string, string>, number]>([
+    ['is too large', false, {}, 80],
+    ['is too large, and middleware listens to it', true, {}, 80],
+    ['has an unknown encoding', false, { 'content-encoding': 'zz' }, 10],
+  ])('gives no later parser a body that %s', async (_what, isShared, headers, size) => {
+    // Given
+    const seen: string[] = [];
+
+    await create({ bodyParser: false });
+
+    if (isShared) {
+      app.use((incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+        incoming.on('data', () => undefined);
+        next();
+      });
+    }
+
+    app.useBodyParser('json', { limit: 50 });
+
+    app.use((error: Error, _request: unknown, _response: unknown, next: () => void) => {
+      seen.push(error.name);
+      next();
+    });
+
+    app.useBodyParser('text', { type: '*/*', limit: '1mb' });
+    await app.init();
+
+    // When
+    const { status, body } = await request(app.getHttpServer())
+      .post('/wrapped')
+      .set(headers)
+      .type('json')
+      .send(JSON.stringify(['x'.repeat(size)]));
+
+    // Then
+    expect(seen).toHaveLength(1);
+    expect([status, body]).toEqual([HttpStatus.CREATED, {}]);
   });
 
   it('gives the handler the bytes with rawBody', async () => {

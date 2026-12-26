@@ -69,6 +69,7 @@ export class BunHttpResponse extends ResponseStream {
   private commonHeaders: HeaderSet = HeaderSet.empty;
   private cachedLocals: Record<string, unknown> | undefined = undefined;
   private isHeadWritten = false;
+  private ownMessage: string | undefined = undefined;
 
   // Of an answer that has a type without a header of its own
   private sentHead: Response | null = null;
@@ -77,6 +78,15 @@ export class BunHttpResponse extends ResponseStream {
   /** True after writeHead() too, as in Node: the headers can no longer change. */
   public get headersSent(): boolean {
     return (this.sentResponse !== null && !this.isCut) || this.isHeadWritten;
+  }
+
+  /** The standard text of the status once the answer is out, for access logs: Bun sends no other. */
+  public get statusMessage(): string | undefined {
+    return this.ownMessage ?? (this.headersSent ? Reply.nameStatus(this.statusCode) : undefined);
+  }
+
+  public set statusMessage(message: string | undefined) {
+    this.ownMessage = message;
   }
 
   /** Values that guards, interceptors and handlers share for one request. */
@@ -396,7 +406,7 @@ export class BunHttpResponse extends ResponseStream {
     } else if (this.isSendReplaced() && !this.hasJsonPassedSend && !this.forbidsBody()) {
       this.jsonThroughSend(value);
     } else {
-      if (!this.isWrapped()) this.assertStatus();
+      this.assertSendable();
 
       // Made first: a value that cannot be sent must not leave its type to the error
       this.sendBody(JSON.stringify(JsonDates.write(value)), MediaType.jsonUtf8);
@@ -444,7 +454,10 @@ export class BunHttpResponse extends ResponseStream {
   public replyEmpty(): unknown {
     const isUnsent = this.sentResponse === null;
 
-    return isUnsent && this.isSendReplaced() ? this.send() : this.end();
+    if (isUnsent && this.isSendReplaced()) return this.send();
+    if (isUnsent && this.isWrapped()) this.prepareReplacedEnd();
+
+    return this.end();
   }
 
   // Middleware replaces it to log or change every body, as Express passes them all through it
@@ -709,10 +722,7 @@ export class BunHttpResponse extends ResponseStream {
 
   // Libraries such as compression replace these to change or delay the answer
   private isWrapped(): boolean {
-    return (
-      this.end !== BunHttpResponse.prototype.end ||
-      this.writeHead !== BunHttpResponse.prototype.writeHead
-    );
+    return this.end !== BunHttpResponse.prototype.end || this.hasOwnWriteHead();
   }
 
   private sendEmpty(): void {
@@ -737,13 +747,11 @@ export class BunHttpResponse extends ResponseStream {
       return;
     }
 
-    const isWrapped = this.isWrapped();
-
     // Before the type, which must not stay for the answer of the error
-    if (!isWrapped) this.assertStatus();
+    this.assertSendable();
     if (!this.isHeadWritten) this.setDefaultType(body, defaultType);
 
-    if (isWrapped) this.endWrapped(body);
+    if (this.isWrapped()) this.endWrapped(body);
     else this.finishWith(body);
   }
 
@@ -755,8 +763,17 @@ export class BunHttpResponse extends ResponseStream {
       this.setHeader(HttpHeader.contentLength, Buffer.byteLength(body));
     }
 
+    this.prepareReplacedEnd();
+
     // Libraries take a view of larger items for a list of numbers
     this.end(Reply.isBinary(body) ? Reply.viewBytes(body) : body);
+  }
+
+  // What fails has to do so now, as on Node: a replaced end() may do nothing when it is called again,
+  // for the answer of the error
+  private prepareReplacedEnd(): void {
+    this.assertSendable();
+    this.writeReplacedHead();
   }
 
   private dropContentType(): void {
@@ -775,13 +792,24 @@ export class BunHttpResponse extends ResponseStream {
     this.answerWith(new Response(isBodiless ? null : body, head), TimeLimits.isLarge(body));
   }
 
-  // Libraries add their headers in a writeHead() of their own
   protected override prepareHead(): ResponseInit {
-    if (!this.isHeadWritten && this.writeHead !== BunHttpResponse.prototype.writeHead) {
-      this.writeHead(this.statusCode);
-    }
+    this.writeReplacedHead();
 
     return this.buildInit();
+  }
+
+  // Libraries add their headers in a writeHead() of their own
+  private writeReplacedHead(): void {
+    if (!this.isHeadWritten && this.hasOwnWriteHead()) this.writeHead(this.statusCode);
+  }
+
+  private hasOwnWriteHead(): boolean {
+    return this.writeHead !== BunHttpResponse.prototype.writeHead;
+  }
+
+  // A writeHead() of a library may still change the status
+  private assertSendable(): void {
+    if (!this.hasOwnWriteHead()) this.assertStatus();
   }
 
   private setDefaultType(body: string | BinaryBody, defaultType: string): void {
