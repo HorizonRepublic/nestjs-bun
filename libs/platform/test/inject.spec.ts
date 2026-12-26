@@ -269,6 +269,24 @@ describe('app.inject()', () => {
     },
   );
 
+  it('sends no body for a foreign stream that was read to its end before', async () => {
+    // Given: as one of the "readable-stream" package, which then ends the other side a tick later
+    const source = Object.assign(new Stream(), {
+      destroyed: true,
+      pipe: (bytes: NodeJS.WritableStream): void => {
+        process.nextTick(() => bytes.end());
+      },
+    });
+
+    const payload: unknown = source;
+
+    // When
+    const response = await sut.inject({ method: 'POST', url: '/upload', payload });
+
+    // Then
+    expect(response.statusCode).toBeLessThan(300);
+  });
+
   it('fails with the error of a form', async () => {
     // Given
     const payload: unknown = new EarlyForm(new TypeError('no file'));

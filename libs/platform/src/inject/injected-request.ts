@@ -270,8 +270,8 @@ export abstract class InjectedRequest {
     source.once('close', stop);
     source.pipe(bytes);
 
-    // One that was closed before tells it no more
-    if (Reflect.get(source, 'destroyed') === true) stop();
+    // One that was closed before tells it no more; pipe() ends a read one until then
+    if (Reflect.get(source, 'destroyed') === true) setImmediate(stop);
   }
 
   // Text becomes bytes on the way, and the "form-data" package gives no Readable
