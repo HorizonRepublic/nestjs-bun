@@ -391,6 +391,8 @@ export class SocketEngine {
 
         outcome.isUpgraded = bunServer.upgrade(upgraded, { headers, data: socketData });
 
+        request.isUpgraded = outcome.isUpgraded;
+
         return outcome.isUpgraded;
       },
     };

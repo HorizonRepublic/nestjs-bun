@@ -57,6 +57,12 @@ describe('Handshake of BunWsAdapter', () => {
         callback(false);
       },
     ],
+    ...[null, 0, 700, 99].map((status): [string, VerifyClient] => [
+      `false and the status ${String(status)} to the callback`,
+      (_info, callback): void => {
+        Reflect.apply(callback, undefined, [false, status]);
+      },
+    ]),
   ])('refuses a client when verifyClient gives %s', async (_name, verifyClient) => {
     // Given
     await start({ verifyClient });

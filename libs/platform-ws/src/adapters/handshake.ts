@@ -21,6 +21,7 @@ export class Handshake {
   // What Bun answers with for no subprotocol; without a header it takes the first one offered
   private static readonly noProtocol = '';
 
+  private static readonly lowestStatus: number = HttpStatus.OK;
   private static readonly unauthorized: Refusal = { status: HttpStatus.UNAUTHORIZED };
 
   private static readonly forbidden: Refusal = { status: HttpStatus.FORBIDDEN };
@@ -88,17 +89,21 @@ export class Handshake {
     return isAllowed ? null : Handshake.unauthorized;
   }
 
+  // Any other cannot be sent, and the client is refused whatever it says
+  private static readStatus(status: unknown): number {
+    const isKnown = typeof status === 'number' && Object.hasOwn(STATUS_CODES, status);
+
+    return isKnown && status >= Handshake.lowestStatus ? status : HttpStatus.UNAUTHORIZED;
+  }
+
   private static waitForCallback(
     verifyClient: VerifyClient,
     info: HandshakeInfo,
   ): Promise<Refusal | null> {
     return new Promise((resolve, reject) => {
-      const answer: VerifyCallback = (
-        isAllowed,
-        status = HttpStatus.UNAUTHORIZED,
-        message,
-        headers,
-      ) => {
+      const answer: VerifyCallback = (isAllowed, givenStatus, message, headers) => {
+        const status = Handshake.readStatus(givenStatus);
+
         resolve(isAllowed ? null : { status, message, headers });
       };
 

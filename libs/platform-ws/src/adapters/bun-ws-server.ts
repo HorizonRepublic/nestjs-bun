@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 
 import type { BunHttpRequest } from '@nestjs-bun/platform';
 
+import { ServerClosedError } from '../errors/server-closed.error.ts';
 import type { WsSendOptions, WsMessage, WsPayload } from '../types/message.ts';
 import { BunWsClient } from './bun-ws-client.ts';
 import type { Handshake } from './handshake.ts';
@@ -38,6 +39,8 @@ export class BunWsServer extends EventEmitter {
 
   private bunServer: Bun.Server<unknown> | null = null;
   private isClosed = false;
+  private isEnding = false;
+  private hasEnded = false;
 
   /** @internal */
   public constructor(
@@ -137,6 +140,23 @@ export class BunWsServer extends EventEmitter {
   /** @internal */
   public disconnect(client: BunWsClient): void {
     this.#clients.delete(client);
+    if (this.isClosed) this.endOnceEmpty();
+  }
+
+  // After the "close" of the last client, which comes in the next tick
+  private endOnceEmpty(): void {
+    if (this.isEnding || this.#clients.size > 0) return;
+
+    this.isEnding = true;
+
+    const end = (): void => {
+      this.hasEnded = true;
+      this.emit(BunWsServer.closeEvent);
+    };
+
+    process.nextTick(() => {
+      process.nextTick(end);
+    });
   }
 
   /** @internal */
@@ -164,13 +184,23 @@ export class BunWsServer extends EventEmitter {
     this.bunServer?.publish(topic, Payload.encode(message, options.binary), options.compress);
   }
 
-  /** Lets no new client in; those connected stay. */
-  public close(callback?: () => void): void {
-    if (!this.isClosed) {
-      this.isClosed = true;
-      this.emit(BunWsServer.closeEvent);
-    }
+  /**
+   * Lets no new client in; those connected stay. Calls back once the last of them has left, or with
+   * an error when that was before.
+   */
+  public close(callback?: (error?: Error) => void): void {
+    if (callback !== undefined) this.callOnceEnded(callback);
 
-    callback?.();
+    this.isClosed = true;
+    this.endOnceEmpty();
+  }
+
+  private callOnceEnded(callback: (error?: Error) => void): void {
+    if (this.hasEnded) process.nextTick(callback, new ServerClosedError());
+    else {
+      this.once(BunWsServer.closeEvent, () => {
+        callback();
+      });
+    }
   }
 }

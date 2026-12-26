@@ -22,7 +22,7 @@ export class ChatGateway implements OnGatewayInit {
 }
 ```
 
-- **`cors.origin` decides for both transports.** Browsers apply CORS to polling only, so elsewhere any page can open the WebSocket. Here a page that is not listed gets a 403. A function is also asked about clients without an `Origin`, such as other servers, with `undefined`; an error it calls back with is a 400, as on Node.
+- **`cors.origin` decides for both transports.** Browsers apply CORS to polling only, so elsewhere any page can open the WebSocket. Here a page that is not listed gets a 403. A function is also asked about clients without an `Origin`, such as other servers, with `undefined`; an error it calls back with, throws or rejects with is a 400, as on Node.
 - **Pages of the own host may always connect**, on any port, and without `cors` nobody else. `cors: true`, or `cors` without an `origin`, lets every page in, as in the `cors` package.
 - **Pages on another port need `cors` for polling**, or `transports: ['websocket']` in the client.
 - **Behind a proxy that changes `Host`**, set [`trustProxy`](proxies.md) or list the origin. A gateway on a port of its own takes it from `new BunIoAdapter(app, { trustProxy })`.

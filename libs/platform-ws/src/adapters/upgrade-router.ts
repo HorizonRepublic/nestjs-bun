@@ -186,6 +186,8 @@ export class UpgradeRouter implements GatewayHandler {
       headers: server.buildHeaders(request, { [UpgradeRouter.protocolHeader]: protocol }),
     });
 
+    request.isUpgraded = isUpgraded;
+
     return isUpgraded ? undefined : Handshake.answer({ status: HttpStatus.BAD_REQUEST });
   }
 

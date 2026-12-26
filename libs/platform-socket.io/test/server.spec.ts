@@ -1128,6 +1128,30 @@ describe('Servers of BunIoAdapter', () => {
       await answer;
     });
 
+    it('refuses nobody any more once the application listens again', async () => {
+      // Given
+      const sut = await TestingSockets.start(
+        { providers: [LastGateway] },
+        {},
+        { shutdownTimeout: 100 },
+      );
+
+      const slow = await openSlow(sut.port);
+
+      sut.app.get(LastGateway).say();
+      await sut.app.close();
+      slow.end();
+
+      // When
+      await sut.app.listen(0, '127.0.0.1');
+
+      const { statusCode } = await sut.app.inject('/none');
+
+      // Then
+      expect(statusCode).toBe(404);
+      await sut.app.close();
+    });
+
     it('waits once for clients and requests together', async () => {
       // Given
       const isAsked = Promise.withResolvers<void>();

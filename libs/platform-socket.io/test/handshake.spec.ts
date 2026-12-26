@@ -254,7 +254,7 @@ describe('Handshake of BunIoAdapter', () => {
         },
       ],
       ['rejects', (): Promise<never> => Promise.reject(new TypeError('secret'))],
-    ])('lets nobody in when the function %s', async (_name, fail) => {
+    ])('refuses as with an error when the function %s', async (_name, fail) => {
       // Given
       await start({
         cors: {
@@ -267,7 +267,11 @@ describe('Handshake of BunIoAdapter', () => {
       const response = await upgrade({ origin: app });
 
       // Then
-      expect([response.status, await response.text()]).toEqual([500, '']);
+      expect([response.status, await response.json()]).toEqual([
+        400,
+        { code: 3, message: 'Bad request' },
+      ]);
+
       expect(seen).toEqual([]);
     });
 

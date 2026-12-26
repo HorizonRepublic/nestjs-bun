@@ -199,6 +199,7 @@ export class BunHttpServer extends EventEmitter {
     this.runAsStarted = AsyncLocalStorage.snapshot();
     this.deadline = null;
     this.isClosing = false;
+    this.refusesRequests = false;
 
     try {
       this.server = this.serve(ListenAddress.read(target, hostname));
