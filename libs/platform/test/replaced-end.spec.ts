@@ -68,6 +68,23 @@ class AnswersController {
     return 'text';
   }
 
+  @Get('invalid-sent')
+  public sendInvalidStatus(@Res() response: BunHttpResponse): void {
+    response.status(invalidStatus).send('text');
+  }
+
+  @Get('invalid-end')
+  public endInvalidStatus(@Res() response: BunHttpResponse): void {
+    response.statusCode = invalidStatus;
+    response.end('text');
+  }
+
+  @Get('invalid-nothing')
+  @HttpCode(invalidStatus)
+  public giveNothingInvalid(): void {
+    // Only the head goes out
+  }
+
   @Get('passed-on')
   public passOnStatus(): never {
     throw new HttpException('blocked', invalidStatus);
@@ -86,6 +103,18 @@ const endOnce: Middleware = (_request, response, next) => {
     if (isEnded) return false;
 
     isEnded = true;
+
+    return Reflect.apply(end, response, values);
+  };
+
+  next();
+};
+
+const correct: Middleware = (_request, response, next) => {
+  const { end } = response;
+
+  response.end = (...values): unknown => {
+    if (response.statusCode === invalidStatus) response.statusCode = 502;
 
     return Reflect.apply(end, response, values);
   };
@@ -181,16 +210,20 @@ describe('An answer of a handler, when middleware has replaced end()', () => {
     },
   );
 
-  it.each(['invalid', 'passed-on', 'zero'])(
-    'is a 500 with a status that Bun does not send: %s',
-    async (path) => {
-      // When
-      const [status] = await ask(new BunAdapter(), path, [endOnce]);
+  it.each<[string, readonly Middleware[]]>(
+    ['invalid', 'passed-on', 'zero', 'invalid-sent', 'invalid-end', 'invalid-nothing'].flatMap(
+      (path): [string, readonly Middleware[]][] => [
+        [path, [endOnce]],
+        [path, [passHead, endOnce]],
+      ],
+    ),
+  )('is a 500 with a status that Bun does not send: %s', async (path, middleware) => {
+    // When
+    const [status] = await ask(new BunAdapter(), path, middleware);
 
-      // Then
-      expect(status).toBe(500);
-    },
-  );
+    // Then
+    expect(status).toBe(500);
+  });
 
   it.each(['object', 'text', 'bytes', 'nothing', 'error'])(
     'is the same as without it: %s',
@@ -205,6 +238,14 @@ describe('An answer of a handler, when middleware has replaced end()', () => {
       expect(replaced).toEqual(plain);
     },
   );
+
+  it('may still get another status from middleware when the handler sends it', async () => {
+    // When
+    const [status] = await ask(new BunAdapter(), 'invalid-sent', [correct]);
+
+    // Then
+    expect(status).toBe(502);
+  });
 
   it.each([
     ['BunAdapter', (): BunAdapter => new BunAdapter()],

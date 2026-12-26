@@ -146,6 +146,17 @@ describe('Body parsers of an application', () => {
       },
       HttpStatus.UNPROCESSABLE_ENTITY,
     ],
+    [
+      'an error with a status of its own',
+      (): never => {
+        throw Object.assign(new RangeError('later'), {
+          status: 503,
+          statusCode: 503,
+          expose: true,
+        });
+      },
+      HttpStatus.SERVICE_UNAVAILABLE,
+    ],
   ])('answers %s of the parser of the application', async (_what, parser, status) => {
     // Given
     await create({});
@@ -184,18 +195,18 @@ describe('Body parsers of an application', () => {
     });
 
     app.useBodyParser('text', { type: '*/*', limit: '1mb' });
-    await app.init();
+    await app.listen(0, '127.0.0.1');
 
-    // When
-    const { status, body } = await request(app.getHttpServer())
-      .post('/wrapped')
-      .set(headers)
-      .type('json')
-      .send(JSON.stringify(['x'.repeat(size)]));
+    // When: over a connection that stays open, as otherwise the body is read to its end
+    const response = await fetch(`${await app.getUrl()}/wrapped`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...headers },
+      body: JSON.stringify(['x'.repeat(size)]),
+    });
 
     // Then
+    expect([response.status, await response.json()]).toEqual([HttpStatus.CREATED, {}]);
     expect(seen).toHaveLength(1);
-    expect([status, body]).toEqual([HttpStatus.CREATED, {}]);
   });
 
   it('leaves a body in a charset that one parser does not know to the next', async () => {

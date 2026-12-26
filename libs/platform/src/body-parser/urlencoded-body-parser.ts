@@ -115,10 +115,7 @@ export class UrlencodedBodyParser extends BodyParser {
     try {
       return this.parseText(text, charset);
     } catch (error) {
-      const saysStatus =
-        RequestBodyError.isOne(error) ||
-        error instanceof HttpException ||
-        HttpErrors.isClientError(error);
+      const saysStatus = error instanceof HttpException || HttpErrors.hasStatus(error);
 
       if (saysStatus && !(error instanceof InvalidBodyError)) throw error;
 

@@ -461,10 +461,7 @@ export class BunHttpResponse extends ResponseStream {
   public replyEmpty(): unknown {
     const isUnsent = this.sentResponse === null;
 
-    if (isUnsent && this.isSendReplaced()) return this.send();
-    if (isUnsent && this.isWrapped()) this.assertSendable();
-
-    return this.end();
+    return isUnsent && this.isSendReplaced() ? this.send() : this.end();
   }
 
   // Middleware replaces it to log or change every body, as Express passes them all through it
@@ -525,9 +522,24 @@ export class BunHttpResponse extends ResponseStream {
     if (last !== null) Reply.assertChunk(last);
 
     if (this.isStreaming) this.endParts(last, lastEncoding);
-    else this.sendLast(last, lastEncoding);
+    else if (this.end === BunHttpResponse.prototype.end) this.sendLast(last, lastEncoding);
+    else this.sendLastOfReplaced(last, lastEncoding);
 
     return this;
+  }
+
+  // The filter that gets the error may not be able to answer: a replaced end() often works only once
+  private sendLastOfReplaced(body: string | BinaryBody | null, encoding: string | undefined): void {
+    try {
+      this.sendLast(body, encoding);
+    } catch (error) {
+      if (error instanceof InvalidStatusCodeError && this.sentResponse === null) {
+        this.statusCode = HttpStatus.INTERNAL_SERVER_ERROR;
+        this.answerWith(new Response(null, { status: this.statusCode }));
+      }
+
+      throw error;
+    }
   }
 
   // As in Node, 0 and false are nothing to send
@@ -771,7 +783,6 @@ export class BunHttpResponse extends ResponseStream {
     }
 
     // Now, as a replaced end() may do nothing when it is called again, for the answer of the error
-    this.assertSendable();
     if (this.writesHeadFirst()) this.writeReplacedHead();
 
     // Libraries take a view of larger items for a list of numbers
@@ -816,9 +827,11 @@ export class BunHttpResponse extends ResponseStream {
     return this.writeHead !== BunHttpResponse.prototype.writeHead;
   }
 
-  // A writeHead() of a library may still change the status
+  // What a library has replaced may still change the status
   private assertSendable(): void {
-    if (!this.hasOwnWriteHead()) this.assertStatus();
+    const isFinal = !this.isWrapped() || this.writesHeadFirst();
+
+    if (isFinal && !this.hasOwnWriteHead()) this.assertStatus();
   }
 
   private setDefaultType(body: string | BinaryBody, defaultType: string): void {
