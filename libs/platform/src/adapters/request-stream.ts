@@ -48,6 +48,7 @@ export abstract class RequestStream extends LazyReadable {
   private parsing: Promise<Uint8Array> | null = null;
   private isFollowed = false;
   private isLostWithAnswer = false;
+  private isLossTold = false;
 
   // Then the time limit is that of the client, whatever the answer does
   protected awaitsPart = false;
@@ -458,14 +459,23 @@ export abstract class RequestStream extends LazyReadable {
   }
 
   private loseBody(): void {
-    this.isLostWithAnswer = this.res.writableFinished;
+    // Whoever has left it early wants none of it
+    if (this.destroyed) return;
 
-    // Who waits for a part is told by the one that does not come, and who has left wants none
-    if (this.res.writableFinished && !this.awaitsPart && !this.destroyed && !this.isDetached) {
-      RequestStream.logger.warn(RequestStream.lostBody);
+    if (this.res.writableFinished) {
+      this.isLostWithAnswer = true;
+      this.tellLoss();
     }
 
     this.destroy(new RequestAbortedError());
+  }
+
+  // Once, whether the answer or a part that does not come tells first
+  private tellLoss(): void {
+    if (this.isLossTold || this.isDetached || this.webRequest.signal.aborted) return;
+
+    this.isLossTold = true;
+    RequestStream.logger.warn(RequestStream.lostBody);
   }
 
   private isCutShort(): boolean {
@@ -545,10 +555,8 @@ export abstract class RequestStream extends LazyReadable {
 
       return part;
     } catch {
-      // Bun drops the rest of a body once its request is answered; one left early wants none of it
-      if (this.res.writableEnded && !this.isDetached && !this.webRequest.signal.aborted) {
-        RequestStream.logger.warn(RequestStream.lostBody);
-      }
+      // Bun drops the rest of a body once its request is answered
+      if (this.res.writableEnded) this.tellLoss();
 
       this.destroy(new RequestAbortedError());
 

@@ -1366,6 +1366,32 @@ describe('BunHttpRequest as a stream', () => {
     client.destroy();
   });
 
+  it('tells it once when middleware also listens to a body that a parser refuses', async () => {
+    // Given
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const isClosed = Promise.withResolvers<void>();
+
+    const origin = await startBehind((incoming) => {
+      incoming.on('data', () => undefined).on('error', () => undefined);
+      incoming.on('close', isClosed.resolve);
+    });
+
+    // When
+    const sut = await fetch(`${origin}/upload`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify('x'.repeat(400_000)),
+    });
+
+    await isClosed.promise;
+    await wait(20);
+
+    // Then
+    expect(sut.status).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
+    expect(warn.mock.calls.length).toBeLessThanOrEqual(1);
+    warn.mockRestore();
+  });
+
   it('fails a body that is still read when its answer is out', async () => {
     // Given
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
