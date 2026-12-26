@@ -1,8 +1,9 @@
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import type { BunHttpServerAddress } from '../types/http-server.ts';
+import type { IdleConnection } from '../types/idle-connection.ts';
 import type { RequestServer } from '../types/request.ts';
 import type { BunHttpServer } from './bun-http-server.ts';
-import { Time } from './utils/time.ts';
+import { IdleConnections } from './utils/idle-connections.ts';
 import { WatchedEmitter } from './utils/watched-emitter.ts';
 
 /** The answer that a connection carries now. */
@@ -10,6 +11,7 @@ interface ConnectionOwner {
   readonly destroyed: boolean;
   readonly isLeaving: boolean;
   readonly closed: boolean;
+  readonly isForGateway: boolean;
   readonly writableEnded: boolean;
   readonly writableFinished: boolean;
   once(event: string, listener: () => void): unknown;
@@ -23,13 +25,10 @@ interface ConnectionOwner {
  *
  * @publicApi
  */
-export class ClientConnection extends WatchedEmitter {
+export class ClientConnection extends WatchedEmitter implements IdleConnection {
   private static readonly closeEvent = 'close';
   private static readonly timeoutEvent = 'timeout';
   private static readonly lastPartMs = 10;
-
-  // How long Node keeps a connection that is not used again
-  private static readonly idleMs: number = Time.toMs({ seconds: 5 });
 
   // Never comes, but libraries listen for it next to "close"
   private static readonly errorEvent = 'error';
@@ -48,7 +47,7 @@ export class ClientConnection extends WatchedEmitter {
   private isCut = false;
   private isAnnounced = false;
   private isIdle = false;
-  private isEnding = false;
+  private isWaiting = false;
 
   // Out of sight of JSON and logs, which would print the whole application with a request
   readonly #server: BunHttpServer | null;
@@ -213,23 +212,33 @@ export class ClientConnection extends WatchedEmitter {
     return !this.destroyed;
   }
 
-  // Whoever still listens after the answer, as Nest does for what a handler returned too late, would
-  // never hear of an end: Bun forgets a request that it has answered
-  private endWhenIdle(): void {
-    if (!this.#owner.writableFinished || this.isEnding) return;
+  /** @internal */
+  public get isAwaited(): boolean {
+    return this.listenerCount(ClientConnection.closeEvent) > 0;
+  }
 
-    this.isEnding = true;
+  // Bun forgets a request that it has answered, so whoever still listens would never hear of an end
+  private waitIdle(): void {
+    const { writableFinished, isForGateway } = this.#owner;
 
-    setTimeout(() => {
-      this.isEnding = false;
-      if (this.listenerCount(ClientConnection.closeEvent) === 0) return;
+    if (!writableFinished || isForGateway || this.isWaiting) return;
 
-      this.isIdle = true;
+    this.isWaiting = true;
+    IdleConnections.add(this);
+  }
 
-      this.runOutside(() => {
-        this.announceClose();
-      });
-    }, ClientConnection.idleMs).unref();
+  /** @internal */
+  public leaveIdle(): void {
+    this.isWaiting = false;
+  }
+
+  /** @internal */
+  public endIdle(): void {
+    this.isIdle = true;
+
+    this.runOutside(() => {
+      this.announceClose();
+    });
   }
 
   protected override watch(event: string | symbol): void {
@@ -240,7 +249,7 @@ export class ClientConnection extends WatchedEmitter {
     }
 
     // Each time: an earlier listener may be gone by now
-    if (this.#owner.closed) this.endWhenIdle();
+    if (this.#owner.closed) this.waitIdle();
 
     if (this.isFollowed) return;
 
@@ -248,7 +257,7 @@ export class ClientConnection extends WatchedEmitter {
 
     this.#owner.once(ClientConnection.closeEvent, () => {
       if (this.hasLostAnswer) this.announceClose();
-      else if (this.listenerCount(ClientConnection.closeEvent) > 0) this.endWhenIdle();
+      else if (this.isAwaited) this.waitIdle();
     });
 
     this.request.signal.addEventListener(

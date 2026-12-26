@@ -1,0 +1,15 @@
+/** A connection that has carried its answer, and that somebody may still watch. */
+export interface IdleConnection {
+  readonly server: object | null;
+
+  /** Whether somebody still waits for its end. */
+  readonly isAwaited: boolean;
+
+  /** Nobody waits any more; it may be added again. */
+  leaveIdle(): void;
+
+  endIdle(): void;
+
+  /** Runs outside the async context of the request. */
+  runOutside(act: () => void): void;
+}

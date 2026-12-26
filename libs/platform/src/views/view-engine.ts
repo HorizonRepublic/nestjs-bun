@@ -74,7 +74,9 @@ export abstract class ViewEngine {
           const html = await template.call(engine, data, ViewEngine.readRuntime(file, settings));
 
           // A broken template must not look like an empty page
-          if (html === undefined) throw new ViewError('The compiled template has given nothing');
+          if (html === undefined || html === null) {
+            throw new ViewError('The compiled template has given nothing');
+          }
 
           return ViewEngine.toText(html);
         };

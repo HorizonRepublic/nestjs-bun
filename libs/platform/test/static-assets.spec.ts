@@ -405,6 +405,7 @@ describe('app.useStaticAssets()', () => {
     // Given
     await symlink('circle.txt', join(folder, 'circle.txt'));
     await Bun.write(join(folder, 'circle.html'), 'circle');
+    await utimes(join(folder, 'circle.html'), 1_700_000_000, 1_700_000_000);
     await listen({ extensions: ['txt', 'html'] });
 
     // When

@@ -17,6 +17,7 @@ import type { BunServer } from '../types/route.ts';
 import type { BunHttpRequest } from './bun-http-request.ts';
 import { GatewayGroup } from './gateway-group.ts';
 import { HttpHeader } from './utils/http-header.ts';
+import { IdleConnections } from './utils/idle-connections.ts';
 import { ListenAddress } from './utils/listen-address.ts';
 import { MediaType } from './utils/media-type.ts';
 import { TimeLimits } from './utils/time-limits.ts';
@@ -396,6 +397,7 @@ export class BunHttpServer extends EventEmitter {
       setImmediate(resolve);
     });
 
+    IdleConnections.endAll(this);
     this.emit(BunHttpServer.events.close);
   }
 

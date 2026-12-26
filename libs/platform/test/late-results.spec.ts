@@ -6,7 +6,7 @@ import { NestFactory } from '@nestjs/core';
 
 import { Observable } from 'rxjs';
 
-import { ClientConnection } from '../src/adapters/client-connection.ts';
+import { IdleConnections } from '../src/adapters/utils/idle-connections.ts';
 import type { BunHttpRequest, BunHttpResponse, NestBunApplication } from '../src/index.ts';
 import { BunAdapter } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
@@ -14,17 +14,30 @@ import type { NextFunction } from '../src/types/route.ts';
 
 let released = Promise.withResolvers<string>();
 
+// Each asks for something again and again, which holds it
 const beQuiet = (): Observable<never> =>
-  new Observable(() => () => {
-    released.resolve('observable');
+  new Observable((subscriber) => {
+    const timer = setInterval(() => subscriber.closed, 5);
+
+    return () => {
+      clearInterval(timer);
+      released.resolve('observable');
+    };
   });
 
-const openQuiet = (): ReadableStream =>
-  new ReadableStream({
+const openQuiet = (): ReadableStream => {
+  let timer: NodeJS.Timeout;
+
+  return new ReadableStream({
+    start: (controller): void => {
+      timer = setInterval(() => controller.desiredSize, 5);
+    },
     cancel: (): void => {
+      clearInterval(timer);
       released.resolve('stream');
     },
   });
+};
 
 @Controller()
 class QuietController {
@@ -60,15 +73,18 @@ class QuietController {
 class QuietModule {}
 
 describe('What a handler returns when something else has answered', () => {
-  const idle = Number(Reflect.get(ClientConnection, 'idleMs'));
+  const check = Number(Reflect.get(IdleConnections, 'checkMs'));
+  const idle = Number(Reflect.get(IdleConnections, 'idleMs'));
   let app: NestBunApplication;
 
   beforeAll(() => {
-    Reflect.set(ClientConnection, 'idleMs', 100);
+    Reflect.set(IdleConnections, 'checkMs', 20);
+    Reflect.set(IdleConnections, 'idleMs', 100);
   });
 
   afterAll(() => {
-    Reflect.set(ClientConnection, 'idleMs', idle);
+    Reflect.set(IdleConnections, 'checkMs', check);
+    Reflect.set(IdleConnections, 'idleMs', idle);
   });
 
   beforeEach(() => {
@@ -113,6 +129,7 @@ describe('What a handler returns when something else has answered', () => {
 
     // Then
     expect(await sut.text()).toBe('too slow');
+    Bun.gc(true);
     expect(await released.promise).toBe(kind);
   });
 
@@ -126,14 +143,59 @@ describe('What a handler returns when something else has answered', () => {
       response.status(503).send('too slow');
     });
 
-    Reflect.set(ClientConnection, 'idleMs', 10);
+    Reflect.set(IdleConnections, 'idleMs', 10);
 
     // When
     await fetch(`${origin}/late-observable`);
 
     // Then
     expect(await released.promise).toBe('observable');
-    Reflect.set(ClientConnection, 'idleMs', 100);
+    Reflect.set(IdleConnections, 'idleMs', 100);
+  });
+
+  it('is released with the application', async () => {
+    // Given
+    const origin = await start(true, (_request, response) => {
+      setTimeout(() => response.status(503).send('too slow'), 20);
+    });
+
+    Reflect.set(IdleConnections, 'idleMs', idle);
+    await (await fetch(`${origin}/observable`)).text();
+    await wait(50);
+
+    // When
+    await app.close();
+
+    // Then
+    expect(await released.promise).toBe('observable');
+    Reflect.set(IdleConnections, 'idleMs', 100);
+  });
+
+  it('keeps nothing of a request that nobody uses any more', async () => {
+    // Given
+    const requests: WeakRef<BunHttpRequest>[] = [];
+
+    const origin = await start(true, (request) => {
+      requests.push(new WeakRef(request));
+      request.socket.on('close', () => request.url);
+    });
+
+    Reflect.set(IdleConnections, 'idleMs', idle);
+
+    // When
+    for (let count = 0; count < 20; count++) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another, so that few are under way
+      await (await fetch(`${origin}/text`)).text();
+    }
+
+    await wait(50);
+    Bun.gc(true);
+    await wait(50);
+    Bun.gc(true);
+
+    // Then
+    expect(requests.filter((request) => request.deref() !== undefined).length).toBeLessThan(5);
+    Reflect.set(IdleConnections, 'idleMs', 100);
   });
 
   it('leaves the signal of an answered request alone', async () => {
@@ -151,6 +213,23 @@ describe('What a handler returns when something else has answered', () => {
 
     // Then
     expect(await seen.promise).toBeFalse();
+  });
+
+  it('leaves the connection of a gateway open, whose client stays after a poll', async () => {
+    // Given
+    const note = jest.fn();
+
+    const origin = await start(true, ({ socket }, response) => {
+      response.isForGateway = true;
+      socket.on('close', note);
+    });
+
+    // When
+    await fetch(`${origin}/text`);
+    await wait(200);
+
+    // Then
+    expect(note).not.toHaveBeenCalled();
   });
 
   it('gives "close" of the socket some time after the answer, and then shows it as destroyed', async () => {
