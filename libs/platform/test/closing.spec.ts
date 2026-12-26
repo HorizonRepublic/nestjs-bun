@@ -94,6 +94,7 @@ class SlowModule {}
 describe('A BunAdapter application that closes', () => {
   it.each<[string, (response: BunHttpResponse) => void, string]>([
     ['whole', (response): void => void response.send('ok'), 'close'],
+    ['whole and large', (response): void => void response.send('x'.repeat(200_000)), 'close'],
     ['without a body', (response): void => void response.status(204).end(), 'close'],
     [
       'in parts',

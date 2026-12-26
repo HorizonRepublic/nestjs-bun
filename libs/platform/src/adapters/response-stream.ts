@@ -639,7 +639,7 @@ export abstract class ResponseStream extends WatchedEmitter {
     this.beginFile(hasFile);
 
     this.sentResponse = response;
-    if (this.req.isLate) ResponseStream.askToLeave(response, isLarge || hasFile);
+    if (this.req.isLate) ResponseStream.askToLeave(response);
 
     // First: a broken request must not keep the answer
     this.passOn(response);
@@ -654,12 +654,9 @@ export abstract class ResponseStream extends WatchedEmitter {
     else this.resolveResult?.(response);
   }
 
-  // Or a client sends its next request on a connection that closes at that moment. Not with a large
-  // answer, whose end Bun may lose then
-  private static askToLeave({ headers }: Response, isLarge: boolean): void {
-    if (isLarge || headers.has(HttpHeader.connection)) return;
-
-    headers.set(HttpHeader.connection, 'close');
+  // Or a client sends its next request on a connection that closes at that moment
+  private static askToLeave({ headers }: Response): void {
+    if (!headers.has(HttpHeader.connection)) headers.set(HttpHeader.connection, 'close');
   }
 
   private settleRequest(isLarge: boolean): void {
