@@ -180,12 +180,28 @@ export abstract class ResponseStream extends WatchedEmitter {
     if (this.sentResponse === null) this.openParts();
   }
 
-  /** Cuts the connection, so that nobody takes half an answer for a whole one. */
+  /** Cuts the connection, so that nobody takes half an answer for a whole one; not one that was ended. */
   public destroy(error?: Error): this {
-    if (this.bodyParts !== null) this.bodyParts.destroy(error);
-    else if (this.sentResponse === null) this.cut(error);
+    const { bodyParts: parts, req } = this;
+
+    // As on Node, where the end is with the system by then
+    if (parts?.writableEnded === true && !parts.destroyed && !req.webRequest.signal.aborted) {
+      parts.rush();
+    } else {
+      this.cutOff(error);
+    }
 
     return this;
+  }
+
+  /**
+   * Also for an answer that was ended, whose client does not take it.
+   *
+   * @internal
+   */
+  public cutOff(error?: Error): void {
+    if (this.bodyParts !== null) this.bodyParts.destroy(error);
+    else if (this.sentResponse === null) this.cut(error);
   }
 
   private cut(error: Error | undefined): void {
@@ -244,7 +260,7 @@ export abstract class ResponseStream extends WatchedEmitter {
       if (socket instanceof ClientConnection) socket.announceTimeout();
     } finally {
       // What the callback has sent goes out whole
-      if (!isHeard && (wasEnded || !response.writableEnded)) response.destroy();
+      if (!isHeard && (wasEnded || !response.writableEnded)) response.cutOff();
     }
   }
 

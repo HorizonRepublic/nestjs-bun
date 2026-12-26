@@ -902,6 +902,73 @@ describe('BunHttpResponse as a stream', () => {
   });
 
   describe('destroy()', () => {
+    it.each<[string, (response: BunHttpResponse, incoming: BunHttpRequest) => unknown]>([
+      ['at once', (response): unknown => response.destroy()],
+      ['through the request', (_response, incoming): unknown => incoming.destroy()],
+      ['through the socket', ({ socket }): unknown => socket.destroy()],
+      [
+        'soon after',
+        (response): void => {
+          process.nextTick(() => response.destroy());
+        },
+      ],
+      [
+        'by a filter that fails',
+        (): never => {
+          throw new RangeError('after the end');
+        },
+      ],
+    ])('leaves an answer whole that was ended before, %s', async (_how, destroy) => {
+      // Given
+      app.useGlobalFilters({
+        catch: (_error: unknown, host: ArgumentsHost): void => {
+          host.switchToHttp().getResponse<BunHttpResponse>().status(500).json({});
+        },
+      });
+
+      app.use('/stream', (incoming: BunHttpRequest, response: BunHttpResponse) => {
+        response.write('a'.repeat(1000));
+        response.write('b');
+        response.end('END');
+
+        return destroy(response, incoming);
+      });
+
+      await listen();
+
+      // When
+      const sut = await fetch(`${origin}/stream`);
+
+      // Then
+      expect(await sut.text()).toBe(`${'a'.repeat(1000)}bEND`);
+    });
+
+    it('still cuts by its time limit an ended answer whose client reads nothing', async () => {
+      // Given
+      const isClosed = Promise.withResolvers<boolean>();
+
+      await answerWith((response) => {
+        response.on('close', () => {
+          isClosed.resolve(response.writableFinished);
+        });
+
+        response.setTimeout(100);
+        response.write(Buffer.alloc(2 ** 25));
+        response.end('END');
+      });
+
+      const client = connect(readPort(), Loopback.host).pause();
+
+      client.on('error', () => undefined);
+
+      // When
+      client.write('GET /stream HTTP/1.1\r\nHost: x\r\n\r\n');
+
+      // Then
+      expect(await isClosed.promise).toBe(false);
+      client.destroy();
+    });
+
     it.each([
       ['before the answer', (): void => undefined],
       [

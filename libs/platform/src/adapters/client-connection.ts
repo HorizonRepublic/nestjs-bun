@@ -12,6 +12,7 @@ interface ConnectionOwner {
   once(event: string, listener: () => void): unknown;
   setTimeout(milliseconds: number): unknown;
   destroy(error?: Error): unknown;
+  cutOff(error?: Error): void;
 }
 
 /**
@@ -169,7 +170,7 @@ export class ClientConnection extends WatchedEmitter {
 
     // Its last part gets a moment to leave; a client that reads slowly would hold it for long
     setTimeout(() => {
-      if (!owner.writableFinished) owner.destroy(error);
+      if (!owner.writableFinished) owner.cutOff(error);
     }, ClientConnection.lastPartMs);
   }
 

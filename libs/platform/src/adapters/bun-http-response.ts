@@ -371,7 +371,7 @@ export class BunHttpResponse extends ResponseStream {
     if (response.destroyed) return;
 
     if (response.headersSent) {
-      this.destroy();
+      this.cutOff();
 
       return;
     }

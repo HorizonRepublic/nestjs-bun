@@ -279,13 +279,13 @@ export class SentFile {
 
     source.once('error', (error) => {
       // Half a file must not look complete
-      if (response.headersSent) response.destroy();
+      if (response.headersSent) response.cutOff();
       else this.finish(error);
     });
 
     // First, as pipe() ends the answer there: the file may have become shorter
     source.once('end', () => {
-      if (source.bytesRead <= end - start) response.destroy();
+      if (source.bytesRead <= end - start) response.cutOff();
     });
 
     response.once('close', () => {
