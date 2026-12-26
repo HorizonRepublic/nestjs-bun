@@ -125,6 +125,28 @@ describe('Security features of Nest on BunAdapter', () => {
     },
   );
 
+  it('keeps the headers of a refusal when middleware changes the method', async () => {
+    // Given
+    app.use(turnIntoPost);
+
+    adapter.registerSecurityHook((incoming: BunHttpRequest, response) => {
+      if (incoming.method !== 'POST') return undefined;
+
+      response.setHeader('www-authenticate', 'Key');
+
+      return new UnauthorizedException();
+    });
+
+    await app.init();
+
+    // When
+    const sut = await request(app.getHttpServer()).get('/orders');
+
+    // Then
+    expect(sut.status).toBe(HttpStatus.UNAUTHORIZED);
+    expect(sut.headers).toHaveProperty('www-authenticate', 'Key');
+  });
+
   it('keeps a security hook of the application next to those of Nest', async () => {
     // Given
     const passed = jest.fn();

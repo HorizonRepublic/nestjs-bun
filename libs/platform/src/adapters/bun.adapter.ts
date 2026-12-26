@@ -851,7 +851,8 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     const rejection = this.securityHook(request, response);
 
-    if (rejection !== undefined) throw rejection;
+    // Any falsy value lets it in, as on Node
+    if (rejection) throw rejection;
   }
 
   private async handleNotFound(request: BunHttpRequest, response: BunHttpResponse): Promise<void> {
