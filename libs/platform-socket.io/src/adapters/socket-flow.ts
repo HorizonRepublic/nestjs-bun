@@ -60,7 +60,7 @@ export class SocketFlow {
   }
 
   private get takesMore(): boolean {
-    return this.isHandingOver || !(this.isBehind || this.isAwaited);
+    return this.isHandingOver || !(this.isAwaited || this.checkBehind());
   }
 
   /** Gives the status of Bun: below 0 when something waits, above when nothing does. */
@@ -81,6 +81,16 @@ export class SocketFlow {
     }
 
     return status;
+  }
+
+  // Within a message handler Bun takes a write for done, and may find later that it has to wait
+  private checkBehind(): boolean {
+    if (!this.isBehind && this.socket.getBufferedAmount() > 0) {
+      this.isBehind = true;
+      this.look();
+    }
+
+    return this.isBehind;
   }
 
   private look(): void {
@@ -119,7 +129,7 @@ export class SocketFlow {
 
   // What was read long ago is no news for somebody who begins to listen now
   private get isUntold(): boolean {
-    return this.isBehind || this.untoldIn === SocketFlow.turn;
+    return this.untoldIn === SocketFlow.turn || this.checkBehind();
   }
 
   /** For somebody who listens, also when they have begun only after the write. */
@@ -132,8 +142,10 @@ export class SocketFlow {
   }
 
   private awaitReading(): void {
+    const isBehind = this.checkBehind();
+
     this.tellAt = this.joined;
-    if (!this.isBehind) this.tellSoon();
+    if (!isBehind) this.tellSoon();
   }
 
   // Never within a write: a message with binary data goes out in parts, with nothing in between
@@ -144,7 +156,7 @@ export class SocketFlow {
 
     setImmediate(() => {
       // What was written in the same turn has filled the socket
-      if (this.isBehind && !wasBehind) this.awaitReading();
+      if (!wasBehind && this.checkBehind()) this.awaitReading();
       else this.tellNow();
     });
   }
