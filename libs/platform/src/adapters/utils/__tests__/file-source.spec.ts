@@ -1,5 +1,6 @@
-import { createReadStream } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { createReadStream, unlinkSync } from 'node:fs';
+import type { ReadStream } from 'node:fs';
+import { open, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -40,6 +41,102 @@ describe('FileSource', () => {
     expect(sut).toBeNull();
     source.destroy();
     await rm(path);
+  });
+
+  it.each([
+    ['as a whole', {}, 100_000],
+    ['from a place in it', { start: 10, end: 80_009 }, 80_000],
+  ])(
+    'sends a file that the application has opened, %s, with its length',
+    async (_how, part, size) => {
+      // Given: as the local disk of "@nestjs/storage"
+      const path = join(tmpdir(), `opened-${Bun.randomUUIDv7()}`);
+      const bytes = crypto.getRandomValues(new Uint8Array(50_000)).toHex();
+
+      await Bun.write(path, bytes);
+
+      const adapter = new BunAdapter();
+
+      adapter.initHttpServer({});
+
+      let source: ReadStream | null = null;
+
+      adapter.get('/', async (_request, response) => {
+        const handle = await open(path);
+
+        source = createReadStream('', { fd: handle, start: 0, autoClose: true, ...part });
+        response.send(source);
+      });
+
+      await Loopback.listen(adapter.getHttpServer());
+
+      // When
+      const sut = await fetch(Loopback.buildOrigin(adapter.getHttpServer()));
+      const text = await sut.text();
+
+      // Then
+      const { start = 0 }: { start?: number } = part;
+
+      expect(sut.headers.get('content-length')).toBe(String(size));
+      expect(text === bytes.slice(start, start + size)).toBeTrue();
+
+      await Bun.sleep(20);
+      expect(source).toMatchObject({ destroyed: true });
+
+      await adapter.close();
+      await rm(path);
+    },
+  );
+
+  it('sends a file whole that is deleted once its stream has closed', async () => {
+    // Given
+    const adapter = new BunAdapter();
+    const size = 5_000_000;
+    let deletions = 0;
+
+    adapter.initHttpServer({});
+
+    adapter.get('/', async (_request, response) => {
+      const path = join(tmpdir(), `export-${Bun.randomUUIDv7()}`);
+
+      await Bun.write(path, new Uint8Array(size).fill(7));
+
+      response.send(
+        createReadStream(path).once('close', () => {
+          deletions++;
+          unlinkSync(path);
+        }),
+      );
+    });
+
+    await Loopback.listen(adapter.getHttpServer());
+
+    const origin = Loopback.buildOrigin(adapter.getHttpServer());
+
+    // When
+    const sut = await Promise.all(
+      Array.from({ length: 20 }, async () => {
+        const response = await fetch(origin);
+        const bytes = await response.bytes();
+
+        return [response.headers.get('content-length'), bytes.length, bytes.at(-1)];
+      }),
+    );
+
+    // Then
+    expect(sut).toEqual(sut.map(() => [String(size), size, 7]));
+    expect(deletions).toBe(20);
+    await adapter.close();
+  });
+
+  it('leaves an opened file to its stream when nobody knows how far it was read', async () => {
+    // Given
+    const handle = await open(import.meta.path);
+    const sut = createReadStream('', { fd: handle, autoClose: true });
+
+    // Then
+    expect(FileSource.isUntouched(sut)).toBeFalse();
+    sut.destroy();
   });
 
   it('sends a file of the system whole', async () => {

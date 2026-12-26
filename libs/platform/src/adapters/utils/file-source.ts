@@ -50,14 +50,18 @@ export abstract class FileSource {
     );
   }
 
-  // One the application has opened may be in the middle of its file, and is not ours to close
+  // One the application has opened may be in the middle of its file, unless it says where to begin, and
+  // is not ours to close, unless the stream does so
   private static ownsDescriptor(source: ReadStream): boolean {
-    return typeof source.path === 'string' && Reflect.get(source, 'autoClose') === true;
+    const isPlaced =
+      typeof source.path === 'string' || typeof Reflect.get(source, 'start') === 'number';
+
+    return isPlaced && Reflect.get(source, 'autoClose') === true;
   }
 
-  // Its events would not come, or too early
+  // They would get nothing. "close" still comes, once Bun has opened the file: a listener may delete it
   private static hasListeners(source: Readable): boolean {
-    return [...FileSource.readingEvents, 'close'].some((event) => source.listenerCount(event) > 0);
+    return [...FileSource.readingEvents].some((event) => source.listenerCount(event) > 0);
   }
 
   // A class or a file system of its own may decrypt the bytes or hide some
