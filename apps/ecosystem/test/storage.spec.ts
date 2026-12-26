@@ -181,7 +181,7 @@ describe.each(TestApp.adapters)('@nestjs/storage on %s', (name, createAdapter) =
     // When
     client.destroy();
 
-    // Then: neither comes while the client stays
+    // Then: where Bun has opened the file itself, only the second waits for the client
     await closed.promise;
     await waitUntilClosed(largeKey);
 
