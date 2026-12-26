@@ -895,10 +895,13 @@ describe('BunHttpRequest as a stream', () => {
 
       const refused = Promise.withResolvers<void>();
       const aborted = Promise.withResolvers<boolean>();
+      const failed = Promise.withResolvers<unknown>();
 
       app = parsing;
 
       app.use((incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+        incoming.on('error', failed.resolve);
+
         incoming.on('aborted', () => {
           aborted.resolve(true);
         });
@@ -928,6 +931,7 @@ describe('BunHttpRequest as a stream', () => {
 
       // Then
       expect(await aborted.promise).toBeTrue();
+      expect(await failed.promise).toMatchObject({ code: 'ECONNRESET' });
     });
 
     it('tells a late reader of a refused body in chunks that it has lost it', async () => {

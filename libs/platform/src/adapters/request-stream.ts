@@ -491,8 +491,9 @@ export abstract class RequestStream extends LazyReadable {
 
     // Bun drops what is left of a body with the answer: whoever waits for the end must learn of it
     if (this.isCutShort()) this.loseBody();
-    else if (!this.res.writableFinished && !this.isParsed) this.destroy(new RequestAbortedError());
-    else if (this.isParsed || this.isStreamed) this.destroy();
+    else if (!this.res.writableFinished && (!this.isParsed || this.isDropped)) {
+      this.destroy(new RequestAbortedError());
+    } else if (this.isParsed || this.isStreamed) this.destroy();
     else this.dump();
   }
 
