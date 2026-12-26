@@ -16,7 +16,7 @@ let requests = 0;
       throttlers: [{ ttl: 1000, limit: clients }],
 
       // With the address, as by default
-      getTracker: ({ ip }: { ip: string }): string => `${ip} ${requests++ % clients}`,
+      getTracker: ({ ip }): string => `${ip} ${requests++ % clients}`,
     }),
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
