@@ -156,6 +156,20 @@ describe('An error that the last exception filter passes on', () => {
     expect(logged).not.toContain('TOKEN');
   });
 
+  it.each([undefined, null, 0])('is a 500 when a filter throws %p', async (nothing) => {
+    // Given
+    const filter = new PassingFilter(() => {
+      throw nothing;
+    });
+
+    // When
+    const [bun, node] = await compare(filter, 'refused');
+
+    // Then
+    expect(bun).toEqual(node);
+    expect(bun?.[0]).toBe(500);
+  });
+
   it('is named as on NodeAdapter when a parameter is too long', async () => {
     // Given
     const names: unknown[] = [];

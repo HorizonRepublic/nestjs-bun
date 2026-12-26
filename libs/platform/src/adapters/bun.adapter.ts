@@ -26,6 +26,7 @@ import { LegacyRouteConverter } from '@nestjs/core/internal';
 
 import { BodyParsers } from '../body-parser/body-parsers.ts';
 import { BodyReader } from '../body-parser/body-reader.ts';
+import { FailedCallbackError } from '../errors/failed-callback.error.ts';
 import { MalformedPathError } from '../errors/malformed-path.error.ts';
 import { ParamTooLongError } from '../errors/param-too-long.error.ts';
 import { RequestBodyError } from '../errors/request-body.error.ts';
@@ -162,7 +163,7 @@ export class BunAdapter extends AbstractHttpAdapter<
         handleError: (error, request, response): Promise<void> =>
           this.handleError(error, request, response),
         logError: (error): void => {
-          this.logger.error(error);
+          this.logger.error(FinalAnswer.describe(error));
         },
       },
       own.maxParamLength,
@@ -944,8 +945,17 @@ export class BunAdapter extends AbstractHttpAdapter<
     return RequestTarget.isDecodable(path) ? path : '';
   }
 
+  private static explain(reason: unknown): unknown {
+    if (reason) return reason;
+
+    return new FailedCallbackError();
+  }
+
   // Without this, a failing filter would leave the request unanswered and the log empty
-  private failRequest(failure: unknown, request: BunHttpRequest, response: BunHttpResponse): void {
+  private failRequest(reason: unknown, request: BunHttpRequest, response: BunHttpResponse): void {
+    // A filter may throw nothing, which is no next() either
+    const failure = BunAdapter.explain(reason);
+
     try {
       const isOpen = response instanceof BunHttpResponse && !response.headersSent;
 

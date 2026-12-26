@@ -366,7 +366,7 @@ describe('Middleware added after a route', () => {
       // Then
       expect(status).toBe(500);
       expect(seen).toEqual(['first']);
-      expect(logged).toHaveBeenCalledWith(second);
+      expect(logged).toHaveBeenCalledWith(second.stack);
 
       logged.mockRestore();
     });
