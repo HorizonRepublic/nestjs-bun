@@ -3,8 +3,10 @@ import { TimeLimits } from './time-limits.ts';
 import { Time } from './time.ts';
 
 interface WaitingConnection {
-  // Weak: one that nothing uses any more has nobody to tell
   readonly reference: WeakRef<IdleConnection>;
+
+  // Or its listeners could be collected before they were told
+  readonly held: IdleConnection | null;
   readonly since: number;
 }
 
@@ -17,12 +19,16 @@ export abstract class IdleConnections {
   private static readonly idleMs: number = TimeLimits.longestTakeMs;
   private static readonly checkMs: number = Time.toMs({ seconds: 5 });
 
+  // Under load, when some library listens on every request, the others must not fill the memory
+  private static readonly mostHeld = 1000;
+
   private static waiting: WaitingConnection[] = [];
   private static timer: NodeJS.Timeout | null = null;
 
   public static add(connection: IdleConnection): void {
     IdleConnections.waiting.push({
       reference: new WeakRef(connection),
+      held: IdleConnections.waiting.length < IdleConnections.mostHeld ? connection : null,
       since: performance.now(),
     });
 
@@ -65,8 +71,12 @@ export abstract class IdleConnections {
 
     if (IdleConnections.waiting.length === 0) IdleConnections.stop();
 
-    // Last, as listeners may do anything
-    for (const connection of ended) connection.endIdle();
+    // Each by itself: a listener that throws must not keep the others from theirs
+    for (const connection of ended) {
+      process.nextTick(() => {
+        connection.endIdle();
+      });
+    }
   }
 
   private static stop(): void {

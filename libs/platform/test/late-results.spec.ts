@@ -14,15 +14,10 @@ import type { NextFunction } from '../src/types/route.ts';
 
 let released = Promise.withResolvers<string>();
 
-// Each asks for something again and again, which holds it
+// Nothing but the request holds it
 const beQuiet = (): Observable<never> =>
-  new Observable((subscriber) => {
-    const timer = setInterval(() => subscriber.closed, 5);
-
-    return () => {
-      clearInterval(timer);
-      released.resolve('observable');
-    };
+  new Observable(() => () => {
+    released.resolve('observable');
   });
 
 const openQuiet = (): ReadableStream => {
@@ -86,6 +81,7 @@ describe('What a handler returns when something else has answered', () => {
   });
 
   beforeEach(() => {
+    Reflect.set(IdleConnections, 'mostHeld', 1000);
     Reflect.set(IdleConnections, 'checkMs', 20);
     Reflect.set(IdleConnections, 'idleMs', 100);
     held.length = 0;
@@ -170,7 +166,7 @@ describe('What a handler returns when something else has answered', () => {
     expect(await released.promise).toBe('observable');
   });
 
-  it('keeps nothing of a request that nobody uses any more', async () => {
+  it('keeps few requests that nobody uses any more', async () => {
     // Given
     const requests: WeakRef<BunHttpRequest>[] = [];
 
@@ -180,6 +176,7 @@ describe('What a handler returns when something else has answered', () => {
     });
 
     Reflect.set(IdleConnections, 'idleMs', idle);
+    Reflect.set(IdleConnections, 'mostHeld', 2);
 
     // When
     for (let count = 0; count < 20; count++) {
@@ -194,6 +191,44 @@ describe('What a handler returns when something else has answered', () => {
 
     // Then
     expect(requests.filter((request) => request.deref() !== undefined).length).toBeLessThan(5);
+  });
+
+  it('is released, and the application closes, though another listener throws', async () => {
+    // Given
+    const failures: unknown[] = [];
+
+    const origin = await start(true, ({ socket, path }, response) => {
+      if (path === '/observable') setTimeout(() => response.status(503).send('too slow'), 20);
+      else {
+        socket.on('close', () => {
+          throw new RangeError('broken');
+        });
+      }
+    });
+
+    Reflect.set(IdleConnections, 'idleMs', idle);
+    await (await fetch(`${origin}/text`)).text();
+    await (await fetch(`${origin}/observable`)).text();
+    await wait(50);
+
+    // The runner would take the error for its own
+    const tick = jest.spyOn(process, 'nextTick').mockImplementation((act: () => void) => {
+      queueMicrotask(() => {
+        try {
+          act();
+        } catch (error) {
+          failures.push(error);
+        }
+      });
+    });
+
+    // When
+    await app.close();
+
+    // Then
+    expect(await released.promise).toBe('observable');
+    tick.mockRestore();
+    expect(failures).toEqual([new RangeError('broken')]);
   });
 
   it('leaves the signal of an answered request alone', async () => {
