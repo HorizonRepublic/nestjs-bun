@@ -15,7 +15,7 @@ import type { WsLimits } from './utils/ws-limits.ts';
 
 type QueueLimits = Pick<
   WsLimits,
-  'idleSeconds' | 'maxConcurrentMessages' | 'maxSendBufferSize' | 'parse'
+  'maxConcurrentMessages' | 'maxSendBufferSize' | 'parse' | 'stalledSeconds'
 >;
 
 type Handlers = ReadonlyMap<string, WsMessageHandler['callback']>;
@@ -208,14 +208,14 @@ export class MessageQueue {
 
   // Bun looks neither for idle clients nor, on Linux, for those that have left while it does not read
   private watchPaused(): void {
-    const { idleSeconds, maxSendBufferSize } = this.limits;
+    const { stalledSeconds, maxSendBufferSize } = this.limits;
     const left = this.outbox.look();
     const isStalled = this.outbox.isBehind && left === this.lastLeft;
 
     this.lastLeft = left;
     this.stalledMs = isStalled ? this.stalledMs + MessageQueue.pingMs : MessageQueue.notStalled;
 
-    if (idleSeconds === 0 || this.stalledMs < idleSeconds * Time.second) this.socket.ping();
+    if (stalledSeconds === 0 || this.stalledMs < stalledSeconds * Time.second) this.socket.ping();
     else if (this.outbox.size > maxSendBufferSize) this.dropClient();
     else this.socket.terminate();
   }

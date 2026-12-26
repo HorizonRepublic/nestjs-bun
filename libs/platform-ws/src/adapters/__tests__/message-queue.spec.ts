@@ -204,10 +204,25 @@ describe('MessageQueue', () => {
       expect(socket.terminate).not.toHaveBeenCalled();
     });
 
-    it('drops nobody without an idleTimeout', () => {
+    it('drops one after two minutes without an idleTimeout, as it may have left unseen', () => {
       // Given
       sut.abandon();
       sut = create({ idleTimeout: 0 });
+      sut.hold();
+
+      // When
+      jest.advanceTimersByTime(119_000);
+
+      // Then
+      expect(socket.terminate).not.toHaveBeenCalled();
+      jest.advanceTimersByTime(10_000);
+      expect(socket.terminate).toHaveBeenCalled();
+    });
+
+    it('drops nobody without both limits', () => {
+      // Given
+      sut.abandon();
+      sut = create({ idleTimeout: 0, stalledTimeout: 0 });
       sut.hold();
 
       // When

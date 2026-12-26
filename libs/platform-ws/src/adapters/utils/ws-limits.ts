@@ -46,6 +46,9 @@ export class WsLimits {
   public readonly stalledBufferSize: number;
   public readonly stalledTimeout: number;
   public readonly idleSeconds: number;
+
+  /** How long a client that is not read from may take nothing of what waits for it; 0 for no limit. */
+  public readonly stalledSeconds: number;
   public readonly isCompressed: boolean;
 
   /** Null when closing does not wait for the running handlers. */
@@ -75,6 +78,7 @@ export class WsLimits {
     this.stalledBufferSize = stalledBufferSize;
     this.stalledTimeout = stalledTimeout;
     this.idleSeconds = WsLimits.readIdle(idleTimeout);
+    this.stalledSeconds = this.idleSeconds || WsLimits.fallBack(stalledTimeout);
     this.isCompressed = WsLimits.checkSwitch('perMessageDeflate', perMessageDeflate);
 
     // Null counts as not given, as in WsAdapter
@@ -148,6 +152,11 @@ export class WsLimits {
     if (typeof value === 'number' && (value === 0 || value >= Time.second)) return value;
 
     throw new InvalidWsOptionError(option, value, 'milliseconds from 1000, or 0 to switch it off');
+  }
+
+  // Without a limit for idle clients: on Linux nothing else tells of one that has left
+  private static fallBack(stalledTimeout: number): number {
+    return stalledTimeout === 0 ? 0 : WsLimits.defaultIdle / Time.second;
   }
 
   private static readIdle(milliseconds: unknown): number {

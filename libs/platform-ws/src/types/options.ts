@@ -34,7 +34,8 @@ export interface BunWsAdapterOptions {
 
   /**
    * Milliseconds without a sign of a client before it is dropped, pings included:
-   * 120,000 by default, from 1000 to 960,000; 0 for no limit.
+   * 120,000 by default, from 1000 to 960,000; 0 for no limit. One that is not read from and takes
+   * nothing of what waits for it is still dropped after 120,000 then, unless `stalledTimeout` is 0.
    */
   idleTimeout?: number;
 
