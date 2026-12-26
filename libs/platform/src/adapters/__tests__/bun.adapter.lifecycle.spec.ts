@@ -167,6 +167,32 @@ describe('BunAdapter lifecycle', () => {
     expect(answer).toBe(expected);
   });
 
+  it('answers 413 to a slow client whatever setTimeout() of the server', async () => {
+    // Given
+    sut.initHttpServer({});
+    sut.registerParserMiddleware('', false);
+    sut.post('/', () => undefined);
+
+    await Loopback.listen(sut.getHttpServer());
+    sut.getHttpServer().setTimeout(100);
+
+    const { closed, socket } = await connect(
+      Loopback.readPort(sut.getHttpServer()),
+      'POST / HTTP/1.1\r\nHost: h.test\r\nConnection: close\r\n' +
+        `Content-Type: application/json\r\nContent-Length: ${6 * 2 ** 15}\r\n\r\n`,
+    );
+
+    // When
+    for (let count = 0; count < 6; count++) {
+      // oxlint-disable-next-line no-await-in-loop -- one part after the other
+      await Bun.sleep(50);
+      socket.write('a'.repeat(2 ** 15));
+    }
+
+    // Then
+    expect(await closed).toStartWith('HTTP/1.1 413');
+  });
+
   it('cuts a client that stops in the middle of a body that a parser reads', async () => {
     // Given
     sut.initHttpServer({});

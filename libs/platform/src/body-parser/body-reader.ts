@@ -44,11 +44,14 @@ export abstract class BodyReader {
   }
 
   /** Reads what is left of a refused body and keeps none of it, as Node's parsers do. */
-  public static async drop({ body, bodyUsed }: Request): Promise<void> {
-    if (body !== null && !bodyUsed && !body.locked) await BodyReader.dropRest(body);
+  public static async drop({ body, bodyUsed }: Request, onPart?: () => void): Promise<void> {
+    if (body !== null && !bodyUsed && !body.locked) await BodyReader.dropRest(body, onPart);
   }
 
-  private static async dropRest(body: ReadableStream<Uint8Array>): Promise<void> {
+  private static async dropRest(
+    body: ReadableStream<Uint8Array>,
+    onPart?: () => void,
+  ): Promise<void> {
     const reader = body.getReader();
     let size = 0;
 
@@ -65,6 +68,7 @@ export abstract class BodyReader {
         if (done) return;
 
         size += value.length;
+        onPart?.();
       }
 
       BodyReader.ignore(reader.cancel());
@@ -275,7 +279,7 @@ export abstract class BodyReader {
 
     if (size <= limit || body === null) return bytes;
 
-    if (BodyReader.losesEarlyAnswer(request)) await BodyReader.dropRest(body);
+    if (BodyReader.losesEarlyAnswer(request)) await BodyReader.dropRest(body, onPart);
     else BodyReader.ignore(body.cancel());
 
     throw BodyReader.buildTooLargeError({ limit, received: size });
