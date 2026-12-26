@@ -416,6 +416,19 @@ describe('app.useStaticAssets()', () => {
     expect(actual).toHaveProperty('status', 200);
   });
 
+  it('does not redirect when only a longer name is that of a folder, as serve-static', async () => {
+    // Given
+    await mkdir(join(folder, 'api.html'));
+    await listen({ extensions: ['html'] });
+
+    // When
+    const [actual, expected] = await Promise.all([bun, node].map((app) => ask(app, '/api')));
+
+    // Then
+    expect(actual).toEqual(expected ?? {});
+    expect(actual).toHaveProperty('text', 'route');
+  });
+
   it('tries the extensions in turn', async () => {
     // Given
     bun.useStaticAssets(folder, { extensions: ['htm', 'html'] });

@@ -29,7 +29,7 @@ export abstract class FileFinder {
 
       if (!isMissing || !isNamed || settings.extensions.length === 0) throw error;
 
-      return FileFinder.findFirst(
+      return FileFinder.findNamed(
         settings.extensions.map((extension) => FilePath.extend(path, extension, settings)),
       );
     }
@@ -50,6 +50,22 @@ export abstract class FileFinder {
     return FileFinder.findFirst(
       settings.index.map((name) => FilePath.resolve(`${path}${name}`, settings)),
     );
+  }
+
+  private static async findNamed(paths: readonly string[]): Promise<FoundFile> {
+    try {
+      return await FileFinder.findFirst(paths);
+    } catch (error) {
+      if (!SendFileError.isDirectory(error)) throw error;
+
+      // The folder is that of the longer name: the client did not ask for one
+      throw new SendFileError(
+        HttpStatus.NOT_FOUND,
+        'The file to send does not exist',
+        FileFinder.missingCode,
+        error,
+      );
+    }
   }
 
   private static async findFirst([path = '', ...others]: readonly string[]): Promise<FoundFile> {

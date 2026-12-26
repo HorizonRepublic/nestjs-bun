@@ -75,12 +75,10 @@ class QuietModule {}
 describe('What a handler returns when something else has answered', () => {
   const check = Number(Reflect.get(IdleConnections, 'checkMs'));
   const idle = Number(Reflect.get(IdleConnections, 'idleMs'));
-  let app: NestBunApplication;
 
-  beforeAll(() => {
-    Reflect.set(IdleConnections, 'checkMs', 20);
-    Reflect.set(IdleConnections, 'idleMs', 100);
-  });
+  // What an application may keep: one that nothing holds is told of no end
+  const held: BunHttpRequest[] = [];
+  let app: NestBunApplication;
 
   afterAll(() => {
     Reflect.set(IdleConnections, 'checkMs', check);
@@ -88,6 +86,9 @@ describe('What a handler returns when something else has answered', () => {
   });
 
   beforeEach(() => {
+    Reflect.set(IdleConnections, 'checkMs', 20);
+    Reflect.set(IdleConnections, 'idleMs', 100);
+    held.length = 0;
     released = Promise.withResolvers<string>();
   });
 
@@ -150,7 +151,6 @@ describe('What a handler returns when something else has answered', () => {
 
     // Then
     expect(await released.promise).toBe('observable');
-    Reflect.set(IdleConnections, 'idleMs', 100);
   });
 
   it('is released with the application', async () => {
@@ -168,7 +168,6 @@ describe('What a handler returns when something else has answered', () => {
 
     // Then
     expect(await released.promise).toBe('observable');
-    Reflect.set(IdleConnections, 'idleMs', 100);
   });
 
   it('keeps nothing of a request that nobody uses any more', async () => {
@@ -195,7 +194,6 @@ describe('What a handler returns when something else has answered', () => {
 
     // Then
     expect(requests.filter((request) => request.deref() !== undefined).length).toBeLessThan(5);
-    Reflect.set(IdleConnections, 'idleMs', 100);
   });
 
   it('leaves the signal of an answered request alone', async () => {
@@ -203,6 +201,8 @@ describe('What a handler returns when something else has answered', () => {
     const seen = Promise.withResolvers<boolean>();
 
     const origin = await start(true, (request) => {
+      held.push(request);
+
       request.socket.on('close', () => {
         seen.resolve(request.signal.aborted);
       });
@@ -219,7 +219,10 @@ describe('What a handler returns when something else has answered', () => {
     // Given
     const note = jest.fn();
 
-    const origin = await start(true, ({ socket }, response) => {
+    const origin = await start(true, (request, response) => {
+      const { socket } = request;
+
+      held.push(request);
       response.isForGateway = true;
       socket.on('close', note);
     });
@@ -236,8 +239,11 @@ describe('What a handler returns when something else has answered', () => {
     // Given
     const seen = Promise.withResolvers<boolean[]>();
 
-    const origin = await start(true, ({ socket }, response) => {
+    const origin = await start(true, (request, response) => {
+      const { socket } = request;
       const states: boolean[] = [];
+
+      held.push(request);
 
       void once(response, 'close').then(() => states.push(socket.destroyed));
 
