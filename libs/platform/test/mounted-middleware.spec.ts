@@ -123,6 +123,9 @@ describe('Mounted middleware on BunAdapter', () => {
     ['*rest', '/users/7', ['/users/7', '/']],
     ['*rest', '/', ['', '/']],
     ['*rest/', '/', ['', '/']],
+    ['{/}*rest', '/', ['', '/']],
+    ['{cats/}*rest', '/', ['', '/']],
+    ['{{*rest}}', '/', ['', '/']],
     [['*rest', '/cats'], '/?a=1', ['', '/?a=1']],
     ['{/:tenant}', '/users/7', ['/users', '/7']],
   ])('mounts on %j for %s', async (path, url, expected) => {

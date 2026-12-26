@@ -38,7 +38,9 @@ export class PathMatcher {
   private static openWildcard(path: string): string {
     const own = RoutePath.cutFinalSlashes(path);
 
-    if (RoutePath.findBareWildcard(own) === null) return path;
+    if (RoutePath.findBareWildcard(own) === null) {
+      return RoutePath.leavesWildcard(own) ? `{${own}}` : path;
+    }
 
     return own.startsWith('*') ? `{${own}}` : own;
   }

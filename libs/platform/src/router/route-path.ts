@@ -22,6 +22,16 @@ export abstract class RoutePath {
     return isAlone && token?.type === 'wildcard' ? token.name : null;
   }
 
+  /** Whether a path without some of its groups is a wildcard alone, as "{/}*path". */
+  public static leavesWildcard(path: string): boolean {
+    return (
+      RoutePath.canExpand(path) &&
+      RoutePath.expandTokens(parse(path).tokens).some(
+        ([first, ...others]) => first?.type === 'wildcard' && others.length === 0,
+      )
+    );
+  }
+
   /** Every path a pattern stands for, optional groups expanded, one per shape; each starts with "/". */
   public static expand(path: string): TokenData[] {
     const variants = RoutePath.expandTokens(parse(path).tokens);

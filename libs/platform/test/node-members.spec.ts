@@ -75,6 +75,25 @@ describe('What code for Node reads from a request and a response', () => {
     client.destroy();
   });
 
+  it.each(['GET', 'HEAD'])(
+    'answers %s with the status of the head when a later one is none',
+    async (method) => {
+      // Given
+      const url = await start((_request, response) => {
+        response.writeHead(201, { 'x-a': '1' });
+        response.statusCode = 700;
+        response.write('x');
+        response.end();
+      });
+
+      // When
+      const sut = await fetch(url, { method });
+
+      // Then
+      expect([sut.status, sut.headers.get('x-a')]).toEqual([201, '1']);
+    },
+  );
+
   it('takes no second answer while a library still sends the first', async () => {
     // Given: compression writes the head within end(), and the body later
     let failure: unknown;

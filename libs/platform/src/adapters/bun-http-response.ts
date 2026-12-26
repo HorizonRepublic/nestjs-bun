@@ -789,9 +789,9 @@ export class BunHttpResponse extends ResponseStream {
   // Once the head is written only an error counts, as it must not go out as a success
   private get finalStatus(): number {
     const { endedStatus, headStatus, statusCode } = this;
-    const isLate = headStatus !== null && !(statusCode >= HttpErrors.lowest);
+    const isError = statusCode >= HttpErrors.lowest && statusCode <= BunHttpResponse.highestStatus;
 
-    return endedStatus ?? (isLate ? headStatus : statusCode);
+    return endedStatus ?? (isError ? statusCode : (headStatus ?? statusCode));
   }
 
   /**
