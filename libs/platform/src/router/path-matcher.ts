@@ -106,6 +106,9 @@ export class PathMatcher {
 
     if (own === null || theirs === null) return true;
 
+    // The table leaves it to path-to-regexp, which reads escapes in its text in another way
+    if (RoutePath.endsWithSlashedGroup(route.variants)) return true;
+
     return own.some((pattern) => theirs.some((other) => pattern.mayOverlap(other)));
   }
 

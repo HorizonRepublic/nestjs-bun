@@ -218,6 +218,7 @@ describe('Paths of routes and middleware, as on NodeAdapter', () => {
     ['/app', '/app/{:a}/{:b}/', '/app/'],
     ['/app/{:x}', '/app/{:a}/{:b}/', '/app//'],
     ['/:area', '/app/{:page}/', '/app/'],
+    ['/x/a%b', '/x/{a%25b/}', '/x/a%25b/'],
   ])('asks exact middleware on %s before a route on %s', async (guarded, route, path) => {
     // Given
     const guard = async (adapter: BunAdapter | NodeAdapter): Promise<number> => {

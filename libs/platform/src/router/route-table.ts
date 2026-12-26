@@ -679,13 +679,7 @@ export class RouteTable {
   // "/a/{:id/}" always ends with "/", so NodeAdapter tries it after the routes of its trie;
   // a "/" at the end of the whole path, as of "/a/", may be left out. A middleware asks TrieWay instead
   private endsWithGroup(variants: readonly TokenData[]): boolean {
-    return (
-      this.use !== TableUse.Middleware &&
-      variants.every(
-        (variant) =>
-          variant.originalPath?.endsWith('}') === true && RoutePath.endsWithSlash(variant),
-      )
-    );
+    return this.use !== TableUse.Middleware && RoutePath.endsWithSlashedGroup(variants);
   }
 
   private insertLoose(route: Route, variants: readonly TokenData[], loose: TokenData): void {

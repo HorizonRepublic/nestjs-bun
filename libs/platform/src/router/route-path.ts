@@ -71,6 +71,13 @@ export abstract class RoutePath {
     return path.slice(0, end);
   }
 
+  /** Whether all forms of a path end with a "/" of its last group, as "/a/{:id/}". */
+  public static endsWithSlashedGroup(variants: readonly TokenData[]): boolean {
+    return variants.every(
+      (variant) => variant.originalPath?.endsWith('}') === true && RoutePath.endsWithSlash(variant),
+    );
+  }
+
   /** What a path is without any of its optional groups: "/a" of "/a{/:b}". */
   public static cutGroups(path: string): string {
     let depth = 0;
