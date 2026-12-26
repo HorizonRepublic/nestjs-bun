@@ -68,6 +68,7 @@ export interface BunAdapterOptions extends TimeLimitOptions {
    * Milliseconds `app.close()` waits for running requests before it drops them, 10,000 by default;
    * `Infinity` waits for all of them, as NodeAdapter does. Together with `idleTimeout: 0` a client
    * then has two minutes for what is left of a large answer once Bun counts none as running.
+   * The clients of Socket.IO gateways have the same time to read, at most 30 seconds.
    */
   shutdownTimeout?: number;
 

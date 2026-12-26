@@ -21,7 +21,7 @@ export class LastWrites {
   private static readonly open = 1;
 
   // As the "ws" package gives a client for its goodbye
-  private static readonly longestMs: number = Time.toMs({ seconds: 30 });
+  private static readonly defaultLongestMs: number = Time.toMs({ seconds: 30 });
 
   // Bun has no event for it that comes on every system
   private static readonly checkMs = 10;
@@ -29,6 +29,8 @@ export class LastWrites {
   private readonly sockets = new Map<LeavingSocket, Leaving>();
   private deadline: number | null = null;
   private over: PromiseWithResolvers<void> | null = null;
+
+  public constructor(private readonly longestMs: number = LastWrites.defaultLongestMs) {}
 
   /** Whether anybody still reads. */
   public get isBusy(): boolean {
@@ -59,7 +61,7 @@ export class LastWrites {
       return;
     }
 
-    const longest = performance.now() + LastWrites.longestMs;
+    const longest = performance.now() + this.longestMs;
 
     this.sockets.set(socket, {
       deadline: Math.min(longest, this.deadline ?? longest),

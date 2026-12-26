@@ -167,6 +167,43 @@ describe('Servers of BunIoAdapter', () => {
     client.close();
   });
 
+  it('lets a client of a port of its own read all, without an application to ask', async () => {
+    // Given
+    const port = await Loopback.findFreePort();
+    const size = 3e7;
+
+    @WebSocketGateway(port)
+    class LargeGateway {
+      @WebSocketServer()
+      public server!: Server;
+    }
+
+    @Module({ providers: [LargeGateway] })
+    class LargeModule {}
+
+    const app = await NestFactory.create<NestBunApplication>(LargeModule, new BunAdapter(), {
+      logger: false,
+    });
+
+    app.useWebSocketAdapter(new BunIoAdapter());
+    await app.init();
+
+    const client = connect(`http://127.0.0.1:${port}`, { transports: ['websocket'] });
+
+    await TestingSockets.once(client, 'connect');
+
+    const received = TestingSockets.once(client, 'large');
+
+    app.get(LargeGateway).server.emit('large', Buffer.alloc(size));
+
+    // When
+    await app.close();
+
+    // Then
+    expect(await received).toHaveLength(size);
+    client.close();
+  });
+
   it('shares a port of its own between paths, the largest messages first', async () => {
     // Given
     const port = await Loopback.findFreePort();
