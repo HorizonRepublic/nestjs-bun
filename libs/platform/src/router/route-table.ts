@@ -38,6 +38,23 @@ import { StaticPathFilter } from './static-path-filter.ts';
  * When that route calls next(), listRest() goes on with the others that match.
  */
 export class RouteTable {
+  // Each segment is a text, a param or a wildcard: "/a{/:id}", but not "/:name{.:ext}"
+  private static readonly plainPath = /^(?:\/(?:[^/:*?(\\]*|[:*]\w+))+$/;
+
+  // Without groups also "/:name.:ext" and "/user-:id", which the tree of find-my-way can hold
+  private static readonly mixedPath =
+    /^(?:\/[^/:*{}?(\\]*(?::\w+(?:[-.][^/:*{}?(\\]*)?)*(?:\*\w+)?)+$/;
+
+  // Plain text to find-my-way as well, unlike "\\*", "\\?" and "\\("
+  private static readonly escapedText = /\\[^*?(]/g;
+  private static readonly anyText = ' ';
+
+  // May end the name of a param
+  private static readonly escapedDivider = /\\([-.])/g;
+
+  // Those between whole segments: "/a{/:id}" and "/a/{:id}", but not "/:x{b}"
+  private static readonly braces = /(?<=\/)\{|\{(?=\/)|\}(?=[/{}]|$)/g;
+
   /** What lookup() returns when only a too long param kept a route from matching. */
   public static readonly paramTooLong = 'param-too-long' as const;
 
@@ -71,6 +88,12 @@ export class RouteTable {
 
   // All entries behind each slot, as a slot itself holds only the first per method
   private readonly entriesBySlots = new Map<MethodSlots, RouteEntry[]>();
+
+  // Whether all entries behind the same slot name their params alike
+  private readonly slotsWithOneName = new Map<MethodSlots, Map<string, boolean>>();
+
+  // The paths of routes whose handlers share params with others of the same path
+  private readonly sharedPaths = new Map<Route, string | null>();
 
   // Each route alone in a table, built once a next() first asks whether it matches
   private readonly soloTables = new Map<Route, RouteTable>();
@@ -256,11 +279,26 @@ export class RouteTable {
 
     const passed = new Set([entry.route]);
 
-    for (const { route } of sharing) {
+    const canShare = sharing.length > 1 && this.sharesNames(sharing, entry, foundMethod);
+    let previous = canShare ? this.readSharedPath(entry.route) : null;
+
+    for (const { route, allowsEmpty } of sharing) {
       if (passed.has(route)) continue;
 
       passed.add(route);
-      yield* this.matchSolo(route, foundMethod, path);
+
+      // Handlers of one path pass on what they have done to its params, as with a list of handlers
+      const shared = canShare ? this.readSharedPath(route) : null;
+      const keepsParams = shared !== null && shared === previous;
+
+      previous = shared;
+
+      for (const match of this.matchSolo(route, foundMethod, path)) {
+        // One left empty ("/.env" for "/:name.:ext") is not of the tree there either
+        const isFilled = !allowsEmpty || !Object.values(match.params).includes('');
+
+        yield keepsParams && isFilled ? { ...match, keepsParams } : match;
+      }
     }
 
     // Read only now, as the handlers before may have changed it
@@ -269,6 +307,63 @@ export class RouteTable {
     for (const route of this.collectCandidates(path)) {
       if (!passed.has(route)) yield* this.matchSolo(route, method, path);
     }
+  }
+
+  // With other names for the same path NodeAdapter gives each handler params of its own
+  private sharesNames(
+    sharing: readonly RouteEntry[],
+    { slots, paramNames }: RouteEntry,
+    method: string,
+  ): boolean {
+    // By method, as other handlers may answer another one
+    const byMethod = this.slotsWithOneName.get(slots) ?? new Map<string, boolean>();
+    const known = byMethod.get(method);
+
+    if (known !== undefined) return known;
+
+    const isShared = sharing.every(
+      (other) =>
+        RouteTable.hasFinalSlash(other.route) || Bun.deepEquals(other.paramNames, paramNames),
+    );
+
+    this.slotsWithOneName.set(slots, byMethod.set(method, isShared));
+
+    return isShared;
+  }
+
+  // Null where each handler reads its own: as on NodeAdapter a path that ends with "/", begins with
+  // a wildcard, or that find-my-way cannot hold; here also one with a group within a segment
+  private readSharedPath(route: Route): string | null {
+    const known = this.sharedPaths.get(route);
+
+    if (known !== undefined) return known;
+
+    const path = RouteTable.readPath(route);
+
+    const text = path
+      .replaceAll(RouteTable.escapedDivider, '$1')
+      .replaceAll(RouteTable.escapedText, RouteTable.anyText);
+
+    const isPlain =
+      RouteTable.mixedPath.test(text) ||
+      RouteTable.plainPath.test(text.replaceAll(RouteTable.braces, ''));
+
+    const canShare = isPlain && path.startsWith(RouteTable.separator);
+    const shared = canShare && !RouteTable.hasFinalSlash(route) ? path : null;
+
+    this.sharedPaths.set(route, shared);
+
+    return shared;
+  }
+
+  private static hasFinalSlash(route: Route): boolean {
+    const path = RouteTable.readPath(route);
+
+    return path !== RouteTable.separator && path.endsWith(RouteTable.separator);
+  }
+
+  private static readPath({ variants }: Route): string {
+    return variants[0]?.originalPath ?? '';
   }
 
   private *matchSolo(route: Route, method: string, path: string): Generator<RouteMatch> {
@@ -507,7 +602,7 @@ export class RouteTable {
     const trimmed = path.slice(0, -1);
 
     // The table ignores one final "/", and "/a//" is not "/a/"
-    if (trimmed.endsWith(RouteTable.separator)) return found;
+    if (this.use !== TableUse.Middleware && trimmed.endsWith(RouteTable.separator)) return found;
 
     for (const { route, table } of this.bareRoutes) {
       if (route.order > lastOrder) break;
@@ -557,7 +652,11 @@ export class RouteTable {
     );
 
     if (closed.length > 0 && bare.length > 0) {
-      const table = new RouteTable(this.maxParamLength, TableUse.OneRoute);
+      // One of middleware has to be as careful with escapes as this one
+      const table = new RouteTable(
+        this.maxParamLength,
+        this.use === TableUse.Middleware ? this.use : TableUse.OneRoute,
+      );
 
       table.insert(route, bare);
       this.bareRoutes.push({ route, table });
@@ -565,6 +664,7 @@ export class RouteTable {
 
     this.routes.push(route);
     this.chainsLinked = false;
+    this.slotsWithOneName.clear();
 
     const [whole] = variants;
     const isAmbiguous = this.use !== TableUse.Middleware && RouteTable.isAmbiguous(patterns);
@@ -591,13 +691,7 @@ export class RouteTable {
   // "/a/{:id/}" always ends with "/", so NodeAdapter tries it after the routes of its trie;
   // a "/" at the end of the whole path, as of "/a/", may be left out. A middleware asks TrieWay instead
   private endsWithGroup(variants: readonly TokenData[]): boolean {
-    return (
-      this.use !== TableUse.Middleware &&
-      variants.every(
-        (variant) =>
-          variant.originalPath?.endsWith('}') === true && RoutePath.endsWithSlash(variant),
-      )
-    );
+    return this.use !== TableUse.Middleware && RoutePath.endsWithSlashedGroup(variants);
   }
 
   private insertLoose(route: Route, variants: readonly TokenData[], loose: TokenData): void {

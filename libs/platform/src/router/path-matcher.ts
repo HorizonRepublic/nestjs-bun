@@ -59,12 +59,12 @@ export class PathMatcher {
   private static isRoot({ tokens }: TokenData, path: string): boolean {
     const [token, ...others] = tokens;
 
-    return (
-      (path === '/' || path.startsWith('/{')) &&
-      others.length === 0 &&
-      token?.type === 'text' &&
-      token.value === '/'
-    );
+    const isAlone =
+      path === '/' ||
+      path.startsWith('/{') ||
+      RoutePath.cutGroups(RoutePath.cutFinalSlashes(path)) === '/';
+
+    return isAlone && others.length === 0 && token?.type === 'text' && token.value === '/';
   }
 
   private static expand(givenPath: string): TokenData[] {
@@ -106,6 +106,9 @@ export class PathMatcher {
 
     if (own === null || theirs === null) return true;
 
+    // The table leaves it to path-to-regexp, which reads escapes in its text in another way
+    if (RoutePath.endsWithSlashedGroup(route.variants)) return true;
+
     return own.some((pattern) => theirs.some((other) => pattern.mayOverlap(other)));
   }
 
@@ -123,16 +126,21 @@ export class PathMatcher {
     return PathMatcher.compileVariants(variants);
   }
 
+  // Several, where a group between two is left out: "/admin//" of "/admin/{:page}/" serves "/admin/"
+  private static listTrimmed(variant: TokenData): TokenData[] {
+    const shorter = RoutePath.trimSlash(variant);
+
+    return RoutePath.endsWithSlash(variant)
+      ? [...PathMatcher.listTrimmed(shorter), variant]
+      : [shorter];
+  }
+
   // Without the final "/", which a request may add or leave out; one that has it may get a second
   private static compileVariants(variants: readonly TokenData[]): RoutePattern[] | null {
     if (variants.some((variant) => LoosePattern.isNeeded(variant))) return null;
 
     return variants
-      .flatMap((variant) =>
-        RoutePath.endsWithSlash(variant)
-          ? [RoutePath.trimSlash(variant), variant]
-          : [RoutePath.trimSlash(variant)],
-      )
+      .flatMap((variant) => PathMatcher.listTrimmed(variant))
       .map((variant) => RoutePattern.compile(variant));
   }
 }

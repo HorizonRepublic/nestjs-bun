@@ -19,6 +19,9 @@ export class TrieWay implements PathWay {
   // Ends with "/", which a request must then have too: "/files/" of "/files/{*path}" is not "/files"
   private readonly needsSlash: boolean;
 
+  // Two, where a group between them is left out: "/files//" of "/files/{:id}/{*path}"
+  private readonly end: string;
+
   // The parameter that holds what follows the mount path; longer than the whole path,
   // so none of its parameters has this name
   private readonly subPathName: string;
@@ -27,7 +30,10 @@ export class TrieWay implements PathWay {
     variant: TokenData,
     private readonly isMount: boolean,
   ) {
+    const text = variant.tokens.map((token) => (token.type === 'text' ? token.value : token.type));
+
     this.needsSlash = RoutePath.endsWithSlash(variant);
+    this.end = text.join('').endsWith('//') ? '//' : '/';
     this.subPathName = '/'.repeat((variant.originalPath ?? '').length + 1);
 
     const below = isMount ? RoutePath.appendWildcard([variant], this.subPathName) : [];
@@ -43,11 +49,20 @@ export class TrieWay implements PathWay {
     const { params } = match;
     const subPath = params[this.subPathName];
 
-    if (this.needsSlash && subPath === undefined && !path.endsWith('/')) return null;
+    if (this.needsSlash && !TrieWay.keepsSlash(this.end, path, subPath)) return null;
 
     delete params[this.subPathName];
 
     return { params, mountEnd: this.isMount ? TrieWay.findEnd(path, subPath) : 0 };
+  }
+
+  // What follows "/files/" begins with a "/" of its own: "/files//a" is below it, "/files/a" is not
+  private static keepsSlash(
+    end: string,
+    path: string,
+    subPath: string | string[] | undefined,
+  ): boolean {
+    return subPath === undefined ? path.endsWith(end) : subPath[0] === '';
   }
 
   // The table leaves out one final "/", but here the first belongs to the path and the second may follow

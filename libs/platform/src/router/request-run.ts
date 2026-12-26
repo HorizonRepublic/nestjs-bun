@@ -375,7 +375,8 @@ export class RequestRun implements MiddlewareExits {
       return;
     }
 
-    request.params = match.params;
+    if (match.keepsParams !== true) request.params = match.params;
+
     request.route = match.entry.route.description;
     this.callHandler(match.handler);
   }

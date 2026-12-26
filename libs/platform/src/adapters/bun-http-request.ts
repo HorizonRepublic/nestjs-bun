@@ -47,7 +47,7 @@ export class BunHttpRequest extends RequestStream {
   /** For code that only holds the request, such as a request-scoped provider. */
   public override readonly res: BunHttpResponse;
 
-  /** Those of the route now running: each route that next() reaches sets its own. */
+  /** Those of the route now running: each path that next() reaches sets its own, for all its handlers. */
   public params: RouteParams;
   public body: unknown;
 
