@@ -28,7 +28,7 @@ export interface BunWsAdapterOptions {
 
   /**
    * Milliseconds in which less has to wait for such a client than before, or it is dropped:
-   * 10,000 by default, from 1000; 0 for never.
+   * 30,000 by default, from 1000; 0 for never.
    */
   stalledTimeout?: number;
 

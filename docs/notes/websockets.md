@@ -51,7 +51,7 @@ Topics belong to one path of one process. For several processes, pass messages o
 | `maxPayload`            | 1 MiB   | the client is dropped with the code 1009                                                |
 | `maxConcurrentMessages` | 1000    | later messages of the client wait                                                       |
 | `maxSendBufferSize`     | 64 MiB  | a client that falls behind is dropped                                                   |
-| `stalledBufferSize`     | 8 MiB   | a client whose backlog does not become less for `stalledTimeout` (10,000 ms) is dropped |
+| `stalledBufferSize`     | 8 MiB   | a client whose backlog does not become less for `stalledTimeout` (30,000 ms) is dropped |
 | `idleTimeout`           | 120,000 | a client that answers no ping is dropped                                                |
 
 A client over `maxSendBufferSize` misses new messages, so its connection ends: at once, when it reads again, or once `idleTimeout` has passed without a sign that it reads. The system hides small reads, so on Linux such a client has to read about 1 MB in that time to stay. This counts for a client that reads, too: send large data in steps, each from the callback of the one before.
@@ -60,7 +60,7 @@ A client over `maxConcurrentMessages` is not read from, so its close may be noti
 
 Bun looks for idle clients every few seconds, so a short `idleTimeout` may take about ten seconds longer.
 
-Each client may hold a little more than `maxSendBufferSize` in memory until it is dropped, so a server with many of them and large messages needs lower limits. A client that reads, but no faster than you send to it, does not catch up either, and is dropped above `stalledBufferSize` too: send it less, or raise that. On Linux what waits falls in steps of about 1.5 MB, so while more than `stalledBufferSize` waits a client has to read as much within `stalledTimeout`, about 150 KB a second by default, also when you send nothing more. Raise `stalledTimeout` when you send that much at once to slower clients.
+Each client may hold a little more than `maxSendBufferSize` in memory until it is dropped, so a server with many of them and large messages needs lower limits. A client that reads, but no faster than you send to it, does not catch up either, and is dropped above `stalledBufferSize` too: send it less, or raise that. On Linux what waits falls in steps of about 1.5 MB, so while more than `stalledBufferSize` waits a client has to read as much within `stalledTimeout`, about 50 KB a second by default, also when you send nothing more. Raise `stalledTimeout` when you send that much at once to slower clients.
 
 The log names a client that is dropped for `maxSendBufferSize`, but not one that `broadcast()` or `publish()` was too much for.
 
@@ -70,8 +70,8 @@ The log names a client that is dropped for `maxSendBufferSize`, but not one that
 
 - `maxSendBufferSize` is 64 MiB, not 128, and a client that has stopped reading is dropped earlier, see above.
 - Pages of other hosts are refused with a 403 unless `allowedOrigins` lists them.
-- `server.close(callback)` calls back once the last client is gone, as with `WsAdapter`. Do not wait for that in `onModuleDestroy()` or `beforeApplicationShutdown()` without closing the clients yourself: the adapter closes them only after these hooks.
-- A subclass with a `bindMessageHandler()` of its own stops the start, as nobody would call it: override `bindMessageHandlers()` as well, or read messages with `setMessageParser()`.
+- `server.close(callback)` calls back once the last client is gone, as with `WsAdapter`, though a slow one that you have closed may still read what was sent to it. Do not wait for that in `onModuleDestroy()` or `beforeApplicationShutdown()` without closing the clients yourself: the adapter closes them only after these hooks.
+- A subclass with a `bindMessageHandler()` of its own stops the start, as nobody would call it: call it from a `bindMessageHandlers()` of your own, as that of `BunWsAdapter` does not, or read messages with `setMessageParser()`.
 - An option that would do nothing throws at startup, `cors` among them; Nest itself only warns about those of a second gateway on the same path.
 - A gateway on a port of its own without a `path` serves `/`, not every path.
 - A gateway whose own port is taken stops the start with a `GatewayPortError`, which you can catch.
