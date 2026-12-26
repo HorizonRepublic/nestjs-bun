@@ -115,7 +115,11 @@ export class BunWsAdapter extends AbstractWsAdapter {
   private assertKnownMethods(): void {
     const isCalled = this.bindMessageHandlers !== BunWsAdapter.prototype.bindMessageHandlers;
 
-    if (!isCalled && BunWsAdapter.unknownMethod in this) {
+    if (!isCalled) this.refuseUnknownMethod();
+  }
+
+  private refuseUnknownMethod(): void {
+    if (BunWsAdapter.unknownMethod in this) {
       throw new UnsupportedMethodError(BunWsAdapter.unknownMethod);
     }
   }
@@ -210,6 +214,9 @@ export class BunWsAdapter extends AbstractWsAdapter {
     handlers: WsMessageHandler[],
     transform?: (data: unknown) => Observable<unknown>,
   ): void {
+    // A subclass has left the messages to us, and with them its check
+    this.refuseUnknownMethod();
+
     // Nest's own transform does what the queue does faster; that of a subclass has to run
     const isOverridden = this.bindMessageHandlers !== BunWsAdapter.prototype.bindMessageHandlers;
 

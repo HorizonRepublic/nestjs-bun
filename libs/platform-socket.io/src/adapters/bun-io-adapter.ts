@@ -42,7 +42,7 @@ export class BunIoAdapter extends IoAdapter {
   private static readonly defaultLimits: SendLimits = {
     maxSendBufferSize: 2 ** 26,
     stalledBufferSize: 2 ** 23,
-    stalledTimeout: Time.toMs({ seconds: 10 }),
+    stalledTimeout: Time.toMs({ seconds: 30 }),
   };
 
   private static readonly gatewayOption = 'it is an option of the gateway';

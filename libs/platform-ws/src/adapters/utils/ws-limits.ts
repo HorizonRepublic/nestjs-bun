@@ -35,7 +35,7 @@ export class WsLimits {
   private static readonly most = 2 ** 32 - 1;
   private static readonly longestIdle: number = Time.toMs({ minutes: 16 });
   private static readonly defaultIdle: number = Time.toMs({ minutes: 2 });
-  private static readonly defaultStalled: number = Time.toMs({ seconds: 10 });
+  private static readonly defaultStalled: number = Time.toMs({ seconds: 30 });
   private static readonly defaultGracePeriod: number = Time.toMs({ seconds: 10 });
   private static readonly aboveZero = 'a number above 0';
 
