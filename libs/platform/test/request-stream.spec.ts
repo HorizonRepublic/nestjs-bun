@@ -4,6 +4,7 @@ import type { Socket } from 'node:net';
 import { finished, pipeline, Readable, Writable } from 'node:stream';
 import { finished as finishStream, pipeline as passOn } from 'node:stream/promises';
 import { setTimeout as wait } from 'node:timers/promises';
+import { gzipSync } from 'node:zlib';
 
 import type { INestApplication } from '@nestjs/common';
 import {
@@ -49,6 +50,21 @@ const createSlowParts = async function* createSlowParts(): AsyncGenerator<string
     // oxlint-disable-next-line no-await-in-loop -- one part after another
     await wait(40);
   }
+};
+
+// As "finalhandler" does with "on-finished"
+const answerAtEnd = (
+  error: unknown,
+  incoming: BunHttpRequest,
+  response: BunHttpResponse,
+  _next: unknown,
+): void => {
+  const answer = (): void => {
+    response.status(Number(Reflect.get(Object(error), 'status'))).end();
+  };
+
+  if (incoming.complete && !incoming.readable) answer();
+  else incoming.once('end', answer).resume();
 };
 
 // Resolved by the handler that never answers
@@ -817,6 +833,51 @@ describe('BunHttpRequest as a stream', () => {
       expect(sut.status).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
       await sut.text();
     });
+
+    it.each([undefined, 'gzip'])(
+      'answers 413 for a body in chunks to one who waits for its end first: encoding %p',
+      async (encoding) => {
+        // Given
+        await app.close();
+
+        const parsing = await NestFactory.create<NestBunApplication>(
+          UploadsModule,
+          new BunAdapter(),
+          { logger: false },
+        );
+
+        app = parsing.useBodyParser('json');
+
+        app.use(answerAtEnd);
+        await app.listen(0, Loopback.host);
+
+        const bytes = crypto
+          .getRandomValues(new Uint8Array(2 ** 16))
+          .toHex()
+          .repeat(3);
+
+        const body = encoding === undefined ? Buffer.from(bytes) : gzipSync(bytes, { level: 0 });
+
+        // When
+        const sut = await fetch(`${await app.getUrl()}/unread`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            ...(encoding === undefined ? {} : { 'content-encoding': encoding }),
+          },
+          body: new Response(
+            (async function* send(): AsyncGenerator<Uint8Array> {
+              yield body.subarray(0, 5);
+              await wait(5);
+              yield body.subarray(5);
+            })(),
+          ).body,
+        });
+
+        // Then
+        expect(sut.status).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
+      },
+    );
 
     it.each([
       ['a GET', 'get', '/health'],

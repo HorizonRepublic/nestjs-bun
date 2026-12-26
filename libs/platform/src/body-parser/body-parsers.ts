@@ -299,8 +299,7 @@ export class BodyParsers {
         await BodyReader.drop(request.webRequest, request.res.partListener);
       }
 
-      request.giveUp();
-      request.liftLimit();
+      request.refuse();
 
       if (RequestBodyError.isOne(error)) throw error;
 

@@ -318,6 +318,29 @@ export abstract class RequestStream extends LazyReadable {
   }
 
   /**
+   * The parser has refused the body, or lost it. What it has read is gone, and nothing follows:
+   * whoever waits for the end before it answers, as "finalhandler" does, must not wait for ever.
+   *
+   * @internal
+   */
+  public refuse(): void {
+    this.giveUp();
+    this.liftLimit();
+
+    const isGone = this.parsing !== null && !this.isShared && !this.webRequest.signal.aborted;
+
+    if (isGone) this.markParsed();
+  }
+
+  private markParsed(): void {
+    this.parsing = null;
+    this.isParsed = true;
+
+    // One that nobody has used yet sees to it at its first use
+    if (this.isSetUp) this.endStream();
+  }
+
+  /**
    * The parser has read the body: libraries see a stream at its end.
    *
    * @internal
@@ -332,11 +355,7 @@ export abstract class RequestStream extends LazyReadable {
       return;
     }
 
-    this.parsing = null;
-    this.isParsed = true;
-
-    // One that nobody has used yet sees to it at its first use
-    if (this.isSetUp) this.endStream();
+    this.markParsed();
   }
 
   /**
