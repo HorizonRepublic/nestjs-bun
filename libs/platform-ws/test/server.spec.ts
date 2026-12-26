@@ -991,10 +991,8 @@ describe('BunWsServer and its clients', () => {
       }
     }
 
-    sut = await TestingGateways.start(
-      { providers: [AskedGateway] },
-      {},
-      { return503OnClosing: true },
+    sut = await context.run('the start', () =>
+      TestingGateways.start({ providers: [AskedGateway] }, {}, { return503OnClosing: true }),
     );
 
     const client = await open();
@@ -1005,10 +1003,13 @@ describe('BunWsServer and its clients', () => {
     await isLeaving.promise;
     client.send('ask');
 
-    // Then
-    expect(await client.take(1)).toEqual([{ event: 'store', data: 'none' }]);
+    const answers = await client.take(1);
+
     mayLeave.resolve();
     await closed;
+
+    // Then: as handlers do on Node
+    expect(answers).toEqual([{ event: 'store', data: 'the start' }]);
   });
 
   it('calls back in the context of the handler, and never within a send()', async () => {

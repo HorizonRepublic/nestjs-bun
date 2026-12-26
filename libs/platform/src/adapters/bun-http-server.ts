@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { EventEmitter } from 'node:events';
 
 import { HttpStatus, Logger } from '@nestjs/common';
@@ -17,7 +18,6 @@ import { GatewayGroup } from './gateway-group.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { ListenAddress } from './utils/listen-address.ts';
 import { MediaType } from './utils/media-type.ts';
-import { OuterContext } from './utils/outer-context.ts';
 import { TimeLimits } from './utils/time-limits.ts';
 import { Time } from './utils/time.ts';
 
@@ -63,6 +63,10 @@ export class BunHttpServer extends EventEmitter {
   // A field, as every request asks for it; stays true after the last listener has left
   private hasWatcher = false;
   private refusesRequests = false;
+
+  // Bun calls every handler in the context it was given in, as Node does with that of listen()
+  private runAsStarted: ReturnType<typeof AsyncLocalStorage.snapshot> =
+    AsyncLocalStorage.snapshot();
 
   private readonly logger = new Logger(BunHttpServer.name);
   private server: BunServer | null = null;
@@ -184,8 +188,10 @@ export class BunHttpServer extends EventEmitter {
     const hostname = options.find((option) => typeof option === 'string');
     const onListening = options.find((option) => typeof option === 'function');
 
+    this.runAsStarted = AsyncLocalStorage.snapshot();
+
     try {
-      this.server = OuterContext.run(() => this.serve(ListenAddress.read(target, hostname)));
+      this.server = this.serve(ListenAddress.read(target, hostname));
     } catch (error) {
       // net.Server reports bind errors asynchronously; Nest's listen() waits for that
       queueMicrotask(() => this.emit(BunHttpServer.events.error, error));
@@ -233,8 +239,7 @@ export class BunHttpServer extends EventEmitter {
   public refuseRequests(): void {
     this.refusesRequests = true;
 
-    // Bun would call all handlers in the context of who closes the application
-    OuterContext.run(() =>
+    this.runAsStarted(() =>
       this.server?.reload({
         websocket: this.gatewayHandler?.websocket ?? {},
         routes: {},

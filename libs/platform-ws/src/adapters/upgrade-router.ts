@@ -1,9 +1,10 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { EventEmitter } from 'node:events';
 
 import { HttpStatus, Logger } from '@nestjs/common';
 
 import type { BunHttpRequest } from '@nestjs-bun/platform';
-import { OuterContext, StalledClients } from '@nestjs-bun/platform/internal';
+import { StalledClients } from '@nestjs-bun/platform/internal';
 import type { GatewayHandler, OriginPolicy } from '@nestjs-bun/platform/internal';
 
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
@@ -62,6 +63,8 @@ export class UpgradeRouter implements GatewayHandler {
   }
 
   public get websocket(): Bun.WebSocketHandler<SocketData> {
+    const runAsStarted = AsyncLocalStorage.snapshot();
+
     return {
       maxPayloadLength: this.maxPayload,
       idleTimeout: this.limits.idleSeconds,
@@ -72,6 +75,11 @@ export class UpgradeRouter implements GatewayHandler {
       closeOnBackpressureLimit: true,
 
       open: (socket): void => {
+        // It may start a timer for all clients
+        runAsStarted(() => {
+          this.stalled.add(socket);
+        });
+
         this.open(socket);
       },
       message: (socket, message): void => {
@@ -85,7 +93,7 @@ export class UpgradeRouter implements GatewayHandler {
         this.stalled.remove(socket);
 
         // Within the call that closes, which may be that of another client's handler
-        OuterContext.run(() => {
+        runAsStarted(() => {
           this.forget(socket.data, code, reason);
         });
       },
@@ -204,7 +212,6 @@ export class UpgradeRouter implements GatewayHandler {
     const client = new BunWsClient(socket, server.topicPrefix, outbox, queue, protocol);
 
     data.client = client;
-    this.stalled.add(socket);
     socket.subscribe(server.everyoneTopic);
 
     try {

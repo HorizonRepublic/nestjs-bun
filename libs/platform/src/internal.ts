@@ -2,8 +2,6 @@
 
 export { OptionNames } from './adapters/utils/option-names.ts';
 
-export { OuterContext } from './adapters/utils/outer-context.ts';
-
 export { OriginPolicy } from './adapters/utils/origin-policy.ts';
 
 export type { GatewayHandler } from './types/http-server.ts';

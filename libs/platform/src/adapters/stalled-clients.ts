@@ -1,5 +1,4 @@
 import type { WatchedSocket } from '../types/http-server.ts';
-import { OuterContext } from './utils/outer-context.ts';
 
 /** How far behind a client was when it was last looked at. */
 interface Backlog {
@@ -44,11 +43,9 @@ export class StalledClients<Socket extends WatchedSocket> {
     this.lastCheckAt = performance.now();
 
     // One for all: a timer for each client would cost more than to look at all of them
-    this.timer = OuterContext.run(() =>
-      setInterval(() => {
-        this.check();
-      }, this.pause).unref(),
-    );
+    this.timer = setInterval(() => {
+      this.check();
+    }, this.pause).unref();
   }
 
   public remove(socket: Socket): void {
