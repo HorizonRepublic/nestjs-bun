@@ -36,6 +36,9 @@ import type { NodeListener } from '../src/types/node-listener.ts';
 
 let left = Promise.withResolvers<void>();
 
+// The client has the head of /quiet
+const headSeen = Promise.withResolvers<void>();
+
 const largeSize = 2 ** 25;
 let fileSent = Promise.withResolvers<unknown>();
 
@@ -120,6 +123,12 @@ class ItemsController {
     });
 
     response.write('part');
+  }
+
+  @Get('quiet')
+  public stayQuiet(@Res() response: BunHttpResponse): void {
+    response.type('text/event-stream').flushHeaders();
+    void headSeen.promise.then(() => response.end('at last'));
   }
 
   @Get('mismeasured')
@@ -301,6 +310,19 @@ describe('BunAdapter mounted on a server of node:http', () => {
       hostname: 'shop.example',
       cookie: 'x=1; y=2',
     });
+  });
+
+  it('sends the head of an answer whose first part is still to come', async () => {
+    // Given
+    const port = await start();
+
+    // When
+    const response = await fetch(`http://${Loopback.host}:${port}/quiet`);
+
+    headSeen.resolve();
+
+    // Then
+    expect(await response.text()).toBe('at last');
   });
 
   it.each([

@@ -276,7 +276,16 @@ export abstract class NodeBridge {
       await response.body?.cancel();
       outgoing.end();
     } else {
-      await pipeline(response.body, outgoing);
+      // Its head would wait for the first part, and an event stream may have none for long
+      const flushing = setImmediate(() => {
+        if (!outgoing.headersSent) outgoing.flushHeaders?.();
+      });
+
+      try {
+        await pipeline(response.body, outgoing);
+      } finally {
+        clearImmediate(flushing);
+      }
     }
   }
 }

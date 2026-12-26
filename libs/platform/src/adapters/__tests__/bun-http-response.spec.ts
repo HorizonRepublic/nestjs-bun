@@ -448,6 +448,14 @@ describe('BunHttpResponse', () => {
     expect(await (await sut.takeResult()).text()).toBe('first');
   });
 
+  it('takes an empty header for none when it appends', () => {
+    // Given
+    sut.setHeader('x-one', '');
+
+    // When / Then
+    expect(sut.append('X-One', '2').getHeader('x-one')).toBe('2');
+  });
+
   it('refuses a second reply after a JSON one', () => {
     // Given
     sut.json({ id: 1 });

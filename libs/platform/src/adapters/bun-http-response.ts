@@ -153,6 +153,9 @@ export class BunHttpResponse extends ResponseStream {
   }
 
   public append(name: string, value: HeaderValue): this {
+    // One that is empty is none, as in Express
+    if (this.getHeader(name) === '') this.removeHeader(name);
+
     return this.appendHeader(name, value);
   }
 
