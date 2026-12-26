@@ -1,4 +1,5 @@
 import { MediaType } from '../adapters/utils/media-type.ts';
+import { TypeMatch } from '../adapters/utils/type-match.ts';
 import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.error.ts';
 import { ContentType } from './content-type.ts';
 
@@ -45,10 +46,12 @@ export abstract class TypePattern {
   public static matches(pattern: string, mediaType: string): boolean {
     if (pattern === mediaType) return true;
 
+    if (!TypeMatch.isValid(mediaType)) return false;
+
     const [type, subtype = ''] = pattern.split(TypePattern.separator, 2);
     const [actualType, actualSubtype = ''] = mediaType.split(TypePattern.separator, 2);
 
-    if (actualSubtype === '' || (type !== TypePattern.any && type !== actualType)) return false;
+    if (type !== TypePattern.any && type !== actualType) return false;
 
     return subtype.startsWith(TypePattern.any)
       ? actualSubtype.endsWith(subtype.slice(TypePattern.any.length))
