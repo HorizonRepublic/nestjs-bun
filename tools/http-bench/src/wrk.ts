@@ -20,7 +20,12 @@ export abstract class Wrk {
     const loadArgs = [`-t${options.threads}`, `-c${options.connections}`, `-d${options.duration}`];
     const scriptArgs = options.script === undefined ? [] : ['-s', options.script];
 
-    const run = await Bun.$`wrk ${loadArgs} --latency ${scriptArgs} ${options.url}`
+    const headerArgs = Object.entries(options.headers).flatMap(([name, value]) => [
+      '-H',
+      `${name}: ${value}`,
+    ]);
+
+    const run = await Bun.$`wrk ${loadArgs} --latency ${headerArgs} ${scriptArgs} ${options.url}`
       .nothrow()
       .quiet();
 

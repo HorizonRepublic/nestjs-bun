@@ -10,6 +10,7 @@ export interface BenchTarget {
 export interface BenchRoute {
   name: string;
   path: string;
+  headers?: Readonly<Record<string, string>>;
   script?: string;
 }
 
@@ -34,6 +35,7 @@ export interface WrkOptions {
   duration: string;
   threads: number;
   connections: number;
+  headers: Readonly<Record<string, string>>;
   script: string | undefined;
 }
 

@@ -9,6 +9,14 @@
         "cwd": "{projectRoot}",
         "command": "bun src/bench.ts"
       }
+    },
+    "bench-ecosystem": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "bun src/ecosystem.ts"
+      }
     }
   }
 }

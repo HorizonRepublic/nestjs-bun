@@ -8,7 +8,7 @@
       }
     },
     "apps/platform-bench": {
-      "entry": ["src/main.ts", "src/raw.ts"]
+      "entry": ["src/main.ts", "src/raw.ts", "src/ecosystem-main.ts", "src/ecosystem/*.app.ts"]
     },
     "tools/nest-conformance": {
       "entry": ["src/main.ts", "src/preload.ts", "src/baseline-main.ts"],

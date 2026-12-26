@@ -78,10 +78,28 @@ describe('Wrk.run', () => {
       duration: '1s',
       threads: 1,
       connections: 1,
+      headers: {},
       script: undefined,
     };
 
     // When / Then
     await expect(Wrk.run(options)).rejects.toThrow(/Connection refused/);
+  });
+
+  it('sends the headers of the route', async () => {
+    // Given: a stand-in that names what it was called with
+    await writeFile(join(directory, 'wrk'), '#!/bin/sh\necho "$*" >&2\nexit 1\n');
+
+    const options = {
+      url: 'http://127.0.0.1:1/',
+      duration: '1s',
+      threads: 1,
+      connections: 1,
+      headers: { cookie: 'a=1; b=2' },
+      script: undefined,
+    };
+
+    // When / Then
+    await expect(Wrk.run(options)).rejects.toThrow(/-H cookie: a=1; b=2/);
   });
 });
