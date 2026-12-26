@@ -1,6 +1,6 @@
 # Views
 
-`@Render()` works with a template engine of your choice: `app.setViewEngine('ejs')` for an installed one, or `app.setViewEngine({ engine: { ejs }, root: 'views' })`. Folders can also be set with `app.setBaseViewsDir()`, and values for every view with `app.setLocal()`. Each call of `setViewEngine()` sets all options anew: on Node one with a name keeps those of the call before.
+`@Render()` works with a template engine of your choice: `app.setViewEngine('ejs')` for an installed one, or `app.setViewEngine({ engine: { ejs }, root: 'views' })`. Folders can also be set with `app.setBaseViewsDir()`, and values for every view with `app.setLocal()`. Each call of `setViewEngine()` sets all options anew but the folders: on Node one with a name keeps the others too.
 
 An engine needs `__express()`, `renderFile()` or `compile()`, as ejs, hbs, handlebars, pug and eta have. `options` go to the engine, such as the `helpers` and `partials` of Handlebars. For eta the adapter opens an instance on the first folder of the views; give one of your own to set it up yourself. A function works too, which is the way to use nunjucks, as the package itself is refused at startup:
 
