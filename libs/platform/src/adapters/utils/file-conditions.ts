@@ -10,7 +10,9 @@ export abstract class FileConditions {
 
   // Read as loosely as Bun does
   private static readonly bytesUnit = /^\s*bytes\s*=/i;
-  private static readonly oneRange = /^\s*(\d*)\s*-\s*(\d*)\s*$/;
+
+  // Trimmed before: spaces that two parts of it could take would cost ever more time
+  private static readonly oneRange = /^(\d*)\s*-\s*(\d*)$/;
 
   /** The client wanted another version than the one there is now. */
   public static areFailed(headers: BunHttpHeaders, version: FileVersion): boolean {
@@ -87,7 +89,7 @@ export abstract class FileConditions {
 
   // One that runs backwards is refused too, as Bun does with some of them
   private static parseOne(text: string, size: number): ByteRange | null | undefined {
-    const [, first = '', last = ''] = FileConditions.oneRange.exec(text) ?? [];
+    const [, first = '', last = ''] = FileConditions.oneRange.exec(text.trim()) ?? [];
 
     if (first + last === '') return undefined;
 

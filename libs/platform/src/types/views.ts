@@ -7,7 +7,7 @@ export interface BunViewOptions {
   /** The engine by its name, which decides the extension of its views too: `{ ejs }`. */
   readonly engine: Readonly<Record<string, unknown>>;
 
-  /** The folder of the views, or several; "views" unless given. */
+  /** The folder of the views, or several; without it those set before stay, "views" at first. */
   readonly root?: string | readonly string[];
 
   /** Same as `root`. */
