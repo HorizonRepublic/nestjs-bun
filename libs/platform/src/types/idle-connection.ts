@@ -1,6 +1,7 @@
 /** A connection that has carried its answer, and that somebody may still watch. */
 export interface IdleConnection {
-  readonly server: object | null;
+  /** Then nothing comes over it any more. */
+  readonly hasServerStopped: boolean;
 
   /** Whether somebody still waits for its end. */
   readonly isAwaited: boolean;

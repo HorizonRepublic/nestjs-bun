@@ -213,6 +213,11 @@ export class ClientConnection extends WatchedEmitter implements IdleConnection {
   }
 
   /** @internal */
+  public get hasServerStopped(): boolean {
+    return this.#server?.hasStopped ?? false;
+  }
+
+  /** @internal */
   public get isAwaited(): boolean {
     return this.listenerCount(ClientConnection.closeEvent) > 0;
   }

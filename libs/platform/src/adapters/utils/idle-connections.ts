@@ -26,6 +26,12 @@ export abstract class IdleConnections {
   private static timer: NodeJS.Timeout | null = null;
 
   public static add(connection: IdleConnection): void {
+    if (connection.hasServerStopped) {
+      IdleConnections.end(connection);
+
+      return;
+    }
+
     IdleConnections.waiting.push({
       reference: new WeakRef(connection),
       held: IdleConnections.waiting.length < IdleConnections.mostHeld ? connection : null,
@@ -42,12 +48,8 @@ export abstract class IdleConnections {
     });
   }
 
-  /** Ends those of a server that has stopped. */
-  public static endAll(server: object): void {
-    IdleConnections.check(server);
-  }
-
-  private static check(stopped?: object): void {
+  /** Ends those that waited long enough, and all of a server that has stopped. */
+  public static check(): void {
     const oldest = performance.now() - IdleConnections.idleMs;
     const ended: IdleConnection[] = [];
 
@@ -62,7 +64,7 @@ export abstract class IdleConnections {
         return false;
       }
 
-      if (since > oldest && (stopped === undefined || connection.server !== stopped)) return true;
+      if (since > oldest && !connection.hasServerStopped) return true;
 
       ended.push(connection);
 
@@ -71,12 +73,14 @@ export abstract class IdleConnections {
 
     if (IdleConnections.waiting.length === 0) IdleConnections.stop();
 
-    // Each by itself: a listener that throws must not keep the others from theirs
-    for (const connection of ended) {
-      process.nextTick(() => {
-        connection.endIdle();
-      });
-    }
+    for (const connection of ended) IdleConnections.end(connection);
+  }
+
+  // Each by itself: a listener that throws must not keep the others from theirs
+  private static end(connection: IdleConnection): void {
+    process.nextTick(() => {
+      connection.endIdle();
+    });
   }
 
   private static stop(): void {

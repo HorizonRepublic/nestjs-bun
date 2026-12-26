@@ -83,6 +83,13 @@ export class BunHttpServer extends EventEmitter {
   private isClosing = false;
   private takenForGateways: GatewayLimits | null = null;
 
+  /**
+   * Its requests are over, also those of a server of node:http in front.
+   *
+   * @internal
+   */
+  public hasStopped = false;
+
   /** @internal */
   public constructor(private readonly handlers: BunServeHandlers) {
     super();
@@ -201,6 +208,7 @@ export class BunHttpServer extends EventEmitter {
     this.deadline = null;
     this.isClosing = false;
     this.refusesRequests = false;
+    this.hasStopped = false;
 
     try {
       this.server = this.serve(ListenAddress.read(target, hostname));
@@ -400,7 +408,10 @@ export class BunHttpServer extends EventEmitter {
   // They and clients of WebSocket hear of it in the next tick, and close() must not be over before
   private async tellIdle(stopped?: Promise<void>): Promise<void> {
     await stopped;
-    IdleConnections.endAll(this);
+
+    // It may listen again by now
+    this.hasStopped = this.server === null;
+    IdleConnections.check();
 
     await new Promise<void>((resolve) => {
       setImmediate(resolve);

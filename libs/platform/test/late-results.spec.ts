@@ -174,6 +174,46 @@ describe('What a handler returns when something else has answered', () => {
     expect(order).toEqual(['released', 'closed']);
   });
 
+  it('is released at once when it comes after the application has closed', async () => {
+    // Given
+    const origin = await start(true, (_request, response) => {
+      response.status(503).send('too slow');
+    });
+
+    Reflect.set(IdleConnections, 'idleMs', idle);
+    await (await fetch(`${origin}/late-observable`)).text();
+
+    // When
+    await app.close();
+
+    // Then
+    expect(await released.promise).toBe('observable');
+  });
+
+  it('shows the signal as aborted when the client had left before the answer', async () => {
+    // Given
+    const seen = Promise.withResolvers<boolean>();
+    const leaving = new AbortController();
+
+    const origin = await start(true, (request, response) => {
+      request.webRequest.signal.addEventListener('abort', () => {
+        response.status(503).send('too slow');
+
+        setTimeout(() => {
+          seen.resolve(request.signal.aborted);
+        }, 5);
+      });
+
+      leaving.abort();
+    });
+
+    // When
+    await fetch(`${origin}/observable`, { signal: leaving.signal }).catch(() => undefined);
+
+    // Then
+    expect(await seen.promise).toBeTrue();
+  });
+
   it('keeps few requests that nobody uses any more', async () => {
     // Given
     const requests: WeakRef<BunHttpRequest>[] = [];
