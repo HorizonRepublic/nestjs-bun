@@ -35,23 +35,7 @@ export class FileReply {
       return;
     }
 
-    this.assertStatus();
-
-    // One that failed before emits nothing more
-    if (source.destroyed && !source.readableEnded) {
-      this.fail(source.errored ?? new StreamClosedError());
-
-      return;
-    }
-
-    if (response.forbidsBody()) {
-      response.end();
-      source.destroy();
-
-      return;
-    }
-
-    this.setHeaders();
+    if (!this.begin()) return;
 
     // Asked first: following the source adds listeners
     const isFile = FileSource.isUntouched(source);
@@ -65,10 +49,31 @@ export class FileReply {
     else this.sendParts();
   }
 
-  // Here an exception filter can still answer, but nobody would close the source
-  private assertStatus(): void {
+  // False when nothing of the source is sent. Here an exception filter can still answer an error,
+  // but nobody would close the source
+  private begin(): boolean {
+    const { source, response } = this;
+
     try {
-      this.response.assertStatus();
+      response.assertStatus();
+
+      // One that failed before emits nothing more
+      if (source.destroyed && !source.readableEnded) {
+        this.fail(source.errored ?? new StreamClosedError());
+
+        return false;
+      }
+
+      if (response.forbidsBody()) {
+        response.end();
+        source.destroy();
+
+        return false;
+      }
+
+      this.setHeaders();
+
+      return true;
     } catch (error) {
       this.release();
 
@@ -140,13 +145,18 @@ export class FileReply {
   }
 
   private async sendFile(source: FileStream): Promise<void> {
+    // Or a listener that is added after send() would read from it while Bun does
+    source.pause();
+
     const file = await FileSource.open(source);
 
     // It failed or its client left while we looked
     if (source.destroyed) return;
 
     try {
-      if (file === null || this.response.headersSent || this.isUnsplit()) this.sendParts();
+      const isPlain = !FileSource.isRead(source) && !this.response.headersSent;
+
+      if (file === null || !isPlain || this.isUnsplit()) this.sendParts();
       else this.response.sendBlob(file);
     } catch (failure) {
       this.giveUp(failure);

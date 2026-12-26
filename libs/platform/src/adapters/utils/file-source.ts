@@ -37,7 +37,12 @@ export abstract class FileSource {
 
   // Its events would not come, or too early
   private static hasListeners(source: Readable): boolean {
-    return ['data', 'readable', 'end', 'close'].some((event) => source.listenerCount(event) > 0);
+    return FileSource.isRead(source) || source.listenerCount('close') > 0;
+  }
+
+  /** Whether somebody waits for its parts or its end, which it has not when Bun sends the file. */
+  public static isRead(source: Readable): boolean {
+    return ['data', 'readable', 'end'].some((event) => source.listenerCount(event) > 0);
   }
 
   // A class or a file system of its own may decrypt the bytes or hide some

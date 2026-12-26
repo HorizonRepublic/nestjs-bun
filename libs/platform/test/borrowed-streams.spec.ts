@@ -82,6 +82,54 @@ describe('A stream of the application that is an answer', () => {
     expect(await sut.text()).toBe('masked');
   });
 
+  it.each([import.meta.path, process.execPath])(
+    'goes out whole when somebody listens only after send(): %s',
+    async (path) => {
+      // Given
+      const isEnded = Promise.withResolvers<number>();
+      const { size } = Bun.file(path);
+
+      const url = await answerWith((response) => {
+        const source = createReadStream(path, { end: 2 ** 22 });
+        let seen = 0;
+
+        response.send(source);
+
+        source
+          .on('data', (part) => {
+            seen += part.length;
+          })
+          .on('end', () => {
+            isEnded.resolve(seen);
+          });
+      });
+
+      // When
+      const sent = (await (await fetch(url)).bytes()).length;
+
+      // Then
+      expect(sent).toBe(Math.min(size, 2 ** 22 + 1));
+      expect(await isEnded.promise).toBe(sent);
+    },
+  );
+
+  it('is closed when one of its headers cannot be sent', async () => {
+    // Given
+    const source = createReadStream(import.meta.path);
+    const file = new StreamableFile(source, { disposition: 'attachment; filename="\u0444.txt"' });
+
+    const url = await answerWith((response) => {
+      new BunAdapter().reply(response, file);
+    });
+
+    // When
+    const { status } = await fetch(url);
+
+    // Then
+    expect(status).toBe(500);
+    expect(source.destroyed).toBe(true);
+  });
+
   it('is closed when the status cannot be sent', async () => {
     // Given
     const source = createReadStream(import.meta.path);
