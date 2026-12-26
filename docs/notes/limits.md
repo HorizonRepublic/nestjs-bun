@@ -15,6 +15,18 @@ What the adapter refuses with its default options. All of it can be changed, exc
 | Requests and Socket.IO clients after `app.close()`   | 10 s                                          | `shutdownTimeout`                                     |
 | Request line and headers                             | about 16 KB, or about 200 headers; then 431   | fixed by Bun                                          |
 
+The limits of Node's server work by their names, on `app.getHttpServer()`:
+
+| Name                                     | Here                                                                                                                   |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `keepAliveTimeout`                       | `idleTimeout`: 0 for no limit, up to 255 seconds; more throws                                                          |
+| `requestTimeout`                         | `bodyTimeout`: the same range                                                                                          |
+| `headersTimeout`                         | not kept: headers count within `idleTimeout`, and a shorter limit logs a warning                                       |
+| `setTimeout()`, `timeout`                | `response.setTimeout()` for each request; files, large answers sent whole and silent connections have the limits above |
+| `maxConnections`, `maxRequestsPerSocket` | throw: set them in the proxy                                                                                           |
+
+`setTimeout()` counts behind a server of `node:http` too. Its callback answers with the response: text written to the socket is lost, as `socket.write()` and `socket.end()` only cut the answer under way. On Linux Bun tells of what a client has taken every megabyte or two, so give slow clients time for 3 MB.
+
 JSON of more than 5000 levels is refused, as Bun needs seconds to write it again, which many handlers and exception filters do, and no other client is answered meanwhile. A WebSocket gateway ignores such a message, as it does one that is no JSON, unless a `messageParser` of your own reads it, which then has to look at the levels itself; Socket.IO closes the connection of the client, with all its namespaces.
 
 Read a body to its end before you reply: Bun drops what is left of it with the answer. The stream then fails with a `RequestAbortedError`, where Node would go on.

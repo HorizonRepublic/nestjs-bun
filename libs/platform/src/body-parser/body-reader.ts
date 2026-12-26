@@ -44,11 +44,14 @@ export abstract class BodyReader {
   }
 
   /** Reads what is left of a refused body and keeps none of it, as Node's parsers do. */
-  public static async drop({ body, bodyUsed }: Request): Promise<void> {
-    if (body !== null && !bodyUsed && !body.locked) await BodyReader.dropRest(body);
+  public static async drop({ body, bodyUsed }: Request, onPart?: () => void): Promise<void> {
+    if (body !== null && !bodyUsed && !body.locked) await BodyReader.dropRest(body, onPart);
   }
 
-  private static async dropRest(body: ReadableStream<Uint8Array>): Promise<void> {
+  private static async dropRest(
+    body: ReadableStream<Uint8Array>,
+    onPart?: () => void,
+  ): Promise<void> {
     const reader = body.getReader();
     let size = 0;
 
@@ -65,6 +68,7 @@ export abstract class BodyReader {
         if (done) return;
 
         size += value.length;
+        onPart?.();
       }
 
       BodyReader.ignore(reader.cancel());
@@ -110,13 +114,18 @@ export abstract class BodyReader {
   }
 
   /** Reads the body by its Content-Length header; throws a 413 past the limit. */
-  public static read(request: Request, length: string | null, limit: number): Promise<Uint8Array> {
-    // A stream costs several times more, so only a body of unknown length is read as one
-    if (length === null) return BodyReader.readStream(request, limit);
+  public static read(
+    request: Request,
+    length: string | null,
+    limit: number,
+    onPart?: () => void,
+  ): Promise<Uint8Array> {
+    if (length !== null) BodyReader.assertLength(length, limit);
 
-    BodyReader.assertLength(length, limit);
-
-    return request.bytes();
+    // A stream costs several times more, so only where the length is unknown or parts count
+    return length === null || onPart !== undefined
+      ? BodyReader.readStream(request, limit, onPart)
+      : request.bytes();
   }
 
   /** Of a request without a server of its own, whose header may tell anything. */
@@ -124,8 +133,9 @@ export abstract class BodyReader {
     request: Request,
     length: string | null,
     limit: number,
+    onPart?: () => void,
   ): Promise<Uint8Array> {
-    const bytes = await BodyReader.read(request, null, limit);
+    const bytes = await BodyReader.read(request, null, limit, onPart);
 
     BodyReader.assertMatch(bytes, length);
 
@@ -247,13 +257,18 @@ export abstract class BodyReader {
     return sink;
   }
 
-  private static async readStream(request: Request, limit: number): Promise<Uint8Array> {
+  private static async readStream(
+    request: Request,
+    limit: number,
+    onPart?: () => void,
+  ): Promise<Uint8Array> {
     const { body } = request;
     const sink = BodyReader.openSink();
     let size = 0;
 
     for await (const chunk of body?.values({ preventCancel: true }) ?? []) {
       size += chunk.length;
+      onPart?.();
 
       if (size > limit) break;
 
@@ -264,7 +279,7 @@ export abstract class BodyReader {
 
     if (size <= limit || body === null) return bytes;
 
-    if (BodyReader.losesEarlyAnswer(request)) await BodyReader.dropRest(body);
+    if (BodyReader.losesEarlyAnswer(request)) await BodyReader.dropRest(body, onPart);
     else BodyReader.ignore(body.cancel());
 
     throw BodyReader.buildTooLargeError({ limit, received: size });

@@ -383,6 +383,28 @@ describe('An answer that was begun by who passed the request on', () => {
     expect(outcome).toBe('ab');
   });
 
+  it('is cut whatever the time limit of the server', async () => {
+    // Given
+    const app = await NestFactory.create(PagesModule, new BunAdapter(), { logger: false });
+
+    app.use((_request: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
+      response.write('a');
+      next();
+    });
+
+    await app.listen(0, '127.0.0.1');
+    app.getHttpServer().setTimeout(60_000);
+
+    // When
+    const outcome = await fetch(`${await app.getUrl()}/none`)
+      .then((response) => response.text())
+      .catch(() => 'cut');
+
+    // Then
+    expect(outcome).toBe('cut');
+    await app.close();
+  });
+
   it.each([Number.NaN, -1])(
     'is cut when the time limit of the application is %p',
     async (limit) => {

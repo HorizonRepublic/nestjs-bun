@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 
 import { HttpStatus, Logger } from '@nestjs/common';
 
+import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.error.ts';
 import { MissingGatewayAdapterError } from '../errors/missing-gateway-adapter.error.ts';
 import { ServerAlreadyListeningError } from '../errors/server-already-listening.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
@@ -16,6 +17,8 @@ import type {
 import type { BunListenOptions, ListenTarget } from '../types/listen.ts';
 import type { BunServer } from '../types/route.ts';
 import type { BunHttpRequest } from './bun-http-request.ts';
+import type { BunHttpResponse } from './bun-http-response.ts';
+import type { ClientConnection } from './client-connection.ts';
 import { GatewayGroup } from './gateway-group.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { IdleConnections } from './utils/idle-connections.ts';
@@ -37,6 +40,7 @@ export class BunHttpServer extends EventEmitter {
     listening: 'listening',
     close: 'close',
     request: 'request',
+    timeout: 'timeout',
   } as const;
 
   // Bun tells of no connection; who listens only counts them, as Apollo Server does to close
@@ -65,6 +69,9 @@ export class BunHttpServer extends EventEmitter {
 
   // A field, as every request asks for it; stays true after the last listener has left
   private hasWatcher = false;
+  private answerLimit = 0;
+  private headersLimit = 0;
+
   private refusesRequests = false;
 
   // Bun calls a handler in the context it was given in: that of listen(), as on Node, and never that
@@ -99,7 +106,8 @@ export class BunHttpServer extends EventEmitter {
       if (event === BunHttpServer.upgrade) this.listenForUpgrades();
       else BunHttpServer.assertEmitted(event);
 
-      this.hasWatcher ||= event === BunHttpServer.events.request;
+      this.hasWatcher ||=
+        event === BunHttpServer.events.request || event === BunHttpServer.events.timeout;
     });
   }
 
@@ -128,6 +136,7 @@ export class BunHttpServer extends EventEmitter {
 
   public set keepAliveTimeout(milliseconds: number) {
     this.handlers.limits.setIdle(milliseconds);
+    this.warnOfHeaders();
   }
 
   /** Milliseconds, by Node's name for the `bodyTimeout` option. */
@@ -137,6 +146,79 @@ export class BunHttpServer extends EventEmitter {
 
   public set requestTimeout(milliseconds: number) {
     this.handlers.limits.setBody(milliseconds);
+  }
+
+  /** Milliseconds. Bun counts headers within `keepAliveTimeout`, so a shorter limit is not kept. */
+  public get headersTimeout(): number {
+    return this.keepAliveTimeout;
+  }
+
+  public set headersTimeout(milliseconds: number) {
+    this.headersLimit = milliseconds;
+    this.warnOfHeaders();
+  }
+
+  private warnOfHeaders(): void {
+    const { keepAliveTimeout, headersLimit } = this;
+
+    if (headersLimit > 0 && (keepAliveTimeout === 0 || headersLimit < keepAliveTimeout)) {
+      this.logger.warn(
+        `Headers may take as long as keepAliveTimeout, ${keepAliveTimeout} ms (0 is no limit): Bun has no headersTimeout.`,
+      );
+    }
+  }
+
+  /** Milliseconds, as `setTimeout()` has set them; 0 for none. */
+  public get timeout(): number {
+    return this.answerLimit;
+  }
+
+  public set timeout(milliseconds: number) {
+    this.setTimeout(milliseconds);
+  }
+
+  /**
+   * What `response.setTimeout()` does, for each request from now on: cuts an answer that long without
+   * a new part, or calls back instead. A request may set another limit for itself.
+   */
+  public setTimeout(milliseconds = 0, callback?: (socket: ClientConnection) => void): this {
+    if (!(milliseconds >= 0)) {
+      throw new InvalidAdapterOptionError(
+        'timeout',
+        milliseconds,
+        'milliseconds from 0, for no limit',
+        'the HTTP server',
+      );
+    }
+
+    this.answerLimit = milliseconds;
+    this.hasWatcher ||= milliseconds > 0;
+
+    if (typeof callback === 'function') this.on(BunHttpServer.events.timeout, callback);
+
+    return this;
+  }
+
+  /** Bun counts no connections, so a limit throws: let the proxy or the system hold it. */
+  public get maxConnections(): number | undefined {
+    return undefined;
+  }
+
+  public set maxConnections(count: number | null | undefined) {
+    if ((count ?? Infinity) !== Infinity) {
+      throw new UnsupportedFeatureError('"maxConnections" of the HTTP server');
+    }
+  }
+
+  /** As `maxConnections`; 0 is no limit. */
+  public get maxRequestsPerSocket(): number {
+    return 0;
+  }
+
+  public set maxRequestsPerSocket(count: number | null | undefined) {
+    if ((count ?? 0) !== 0) {
+      throw new UnsupportedFeatureError('"maxRequestsPerSocket" of the HTTP server');
+    }
   }
 
   /** @internal */
@@ -152,11 +234,28 @@ export class BunHttpServer extends EventEmitter {
   public announce(request: BunHttpRequest): boolean {
     if (!this.hasWatcher) return false;
 
+    this.limitAnswer(request.res);
+
     request.show();
 
     this.emit(BunHttpServer.events.request, request, request.res);
 
     return true;
+  }
+
+  private limitAnswer(response: BunHttpResponse): void {
+    // A handler may set a limit of its own, which the listeners hear of too
+    if (this.answerLimit === 0 && this.listenerCount(BunHttpServer.events.timeout) === 0) return;
+
+    // Now, as Express replaces the prototype of the response
+    const { socket } = response;
+
+    response.onSilence = (): boolean => this.emit(BunHttpServer.events.timeout, socket);
+
+    if (this.answerLimit > 0) {
+      response.setTimeout(this.answerLimit);
+      response.hasCommonLimit = true;
+    }
   }
 
   /**

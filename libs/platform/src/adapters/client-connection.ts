@@ -170,6 +170,21 @@ export class ClientConnection extends WatchedEmitter implements IdleConnection {
     return this;
   }
 
+  /**
+   * Cuts an answer under way. After one that has ended Bun keeps the connection for the next. What is
+   * written here by hand is lost: send it with the response.
+   */
+  public end(_last?: unknown): this {
+    return this.#owner.writableEnded ? this : this.destroy();
+  }
+
+  /** Cuts the connection, as half an answer by hand would look whole; use the response. */
+  public write(_part?: unknown): boolean {
+    this.destroy();
+
+    return false;
+  }
+
   private cutAnswer(error?: Error): void {
     const owner = this.#owner;
 

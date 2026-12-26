@@ -49,8 +49,23 @@ export abstract class ResponseStream extends WatchedEmitter {
   private isFinished = false;
   private isClosed = false;
   private isTimed = false;
+
+  /**
+   * Set by the server, which knows nothing of this answer.
+   *
+   * @internal
+   */
+  public hasCommonLimit = false;
+
   private isLimitSpent = false;
   private hasFile = false;
+
+  /**
+   * What the server does after that time without a part; tells whether anybody has heard it.
+   *
+   * @internal
+   */
+  public onSilence: (() => boolean) | null = null;
 
   /**
    * Ended and then destroyed, with a moment to go out: not lost yet.
@@ -265,6 +280,8 @@ export abstract class ResponseStream extends WatchedEmitter {
 
     if (callback !== undefined) this.on(timeout, callback);
 
+    this.hasCommonLimit = false;
+
     if (!this.isTimed) {
       this.isTimed = true;
 
@@ -286,30 +303,50 @@ export abstract class ResponseStream extends WatchedEmitter {
         },
         Math.min(milliseconds, TimeLimits.longestTimer),
       ).unref();
+
+      this.followTakes();
     }
 
     return this;
   }
 
-  // Not a method: Express replaces the prototype of the response, and that of the request
+  // Whoever writes all at once writes no more, while the client goes on to read
+  private followTakes(): void {
+    if (this.bodyParts === null) return;
+
+    this.bodyParts.onTake = (): void => {
+      // Express replaces the prototype of the response
+      ResponseStream.prototype.refreshTimeout.call(this);
+    };
+  }
+
+  // Not methods: Express replaces the prototype of the response, and that of the request
   private static expire(response: ResponseStream): void {
-    const { socket, writableEnded: wasEnded } = response;
+    const { writableEnded: wasEnded } = response;
 
     response.isLimitSpent = true;
 
-    const isHeard = response.emit(ResponseStream.events.timeout, socket);
+    let isHeard = response.emit(ResponseStream.events.timeout, response.socket);
 
     try {
-      if (socket instanceof ClientConnection) socket.announceTimeout();
+      isHeard = ResponseStream.tellServer(response) || isHeard;
     } finally {
       // What the callback has sent goes out whole
-      if (!isHeard && (wasEnded || !response.writableEnded)) {
-        // With the prototype of Express there is only the other
-        if (Object.prototype.isPrototypeOf.call(ResponseStream.prototype, response)) {
-          response.cutOff();
-        } else response.destroy();
-      }
+      if (!isHeard && (wasEnded || !response.writableEnded)) ResponseStream.cutSilent(response);
     }
+  }
+
+  private static tellServer({ socket, onSilence }: ResponseStream): boolean {
+    if (socket instanceof ClientConnection) socket.announceTimeout();
+
+    return onSilence?.() ?? false;
+  }
+
+  private static cutSilent(response: ResponseStream): void {
+    // With the prototype of Express there is only the other
+    if (Object.prototype.isPrototypeOf.call(ResponseStream.prototype, response)) {
+      response.cutOff();
+    } else response.destroy();
   }
 
   /**
@@ -331,7 +368,9 @@ export abstract class ResponseStream extends WatchedEmitter {
       const hasMoved = moves !== this.moveCount || waiting !== this.writableLength;
 
       // An application with a limit of its own, or with none by 0, has chosen how long it may take
-      if (hasMoved || (this.isTimed && !this.isLimitSpent)) {
+      const isChosen = this.isTimed && !this.hasCommonLimit && !this.isLimitSpent;
+
+      if (hasMoved || isChosen) {
         moves = this.moveCount;
         waiting = this.writableLength;
         since = performance.now();
@@ -362,6 +401,28 @@ export abstract class ResponseStream extends WatchedEmitter {
 
     this.isLimitSpent = false;
     this.limitTimer.refresh();
+  }
+
+  /**
+   * Whom to tell of each part of the request, when there is a time limit.
+   *
+   * @internal
+   */
+  public get partListener(): (() => void) | undefined {
+    if (!this.isLimited) return undefined;
+
+    return () => {
+      this.refreshTimeout();
+    };
+  }
+
+  /**
+   * Whether parts have to be told of, as they come or go.
+   *
+   * @internal
+   */
+  public get isLimited(): boolean {
+    return this.limitTimer !== null;
   }
 
   /** The connection of the client, as on the request. */
@@ -503,6 +564,7 @@ export abstract class ResponseStream extends WatchedEmitter {
     const parts = new ResponseBody(hasBody);
 
     this.bodyParts = parts;
+    if (this.limitTimer !== null) this.followTakes();
     this.forwardEvents(parts);
     this.answerWith(new Response(parts.stream, head));
 
