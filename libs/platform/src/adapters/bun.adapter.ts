@@ -800,6 +800,7 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     // A gateway may ask for it at any time, but Bun forgets it with the upgrade
     request.rememberClient();
+    request.upgrade = webRequest.headers.has(HttpHeader.upgrade);
     this.limitTime(request, server);
 
     const { idle, download } = this.settings.limits;

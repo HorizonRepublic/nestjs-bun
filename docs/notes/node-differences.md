@@ -10,7 +10,7 @@ What an application that moves from `@nestjs/platform-node` may notice in its re
 - **A header sent twice is joined with a comma**, also `User-Agent`, `Referer` and `Content-Type`, of which Node takes the first.
 - **`httpVersion` is always `1.1`**, and `trailers` are empty: Bun does not tell.
 - **`socket.address()`** gives the address the server listens on, as `::` for all of them, not that of this connection; behind a server of `node:http` it is empty.
-- **`complete`** is false for a body that nobody has read, also when all of it has come.
+- **`complete`** is false for a body that nobody has read, also when all of it has come; for a request used as a stream, until the answer is out.
 - **A URL with a host**, as clients send it to a proxy (`GET http://host/path`), has lost the host in `url` and `originalUrl`.
 - **A GET or HEAD has no body**, whatever the client sends.
 - **Reading a body after the reply** fails, as Bun drops the rest of it with the answer: read it to its end first.

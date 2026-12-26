@@ -231,6 +231,15 @@ describe('BunHttpRequest as a stream', () => {
         },
       ],
       [
+        'a loop that is left early, and a wait',
+        async (incoming, response): Promise<void> => {
+          for await (const part of incoming) if (part.length > 0) break;
+
+          await wait(20);
+          response.status(HttpStatus.PAYLOAD_TOO_LARGE).send(true);
+        },
+      ],
+      [
         'a pipeline that fails',
         (incoming, response): void => {
           const refuse = new Writable({
@@ -1357,6 +1366,32 @@ describe('BunHttpRequest as a stream', () => {
     client.destroy();
   });
 
+  it('tells it once when middleware also listens to a body that a parser refuses', async () => {
+    // Given
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const isClosed = Promise.withResolvers<void>();
+
+    const origin = await startBehind((incoming) => {
+      incoming.on('data', () => undefined).on('error', () => undefined);
+      incoming.on('close', isClosed.resolve);
+    });
+
+    // When
+    const sut = await fetch(`${origin}/upload`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify('x'.repeat(3_000_000)),
+    });
+
+    await isClosed.promise;
+    await wait(20);
+
+    // Then
+    expect(sut.status).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
   it('fails a body that is still read when its answer is out', async () => {
     // Given
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
@@ -1382,6 +1417,145 @@ describe('BunHttpRequest as a stream', () => {
     expect(await outcome.promise).toBe('RequestAbortedError');
     warn.mockRestore();
     client.destroy();
+  });
+
+  it.each<[string, string]>([
+    ['before', 'data'],
+    ['after', 'data'],
+    ['before', 'readable'],
+    ['after', 'readable'],
+  ])(
+    'never ends a body as if it were empty for who listens %s a late reply to "%s"',
+    async (order, event) => {
+      // Given
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const outcome = Promise.withResolvers<string>();
+
+      const port = await answerWith(async (incoming, response) => {
+        // As a handler that has looked something up
+        await wait(2);
+        if (order === 'after') response.send('done');
+
+        incoming
+          .on(event, () => undefined)
+          .on('end', () => {
+            outcome.resolve('end');
+          })
+          .on('error', ({ name }) => {
+            outcome.resolve(name);
+          });
+
+        if (order === 'before') response.send('done');
+      });
+
+      // When
+      const sut = await fetch(`http://${Loopback.host}:${port}/stream`, {
+        method: 'POST',
+        body: 'x'.repeat(1000),
+      });
+
+      // Then
+      expect(await sut.text()).toBe('done');
+      expect(await outcome.promise).toBe('RequestAbortedError');
+      expect(warn).toHaveBeenCalledTimes(1);
+      warn.mockRestore();
+    },
+  );
+
+  it('warns once of a body whose reader has paused, and is lost with the answer', async () => {
+    // Given
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const failed = Promise.withResolvers<Error>();
+
+    const port = await answerWith((incoming, response) => {
+      incoming.on('error', failed.resolve).once('data', () => {
+        incoming.pause();
+        setTimeout(() => response.send('done'), 20);
+      });
+    });
+
+    // When
+    await fetch(`http://${Loopback.host}:${port}/stream`, {
+      method: 'POST',
+      body: 'x'.repeat(3_000_000),
+    });
+
+    // Then
+    expect(await failed.promise).toHaveProperty('name', 'RequestAbortedError');
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it('is complete once a body that was left early is answered', async () => {
+    // Given
+    const seen = Promise.withResolvers<boolean[]>();
+
+    const port = await answerWith(async (incoming, response) => {
+      incoming.on('error', () => undefined);
+
+      for await (const part of incoming) if (part.length > 0) break;
+
+      const before = incoming.complete;
+
+      response.once('close', () =>
+        setImmediate(() => {
+          seen.resolve([before, incoming.complete]);
+        }),
+      );
+
+      response.send('done');
+    });
+
+    // When
+    await fetch(`http://${Loopback.host}:${port}/stream`, {
+      method: 'POST',
+      body: 'x'.repeat(400_000),
+    });
+
+    // Then
+    expect(await seen.promise).toEqual([false, true]);
+  });
+
+  it('is complete once its body is lost, or on-finished would wait for more for ever', async () => {
+    // Given
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const lost = Promise.withResolvers<boolean>();
+
+    const port = await answerWith((incoming, response) => {
+      response.send('done');
+
+      incoming
+        .on('data', () => undefined)
+        .on('error', () => {
+          lost.resolve(incoming.complete);
+        });
+    });
+
+    // When
+    await fetch(`http://${Loopback.host}:${port}/stream`, { method: 'POST', body: 'x' });
+
+    // Then
+    expect(await lost.promise).toBeTrue();
+    warn.mockRestore();
+  });
+
+  it('ends for who waits for that alone, also after the answer', async () => {
+    // Given: as on-finished does for a parser that comes too late
+    const ended = Promise.withResolvers<boolean>();
+
+    const port = await answerWith((incoming, response) => {
+      incoming.on('end', () => {
+        ended.resolve(incoming.complete);
+      });
+
+      response.send('done');
+    });
+
+    // When
+    await fetch(`http://${Loopback.host}:${port}/stream`, { method: 'POST', body: 'x' });
+
+    // Then
+    expect(await ended.promise).toBeTrue();
   });
 
   it('says nothing of a reply once the client has left', async () => {

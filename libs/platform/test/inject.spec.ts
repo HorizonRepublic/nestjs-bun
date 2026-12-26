@@ -171,6 +171,18 @@ describe('app.inject()', () => {
     'an encoded path': { url: '/seen/a%20b%2Fc?x=1' },
     'a path of dot segments': { url: '/seen/../text' },
     'an empty segment': { url: '/seen//1' },
+    'an empty payload next to a body': {
+      method: 'POST',
+      url: '/seen/1',
+      payload: '',
+      body: { a: 1 },
+    },
+    'an empty payload': {
+      method: 'POST',
+      url: '/seen/1',
+      headers: { 'content-type': 'application/json' },
+      payload: '',
+    },
     'a path that cannot be decoded': { url: '/seen/%E0%A4' },
     'a path with no route': { url: '/nowhere' },
     'the path option': { path: '/seen/1' },
