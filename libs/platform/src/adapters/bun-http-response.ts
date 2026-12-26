@@ -783,7 +783,7 @@ export class BunHttpResponse extends ResponseStream {
     }
 
     // Now, as a replaced end() may do nothing when it is called again, for the answer of the error
-    if (this.writesHeadFirst()) this.writeReplacedHead();
+    if (body !== undefined && this.writesHeadFirst()) this.writeReplacedHead();
 
     // Libraries take a view of larger items for a list of numbers
     this.end(Reply.isBinary(body) ? Reply.viewBytes(body) : body);

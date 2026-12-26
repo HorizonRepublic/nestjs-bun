@@ -1,6 +1,25 @@
-import { Controller, Get, HttpCode, HttpException, Module, Redirect, Res } from '@nestjs/common';
+import { rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import type { ArgumentsHost, ExceptionFilter } from '@nestjs/common';
+import {
+  Catch,
+  Controller,
+  Get,
+  HttpCode,
+  HttpException,
+  Module,
+  Redirect,
+  Render,
+  Res,
+  UseFilters,
+} from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { NodeAdapter } from '@nestjs/platform-node';
+
+// @ts-expect-error -- the package ships no types
+import ejs from 'ejs';
 
 import { BunAdapter } from '../src/index.ts';
 import type { BunHttpResponse } from '../src/index.ts';
@@ -15,9 +34,18 @@ interface Replaced {
   writeHead(this: void, ...values: readonly unknown[]): unknown;
 }
 
+const views = join(tmpdir(), `replaced-end-${process.pid}`);
+
 type Middleware = (request: unknown, response: Replaced, next: () => void) => void;
 
 const invalidStatus = 999;
+
+@Catch()
+class SendingFilter implements ExceptionFilter {
+  public catch(_error: unknown, host: ArgumentsHost): void {
+    host.switchToHttp().getResponse<BunHttpResponse>().status(500).send('filtered');
+  }
+}
 
 @Controller()
 class AnswersController {
@@ -50,6 +78,24 @@ class AnswersController {
   @Redirect('/text')
   public redirect(): void {
     // Only the head goes out
+  }
+
+  @Get('no-content')
+  @HttpCode(204)
+  public giveNoContent(): string {
+    return 'not sent';
+  }
+
+  @Get('unsendable')
+  @UseFilters(SendingFilter)
+  public giveUnsendable(): object {
+    return { large: 1n };
+  }
+
+  @Get('view')
+  @Render('view')
+  public giveView(): object {
+    return {};
   }
 
   @Get('error')
@@ -167,6 +213,9 @@ const ask = async (
 ): Promise<[status: number, body: string, open: string | null]> => {
   const app = await NestFactory.create(AnswersModule, adapter, { logger: false });
 
+  adapter.setBaseViewsDir(views);
+  adapter.setViewEngine({ engine: { ejs } });
+
   for (const one of middleware) app.use(one);
 
   await app.listen(0, Loopback.host);
@@ -181,7 +230,15 @@ const ask = async (
 };
 
 describe('An answer of a handler, when middleware has replaced end()', () => {
-  it.each(['object', 'text', 'bytes', 'error'])(
+  beforeAll(async () => {
+    await Bun.write(join(views, 'view.ejs'), '<p>view</p>');
+  });
+
+  afterAll(async () => {
+    await rm(views, { recursive: true });
+  });
+
+  it.each(['object', 'text', 'bytes', 'error', 'view'])(
     'is that of the exception filter when a listener of the headers fails: %s',
     async (path) => {
       // When
@@ -196,7 +253,7 @@ describe('An answer of a handler, when middleware has replaced end()', () => {
     },
   );
 
-  it.each(['nothing', 'sent', 'redirect', 'object'])(
+  it.each(['nothing', 'sent', 'redirect', 'object', 'no-content', 'unsendable'])(
     'leaves the headers open for middleware as NodeAdapter does: %s',
     async (path) => {
       // When

@@ -436,10 +436,19 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     response.isReturned = true;
 
+    try {
+      return BunAdapter.sendValue(response, body, statusCode);
+    } finally {
+      // A filter may answer in its place
+      response.isReturned = false;
+    }
+  }
+
+  private static sendValue(response: BunHttpResponse, body: unknown, statusCode?: number): unknown {
     if (Reply.isBinary(body)) return response.send(body);
     if (Reply.isScalar(body)) return response.send(String(body));
 
-    return BunAdapter.replyObject(response, body, statusCode);
+    return BunAdapter.replyObject(response, Object(body), statusCode);
   }
 
   private static replyObject(response: BunHttpResponse, value: object, statusCode = 0): unknown {
@@ -620,10 +629,20 @@ export class BunAdapter extends AbstractHttpAdapter<
       response.setHeader(HttpHeader.contentType, MediaType.html);
     }
 
-    const sending: unknown = response.send(html);
+    const sending: unknown = BunAdapter.sendView(response, html);
 
     // Of middleware that has made it async, and may fail
     if (sending !== response) await sending;
+  }
+
+  private static sendView(response: BunHttpResponse, html: string): unknown {
+    response.isReturned = true;
+
+    try {
+      return response.send(html);
+    } finally {
+      response.isReturned = false;
+    }
   }
 
   public override applyVersionFilter(
