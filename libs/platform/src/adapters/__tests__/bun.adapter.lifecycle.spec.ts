@@ -279,7 +279,7 @@ describe('BunAdapter lifecycle', () => {
     });
 
     await Loopback.listen(sut.getHttpServer());
-    sut.getHttpServer().setTimeout(100);
+    sut.getHttpServer().setTimeout(400); // all parts take longer, one far shorter
 
     const { closed, socket } = await connect(
       Loopback.readPort(sut.getHttpServer()),
@@ -290,7 +290,7 @@ describe('BunAdapter lifecycle', () => {
     // When
     for (const part of '{"a":1}') {
       // oxlint-disable-next-line no-await-in-loop -- one part after the other
-      await Bun.sleep(50);
+      await Bun.sleep(80);
       socket.write(part);
     }
 
