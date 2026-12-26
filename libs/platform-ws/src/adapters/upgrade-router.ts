@@ -168,10 +168,20 @@ export class UpgradeRouter implements GatewayHandler {
 
     if (server === null) return Handshake.answer({ status: HttpStatus.NOT_FOUND });
 
-    const refusal = await server.handshake.refuse(request, this.origins);
+    const { refusal, runInScope } = await server.handshake.judge(request, this.origins);
 
     if (refusal !== null) return Handshake.answer(refusal);
 
+    // Whatever a callback of the application sets is there in the next, up to handleConnection()
+    return runInScope(() => UpgradeRouter.upgrade(server, request, webRequest, bunServer));
+  }
+
+  private static upgrade(
+    server: BunWsServer,
+    request: BunHttpRequest,
+    webRequest: Request,
+    bunServer: Bun.Server<unknown>,
+  ): Response | undefined {
     // It may have closed while the client was checked
     if (!server.isAccepting()) return Handshake.answer({ status: HttpStatus.SERVICE_UNAVAILABLE });
 
@@ -183,12 +193,12 @@ export class UpgradeRouter implements GatewayHandler {
 
     server.attach(bunServer);
 
-    const isUpgraded = bunServer.upgrade(webRequest, {
-      data,
-      headers: server.buildHeaders(request, { [UpgradeRouter.protocolHeader]: protocol }),
-    });
+    const headers = server.buildHeaders(request, { [UpgradeRouter.protocolHeader]: protocol });
 
-    return isUpgraded ? undefined : Handshake.answer({ status: HttpStatus.BAD_REQUEST });
+    // Bun opens the client within the call
+    return bunServer.upgrade(webRequest, { data, headers })
+      ? undefined
+      : Handshake.answer({ status: HttpStatus.BAD_REQUEST });
   }
 
   // As Node does for a request without a server of its own

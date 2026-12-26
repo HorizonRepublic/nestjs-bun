@@ -25,7 +25,7 @@ new BunWsAdapter(app, { allowedOrigins: ['https://app.example.com'] });
 - **Clients without an `Origin` header pass**, and those that name the own host as `wss://`: mobile applications and other servers do so, so check them with `verifyClient`.
 - **Behind a proxy that changes `Host`**, set [`trustProxy`](proxies.md) or list the origin. Gateways on a port of their own take it from `new BunWsAdapter(app, { trustProxy })`.
 - **The origin says nothing about the user.** A service without authentication on a private network stays open to pages whose own name points to it.
-- **`verifyClient` returns a boolean** or a promise of one, or takes a callback `(isAllowed, status, message, headers)`. If it fails, the client gets a 500.
+- **`verifyClient` returns a boolean** or a promise of one, or takes a callback `(isAllowed, status, message, headers)`. If it fails, the client gets a 500. An `AsyncLocalStorage` store for `handleConnection()` goes around the callback, `als.run(store, () => callback(true))`: one set after an `await` in a promise is lost.
 - **Gateways on one path share one server**, with the options of the one Nest finds first. Nest refuses to start when a later one brings another `verifyClient`, but only warns about its other options.
 - **Browsers cannot set `Authorization`** on a WebSocket. Use a cookie, or a short-lived token in the query or the first message.
 - **Guards run for each message**, not for `handleConnection()`. Middleware does not run for a handshake at all.

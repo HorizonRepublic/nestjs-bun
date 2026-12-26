@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { STATUS_CODES } from 'node:http';
 
 import { HttpStatus, Logger } from '@nestjs/common';
@@ -11,7 +12,7 @@ import type {
   VerifyCallback,
   VerifyClient,
 } from '../types/options.ts';
-import type { Refusal } from '../types/upgrade.ts';
+import type { Refusal, Verdict } from '../types/upgrade.ts';
 
 /** Decides who may connect to a gateway, and with which subprotocol. */
 export class Handshake {
@@ -33,17 +34,21 @@ export class Handshake {
     private readonly options: Pick<BunGatewayOptions, 'handleProtocols' | 'verifyClient'>,
   ) {}
 
-  /** Null for a client that may connect. */
-  public async refuse(request: BunHttpRequest, origins: OriginPolicy): Promise<Refusal | null> {
+  public async judge(request: BunHttpRequest, origins: OriginPolicy): Promise<Verdict> {
     try {
-      if (!(await origins.allows(request))) return Handshake.forbidden;
+      if (!(await origins.allows(request))) return Handshake.decide(Handshake.forbidden);
 
       return await this.verify(request);
     } catch (error) {
       this.logger.error(error);
 
-      return { status: HttpStatus.INTERNAL_SERVER_ERROR };
+      return Handshake.decide({ status: HttpStatus.INTERNAL_SERVER_ERROR });
     }
+  }
+
+  // Called where the application answers, as handleConnection() sees the store it has set there
+  private static decide(refusal: Refusal | null): Verdict {
+    return { refusal, runInScope: AsyncLocalStorage.snapshot() };
   }
 
   /** Null when the client asks in a way the standard does not allow. */
@@ -71,10 +76,10 @@ export class Handshake {
     });
   }
 
-  private async verify(request: BunHttpRequest): Promise<Refusal | null> {
+  private async verify(request: BunHttpRequest): Promise<Verdict> {
     const { verifyClient } = this.options;
 
-    if (verifyClient === undefined) return null;
+    if (verifyClient === undefined) return Handshake.decide(null);
 
     const info: HandshakeInfo = {
       origin: request.headers['origin'],
@@ -85,9 +90,10 @@ export class Handshake {
     // The "ws" package tells the two forms apart the same way
     if (verifyClient.length === 2) return Handshake.waitForCallback(verifyClient, info);
 
-    const isAllowed = await verifyClient(info, () => undefined);
+    const answer = verifyClient(info, () => undefined);
+    const accepted = Handshake.decide(null);
 
-    return isAllowed ? null : Handshake.unauthorized;
+    return (await answer) ? accepted : Handshake.decide(Handshake.unauthorized);
   }
 
   // Any other cannot be sent, and the client is refused whatever it says
@@ -104,12 +110,12 @@ export class Handshake {
   private static waitForCallback(
     verifyClient: VerifyClient,
     info: HandshakeInfo,
-  ): Promise<Refusal | null> {
+  ): Promise<Verdict> {
     return new Promise((resolve, reject) => {
       const answer: VerifyCallback = (isAllowed, givenStatus, message, headers) => {
         const status = Handshake.readStatus(givenStatus);
 
-        resolve(isAllowed ? null : { status, message, headers });
+        resolve(Handshake.decide(isAllowed ? null : { status, message, headers }));
       };
 
       // An async one may fail before it calls back
