@@ -14,7 +14,9 @@ let requests = 0;
     BenchModule,
     ThrottlerModule.forRoot({
       throttlers: [{ ttl: 1000, limit: clients }],
-      getTracker: (): string => String(requests++ % clients),
+
+      // With the address, as by default
+      getTracker: ({ ip }: { ip: string }): string => `${ip} ${requests++ % clients}`,
     }),
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
