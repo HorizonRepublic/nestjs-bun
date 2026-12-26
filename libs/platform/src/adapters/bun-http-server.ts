@@ -64,7 +64,8 @@ export class BunHttpServer extends EventEmitter {
   private hasWatcher = false;
   private refusesRequests = false;
 
-  // Bun calls every handler in the context it was given in, as Node does with that of listen()
+  // Bun calls a handler in the context it was given in: that of listen(), as on Node, and never that
+  // of who closes the application
   private runAsStarted: ReturnType<typeof AsyncLocalStorage.snapshot> =
     AsyncLocalStorage.snapshot();
 
@@ -303,7 +304,8 @@ export class BunHttpServer extends EventEmitter {
   private async stop(server: BunServer): Promise<void> {
     if (this.handlers.shutdownTimeout > 0) await this.drain(server);
 
-    await server.stop(true);
+    // It tells the requests it cuts within the call
+    await this.runAsStarted(() => server.stop(true));
 
     // Clients of WebSocket hear of it in the next tick, and close() must not be over before that
     await new Promise<void>((resolve) => {

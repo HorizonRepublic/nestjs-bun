@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { once } from 'node:events';
 import { createReadStream } from 'node:fs';
 import { connect } from 'node:net';
@@ -10,7 +11,7 @@ import type { BeforeApplicationShutdown } from '@nestjs/common';
 import { Controller, Get, HttpStatus, Module, StreamableFile } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
-import type { NestBunApplication } from '../src/index.ts';
+import type { BunHttpRequest, BunHttpResponse, NestBunApplication } from '../src/index.ts';
 import { BunAdapter } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 
@@ -254,6 +255,47 @@ describe('A BunAdapter application that closes', () => {
 
     // Then
     expect(text.match(/HTTP\/1.1 \d+/g)).toEqual(['HTTP/1.1 200', 'HTTP/1.1 503']);
+  });
+
+  it('tells the requests it cuts outside of the context of who closes it', async () => {
+    // Given
+    const context = new AsyncLocalStorage<string>();
+    const arrival = Promise.withResolvers<void>();
+    const stores: Record<string, unknown> = {};
+
+    const sut = await NestFactory.create<NestBunApplication>(
+      SlowModule,
+      new BunAdapter({ shutdownTimeout: 0 }),
+      { logger: false },
+    );
+
+    sut.use('/hangs', (request: BunHttpRequest, response: BunHttpResponse) => {
+      stores['handler'] = context.getStore();
+      request.on('close', () => (stores['request'] = context.getStore()));
+      response.on('close', () => (stores['response'] = context.getStore()));
+      request.socket.on('close', () => (stores['socket'] = context.getStore()));
+      arrival.resolve();
+    });
+
+    gates.shutdown = Promise.withResolvers<void>();
+    gates.shutdown.resolve();
+    await context.run('the start', () => sut.listen(0, Loopback.host));
+
+    const client = connect(Loopback.readPort(sut.getHttpServer()), Loopback.host);
+
+    client.on('error', () => undefined).write('GET /hangs HTTP/1.1\r\nHost: x\r\n\r\n');
+    await arrival.promise;
+
+    // When
+    await context.run('an admin', () => sut.close());
+
+    // Then
+    expect(stores).toStrictEqual({
+      handler: 'the start',
+      request: undefined,
+      response: undefined,
+      socket: undefined,
+    });
   });
 
   it('closes before it listened', async () => {

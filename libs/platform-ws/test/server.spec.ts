@@ -1008,7 +1008,7 @@ describe('BunWsServer and its clients', () => {
     mayLeave.resolve();
     await closed;
 
-    // Then: as handlers do on Node
+    // Then
     expect(answers).toEqual([{ event: 'store', data: 'the start' }]);
   });
 
