@@ -25,6 +25,9 @@ export class ResponseBody extends Writable {
   private takeNext: ((error?: Error) => void) | null = null;
   private size = 0;
 
+  /** Called when the client has taken a part that others wait behind. */
+  public onTake: (() => void) | null = null;
+
   // Of the last write() or end(): Bun asks for more in the context that opened the stream
   private runInScope: (act: () => void) => void = ResponseBody.runHere;
 
@@ -109,6 +112,8 @@ export class ResponseBody extends Writable {
         },
         pull: (): void => {
           try {
+            if (this.takeNext !== null) this.onTake?.();
+
             this.runInScope(() => {
               this.releaseNext();
             });

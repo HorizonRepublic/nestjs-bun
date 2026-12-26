@@ -9,16 +9,19 @@ import { BunAdapter } from '../bun.adapter.ts';
 import { TimeLimits } from '../utils/time-limits.ts';
 
 // Keeps the connection alive after the answer, unlike RawHttp.send()
-const connect = async (port: number, text: string): Promise<{ closed: Promise<string> }> => {
+const connect = async (
+  port: number,
+  text: string,
+): Promise<{ closed: Promise<string>; socket: Bun.Socket }> => {
   const closed = Promise.withResolvers<string>();
   let received = '';
 
-  await Bun.connect({
+  const socket = await Bun.connect({
     hostname: Loopback.host,
     port,
     socket: {
-      open: (socket): void => {
-        socket.write(text);
+      open: (opened): void => {
+        opened.write(text);
       },
       data: (_socket, chunk): void => {
         received += chunk.toString();
@@ -29,7 +32,7 @@ const connect = async (port: number, text: string): Promise<{ closed: Promise<st
     },
   });
 
-  return { closed: closed.promise };
+  return { closed: closed.promise, socket };
 };
 
 describe('BunAdapter lifecycle', () => {
@@ -161,6 +164,89 @@ describe('BunAdapter lifecycle', () => {
 
     // Then
     expect(answer).toBe(expected);
+  });
+
+  it('counts no time of a body that a parser reads for setTimeout() of the server', async () => {
+    // Given
+    sut.initHttpServer({});
+    sut.registerParserMiddleware('', false);
+
+    sut.post('/', (request, response) => {
+      response.send(request.body);
+    });
+
+    await Loopback.listen(sut.getHttpServer());
+    sut.getHttpServer().setTimeout(100);
+
+    const { closed, socket } = await connect(
+      Loopback.readPort(sut.getHttpServer()),
+      'POST / HTTP/1.1\r\nHost: h.test\r\nConnection: close\r\n' +
+        'Content-Type: application/json\r\nContent-Length: 7\r\n\r\n',
+    );
+
+    // When
+    for (const part of '{"a":1}') {
+      // oxlint-disable-next-line no-await-in-loop -- one part after the other
+      await Bun.sleep(50);
+      socket.write(part);
+    }
+
+    // Then
+    expect(RawHttp.readBody(await closed)).toBe('{"a":1}');
+  });
+
+  it('cuts no client that goes on taking what was written at once', async () => {
+    // Given
+    const part = 'a'.repeat(2 ** 16);
+
+    const origin = await listen((_request, response) => {
+      for (let count = 0; count < 320; count++) response.write(part);
+      response.end();
+    });
+
+    sut.getHttpServer().setTimeout(300);
+
+    // When
+    const reader = (await fetch(origin)).body?.getReader();
+    let size = 0;
+
+    for (;;) {
+      // oxlint-disable-next-line no-await-in-loop -- one part after the other
+      const next = await reader?.read();
+
+      if (next?.value === undefined) break;
+
+      size += next.value.length;
+      // oxlint-disable-next-line no-await-in-loop -- a client that reads slowly
+      await Bun.sleep(next.value.length / 2 ** 14);
+    }
+
+    // Then
+    expect(size).toBe(320 * 2 ** 16);
+  }, 20_000);
+
+  it('tells the callbacks of the request, then all of the server, whose socket may be ended', async () => {
+    // Given
+    const seen: string[] = [];
+
+    const origin = await listen((_request, response) => {
+      response.setTimeout(20, () => seen.push('response'));
+    });
+
+    sut
+      .getHttpServer()
+      .setTimeout(5000, () => seen.push('first'))
+      .setTimeout(5000, (socket) => {
+        seen.push('second');
+        socket.end('HTTP/1.1 408 Request Timeout\r\n\r\n');
+      });
+
+    // When
+    const answer = await fetch(origin).catch(() => 'cut');
+
+    // Then
+    expect(answer).toBe('cut');
+    expect(seen).toEqual(['response', 'first', 'second']);
   });
 
   it('gives the callback of setTimeout() the socket, and leaves the answer to it', async () => {

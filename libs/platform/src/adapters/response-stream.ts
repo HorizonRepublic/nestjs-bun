@@ -51,6 +51,14 @@ export abstract class ResponseStream extends WatchedEmitter {
   private isTimed = false;
   private isLimitSpent = false;
   private hasFile = false;
+  private isReceiving = false;
+
+  /**
+   * What the server does after that time without a part; tells whether anybody has heard it.
+   *
+   * @internal
+   */
+  public onSilence: ((socket: ClientConnection) => boolean) | null = null;
 
   /**
    * Ended and then destroyed, with a moment to go out: not lost yet.
@@ -286,30 +294,56 @@ export abstract class ResponseStream extends WatchedEmitter {
         },
         Math.min(milliseconds, TimeLimits.longestTimer),
       ).unref();
+
+      this.followTakes();
     }
 
     return this;
   }
 
-  // Not a method: Express replaces the prototype of the response, and that of the request
+  // Whoever writes all at once writes no more, while the client goes on to read
+  private followTakes(): void {
+    if (this.bodyParts === null) return;
+
+    this.bodyParts.onTake = (): void => {
+      // Express replaces the prototype of the response
+      ResponseStream.prototype.refreshTimeout.call(this);
+    };
+  }
+
+  // Not methods: Express replaces the prototype of the response, and that of the request
   private static expire(response: ResponseStream): void {
-    const { socket, writableEnded: wasEnded } = response;
+    if (response.isReceiving) {
+      response.limitTimer?.refresh();
+
+      return;
+    }
+
+    const { writableEnded: wasEnded } = response;
 
     response.isLimitSpent = true;
 
-    const isHeard = response.emit(ResponseStream.events.timeout, socket);
+    let isHeard = response.emit(ResponseStream.events.timeout, response.socket);
 
     try {
-      if (socket instanceof ClientConnection) socket.announceTimeout();
+      isHeard = ResponseStream.tellServer(response) || isHeard;
     } finally {
       // What the callback has sent goes out whole
-      if (!isHeard && (wasEnded || !response.writableEnded)) {
-        // With the prototype of Express there is only the other
-        if (Object.prototype.isPrototypeOf.call(ResponseStream.prototype, response)) {
-          response.cutOff();
-        } else response.destroy();
-      }
+      if (!isHeard && (wasEnded || !response.writableEnded)) ResponseStream.cutSilent(response);
     }
+  }
+
+  private static tellServer({ socket, onSilence }: ResponseStream): boolean {
+    if (socket instanceof ClientConnection) socket.announceTimeout();
+
+    return onSilence?.(socket) ?? false;
+  }
+
+  private static cutSilent(response: ResponseStream): void {
+    // With the prototype of Express there is only the other
+    if (Object.prototype.isPrototypeOf.call(ResponseStream.prototype, response)) {
+      response.cutOff();
+    } else response.destroy();
   }
 
   /**
@@ -362,6 +396,24 @@ export abstract class ResponseStream extends WatchedEmitter {
 
     this.isLimitSpent = false;
     this.limitTimer.refresh();
+  }
+
+  /**
+   * A parser does not tell of the parts of a body, which has a limit of its own meanwhile.
+   *
+   * @internal
+   */
+  public waitForBody(body: Promise<unknown>): void {
+    if (this.limitTimer === null) return;
+
+    this.isReceiving = true;
+
+    const goOn = (): void => {
+      this.isReceiving = false;
+      this.refreshTimeout();
+    };
+
+    body.then(goOn, goOn);
   }
 
   /** The connection of the client, as on the request. */
@@ -503,6 +555,7 @@ export abstract class ResponseStream extends WatchedEmitter {
     const parts = new ResponseBody(hasBody);
 
     this.bodyParts = parts;
+    if (this.limitTimer !== null) this.followTakes();
     this.forwardEvents(parts);
     this.answerWith(new Response(parts.stream, head));
 

@@ -170,6 +170,14 @@ export class ClientConnection extends WatchedEmitter implements IdleConnection {
     return this;
   }
 
+  /**
+   * Cuts the connection as `destroy()` does. An answer that is written here by hand is lost: send it
+   * with the response.
+   */
+  public end(_last?: unknown): this {
+    return this.destroy();
+  }
+
   private cutAnswer(error?: Error): void {
     const owner = this.#owner;
 

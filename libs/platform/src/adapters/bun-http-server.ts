@@ -40,6 +40,7 @@ export class BunHttpServer extends EventEmitter {
     listening: 'listening',
     close: 'close',
     request: 'request',
+    timeout: 'timeout',
   } as const;
 
   // Bun tells of no connection; who listens only counts them, as Apollo Server does to close
@@ -69,7 +70,11 @@ export class BunHttpServer extends EventEmitter {
   // A field, as every request asks for it; stays true after the last listener has left
   private hasWatcher = false;
   private answerLimit = 0;
-  private onSilence: ((socket: ClientConnection) => void) | null = null;
+  private headersLimit = 0;
+
+  private readonly tellSilence = (socket: ClientConnection): boolean =>
+    this.emit(BunHttpServer.events.timeout, socket);
+
   private refusesRequests = false;
 
   // Bun calls a handler in the context it was given in: that of listen(), as on Node, and never that
@@ -133,6 +138,7 @@ export class BunHttpServer extends EventEmitter {
 
   public set keepAliveTimeout(milliseconds: number) {
     this.handlers.limits.setIdle(milliseconds);
+    this.warnOfHeaders();
   }
 
   /** Milliseconds, by Node's name for the `bodyTimeout` option. */
@@ -150,9 +156,14 @@ export class BunHttpServer extends EventEmitter {
   }
 
   public set headersTimeout(milliseconds: number) {
-    const { keepAliveTimeout } = this;
+    this.headersLimit = milliseconds;
+    this.warnOfHeaders();
+  }
 
-    if (milliseconds > 0 && (keepAliveTimeout === 0 || milliseconds < keepAliveTimeout)) {
+  private warnOfHeaders(): void {
+    const { keepAliveTimeout, headersLimit } = this;
+
+    if (headersLimit > 0 && (keepAliveTimeout === 0 || headersLimit < keepAliveTimeout)) {
       this.logger.warn(
         `Headers may take as long as keepAliveTimeout, ${keepAliveTimeout} ms (0 is no limit): Bun has no headersTimeout.`,
       );
@@ -183,8 +194,9 @@ export class BunHttpServer extends EventEmitter {
     }
 
     this.answerLimit = milliseconds;
-    this.onSilence = callback ?? this.onSilence;
     this.hasWatcher ||= milliseconds > 0;
+
+    if (typeof callback === 'function') this.on(BunHttpServer.events.timeout, callback);
 
     return this;
   }
@@ -236,16 +248,8 @@ export class BunHttpServer extends EventEmitter {
   private limitAnswer(response: BunHttpResponse): void {
     if (this.answerLimit === 0) return;
 
-    const { onSilence } = this;
-
-    response.setTimeout(
-      this.answerLimit,
-      onSilence === null
-        ? undefined
-        : (): void => {
-            onSilence(response.socket);
-          },
-    );
+    response.onSilence = this.tellSilence;
+    response.setTimeout(this.answerLimit);
   }
 
   /**

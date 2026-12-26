@@ -75,7 +75,11 @@ export class BodyParsers {
     // Only now, as the body may be one that is worked out when it is asked for
     if (BodyParsers.isDone(request)) return null;
 
-    return this.readTyped(contentType, request, length);
+    const body = this.readTyped(contentType, request, length);
+
+    if (body !== null) request.res.waitForBody(body);
+
+    return body;
   }
 
   private readTyped(

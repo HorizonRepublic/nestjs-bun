@@ -91,6 +91,23 @@ describe('BunHttpServer', () => {
     expect(sut.headersTimeout).toBe(sut.keepAliveTimeout);
   });
 
+  it('warns whichever of the two limits comes first', () => {
+    // Given
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    const sut = new BunHttpServer({ ...handlers, limits: new TimeLimits() });
+
+    // When
+    sut.headersTimeout = 20_000;
+    sut.keepAliveTimeout = 65_000;
+
+    const calls = warn.mock.calls.length;
+
+    warn.mockRestore();
+
+    // Then
+    expect(calls).toBe(1);
+  });
+
   it('serves requests and reports its address once listening', async () => {
     // Given
     const sut = new BunHttpServer(handlers);
