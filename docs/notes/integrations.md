@@ -8,6 +8,12 @@ Most packages of the Nest ecosystem need nothing special: GraphQL with Apollo, P
 
   The server cannot tell of connections: a listener of `connection` is accepted and never called. A listener of `upgrade` is refused, unless `BunWsAdapter` or `BunSubscriptionServer.attach()` is there to serve GraphQL subscriptions.
 
+## Sentry
+
+`@sentry/nestjs` works as its guide for Nest shows, with `import './instrument.ts'` first in `main.ts`. Start with `bun --preload @sentry/bun/import src/main.ts`, with `@sentry/bun` installed: without it, traces have no names of routes, controllers and filters. Do not add `bunServerIntegration()` nor call `init()` of `@sentry/bun`, or each request is traced twice.
+
+It works because the server tells of each request on the channel `http.server.request.start` of `node:diagnostics_channel`, as a server of `node:http` does on Node. Other tools that follow it work too, when they subscribe before `app.listen()`.
+
 ## Another server in front
 
 `app.getHttpAdapter().getInstance()` is a function for `createServer()` of `node:http`, so wrappers for serverless platforms and `supertest` can take the application without `listen()`; call `app.init()` first. The other server then decides about timeouts and connections, answers go out in chunks without a length, and WebSocket gateways do not run. What it has set on the request is there too, such as a user or a body that it has parsed, but for `params`, `route`, `hosts`, `app` and what it has set under a symbol. When it sets the bytes of a body and leaves the stream unread, as wrappers for serverless platforms do, a parser that takes the request still parses them; Node would give the bytes. `exclude()` of middleware and of the CSRF protection compares its `originalUrl`, when it has set one, so with a prefix that it has cut from `url`, as on Node.
