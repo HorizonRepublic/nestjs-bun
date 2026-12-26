@@ -71,12 +71,8 @@ export class BunHttpResponse extends ResponseStream {
   private isHeadWritten = false;
   private ownMessage: string | undefined = undefined;
 
-  /**
-   * Whether it answers with a value that a handler has returned.
-   *
-   * @internal
-   */
-  public isReturned = false;
+  // Then a head that a library writes goes out before end(), as on NodeAdapter
+  private isReturned = false;
 
   // Of an answer that has a type without a header of its own
   private sentHead: Response | null = null;
@@ -85,6 +81,16 @@ export class BunHttpResponse extends ResponseStream {
   /** True after writeHead() too, as in Node: the headers can no longer change. */
   public get headersSent(): boolean {
     return (this.sentResponse !== null && !this.isCut) || this.isHeadWritten;
+  }
+
+  /**
+   * Whether it sends what a handler has returned; not when middleware sends it in a way of its own.
+   *
+   * @internal
+   */
+  public markReturned(isReturned: boolean): void {
+    this.isReturned =
+      isReturned && !this.isSendReplaced() && this.json === BunHttpResponse.prototype.json;
   }
 
   /** The standard text of the status once the answer is out, for access logs: Bun sends no other. */
@@ -783,17 +789,10 @@ export class BunHttpResponse extends ResponseStream {
     }
 
     // Now, as a replaced end() may do nothing when it is called again, for the answer of the error
-    if (body !== undefined && this.writesHeadFirst()) this.writeReplacedHead();
+    if (body !== undefined && this.isReturned) this.writeReplacedHead();
 
     // Libraries take a view of larger items for a list of numbers
     this.end(Reply.isBinary(body) ? Reply.viewBytes(body) : body);
-  }
-
-  // As on NodeAdapter, where any other answer leaves the headers open for middleware that adds its own
-  private writesHeadFirst(): boolean {
-    const isJsonReplaced = this.json !== BunHttpResponse.prototype.json;
-
-    return this.isReturned && !isJsonReplaced && !this.isSendReplaced();
   }
 
   private dropContentType(): void {
@@ -829,7 +828,7 @@ export class BunHttpResponse extends ResponseStream {
 
   // What a library has replaced may still change the status
   private assertSendable(): void {
-    const isFinal = !this.isWrapped() || this.writesHeadFirst();
+    const isFinal = !this.isWrapped() || this.isReturned;
 
     if (isFinal && !this.hasOwnWriteHead()) this.assertStatus();
   }

@@ -17,11 +17,6 @@ export abstract class HttpErrors {
     );
   }
 
-  /** Whether an error names what to answer, as those of `http-errors` do. */
-  public static hasStatus(error: unknown): boolean {
-    return HttpErrors.isStatus(Reflect.get(Object(error), 'statusCode'));
-  }
-
   /** One of a parser or a decoder, such as express.json(): without the status it is a mistake in code. */
   public static isMalformedInput(error: unknown): error is Error {
     const isOfInput = error instanceof SyntaxError || error instanceof URIError;

@@ -7,6 +7,7 @@ import {
   Catch,
   Controller,
   Get,
+  Header,
   HttpCode,
   HttpException,
   Module,
@@ -30,6 +31,7 @@ interface Replaced {
   statusMessage?: string;
   readonly headersSent: boolean;
   setHeader(name: string, value: string): unknown;
+  send(this: void, body: unknown): unknown;
   end(this: void, ...values: readonly unknown[]): unknown;
   writeHead(this: void, ...values: readonly unknown[]): unknown;
 }
@@ -84,6 +86,13 @@ class AnswersController {
   @HttpCode(204)
   public giveNoContent(): string {
     return 'not sent';
+  }
+
+  @Get('typed-nothing')
+  @HttpCode(204)
+  @Header('content-type', 'application/json')
+  public giveTypedNothing(): void {
+    // Only the head goes out
   }
 
   @Get('unsendable')
@@ -188,6 +197,19 @@ const addHeader: Middleware = (_request, response, next) => {
   next();
 };
 
+// Puts the original back, as some loggers do
+const sendOnce: Middleware = (_request, response, next) => {
+  const { send } = response;
+
+  response.send = (body): unknown => {
+    response.send = send;
+
+    return Reflect.apply(send, response, [body]);
+  };
+
+  next();
+};
+
 // As on-headers does it: the listener runs once
 const failAtHead: Middleware = (_request, response, next) => {
   const { writeHead } = response;
@@ -210,7 +232,7 @@ const ask = async (
   adapter: BunAdapter | NodeAdapter,
   path: string,
   middleware: readonly Middleware[],
-): Promise<[status: number, body: string, open: string | null]> => {
+): Promise<readonly (number | string | null)[]> => {
   const app = await NestFactory.create(AnswersModule, adapter, { logger: false });
 
   adapter.setBaseViewsDir(views);
@@ -223,7 +245,14 @@ const ask = async (
   try {
     const response = await fetch(`${await app.getUrl()}/${path}`, { redirect: 'manual' });
 
-    return [response.status, await response.text(), response.headers.get('x-open')];
+    const { headers } = response;
+
+    return [
+      response.status,
+      await response.text(),
+      headers.get('x-open'),
+      headers.get('content-type'),
+    ];
   } finally {
     await app.close();
   }
@@ -253,19 +282,27 @@ describe('An answer of a handler, when middleware has replaced end()', () => {
     },
   );
 
-  it.each(['nothing', 'sent', 'redirect', 'object', 'no-content', 'unsendable'])(
-    'leaves the headers open for middleware as NodeAdapter does: %s',
-    async (path) => {
-      // When
-      const answers = await Promise.all([
-        ask(new BunAdapter(), path, [passHead, addHeader]),
-        ask(new NodeAdapter(), path, [passHead, addHeader]),
-      ]);
+  it.each<[string, readonly Middleware[]]>([
+    ['nothing', []],
+    ['sent', []],
+    ['redirect', []],
+    ['object', []],
+    ['no-content', []],
+    ['typed-nothing', []],
+    ['unsendable', []],
+    ['text', [sendOnce]],
+  ])('leaves the headers open for middleware as NodeAdapter does: %s', async (path, others) => {
+    // When
+    const middleware = [passHead, addHeader, ...others];
 
-      // Then
-      expect(answers[0]).toEqual(answers[1]);
-    },
-  );
+    const answers = await Promise.all([
+      ask(new BunAdapter(), path, middleware),
+      ask(new NodeAdapter(), path, middleware),
+    ]);
+
+    // Then
+    expect(answers[0]).toEqual(answers[1]);
+  });
 
   it.each<[string, readonly Middleware[]]>(
     ['invalid', 'passed-on', 'zero', 'invalid-sent', 'invalid-end', 'invalid-nothing'].flatMap(

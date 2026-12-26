@@ -1,6 +1,5 @@
-import { HttpException, HttpStatus } from '@nestjs/common';
+import { HttpStatus } from '@nestjs/common';
 
-import { HttpErrors } from '../adapters/utils/http-errors.ts';
 import { OptionNames } from '../adapters/utils/option-names.ts';
 import { QueryString } from '../adapters/utils/query.ts';
 import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.error.ts';
@@ -115,14 +114,13 @@ export class UrlencodedBodyParser extends BodyParser {
     try {
       return this.parseText(text, charset);
     } catch (error) {
-      const saysStatus = error instanceof HttpException || HttpErrors.hasStatus(error);
-
-      if (saysStatus && !(error instanceof InvalidBodyError)) throw error;
-
       // With the text as it came, not as it was made ready for the parser
-      throw error instanceof InvalidBodyError
-        ? new InvalidBodyError(error.message, text)
-        : new InvalidBodyError(UrlencodedBodyParser.refusal, text, error);
+      if (error instanceof InvalidBodyError) throw new InvalidBodyError(error.message, text);
+
+      // Of "strictDepth" and the like; any other is a mistake in code, which has to be logged
+      const isOfInput = error instanceof SyntaxError || error instanceof RangeError;
+
+      throw isOfInput ? new InvalidBodyError(UrlencodedBodyParser.refusal, text, error) : error;
     }
   }
 

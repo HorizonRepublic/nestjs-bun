@@ -140,6 +140,13 @@ describe('Body parsers of an application', () => {
       HttpStatus.BAD_REQUEST,
     ],
     [
+      'a mistake in the code',
+      (): never => {
+        throw new TypeError('no function');
+      },
+      HttpStatus.INTERNAL_SERVER_ERROR,
+    ],
+    [
       'an HttpException',
       (): never => {
         throw new UnprocessableEntityException();
@@ -149,7 +156,7 @@ describe('Body parsers of an application', () => {
     [
       'an error with a status of its own',
       (): never => {
-        throw Object.assign(new RangeError('later'), {
+        throw Object.assign(new TypeError('later'), {
           status: 503,
           statusCode: 503,
           expose: true,

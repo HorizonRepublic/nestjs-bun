@@ -434,13 +434,13 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     if (body === null || body === undefined) return response.replyEmpty();
 
-    response.isReturned = true;
+    response.markReturned(true);
 
     try {
       return BunAdapter.sendValue(response, body, statusCode);
     } finally {
       // A filter may answer in its place
-      response.isReturned = false;
+      response.markReturned(false);
     }
   }
 
@@ -636,12 +636,12 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   private static sendView(response: BunHttpResponse, html: string): unknown {
-    response.isReturned = true;
+    response.markReturned(true);
 
     try {
       return response.send(html);
     } finally {
-      response.isReturned = false;
+      response.markReturned(false);
     }
   }
 
