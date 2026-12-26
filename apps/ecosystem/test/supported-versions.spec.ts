@@ -8,6 +8,9 @@ interface PackageFile {
 
 const root = join(import.meta.dir, '..');
 
+// It asks for the one patch it was built with, which no caret range keeps
+const pinnedPeers: ReadonlySet<string> = new Set(['nestjs-trpc rxjs']);
+
 const readPackage = async (folder: string): Promise<PackageFile | null> => {
   const manifest = Bun.file(join(folder, 'package.json'));
 
@@ -36,8 +39,9 @@ describe('The installed versions', () => {
     const refused = names.flatMap((name) =>
       Object.entries(installed.get(name)?.peerDependencies ?? {}).flatMap(([peer, range]) => {
         const version = installed.get(peer)?.version;
+        const isPinned = pinnedPeers.has(`${name} ${peer}`);
 
-        return version === undefined || Bun.semver.satisfies(version, range)
+        return version === undefined || isPinned || Bun.semver.satisfies(version, range)
           ? []
           : [`${name} needs ${peer} ${range}, not ${version}`];
       }),

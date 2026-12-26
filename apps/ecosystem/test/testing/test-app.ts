@@ -14,6 +14,15 @@ export abstract class TestApp {
     ['NodeAdapter', (): AbstractHttpAdapter => new NodeAdapter()],
   ];
 
+  /** For a worker, which can be told only the name. */
+  public static createAdapter(name: string): AbstractHttpAdapter {
+    const [, create] = TestApp.adapters.find(([known]) => known === name) ?? [];
+
+    if (create === undefined) throw new TypeError(`"${name}" is no adapter; see TestApp.adapters.`);
+
+    return create();
+  }
+
   public static async start(
     module: Type,
     adapter: AbstractHttpAdapter,
