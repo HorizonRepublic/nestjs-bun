@@ -77,6 +77,7 @@ The log names a client that is dropped for `maxSendBufferSize`, but not one that
 - A gateway whose own port is taken stops the start with a `GatewayPortError`, which you can catch.
 - A client that breaks the protocol, or sends more than `maxPayload`, gives no "error" event and no line in the log, only "close": with 1006, or with 1009 for a gateway whose `maxPayload` is not the largest on its port.
 - A gateway that you add with `adapter.create()` once the application listens cannot take a `maxPayload` above the largest of those before it: that throws a `GatewayConflictError`. Without one, neither its own nor that of the adapter, it opens and takes messages up to that largest one, and up to 1 MiB at most. This is for the port of the application. On a port of its own, declare the gateway with the largest `maxPayload` first; one without it counts with that of the adapter.
+- A `client.send()` that you replace gets the answers of handlers too, as with `WsAdapter`. Pass the callback on: `gracefulShutdown` waits for it.
 - `client.readyState` goes from 1 to 3 at once, but for a graceful shutdown, and `close()` without a code tells the client 1000, not 1005.
 - The callback of `client.send()` runs without an error when you close the client right after it: Bun then sends what waits, but does not tell when the client has it.
 - `client.send()` knows no `fin`: each call is a whole message. It refuses a `Blob`: send the bytes that `await blob.bytes()` gives.

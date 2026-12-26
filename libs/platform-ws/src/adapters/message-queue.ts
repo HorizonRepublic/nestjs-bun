@@ -429,11 +429,19 @@ export class MessageQueue {
 
     this.pendingReplies++;
 
-    client.send(text, () => {
+    const settle = (): void => {
       if (isPending) this.pendingReplies--;
 
       isPending = false;
-    });
+    };
+
+    try {
+      client.send(text, settle);
+    } catch (error) {
+      settle();
+
+      throw error;
+    }
 
     this.checkUnread();
   }
