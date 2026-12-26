@@ -8,6 +8,7 @@ import { ResponseBody } from './response-body.ts';
 import { HttpMethod } from './utils/http-method.ts';
 import { Reply } from './utils/reply.ts';
 import { TimeLimits } from './utils/time-limits.ts';
+import { Time } from './utils/time.ts';
 import { WatchedEmitter } from './utils/watched-emitter.ts';
 
 /**
@@ -29,6 +30,9 @@ export abstract class ResponseStream extends WatchedEmitter {
   // What an end gets to leave when the answer is destroyed
   private static readonly lastPartMs = 10;
 
+  // As long as Nest waits on Node for an answer that a library still holds
+  private static readonly silentMs: number = Time.toMs({ seconds: 5 });
+
   private static readonly smallPiece = 2 ** 16;
 
   // Without a time limit, which may still come: smaller ones cost a tenth more
@@ -38,6 +42,7 @@ export abstract class ResponseStream extends WatchedEmitter {
   protected resolveResult: ((response: Response) => void) | null = null;
   private bodyParts: ResponseBody | null = null;
   private limitTimer: NodeJS.Timeout | null = null;
+  private endTimer: NodeJS.Timeout | null = null;
   private isWatched = false;
   private isFollowed = false;
   private isFinished = false;
@@ -293,12 +298,37 @@ export abstract class ResponseStream extends WatchedEmitter {
   }
 
   /**
+   * Whoever has begun the answer has passed the request on, and nobody has taken it. Node cuts it at
+   * once; here it may still be ended, as long as parts come.
+   *
+   * @internal
+   */
+  public expectEnd(): void {
+    if (this.writableEnded || this.isClosed || this.endTimer !== null) return;
+
+    const timer = setTimeout(() => {
+      this.endTimer = null;
+
+      // A slow client may hold up whoever writes
+      if (this.writableLength > 0) this.expectEnd();
+      else if (!this.writableEnded) this.cutOff();
+    }, ResponseStream.silentMs).unref();
+
+    this.endTimer = timer;
+
+    this.once(ResponseStream.events.close, () => {
+      clearTimeout(timer);
+    });
+  }
+
+  /**
    * Counts setTimeout() from now: parts of the request keep a connection alive too.
    *
    * @internal
    */
   public refreshTimeout(): void {
     this.limitTimer?.refresh();
+    this.endTimer?.refresh();
   }
 
   /** The connection of the client, as on the request. */

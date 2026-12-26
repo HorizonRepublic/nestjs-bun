@@ -19,6 +19,7 @@ What an application that moves from `@nestjs/platform-node` may notice in its re
 - **`app.use()` refuses an empty list among other paths**, as in `app.use([config.paths, '/internal'], check)`: Node takes it for all paths, Express for none. Leave it out when it is empty: `[...config.paths, '/internal']`.
 - **Middleware without a path has no `params`**, also after middleware that has some: Node leaves those of the last path on the request.
 - **A path below a global prefix that no route has** reaches exception filters with the whole `url`; on Node the prefix is in `baseUrl` instead.
+- **An answer that middleware has begun, and that no route takes after `next()`**, may still be ended: it is cut once no part has come for 5 seconds. Node cuts it at once.
 - **`next('router')`** ends in the 404 of the application, which passes the exception filters; on Node a plain text answers.
 
 ## Answers

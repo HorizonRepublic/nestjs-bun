@@ -3,7 +3,7 @@
  *
  * @publicApi
  */
-export class InvalidHeaderValueError extends Error {
+export class InvalidHeaderValueError extends TypeError {
   public override readonly name = 'InvalidHeaderValueError';
 
   /** Node's, by which libraries know it. */

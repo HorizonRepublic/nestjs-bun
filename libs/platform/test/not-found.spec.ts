@@ -3,6 +3,7 @@ import { Controller, Get, Logger, Module, RequestMethod } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { NodeAdapter } from '@nestjs/platform-node';
 
+import { ResponseStream } from '../src/adapters/response-stream.ts';
 import type { BunHttpRequest, BunHttpResponse } from '../src/index.ts';
 import { BunAdapter } from '../src/index.ts';
 import type { NextFunction } from '../src/types/route.ts';
@@ -232,6 +233,90 @@ describe('A path without a route on BunAdapter', () => {
     // Then
     expect(answer).toHaveProperty('text', 'done');
     expect(count).toBe(0);
+  });
+});
+
+const begin = async (
+  act: (response: BunHttpResponse, next: NextFunction) => void,
+): Promise<string> => {
+  const app = await NestFactory.create(PagesModule, new BunAdapter(), { logger: false });
+
+  app.use((_request: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
+    act(response, next);
+  });
+
+  await app.listen(0, '127.0.0.1');
+
+  try {
+    return await (await fetch(`${await app.getUrl()}/none`)).text();
+  } catch (error) {
+    return error instanceof Error ? 'cut' : 'odd';
+  } finally {
+    await app.close();
+  }
+};
+
+describe('An answer that was begun by who passed the request on', () => {
+  const wait = Number(Reflect.get(ResponseStream, 'silentMs'));
+
+  beforeAll(() => {
+    Reflect.set(ResponseStream, 'silentMs', 50);
+  });
+
+  afterAll(() => {
+    Reflect.set(ResponseStream, 'silentMs', wait);
+  });
+
+  it.each<[string, (response: BunHttpResponse) => void]>([
+    [
+      'its headers',
+      (response): void => {
+        response.flushHeaders();
+      },
+    ],
+    [
+      'a status',
+      (response): void => {
+        response.writeHead(200);
+      },
+    ],
+    [
+      'a part',
+      (response): void => {
+        response.write('part');
+      },
+    ],
+  ])('is cut after %s when nobody goes on with it', async (_what, start) => {
+    // When
+    const outcome = await begin((response, next) => {
+      start(response);
+      next();
+    });
+
+    // Then
+    expect(outcome).toBe('cut');
+  });
+
+  it('goes out whole as long as parts come', async () => {
+    // When
+    const outcome = await begin((response, next) => {
+      response.write('a');
+      next();
+
+      const parts = ['b', 'c', 'd'];
+
+      const timer = setInterval(() => {
+        const part = parts.shift();
+
+        if (part === undefined) {
+          clearInterval(timer);
+          response.end('e');
+        } else response.write(part);
+      }, 30);
+    });
+
+    // Then
+    expect(outcome).toBe('abcde');
   });
 });
 

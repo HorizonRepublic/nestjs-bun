@@ -532,6 +532,18 @@ describe('What code for Node reads from a request and a response', () => {
     expect(TestingRequest.create().socket.address()).toEqual({});
   });
 
+  it('leaves no header of a redirect whose status is none', () => {
+    // Given
+    const { res: sut } = TestingRequest.create();
+
+    // Then
+    expect(() => {
+      sut.redirect(Number.NaN, '/a');
+    }).toThrow('NaN');
+
+    expect(sut.hasHeader('location')).toBeFalse();
+  });
+
   it('takes a URL for a redirect, and has the older name of the socket', () => {
     // Given
     const { res: sut } = TestingRequest.create();
