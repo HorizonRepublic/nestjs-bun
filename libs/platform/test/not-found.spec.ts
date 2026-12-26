@@ -1,3 +1,6 @@
+import { once } from 'node:events';
+import { connect } from 'node:net';
+
 import type { INestApplication } from '@nestjs/common';
 import { Controller, Get, Logger, Module, RequestMethod } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -260,7 +263,7 @@ describe('An answer that was begun by who passed the request on', () => {
   const wait = Number(Reflect.get(ResponseStream, 'silentMs'));
 
   beforeAll(() => {
-    Reflect.set(ResponseStream, 'silentMs', 50);
+    Reflect.set(ResponseStream, 'silentMs', 250);
   });
 
   afterAll(() => {
@@ -295,6 +298,41 @@ describe('An answer that was begun by who passed the request on', () => {
 
     // Then
     expect(outcome).toBe('cut');
+  });
+
+  it('goes out whole to a client that pauses for longer than that', async () => {
+    // Given
+    const size = 2e7;
+    const app = await NestFactory.create(PagesModule, new BunAdapter(), { logger: false });
+
+    app.use((_request: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
+      response.once('drain', () => response.end('last'));
+      response.write(Buffer.alloc(size));
+      next();
+    });
+
+    await app.listen(0, '127.0.0.1');
+
+    // When
+    const client = connect(Number(new URL(await app.getUrl()).port), '127.0.0.1');
+    let received = 0;
+    let tail = '';
+
+    client.write('GET /none HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n');
+    await once(client, 'readable');
+    await Bun.sleep(600);
+
+    client.on('data', (part: Buffer) => {
+      received += part.length;
+      tail = (tail + part.toString('latin1')).slice(-20);
+    });
+
+    await once(client, 'close');
+
+    // Then
+    expect(received).toBeGreaterThan(size);
+    expect(tail).toContain('last');
+    await app.close();
   });
 
   it('goes out whole as long as parts come', async () => {

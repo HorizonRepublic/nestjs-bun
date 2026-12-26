@@ -32,6 +32,7 @@ export abstract class ResponseStream extends WatchedEmitter {
 
   // As long as Nest waits on Node for an answer that a library still holds
   private static readonly silentMs: number = Time.toMs({ seconds: 5 });
+  private static readonly looks = 5;
 
   private static readonly smallPiece = 2 ** 16;
 
@@ -42,7 +43,8 @@ export abstract class ResponseStream extends WatchedEmitter {
   protected resolveResult: ((response: Response) => void) | null = null;
   private bodyParts: ResponseBody | null = null;
   private limitTimer: NodeJS.Timeout | null = null;
-  private endTimer: NodeJS.Timeout | null = null;
+  private isExpected = false;
+  private partCount = 0;
   private isWatched = false;
   private isFollowed = false;
   private isFinished = false;
@@ -95,6 +97,8 @@ export abstract class ResponseStream extends WatchedEmitter {
     Reply.assertChunk(part);
 
     const parts = this.bodyParts ?? this.openParts();
+
+    this.partCount++;
 
     return typeof encoding === 'function'
       ? this.writePart(parts, part, undefined, encoding)
@@ -304,21 +308,37 @@ export abstract class ResponseStream extends WatchedEmitter {
    * @internal
    */
   public expectEnd(): void {
-    if (this.writableEnded || this.isClosed || this.endTimer !== null) return;
+    if (this.writableEnded || this.isClosed || this.isExpected) return;
 
-    const timer = setTimeout(() => {
-      this.endTimer = null;
+    this.isExpected = true;
 
-      // A slow client may hold up whoever writes
-      if (this.writableLength > 0) this.expectEnd();
-      else if (!this.writableEnded) this.cutOff();
-    }, ResponseStream.silentMs).unref();
+    let state = this.readProgress();
+    let since = performance.now();
 
-    this.endTimer = timer;
+    const timer = setInterval(() => {
+      const { parts, waiting } = this.readProgress();
+
+      if (parts !== state.parts || waiting !== state.waiting) {
+        state = { parts, waiting };
+        since = performance.now();
+      } else if (performance.now() - since >= ResponseStream.readPatience(waiting)) {
+        clearInterval(timer);
+        if (!this.writableEnded) this.cutOff();
+      }
+    }, ResponseStream.silentMs / ResponseStream.looks).unref();
 
     this.once(ResponseStream.events.close, () => {
-      clearTimeout(timer);
+      clearInterval(timer);
     });
+  }
+
+  private readProgress(): { parts: number; waiting: number } {
+    return { parts: this.partCount, waiting: this.writableLength };
+  }
+
+  // What waits is up to the client, of which Linux tells only every megabyte or two
+  private static readPatience(waiting: number): number {
+    return waiting > 0 ? TimeLimits.longestTakeMs : ResponseStream.silentMs;
   }
 
   /**
@@ -328,7 +348,6 @@ export abstract class ResponseStream extends WatchedEmitter {
    */
   public refreshTimeout(): void {
     this.limitTimer?.refresh();
-    this.endTimer?.refresh();
   }
 
   /** The connection of the client, as on the request. */
