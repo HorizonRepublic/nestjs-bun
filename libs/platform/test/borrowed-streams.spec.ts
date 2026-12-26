@@ -1,8 +1,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createReadStream } from 'node:fs';
 import type { ReadStream } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { connect } from 'node:net';
-import { Readable } from 'node:stream';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PassThrough, Readable } from 'node:stream';
 
 import { Module, StreamableFile } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -13,6 +16,20 @@ import { Loopback } from '../src/testing/loopback.ts';
 
 @Module({})
 class EmptyModule {}
+
+const readWhole = (source: Readable, begin: () => void): Promise<number> => {
+  let seen = 0;
+
+  return new Promise((resolve) => {
+    source.on('data', (part: Buffer) => (seen += part.length));
+
+    source.on('end', () => {
+      resolve(seen);
+    });
+
+    begin();
+  });
+};
 
 describe('A stream of the application that is an answer', () => {
   let app: NestBunApplication;
@@ -82,34 +99,82 @@ describe('A stream of the application that is an answer', () => {
     expect(await sut.text()).toBe('masked');
   });
 
-  it.each([import.meta.path, process.execPath])(
-    'goes out whole when somebody listens only after send(): %s',
-    async (path) => {
-      // Given
-      const isEnded = Promise.withResolvers<number>();
-      const { size } = Bun.file(path);
+  describe.each([13, 200_000, 5_000_000])(
+    'of a file of %d bytes that somebody else reads too',
+    (size) => {
+      const path = join(tmpdir(), `borrowed-${Bun.randomUUIDv7()}`);
+      const bytes = Buffer.from(Array.from({ length: size }, (_item, index) => index % 251));
 
-      const url = await answerWith((response) => {
-        const source = createReadStream(path, { end: 2 ** 22 });
-        let seen = 0;
-
-        response.send(source);
-
-        source
-          .on('data', (part) => {
-            seen += part.length;
-          })
-          .on('end', () => {
-            isEnded.resolve(seen);
-          });
+      beforeAll(async () => {
+        await Bun.write(path, bytes);
       });
 
-      // When
-      const sent = (await (await fetch(url)).bytes()).length;
+      afterAll(async () => {
+        await rm(path);
+      });
 
-      // Then
-      expect(sent).toBe(Math.min(size, 2 ** 22 + 1));
-      expect(await isEnded.promise).toBe(sent);
+      it.each<[string, (source: ReadStream) => Promise<unknown>]>([
+        ['on("data")', (source): Promise<unknown> => readWhole(source, () => undefined)],
+        [
+          'on("data") and resume()',
+          (source): Promise<unknown> => readWhole(source, () => source.resume()),
+        ],
+        [
+          'pipe()',
+          (source): Promise<unknown> => {
+            const other = new PassThrough();
+
+            return readWhole(other, () => source.pipe(other));
+          },
+        ],
+        [
+          'pipe() in the next tick',
+          (source): Promise<unknown> => {
+            const other = new PassThrough();
+
+            return readWhole(other, () => {
+              process.nextTick(() => source.pipe(other));
+            });
+          },
+        ],
+        [
+          'on("readable")',
+          async (source): Promise<unknown> => {
+            let seen = 0;
+
+            for await (const part of source) seen += Buffer.from(part).length;
+
+            return seen;
+          },
+        ],
+        [
+          'resume()',
+          (source): Promise<unknown> => {
+            source.resume();
+
+            return Promise.resolve(size);
+          },
+        ],
+      ])('goes out whole, with %s after send()', async (_how, share) => {
+        // Given
+        const others: Promise<unknown>[] = [];
+
+        const url = await answerWith((response) => {
+          const source = createReadStream(path);
+
+          response.send(source);
+          others.push(share(source));
+        });
+
+        // When
+        const answers = await Promise.all(
+          Array.from({ length: 20 }, async () => (await fetch(url)).bytes()),
+        );
+
+        // Then
+        expect(answers.every((answer) => bytes.equals(answer))).toBe(true);
+        expect(new Set(await Promise.all(others))).toEqual(new Set([size]));
+      });
     },
   );
 

@@ -145,22 +145,55 @@ export class FileReply {
   }
 
   private async sendFile(source: FileStream): Promise<void> {
-    // Or a listener that is added after send() would read from it while Bun does
-    source.pause();
-
+    const guard = this.guard(source);
     const file = await FileSource.open(source);
 
+    guard.release();
+
     // It failed or its client left while we looked
-    if (source.destroyed) return;
+    if (guard.isRead() || source.destroyed) return;
 
-    try {
-      const isPlain = !FileSource.isRead(source) && !this.response.headersSent;
-
-      if (file === null || !isPlain || this.isUnsplit()) this.sendParts();
+    this.attempt(() => {
+      if (file === null || this.response.headersSent || this.isUnsplit()) this.sendParts();
       else this.response.sendBlob(file);
+    });
+  }
+
+  private attempt(send: () => void): void {
+    try {
+      send();
     } catch (failure) {
       this.giveUp(failure);
     }
+  }
+
+  // Somebody else may begin to read it while its file is looked for. Then the client gets its parts,
+  // from before the first one flows, as Bun would find the file where they have got to
+  private guard(source: Readable): { isRead(): boolean; release(): void } {
+    let isRead = false;
+
+    const release = (): void => {
+      source.off('newListener', notice).off('resume', share);
+    };
+
+    const share = (): void => {
+      if (isRead) return;
+
+      isRead = true;
+      release();
+
+      this.attempt(() => {
+        this.sendParts();
+      });
+    };
+
+    const notice = (event: string | symbol): void => {
+      if (FileSource.readingEvents.has(event)) share();
+    };
+
+    source.on('newListener', notice).on('resume', share);
+
+    return { isRead: () => isRead, release };
   }
 
   // Bun answers a Range by itself, also one that the application does not want
