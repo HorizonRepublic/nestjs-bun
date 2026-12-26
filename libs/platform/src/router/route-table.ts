@@ -43,7 +43,9 @@ export class RouteTable {
 
   // Without groups also "/:name.:ext" and "/user-:id", which the tree of find-my-way can hold
   private static readonly mixedPath = /^(?:\/[^/:*{}]*(?::\w+(?:[-.][^/:*{}]*)?)*(?:\*\w+)?)+$/;
-  private static readonly braces = /[{}]/g;
+
+  // Those between whole segments: "/a{/:id}" and "/a/{:id}", but not "/:x{b}"
+  private static readonly braces = /(?<=\/)\{|\{(?=\/)|\}(?=[/{}]|$)/g;
 
   /** What lookup() returns when only a too long param kept a route from matching. */
   public static readonly paramTooLong = 'param-too-long' as const;
@@ -80,7 +82,7 @@ export class RouteTable {
   private readonly entriesBySlots = new Map<MethodSlots, RouteEntry[]>();
 
   // Whether all entries behind the same slot name their params alike
-  private readonly slotsWithOneName = new Map<MethodSlots, boolean>();
+  private readonly slotsWithOneName = new Map<MethodSlots, Map<string, boolean>>();
 
   // The paths of routes whose handlers share params with others of the same path
   private readonly sharedPaths = new Map<Route, string | null>();
@@ -269,7 +271,7 @@ export class RouteTable {
 
     const passed = new Set([entry.route]);
 
-    const canShare = sharing.length > 1 && this.sharesNames(sharing, entry);
+    const canShare = sharing.length > 1 && this.sharesNames(sharing, entry, foundMethod);
     let previous = canShare ? this.readSharedPath(entry.route) : null;
 
     for (const { route, allowsEmpty } of sharing) {
@@ -300,8 +302,14 @@ export class RouteTable {
   }
 
   // With other names for the same path NodeAdapter gives each handler params of its own
-  private sharesNames(sharing: readonly RouteEntry[], { slots, paramNames }: RouteEntry): boolean {
-    const known = this.slotsWithOneName.get(slots);
+  private sharesNames(
+    sharing: readonly RouteEntry[],
+    { slots, paramNames }: RouteEntry,
+    method: string,
+  ): boolean {
+    // By method, as other handlers may answer another one
+    const byMethod = this.slotsWithOneName.get(slots) ?? new Map<string, boolean>();
+    const known = byMethod.get(method);
 
     if (known !== undefined) return known;
 
@@ -310,7 +318,7 @@ export class RouteTable {
         RouteTable.hasFinalSlash(other.route) || Bun.deepEquals(other.paramNames, paramNames),
     );
 
-    this.slotsWithOneName.set(slots, isShared);
+    this.slotsWithOneName.set(slots, byMethod.set(method, isShared));
 
     return isShared;
   }

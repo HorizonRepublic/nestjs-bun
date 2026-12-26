@@ -67,6 +67,10 @@ const add: RequestHandler<Passing> = (request, _response, next) => {
   next?.();
 };
 
+const tellParams = (request: Passing, response: { end(text: string): void }): void => {
+  response.end(JSON.stringify(request.params));
+};
+
 describe('Paths of routes and middleware, as on NodeAdapter', () => {
   const apps: INestApplication[] = [];
 
@@ -172,6 +176,7 @@ describe('Paths of routes and middleware, as on NodeAdapter', () => {
     ['/a/:id{@:host}', '/a/:id{@:host}', '/a/b'],
     ['/:x{.:y}', '/:x{.:y}', '/x.'],
     ['/', '/', '/'],
+    ['/t/:x{b}', '/t/:x{b}', '/t/5'],
     ['/f/:name.:ext', '/f/:name.:ext', '/f/a.b'],
     ['/f/:name.:ext', '/f/:name.:ext', '/f/.env'],
     ['/f/:one-:two', '/f/:one-:two', '/f/a-b'],
@@ -246,6 +251,37 @@ describe('Paths of routes and middleware, as on NodeAdapter', () => {
 
     // Then
     expect(statuses).toEqual([401, 401]);
+  });
+
+  const askTwice = async (adapter: BunAdapter | NodeAdapter): Promise<string[]> => {
+    const app = await NestFactory.create(EmptyModule, adapter, { logger: false });
+
+    apps.push(app);
+
+    const routes = app.getHttpAdapter();
+
+    routes.all('/users/:id', add);
+    routes.get('/users/:id', tellParams);
+    routes.put('/users/:userId', tellParams);
+    await app.listen(0, Loopback.host);
+
+    const url = `${await app.getUrl()}/users/5`;
+    const put = await (await fetch(url, { method: 'PUT' })).text();
+    const get = await (await fetch(url)).text();
+
+    return [put, get, await (await fetch(url, { method: 'PUT' })).text()];
+  };
+
+  it('decides for each method by itself which handlers share their params', async () => {
+    // When
+    const [bun, node] = await Promise.all([
+      askTwice(new BunAdapter()),
+      askTwice(new NodeAdapter()),
+    ]);
+
+    // Then
+    expect(bun).toEqual(node);
+    expect(bun[1]).toContain('by the first');
   });
 
   it.each(['/numbers/5', '/replaced/5', '/renamed/5'])(
