@@ -31,8 +31,9 @@ export class SocketFlow {
   private static turn = 0;
   private static isCounting = false;
 
-  // The turn of the last write that the application was not told of
+  // Writes of one turn that the application was not told of
   private untoldIn: number | null = null;
+  private untoldCount = 0;
 
   // The same, with somebody who listens: a loop that asks "writable" ends, as with engine.io
   private isAwaited = false;
@@ -109,7 +110,10 @@ export class SocketFlow {
 
   /** Something was written; whoever listens is told once the client has read it. */
   public noteWrite(isHeard: boolean, tell: () => void): void {
-    this.untoldIn = SocketFlow.countTurn();
+    const turn = SocketFlow.countTurn();
+
+    this.untoldCount = turn === this.untoldIn ? this.untoldCount + 1 : 1;
+    this.untoldIn = turn;
     this.isAwaited = isHeard;
     if (isHeard) this.promise(tell);
   }
@@ -127,14 +131,19 @@ export class SocketFlow {
     return SocketFlow.turn;
   }
 
-  // What was read long ago is no news for somebody who begins to listen now
-  private get isUntold(): boolean {
-    return this.untoldIn === SocketFlow.turn || this.checkBehind();
+  /** For somebody who begins to listen only now. */
+  public promiseLate(tell: () => void): void {
+    if (this.isLateNews || this.checkBehind()) this.promise(tell);
   }
 
-  /** For somebody who listens, also when they have begun only after the write. */
-  public promise(tell: () => void): void {
-    if (this.tell !== null || !this.isUntold) return;
+  // As with engine.io, where the second write of a turn waits for the first; one alone may be that
+  // with which Socket.IO welcomes a client
+  private get isLateNews(): boolean {
+    return this.untoldIn === SocketFlow.turn && this.untoldCount > 1;
+  }
+
+  private promise(tell: () => void): void {
+    if (this.tell !== null) return;
 
     // In the context of the handler that sends, not in that of the event that tells it is out
     this.tell = AsyncResource.bind(tell);
@@ -191,7 +200,7 @@ export class SocketFlow {
       try {
         emit(SocketFlow.drain);
       } finally {
-        if (isHeard()) client.transport.socket?.data.flow?.promise(tell);
+        if (isHeard()) client.transport.socket?.data.flow?.promiseLate(tell);
       }
     };
 
@@ -216,7 +225,7 @@ export class SocketFlow {
     client.on = (event, listener): unknown => {
       const result = on(event, listener);
 
-      if (event === SocketFlow.drain) client.transport.socket?.data.flow?.promise(tell);
+      if (event === SocketFlow.drain) client.transport.socket?.data.flow?.promiseLate(tell);
 
       return result;
     };

@@ -679,6 +679,37 @@ describe('Servers of BunIoAdapter', () => {
     expect(stores[0]).toBe('none');
   });
 
+  it('does not take the welcome of a client for a message of the application', async () => {
+    // Given
+    const drained = jest.fn();
+
+    @WebSocketGateway()
+    class WelcomeGateway implements OnGatewayConnection {
+      public handleConnection(client: Socket): void {
+        client.conn.once('drain', drained);
+      }
+
+      @SubscribeMessage('send')
+      public send(client: Socket): void {
+        client.emit('data', drained.mock.calls.length);
+      }
+    }
+
+    const sut = await TestingSockets.start({ providers: [WelcomeGateway] });
+    const client = await sut.open('/', { transports: ['websocket'] });
+    const received = TestingSockets.once(client, 'data');
+
+    await Bun.sleep(20);
+
+    // When
+    client.emit('send');
+
+    // Then
+    expect(await received).toBe(0);
+    await TestingSockets.until(() => drained.mock.calls.length === 1);
+    await sut.close();
+  });
+
   describe('for a handler that sends the next message on "drain"', () => {
     const outcome = { isDoubled: false, sent: 0, turns: 0, isWritable: true, isConnected: false };
     const context = new AsyncLocalStorage<string>();
