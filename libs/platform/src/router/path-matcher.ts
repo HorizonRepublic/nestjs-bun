@@ -59,12 +59,12 @@ export class PathMatcher {
   private static isRoot({ tokens }: TokenData, path: string): boolean {
     const [token, ...others] = tokens;
 
-    return (
-      (path === '/' || path.startsWith('/{')) &&
-      others.length === 0 &&
-      token?.type === 'text' &&
-      token.value === '/'
-    );
+    const isAlone =
+      path === '/' ||
+      path.startsWith('/{') ||
+      RoutePath.cutGroups(RoutePath.cutFinalSlashes(path)) === '/';
+
+    return isAlone && others.length === 0 && token?.type === 'text' && token.value === '/';
   }
 
   private static expand(givenPath: string): TokenData[] {

@@ -38,6 +38,9 @@ import { StaticPathFilter } from './static-path-filter.ts';
  * When that route calls next(), listRest() goes on with the others that match.
  */
 export class RouteTable {
+  // "/:name{.:ext}", unlike "/a{/:id}" and "/a/{:id}"
+  private static readonly groupInSegment = /[^/]\{[^/]/;
+
   /** What lookup() returns when only a too long param kept a route from matching. */
   public static readonly paramTooLong = 'param-too-long' as const;
 
@@ -256,17 +259,18 @@ export class RouteTable {
 
     const passed = new Set([entry.route]);
 
-    // Handlers of one path pass on what they have done to its params, as with a list of handlers
-    const keepsParams = sharing.every(
-      (other) =>
-        RouteTable.readsAlike(other, entry) && Bun.deepEquals(other.paramNames, entry.paramNames),
-    );
+    const canShare = sharing.every((other) => RouteTable.namesAlike(other, entry));
+    let previous = entry.route;
 
-    for (const { route } of sharing) {
+    for (const { route, allowsEmpty } of sharing) {
       if (passed.has(route)) continue;
 
       passed.add(route);
 
+      // Handlers of one path pass on what they have done to its params, as with a list of handlers
+      const keepsParams = canShare && !allowsEmpty && RouteTable.isSamePath(route, previous);
+
+      previous = route;
       for (const match of this.matchSolo(route, foundMethod, path)) yield { ...match, keepsParams };
     }
 
@@ -278,18 +282,29 @@ export class RouteTable {
     }
   }
 
-  // Else NodeAdapter reads the params for each handler: a path with groups or with text next to a
-  // param may be read in several ways, and one that begins with a wildcard gets a value of its own
-  private static readsAlike({ allowsEmpty, route }: RouteEntry, first: RouteEntry): boolean {
-    const [path = '', firstPath] = [route, first.route].map(
-      ({ variants }) => variants[0]?.originalPath,
-    );
+  // With other names for the same path NodeAdapter gives each handler params of its own
+  private static namesAlike({ paramNames, route }: RouteEntry, first: RouteEntry): boolean {
+    return RouteTable.hasFinalSlash(route) || Bun.deepEquals(paramNames, first.paramNames);
+  }
 
-    const hasGroups = route.variants.length > 1 || first.route.variants.length > 1;
+  // It also does for a path that ends with "/", begins with a wildcard or has text next to a param
+  private static isSamePath(route: Route, other: Route): boolean {
+    const path = RouteTable.readPath(route);
 
     return (
-      !allowsEmpty && path.startsWith(RouteTable.separator) && (path === firstPath || !hasGroups)
+      path === RouteTable.readPath(other) &&
+      path.startsWith(RouteTable.separator) &&
+      !RouteTable.hasFinalSlash(route) &&
+      !RouteTable.groupInSegment.test(path)
     );
+  }
+
+  private static hasFinalSlash(route: Route): boolean {
+    return RouteTable.readPath(route).endsWith(RouteTable.separator);
+  }
+
+  private static readPath({ variants }: Route): string {
+    return variants[0]?.originalPath ?? '';
   }
 
   private *matchSolo(route: Route, method: string, path: string): Generator<RouteMatch> {

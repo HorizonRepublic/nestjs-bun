@@ -98,6 +98,10 @@ describe('Paths of routes and middleware, as on NodeAdapter', () => {
     '/app/{:lang}/{*path}',
     '/app/{:lang}/{:page}',
     '/{:a}/{*rest}',
+    '{/:lang}/{index.html}',
+    '{/:lang}',
+    '{/:lang}/',
+    '{/:lang}/app',
     '/app{/index.html}',
     '/:any/{index.html}',
     '/:user@:host/{*path}',
@@ -161,6 +165,12 @@ describe('Paths of routes and middleware, as on NodeAdapter', () => {
     ['/a{/:id}', '/a{/:id}', '/a/5'],
     ['/a/:id', '/a/:other', '/a/5'],
     ['/a/:id', '/:a/:id', '/a/5'],
+    ['/a/:id/', '/a/:id/', '/a/5'],
+    ['/a/:id/', '/a/:id/', '/a/5/'],
+    ['/a/:id', '/a/:id/', '/a/5'],
+    ['/a/:id/', '/a/:id', '/a/5'],
+    ['/a/:id{@:host}', '/a/:id{@:host}', '/a/b'],
+    ['/:x{.:y}', '/:x{.:y}', '/x.'],
   ])('gives the handlers of %s and %s their params', async (first, second, path) => {
     // Given
     const tell = async (adapter: BunAdapter | NodeAdapter): Promise<string> => {
