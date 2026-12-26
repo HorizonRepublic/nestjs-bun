@@ -123,16 +123,21 @@ export class PathMatcher {
     return PathMatcher.compileVariants(variants);
   }
 
+  // Several, where a group between two is left out: "/admin//" of "/admin/{:page}/" serves "/admin/"
+  private static listTrimmed(variant: TokenData): TokenData[] {
+    const shorter = RoutePath.trimSlash(variant);
+
+    return RoutePath.endsWithSlash(variant)
+      ? [...PathMatcher.listTrimmed(shorter), variant]
+      : [shorter];
+  }
+
   // Without the final "/", which a request may add or leave out; one that has it may get a second
   private static compileVariants(variants: readonly TokenData[]): RoutePattern[] | null {
     if (variants.some((variant) => LoosePattern.isNeeded(variant))) return null;
 
     return variants
-      .flatMap((variant) =>
-        RoutePath.endsWithSlash(variant)
-          ? [RoutePath.trimSlash(variant), variant]
-          : [RoutePath.trimSlash(variant)],
-      )
+      .flatMap((variant) => PathMatcher.listTrimmed(variant))
       .map((variant) => RoutePattern.compile(variant));
   }
 }

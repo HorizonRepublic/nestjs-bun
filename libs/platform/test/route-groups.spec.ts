@@ -1,5 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
-import { Controller, Get, Module, Next, Param, Req } from '@nestjs/common';
+import { Controller, Get, Module, Next, Param, Req, RequestMethod } from '@nestjs/common';
 import type { RequestHandler } from '@nestjs/common/internal';
 import { NestFactory } from '@nestjs/core';
 import { NodeAdapter } from '@nestjs/platform-node';
@@ -171,6 +171,8 @@ describe('Paths of routes and middleware, as on NodeAdapter', () => {
     ['/a/:id/', '/a/:id', '/a/5'],
     ['/a/:id{@:host}', '/a/:id{@:host}', '/a/b'],
     ['/:x{.:y}', '/:x{.:y}', '/x.'],
+    ['/files{/:user@:host}/:id', '/files{/:user@:host}/:id', '/files/5'],
+    ['/a/:id{/:x@:y}', '/a/:id{/:x@:y}', '/a/5'],
   ])('gives the handlers of %s and %s their params', async (first, second, path) => {
     // Given
     const tell = async (adapter: BunAdapter | NodeAdapter): Promise<string> => {
@@ -196,6 +198,46 @@ describe('Paths of routes and middleware, as on NodeAdapter', () => {
 
     // Then
     expect(bun).toBe(node);
+  });
+
+  it.each([
+    ['/app', '/app/{:page}/', '/app/'],
+    ['/app', '/app/{:a}/{:b}/', '/app/'],
+    ['/app/{:x}', '/app/{:a}/{:b}/', '/app//'],
+    ['/:area', '/app/{:page}/', '/app/'],
+  ])('asks exact middleware on %s before a route on %s', async (guarded, route, path) => {
+    // Given
+    const guard = async (adapter: BunAdapter | NodeAdapter): Promise<number> => {
+      const app = await NestFactory.create(EmptyModule, adapter, { logger: false });
+
+      apps.push(app);
+
+      const routes = app.getHttpAdapter();
+
+      const middleware: unknown = await routes.createMiddlewareFactory(RequestMethod.GET);
+
+      Reflect.apply(Object(middleware), undefined, [
+        guarded,
+        (_request: unknown, response: { statusCode: number; end(): void }): void => {
+          response.statusCode = 401;
+          response.end();
+        },
+      ]);
+
+      routes.get(route, (_request: unknown, response: { end(): void }) => {
+        response.end();
+      });
+
+      await app.listen(0, Loopback.host);
+
+      return (await fetch(`${await app.getUrl()}${path}`)).status;
+    };
+
+    // When
+    const statuses = await Promise.all([guard(new BunAdapter()), guard(new NodeAdapter())]);
+
+    // Then
+    expect(statuses).toEqual([401, 401]);
   });
 
   it.each(['/numbers/5', '/replaced/5', '/renamed/5'])(

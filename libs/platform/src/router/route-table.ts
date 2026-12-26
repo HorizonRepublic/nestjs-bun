@@ -38,8 +38,9 @@ import { StaticPathFilter } from './static-path-filter.ts';
  * When that route calls next(), listRest() goes on with the others that match.
  */
 export class RouteTable {
-  // "/:name{.:ext}", unlike "/a{/:id}" and "/a/{:id}"
-  private static readonly groupInSegment = /[^/]\{[^/]/;
+  // Each segment is a text, a param or a wildcard: "/a{/:id}", but not "/:name{.:ext}"
+  private static readonly plainPath = /^(?:\/(?:[^/:*]*|[:*]\w+))+$/;
+  private static readonly braces = /[{}]/g;
 
   /** What lookup() returns when only a too long param kept a route from matching. */
   public static readonly paramTooLong = 'param-too-long' as const;
@@ -74,6 +75,12 @@ export class RouteTable {
 
   // All entries behind each slot, as a slot itself holds only the first per method
   private readonly entriesBySlots = new Map<MethodSlots, RouteEntry[]>();
+
+  // Whether all entries behind the same slot name their params alike
+  private readonly slotsWithOneName = new Map<MethodSlots, boolean>();
+
+  // The paths of routes whose handlers share params with others of the same path
+  private readonly sharedPaths = new Map<Route, string | null>();
 
   // Each route alone in a table, built once a next() first asks whether it matches
   private readonly soloTables = new Map<Route, RouteTable>();
@@ -259,19 +266,23 @@ export class RouteTable {
 
     const passed = new Set([entry.route]);
 
-    const canShare = sharing.every((other) => RouteTable.namesAlike(other, entry));
-    let previous = entry.route;
+    const canShare = sharing.length > 1 && this.sharesNames(sharing, entry);
+    let previous = canShare ? this.readSharedPath(entry.route) : null;
 
-    for (const { route, allowsEmpty } of sharing) {
+    for (const { route } of sharing) {
       if (passed.has(route)) continue;
 
       passed.add(route);
 
       // Handlers of one path pass on what they have done to its params, as with a list of handlers
-      const keepsParams = canShare && !allowsEmpty && RouteTable.isSamePath(route, previous);
+      const shared = canShare ? this.readSharedPath(route) : null;
+      const keepsParams = shared !== null && shared === previous;
 
-      previous = route;
-      for (const match of this.matchSolo(route, foundMethod, path)) yield { ...match, keepsParams };
+      previous = shared;
+
+      for (const match of this.matchSolo(route, foundMethod, path)) {
+        yield keepsParams ? { ...match, keepsParams } : match;
+      }
     }
 
     // Read only now, as the handlers before may have changed it
@@ -283,20 +294,36 @@ export class RouteTable {
   }
 
   // With other names for the same path NodeAdapter gives each handler params of its own
-  private static namesAlike({ paramNames, route }: RouteEntry, first: RouteEntry): boolean {
-    return RouteTable.hasFinalSlash(route) || Bun.deepEquals(paramNames, first.paramNames);
+  private sharesNames(sharing: readonly RouteEntry[], { slots, paramNames }: RouteEntry): boolean {
+    const known = this.slotsWithOneName.get(slots);
+
+    if (known !== undefined) return known;
+
+    const isShared = sharing.every(
+      (other) =>
+        RouteTable.hasFinalSlash(other.route) || Bun.deepEquals(other.paramNames, paramNames),
+    );
+
+    this.slotsWithOneName.set(slots, isShared);
+
+    return isShared;
   }
 
-  // It also does for a path that ends with "/", begins with a wildcard or has text next to a param
-  private static isSamePath(route: Route, other: Route): boolean {
-    const path = RouteTable.readPath(route);
+  // Null where each handler reads its own: a path that ends with "/" or begins with a wildcard, as on
+  // NodeAdapter, and here one with text next to a param
+  private readSharedPath(route: Route): string | null {
+    const known = this.sharedPaths.get(route);
 
-    return (
-      path === RouteTable.readPath(other) &&
-      path.startsWith(RouteTable.separator) &&
-      !RouteTable.hasFinalSlash(route) &&
-      !RouteTable.groupInSegment.test(path)
-    );
+    if (known !== undefined) return known;
+
+    const path = RouteTable.readPath(route);
+    const isPlain = RouteTable.plainPath.test(path.replaceAll(RouteTable.braces, ''));
+    const canShare = isPlain && path.startsWith(RouteTable.separator);
+    const shared = canShare && !RouteTable.hasFinalSlash(route) ? path : null;
+
+    this.sharedPaths.set(route, shared);
+
+    return shared;
   }
 
   private static hasFinalSlash(route: Route): boolean {
@@ -605,6 +632,7 @@ export class RouteTable {
 
     this.routes.push(route);
     this.chainsLinked = false;
+    this.slotsWithOneName.clear();
 
     const [whole] = variants;
     const isAmbiguous = this.use !== TableUse.Middleware && RouteTable.isAmbiguous(patterns);
