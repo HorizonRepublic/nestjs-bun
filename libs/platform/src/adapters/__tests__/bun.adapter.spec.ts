@@ -348,6 +348,12 @@ describe('BunAdapter', () => {
     expect(() => new BunAdapter(options)).toThrow(InvalidAdapterOptionError);
   });
 
+  it('names what is no middleware in a list of functions', () => {
+    expect(() => {
+      sut.use([noop, undefined]);
+    }).toThrow('a value of type undefined');
+  });
+
   it.each([-1, Number.NaN, '100', null])('rejects shutdownTimeout %p', (shutdownTimeout) => {
     // Plain JavaScript callers can pass anything
     const options: BunAdapterOptions = {};

@@ -101,6 +101,7 @@ describe('Mounted middleware on BunAdapter', () => {
     // When / Then
     expect(await visit('/users/7')).toEqual([]);
     expect(handled).toHaveBeenCalledTimes(1);
+    expect(await visit('/')).toEqual([]);
   });
 
   it.each([
