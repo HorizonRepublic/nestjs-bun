@@ -2,8 +2,8 @@ import { Logger } from '@nestjs/common';
 import type { INestApplicationContext } from '@nestjs/common';
 import { IoAdapter } from '@nestjs/platform-socket.io';
 
-import { BunAdapter, GatewayPortError } from '@nestjs-bun/platform';
-import type { BunHttpServer, BunTrustProxy } from '@nestjs-bun/platform';
+import { BunAdapter, BunHttpServer, GatewayPortError } from '@nestjs-bun/platform';
+import type { BunTrustProxy } from '@nestjs-bun/platform';
 import { OptionNames, ProxyTrust, Time } from '@nestjs-bun/platform/internal';
 
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
@@ -13,7 +13,6 @@ import type { IoClient, IoMessageHandler } from '../types/messages.ts';
 import type { BunIoAdapterOptions, IoServer, IoServerOptions } from '../types/options.ts';
 import { ClientMessages } from './client-messages.ts';
 import { EngineRouter } from './engine-router.ts';
-import { LastWrites } from './last-writes.ts';
 import { PacketGuard } from './packet-guard.ts';
 import { SocketEngine } from './socket-engine.ts';
 import { EngineSettings } from './utils/engine-settings.ts';
@@ -120,9 +119,6 @@ export class BunIoAdapter extends IoAdapter {
     if (port === undefined) return server;
 
     const engine = new SocketEngine(settings);
-    const { shutdownTimeout = 0 }: Partial<BunHttpServer> = this.httpServer ?? {};
-
-    engine.engine.lastWrites = new LastWrites(shutdownTimeout);
 
     // Without an application it must not open a port that nobody has asked for
     const router =
@@ -244,11 +240,31 @@ export class BunIoAdapter extends IoAdapter {
     const attachment = this.#attachments.get(server);
 
     attachment?.engine.stop();
+
+    // The clients of all gateways and the requests of the application share one time
+    attachment?.engine.engine.lastWrites.hurry(
+      this.#application.openDeadline?.() ??
+        performance.now() + BunHttpServer.defaultShutdownTimeout,
+    );
+
     await super.close(server);
-    await attachment?.engine.engine.lastWrites.isOver;
+    if (attachment !== undefined) await this.#waitForClients(attachment.engine);
 
     // Only now: until then a new server on the path would get its clients
     attachment?.router.remove(attachment.engine);
+  }
+
+  async #waitForClients({ engine: { lastWrites } }: SocketEngine): Promise<void> {
+    if (!lastWrites.isBusy) return;
+
+    // The shutdown hooks have run already, so no handler may get a request while clients still read
+    this.#application.refuseRequests?.();
+    await lastWrites.isOver;
+  }
+
+  // Without an application there is no server, and another platform has none of ours
+  get #application(): Partial<BunHttpServer> {
+    return this.httpServer ?? {};
   }
 
   public override async dispose(): Promise<void> {

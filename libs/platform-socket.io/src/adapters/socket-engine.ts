@@ -125,6 +125,12 @@ export class SocketEngine {
 
     this.engine.onWebSocketOpen(socket);
     SocketFlow.watch(socket);
+
+    Object.assign(socket.data.transport, {
+      doClose: () => {
+        this.engine.lastWrites.leave(socket);
+      },
+    });
   }
 
   private isCompressed(data: string | Bun.BufferSource | Blob): boolean {

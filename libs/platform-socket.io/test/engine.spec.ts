@@ -79,7 +79,8 @@ describe('The engine of BunIoAdapter', () => {
       }
     }
 
-    sut = await TestingSockets.start({ providers: [UserGateway] });
+    // Upgrades by fetch() answer no ping, for which closing would wait
+    sut = await TestingSockets.start({ providers: [UserGateway] }, {}, { shutdownTimeout: 50 });
   };
 
   const useAll = (...handlers: readonly Handler[]): Promise<void> =>

@@ -4,7 +4,7 @@ import type { ServerOptions } from '@socket.io/bun-engine';
 import type { BunHttpRequest } from '@nestjs-bun/platform';
 
 import { UnsupportedGatewayOptionError } from '../errors/unsupported-gateway-option.error.ts';
-import type { ClosingTransport, EngineHandler, EngineRefusal } from '../types/engine.ts';
+import type { EngineHandler, EngineRefusal } from '../types/engine.ts';
 import { EngineMiddleware } from './engine-middleware.ts';
 import { LastWrites } from './last-writes.ts';
 
@@ -17,14 +17,10 @@ export class ClosingEngine extends Engine {
   private static readonly polling = 'polling';
   private static readonly lostClient = 'data request aborted';
 
-  private readonly sockets = new Map<string, { readonly transport: ClosingTransport }>();
+  private readonly sockets = new Map<string, object>();
 
-  /**
-   * What its clients still have to get once it is closed.
-   *
-   * @internal
-   */
-  public lastWrites: LastWrites = new LastWrites(0);
+  /** @internal */
+  public readonly lastWrites: LastWrites = new LastWrites();
 
   /**
    * No client may come any more: the application has closed the server.
@@ -45,8 +41,7 @@ export class ClosingEngine extends Engine {
     super(options);
 
     this.on('connection', (socket): void => {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- its types hide the transport
-      this.sockets.set(socket.id, socket as unknown as { transport: ClosingTransport });
+      this.sockets.set(socket.id, socket);
 
       socket.once('close', () => {
         this.sockets.delete(socket.id);
@@ -151,11 +146,8 @@ export class ClosingEngine extends Engine {
 
   public override close(): void {
     this.wasClosed = true;
-
-    for (const { transport } of this.sockets.values()) this.lastWrites.hold(transport);
-
+    this.lastWrites.hurry(Number.POSITIVE_INFINITY);
     super.close();
-    this.lastWrites.begin();
 
     // The rest waits for a poll that cannot come any more, and would keep the process alive
     // oxlint-disable-next-line typescript/unbound-method -- applied to the socket, whose own is protected

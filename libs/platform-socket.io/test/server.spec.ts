@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { Logger } from '@nestjs/common';
-import { Module } from '@nestjs/common';
+import { Controller, Get, Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { WebSocketGateway, WebSocketServer, SubscribeMessage } from '@nestjs/websockets';
 import type { OnGatewayConnection, OnGatewayDisconnect, OnGatewayInit } from '@nestjs/websockets';
@@ -730,6 +730,14 @@ describe('Servers of BunIoAdapter', () => {
     it.each<[string, (sut: TestingSockets) => Promise<unknown>]>([
       ['the application', (sut): Promise<unknown> => sut.app.close()],
       ['the gateway itself', (sut): Promise<unknown> => sut.app.get(LastGateway).server.close()],
+      [
+        'the application, after the gateway has disconnected them,',
+        (sut): Promise<unknown> => {
+          sut.app.get(LastGateway).server.disconnectSockets(true);
+
+          return sut.app.close();
+        },
+      ],
     ])('lets its clients read all when %s closes it', async (_who, close) => {
       // Given
       const sut = await TestingSockets.start({ providers: [LastGateway] });
@@ -745,8 +753,114 @@ describe('Servers of BunIoAdapter', () => {
 
       // Then
       await TestingSockets.until(() => events.length === 2);
-      expect(events).toEqual(['last', 'transport close']);
+      expect(events[0]).toBe('last');
       await sut.close();
+    });
+
+    it('lets a slow client that sends on its part read all', async () => {
+      // Given
+      const sut = await TestingSockets.start({ providers: [LastGateway] });
+      const slow = await openSlow(sut.port);
+      const isOver = Promise.withResolvers<void>();
+
+      let received = 0;
+
+      const reader = setInterval(() => {
+        slow.resume();
+        slow.write(Loopback.maskText('42["other"]'));
+      }, 5);
+
+      slow.reload({
+        socket: {
+          data: (socket, data): void => {
+            received += data.length;
+            socket.pause();
+
+            // As every client answers a ping
+            const probe = Loopback.readPing(data);
+
+            if (probe !== null) socket.write(Loopback.maskPong(probe));
+          },
+          close: (): void => {
+            isOver.resolve();
+          },
+        },
+      });
+
+      sut.app.get(LastGateway).say();
+
+      // When
+      await sut.app.close();
+      await isOver.promise;
+      clearInterval(reader);
+
+      // Then
+      expect(received).toBeGreaterThan(3e7);
+    });
+
+    it('answers new requests with a 503 while a client still reads', async () => {
+      // Given
+      const sut = await TestingSockets.start(
+        { providers: [LastGateway] },
+        {},
+        { shutdownTimeout: 500 },
+      );
+
+      const slow = await openSlow(sut.port);
+
+      sut.app.get(LastGateway).say();
+
+      // When
+      const closed = sut.app.close();
+
+      await Bun.sleep(100);
+
+      const { status } = await fetch(`http://127.0.0.1:${sut.port}/`);
+
+      await closed;
+      slow.end();
+
+      // Then
+      expect(status).toBe(503);
+    });
+
+    it('waits once for clients and requests together', async () => {
+      // Given
+      const isAsked = Promise.withResolvers<void>();
+
+      @Controller()
+      class EndlessController {
+        @Get()
+        public wait(): Promise<never> {
+          isAsked.resolve();
+
+          return new Promise(() => undefined);
+        }
+      }
+
+      const sut = await TestingSockets.start(
+        { providers: [LastGateway], controllers: [EndlessController] },
+        {},
+        { shutdownTimeout: 500 },
+      );
+
+      const slow = await openSlow(sut.port);
+      const answer = Promise.allSettled([fetch(`http://127.0.0.1:${sut.port}/`)]);
+
+      await isAsked.promise;
+      sut.app.get(LastGateway).say();
+
+      const startedAt = performance.now();
+
+      // When
+      await sut.app.close();
+
+      // Then
+      const took = performance.now() - startedAt;
+
+      slow.end();
+      await answer;
+      expect(took).toBeWithin(490, 950);
     });
 
     it('waits for one that reads nothing no longer than shutdownTimeout', async () => {

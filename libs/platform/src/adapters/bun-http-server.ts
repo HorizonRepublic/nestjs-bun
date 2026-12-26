@@ -77,6 +77,7 @@ export class BunHttpServer extends EventEmitter {
   private gatewayHandler: GatewayHandler | null = null;
   private stopped: Promise<void> = Promise.resolve();
   private hasSentLarge = false;
+  private deadline: number | null = null;
 
   /** @internal */
   public constructor(private readonly handlers: BunServeHandlers) {
@@ -193,6 +194,7 @@ export class BunHttpServer extends EventEmitter {
     const onListening = options.find((option) => typeof option === 'function');
 
     this.runAsStarted = AsyncLocalStorage.snapshot();
+    this.deadline = null;
 
     try {
       this.server = this.serve(ListenAddress.read(target, hostname));
@@ -228,12 +230,14 @@ export class BunHttpServer extends EventEmitter {
   }
 
   /**
-   * In milliseconds, for gateways, whose clients get as long to read.
+   * When closing has to be over, from the first who asks on: gateways close before the server.
    *
    * @internal
    */
-  public get shutdownTimeout(): number {
-    return this.handlers.shutdownTimeout;
+  public openDeadline(): number {
+    this.deadline ??= performance.now() + this.handlers.shutdownTimeout;
+
+    return this.deadline;
   }
 
   /**
@@ -381,7 +385,7 @@ export class BunHttpServer extends EventEmitter {
 
   // stop() alone would also wait for connections that never sent a request, so it does only after large answers
   private async drain(server: BunServer): Promise<void> {
-    const deadline = performance.now() + this.handlers.shutdownTimeout;
+    const deadline = this.openDeadline();
 
     // stop() closes each connection after its answer, so nobody would get the 503
     if (this.refusesRequests && server.pendingRequests > 0) {
