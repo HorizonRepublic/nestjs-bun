@@ -46,6 +46,12 @@ export interface EngineClient extends VolatileClient {
   emitReserved(event: string, ...values: unknown[]): unknown;
 }
 
+/** The part of a WebSocket that its goodbye needs. */
+export type LeavingSocket = Pick<
+  Bun.ServerWebSocket,
+  'close' | 'getBufferedAmount' | 'ping' | 'readyState'
+>;
+
 /** What the engine hands over with a request that becomes a WebSocket. */
 export interface UpgradeOptions {
   readonly headers: Headers;

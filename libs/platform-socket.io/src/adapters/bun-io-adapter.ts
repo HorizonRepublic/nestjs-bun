@@ -2,8 +2,8 @@ import { Logger } from '@nestjs/common';
 import type { INestApplicationContext } from '@nestjs/common';
 import { IoAdapter } from '@nestjs/platform-socket.io';
 
-import { BunAdapter, GatewayPortError } from '@nestjs-bun/platform';
-import type { BunHttpServer, BunTrustProxy } from '@nestjs-bun/platform';
+import { BunAdapter, BunHttpServer, GatewayPortError } from '@nestjs-bun/platform';
+import type { BunTrustProxy } from '@nestjs-bun/platform';
 import { OptionNames, ProxyTrust, Time } from '@nestjs-bun/platform/internal';
 
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
@@ -76,6 +76,9 @@ export class BunIoAdapter extends IoAdapter {
   readonly #trustProxy: BunTrustProxy;
   readonly #limits: SendLimits;
   #sharedRouter: EngineRouter | null = null;
+
+  // Of the last server that closed, for the ports without an application to ask
+  #deadline = 0;
 
   public constructor(
     app?: INestApplicationContext | BunHttpServer,
@@ -240,15 +243,50 @@ export class BunIoAdapter extends IoAdapter {
     const attachment = this.#attachments.get(server);
 
     attachment?.engine.stop();
+
+    // The clients of all gateways and the requests of the application share one time
+    this.#deadline = this.#application.openDeadline?.() ?? this.#readOwnDeadline();
+    attachment?.engine.engine.lastWrites.hurry(this.#deadline);
+
     await super.close(server);
+    if (attachment !== undefined) await this.#waitForClients(attachment.engine);
 
     // Only now: until then a new server on the path would get its clients
     attachment?.router.remove(attachment.engine);
   }
 
+  #readOwnDeadline(): number {
+    const timeout = this.forceCloseConnections ? 0 : BunHttpServer.defaultShutdownTimeout;
+
+    return performance.now() + timeout;
+  }
+
+  async #waitForClients({ engine: { lastWrites } }: SocketEngine): Promise<void> {
+    if (!lastWrites.isBusy) return;
+
+    // The shutdown hooks have run already, so no handler may get a request while clients still read
+    this.#application.refuseWhenClosing?.();
+    await lastWrites.isOver;
+  }
+
+  // Without an application there is no server, and another platform has none of ours
+  get #application(): Partial<BunHttpServer> {
+    return this.httpServer ?? {};
+  }
+
   public override async dispose(): Promise<void> {
     await super.dispose();
-    await Promise.all(this.#ownPorts.values().map(({ http }) => http.close()));
+
+    const deadline = this.#application.openDeadline?.() ?? this.#deadline;
+
+    await Promise.all(
+      this.#ownPorts.values().map(({ http }) => {
+        http.getHttpServer().closeBy(deadline);
+
+        return http.close();
+      }),
+    );
+
     this.#ownPorts.clear();
   }
 }

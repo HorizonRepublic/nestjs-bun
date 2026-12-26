@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { Logger } from '@nestjs/common';
-import { Module } from '@nestjs/common';
+import { Controller, Get, Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { WebSocketGateway, WebSocketServer, SubscribeMessage } from '@nestjs/websockets';
 import type { OnGatewayConnection, OnGatewayDisconnect, OnGatewayInit } from '@nestjs/websockets';
@@ -166,6 +166,100 @@ describe('Servers of BunIoAdapter', () => {
     expect(reasons).toEqual(['server shutting down']);
     client.close();
   });
+
+  it('lets a client of a port of its own read all, without an application to ask', async () => {
+    // Given
+    const port = await Loopback.findFreePort();
+    const size = 3e7;
+
+    @WebSocketGateway(port)
+    class LargeGateway {
+      @WebSocketServer()
+      public server!: Server;
+    }
+
+    @Module({ providers: [LargeGateway] })
+    class LargeModule {}
+
+    const app = await NestFactory.create<NestBunApplication>(LargeModule, new BunAdapter(), {
+      logger: false,
+    });
+
+    app.useWebSocketAdapter(new BunIoAdapter());
+    await app.init();
+
+    const client = connect(`http://127.0.0.1:${port}`, { transports: ['websocket'] });
+
+    await TestingSockets.once(client, 'connect');
+
+    const received = TestingSockets.once(client, 'large');
+
+    app.get(LargeGateway).server.emit('large', Buffer.alloc(size));
+
+    // When
+    await app.close();
+
+    // Then
+    expect(await received).toHaveLength(size);
+    client.close();
+  });
+
+  it.each([
+    [true, 0, 1500],
+    [false, 9900, 12_000],
+  ])(
+    'waits once on a port of its own without an application, forceCloseConnections: %p',
+    async (forceCloseConnections, least, most) => {
+      // Given
+      const port = await Loopback.findFreePort();
+      const isAsked = Promise.withResolvers<void>();
+
+      @WebSocketGateway(port, {
+        allowRequest: (request: { url?: string }, decide: (error: null, ok: boolean) => void) => {
+          if (request.url?.includes('polling') === true) isAsked.resolve();
+          else decide(null, true);
+        },
+      })
+      class SilentGateway {
+        @SubscribeMessage('slow')
+        public join(): number {
+          return 1;
+        }
+      }
+
+      @Module({ providers: [SilentGateway] })
+      class SilentModule {}
+
+      const app = await NestFactory.create<NestBunApplication>(SilentModule, new BunAdapter(), {
+        forceCloseConnections,
+        logger: false,
+      });
+
+      app.useWebSocketAdapter(new BunIoAdapter());
+      await app.init();
+
+      const slow = await openSlow(port);
+
+      const answer = Promise.allSettled([
+        fetch(`http://127.0.0.1:${port}/socket.io/?EIO=4&transport=polling`),
+      ]);
+
+      await isAsked.promise;
+
+      const startedAt = performance.now();
+
+      // When
+      await app.close();
+
+      // Then
+      const took = performance.now() - startedAt;
+
+      slow.end();
+      await answer;
+      expect(took).toBeWithin(least, most);
+    },
+    20_000,
+  );
 
   it('shares a port of its own between paths, the largest messages first', async () => {
     // Given
@@ -708,6 +802,257 @@ describe('Servers of BunIoAdapter', () => {
     expect(await received).toBe(0);
     await TestingSockets.until(() => drained.mock.calls.length === 1);
     await sut.close();
+  });
+
+  describe('when it closes with much still to send', () => {
+    @WebSocketGateway()
+    class LastGateway {
+      @WebSocketServer()
+      public server!: Server;
+
+      @SubscribeMessage('slow')
+      public join(): number {
+        return 1;
+      }
+
+      public say(): void {
+        this.server.emit('large', Buffer.alloc(3e7));
+        this.server.emit('last');
+      }
+    }
+
+    it.each<[string, (sut: TestingSockets) => Promise<unknown>]>([
+      ['the application', (sut): Promise<unknown> => sut.app.close()],
+      ['the gateway itself', (sut): Promise<unknown> => sut.app.get(LastGateway).server.close()],
+      [
+        'the application, after the gateway has disconnected them,',
+        (sut): Promise<unknown> => {
+          sut.app.get(LastGateway).server.disconnectSockets(true);
+
+          return sut.app.close();
+        },
+      ],
+    ])('lets its clients read all when %s closes it', async (_who, close) => {
+      // Given
+      const sut = await TestingSockets.start({ providers: [LastGateway] });
+      const client = await sut.open('/', { transports: ['websocket'] });
+      const events: string[] = [];
+
+      client.on('last', () => events.push('last'));
+      client.on('disconnect', (reason) => events.push(reason));
+      sut.app.get(LastGateway).say();
+
+      // When
+      await close(sut);
+
+      // Then
+      await TestingSockets.until(() => events.length === 2);
+      expect(events[0]).toBe('last');
+      await sut.close();
+    });
+
+    it('lets a slow client that sends on its part read all', async () => {
+      // Given
+      const sut = await TestingSockets.start({ providers: [LastGateway] });
+      const slow = await openSlow(sut.port);
+      const isOver = Promise.withResolvers<void>();
+
+      let received = 0;
+
+      const reader = setInterval(() => {
+        slow.resume();
+        slow.write(Loopback.maskText('42["other"]'));
+      }, 5);
+
+      slow.reload({
+        socket: {
+          data: (socket, data): void => {
+            received += data.length;
+            socket.pause();
+
+            // As every client answers a ping
+            const probe = Loopback.readPing(data);
+
+            if (probe !== null) socket.write(Loopback.maskPong(probe));
+          },
+          close: (): void => {
+            isOver.resolve();
+          },
+        },
+      });
+
+      sut.app.get(LastGateway).say();
+
+      // When
+      await sut.app.close();
+      await isOver.promise;
+      clearInterval(reader);
+
+      // Then
+      expect(received).toBeGreaterThan(3e7);
+    });
+
+    it('answers new requests with a 503 while a client still reads', async () => {
+      // Given
+      const sut = await TestingSockets.start(
+        { providers: [LastGateway] },
+        {},
+        { shutdownTimeout: 500 },
+      );
+
+      const slow = await openSlow(sut.port);
+
+      sut.app.get(LastGateway).say();
+
+      // When
+      const closed = sut.app.close();
+
+      await Bun.sleep(100);
+
+      const { status } = await fetch(`http://127.0.0.1:${sut.port}/`);
+
+      await closed;
+      slow.end();
+
+      // Then
+      expect(status).toBe(503);
+    });
+
+    it('serves the application on when only a gateway closes, and leaves it its time', async () => {
+      // Given
+      const isAsked = Promise.withResolvers<void>();
+
+      @Controller()
+      class SlowController {
+        @Get()
+        public async wait(): Promise<string> {
+          isAsked.resolve();
+          await Bun.sleep(100);
+
+          return 'done';
+        }
+      }
+
+      const sut = await TestingSockets.start(
+        { providers: [LastGateway], controllers: [SlowController] },
+        {},
+        { shutdownTimeout: 300 },
+      );
+
+      const slow = await openSlow(sut.port);
+      const { server } = sut.app.get(LastGateway);
+
+      sut.app.get(LastGateway).say();
+
+      // When
+      await Reflect.get(sut.app, 'config').getIoAdapter().close(server);
+      slow.end();
+
+      const answer = fetch(`http://127.0.0.1:${sut.port}/`);
+
+      await isAsked.promise;
+      await sut.app.close();
+
+      // Then
+      expect(await (await answer).text()).toBe('done');
+    });
+
+    it('gives a port of its own no time beyond that of the application', async () => {
+      // Given
+      const port = await Loopback.findFreePort();
+      const isAsked = Promise.withResolvers<void>();
+
+      @WebSocketGateway(port, {
+        allowRequest: (): void => {
+          isAsked.resolve();
+        },
+      })
+      class PendingGateway {}
+
+      const sut = await TestingSockets.start(
+        { providers: [PendingGateway] },
+        {},
+        { shutdownTimeout: 300 },
+      );
+
+      const answer = Promise.allSettled([
+        fetch(`http://127.0.0.1:${port}/socket.io/?EIO=4&transport=polling`),
+      ]);
+
+      await isAsked.promise;
+
+      const startedAt = performance.now();
+
+      // When
+      await sut.app.close();
+
+      // Then
+      expect(performance.now() - startedAt).toBeWithin(290, 2000);
+      await answer;
+    });
+
+    it('waits once for clients and requests together', async () => {
+      // Given
+      const isAsked = Promise.withResolvers<void>();
+
+      @Controller()
+      class EndlessController {
+        @Get()
+        public wait(): Promise<never> {
+          isAsked.resolve();
+
+          return new Promise(() => undefined);
+        }
+      }
+
+      const sut = await TestingSockets.start(
+        { providers: [LastGateway], controllers: [EndlessController] },
+        {},
+        { shutdownTimeout: 500 },
+      );
+
+      const slow = await openSlow(sut.port);
+      const answer = Promise.allSettled([fetch(`http://127.0.0.1:${sut.port}/`)]);
+
+      await isAsked.promise;
+      sut.app.get(LastGateway).say();
+
+      const startedAt = performance.now();
+
+      // When
+      await sut.app.close();
+
+      // Then
+      const took = performance.now() - startedAt;
+
+      slow.end();
+      await answer;
+      expect(took).toBeWithin(490, 950);
+    });
+
+    it('waits for one that reads nothing no longer than shutdownTimeout', async () => {
+      // Given
+      const sut = await TestingSockets.start(
+        { providers: [LastGateway] },
+        {},
+        { shutdownTimeout: 300 },
+      );
+
+      const slow = await openSlow(sut.port);
+
+      sut.app.get(LastGateway).say();
+
+      const startedAt = performance.now();
+
+      // When
+      await sut.app.close();
+
+      // Then
+      const took = performance.now() - startedAt;
+
+      slow.end();
+      expect(took).toBeWithin(290, 2000);
+    });
   });
 
   describe('for a handler that sends the next message on "drain"', () => {

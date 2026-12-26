@@ -6,6 +6,7 @@ import type { BunHttpRequest } from '@nestjs-bun/platform';
 import { UnsupportedGatewayOptionError } from '../errors/unsupported-gateway-option.error.ts';
 import type { EngineHandler, EngineRefusal } from '../types/engine.ts';
 import { EngineMiddleware } from './engine-middleware.ts';
+import { LastWrites } from './last-writes.ts';
 
 /** The engine of `@socket.io/bun-engine` that knows its clients and lets go of them at once. */
 export class ClosingEngine extends Engine {
@@ -17,6 +18,9 @@ export class ClosingEngine extends Engine {
   private static readonly lostClient = 'data request aborted';
 
   private readonly sockets = new Map<string, object>();
+
+  /** @internal */
+  public readonly lastWrites: LastWrites = new LastWrites();
 
   /**
    * No client may come any more: the application has closed the server.
@@ -142,6 +146,7 @@ export class ClosingEngine extends Engine {
 
   public override close(): void {
     this.wasClosed = true;
+    this.lastWrites.hurry(Number.POSITIVE_INFINITY);
     super.close();
 
     // The rest waits for a poll that cannot come any more, and would keep the process alive
