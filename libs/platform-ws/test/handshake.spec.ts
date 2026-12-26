@@ -57,6 +57,12 @@ describe('Handshake of BunWsAdapter', () => {
         callback(false);
       },
     ],
+    ...[null, 0, 700, 99].map((status): [string, VerifyClient] => [
+      `false and the status ${String(status)} to the callback`,
+      (_info, callback): void => {
+        Reflect.apply(callback, undefined, [false, status]);
+      },
+    ]),
   ])('refuses a client when verifyClient gives %s', async (_name, verifyClient) => {
     // Given
     await start({ verifyClient });
@@ -86,6 +92,21 @@ describe('Handshake of BunWsAdapter', () => {
     expect(response.status).toBe(429);
     expect(response.headers.get('retry-after')).toBe('5');
     expect(await response.text()).toBe('later');
+  });
+
+  it.each([499, 440, 599])('refuses with a status that has no name: %d', async (status) => {
+    // Given
+    await start({
+      verifyClient: (_info, callback): void => {
+        callback(false, status, 'expired');
+      },
+    });
+
+    // When
+    const response = await ask();
+
+    // Then
+    expect([response.status, await response.text()]).toEqual([status, 'expired']);
   });
 
   it.each<[string, VerifyClient]>([

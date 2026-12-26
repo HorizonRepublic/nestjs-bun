@@ -12,6 +12,7 @@ import { OriginPolicy, ProxyTrust } from '@nestjs-bun/platform/internal';
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
 import { MissingBunServerError } from '../errors/missing-bun-server.error.ts';
 import { UnsupportedGatewayOptionError } from '../errors/unsupported-gateway-option.error.ts';
+import { UnsupportedMethodError } from '../errors/unsupported-method.error.ts';
 import type { WsMessageParser } from '../types/message.ts';
 import type { BunGatewayOptions, BunWsAdapterOptions } from '../types/options.ts';
 import { BunWsClient } from './bun-ws-client.ts';
@@ -58,6 +59,8 @@ export class BunWsAdapter extends AbstractWsAdapter {
     perMessageDeflate: 'set it for the whole adapter',
   };
 
+  private static readonly unknownMethod = 'bindMessageHandler';
+
   private readonly logger = new Logger(BunWsAdapter.name);
   private readonly limits: WsLimits;
   private readonly origins: OriginPolicy;
@@ -97,6 +100,7 @@ export class BunWsAdapter extends AbstractWsAdapter {
   /** The server of a gateway in an application without HTTP, which no client can reach. */
   public override createWithoutListener(options: BunGatewayOptions = {}): BunWsServer {
     BunWsAdapter.assertKnownOptions(options);
+    this.assertKnownMethods();
 
     const { maxPayload = this.limits.maxPayload } = options;
 
@@ -105,6 +109,15 @@ export class BunWsAdapter extends AbstractWsAdapter {
       WsLimits.checkPayload(maxPayload),
       new Handshake(options),
     );
+  }
+
+  // Of a subclass written for WsAdapter: never called here, it could be a check of the messages
+  private assertKnownMethods(): void {
+    const isCalled = this.bindMessageHandlers !== BunWsAdapter.prototype.bindMessageHandlers;
+
+    if (!isCalled && BunWsAdapter.unknownMethod in this) {
+      throw new UnsupportedMethodError(BunWsAdapter.unknownMethod);
+    }
   }
 
   // One that does nothing could be the check that keeps strangers out

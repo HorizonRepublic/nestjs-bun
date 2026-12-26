@@ -218,7 +218,11 @@ export class UpgradeRouter implements GatewayHandler {
     socket.subscribe(server.everyoneTopic);
 
     try {
-      if (request !== null) server.connect(client, request);
+      if (request !== null) {
+        // Now, as a gateway may close the client at once
+        request.isUpgraded = true;
+        server.connect(client, request);
+      }
     } catch (error) {
       this.logger.error(error);
       client.terminate();
