@@ -4,6 +4,7 @@ import type { Socket } from 'node:net';
 import { finished, pipeline, Readable, Writable } from 'node:stream';
 import { finished as finishStream, pipeline as passOn } from 'node:stream/promises';
 import { setTimeout as wait } from 'node:timers/promises';
+import { gzipSync } from 'node:zlib';
 
 import type { INestApplication } from '@nestjs/common';
 import {
@@ -37,7 +38,9 @@ interface UploadedText {
 }
 
 // Without a length, as nobody knows it before the end
-const sendInParts = async function* sendInParts(text: string): AsyncGenerator<string> {
+const sendInParts = async function* sendInParts(
+  text: string | Buffer,
+): AsyncGenerator<string | Buffer> {
   yield text.slice(0, 5);
   await wait(5);
   yield text.slice(5);
@@ -49,6 +52,21 @@ const createSlowParts = async function* createSlowParts(): AsyncGenerator<string
     // oxlint-disable-next-line no-await-in-loop -- one part after another
     await wait(40);
   }
+};
+
+// As "finalhandler" does with "on-finished"
+const answerAtEnd = (
+  error: unknown,
+  incoming: BunHttpRequest,
+  response: BunHttpResponse,
+  _next: unknown,
+): void => {
+  const answer = (): void => {
+    response.status(Number(Reflect.get(Object(error), 'status'))).end();
+  };
+
+  if (incoming.complete && !incoming.readable) answer();
+  else incoming.once('end', answer).resume();
 };
 
 // Resolved by the handler that never answers
@@ -817,6 +835,178 @@ describe('BunHttpRequest as a stream', () => {
       expect(sut.status).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
       await sut.text();
     });
+
+    it.each<[string, (incoming: BunHttpRequest, tell: (error?: unknown) => void) => void]>([
+      [
+        'a listener of "end"',
+        (incoming, tell): void =>
+          void incoming.once('end', () => {
+            tell();
+          }),
+      ],
+      ['finished()', (incoming, tell): void => void finished(incoming, tell)],
+    ])(
+      'answers 413 for a body in chunks to %s that comes during the parse',
+      async (_who, listen) => {
+        // Given
+        await app.close();
+
+        const parsing = await NestFactory.create<NestBunApplication>(
+          UploadsModule,
+          new BunAdapter(),
+          { logger: false },
+        );
+
+        const ended = Promise.withResolvers<unknown>();
+
+        app = parsing;
+
+        app.use((incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+          next();
+          listen(incoming, ended.resolve);
+        });
+
+        parsing.useBodyParser('json');
+        app.use(answerAtEnd);
+        await app.listen(0, Loopback.host);
+
+        // When
+        const sut = await fetch(`${await app.getUrl()}/unread`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: new Response(sendInParts('x'.repeat(200_000))).body,
+        });
+
+        // Then
+        expect(sut.status).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
+        expect(await ended.promise).toBeUndefined();
+      },
+    );
+
+    it('tells of a client that leaves between the refusal of its body and the answer', async () => {
+      // Given
+      await app.close();
+
+      const parsing = await NestFactory.create<NestBunApplication>(
+        UploadsModule,
+        new BunAdapter(),
+        { logger: false },
+      );
+
+      const refused = Promise.withResolvers<void>();
+      const aborted = Promise.withResolvers<boolean>();
+      const failed = Promise.withResolvers<unknown>();
+
+      app = parsing;
+
+      app.use((incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+        incoming.on('error', failed.resolve);
+
+        incoming.on('aborted', () => {
+          aborted.resolve(true);
+        });
+
+        next();
+      });
+
+      parsing.useBodyParser('json');
+
+      app.use((_error: unknown, _incoming: unknown, _response: unknown, _next: unknown) => {
+        refused.resolve();
+      });
+
+      await app.listen(0, Loopback.host);
+
+      const client = connect(Loopback.readPort(app.getHttpServer()), Loopback.host);
+
+      client.write(
+        'POST /unread HTTP/1.1\r\nHost: h.test\r\nContent-Type: application/json\r\n' +
+          `Transfer-Encoding: chunked\r\n\r\n30d40\r\n${'x'.repeat(200_000)}\r\n`,
+      );
+
+      await refused.promise;
+
+      // When
+      client.destroy();
+
+      // Then
+      expect(await aborted.promise).toBeTrue();
+      expect(await failed.promise).toMatchObject({ code: 'ECONNRESET' });
+    });
+
+    it('tells a late reader of a refused body in chunks that it has lost it', async () => {
+      // Given
+      await app.close();
+
+      const parsing = await NestFactory.create<NestBunApplication>(
+        UploadsModule,
+        new BunAdapter(),
+        { logger: false },
+      );
+
+      const outcome = Promise.withResolvers<unknown>();
+
+      app = parsing;
+
+      app.use((incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+        next();
+        incoming.toArray().then(outcome.resolve, outcome.resolve);
+      });
+
+      parsing.useBodyParser('json');
+      app.use(answerAtEnd);
+      await app.listen(0, Loopback.host);
+
+      // When
+      const sut = await fetch(`${await app.getUrl()}/unread`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: new Response(sendInParts('x'.repeat(200_000))).body,
+      });
+
+      // Then
+      expect(sut.status).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
+      expect(await outcome.promise).toMatchObject({ message: 'aborted' });
+    });
+
+    it.each([undefined, 'gzip'])(
+      'answers 413 for a body in chunks to one who waits for its end first: encoding %p',
+      async (encoding) => {
+        // Given
+        await app.close();
+
+        const parsing = await NestFactory.create<NestBunApplication>(
+          UploadsModule,
+          new BunAdapter(),
+          { logger: false },
+        );
+
+        app = parsing.useBodyParser('json');
+
+        app.use(answerAtEnd);
+        await app.listen(0, Loopback.host);
+
+        const bytes = crypto
+          .getRandomValues(new Uint8Array(2 ** 16))
+          .toHex()
+          .repeat(3);
+
+        const body = encoding === undefined ? Buffer.from(bytes) : gzipSync(bytes, { level: 0 });
+
+        // When
+        const sut = await fetch(`${await app.getUrl()}/unread`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            ...(encoding === undefined ? {} : { 'content-encoding': encoding }),
+          },
+          body: new Response(sendInParts(body)).body,
+        });
+
+        // Then
+        expect(sut.status).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
+      },
+    );
 
     it.each([
       ['a GET', 'get', '/health'],
