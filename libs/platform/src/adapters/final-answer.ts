@@ -62,6 +62,6 @@ export abstract class FinalAnswer {
     response.setHeader(HttpHeader.contentType, MediaType.plainText);
     response.setHeader(HttpHeader.contentSecurityPolicy, "default-src 'none'");
     response.setHeader(HttpHeader.contentTypeOptions, 'nosniff');
-    response.end(text);
+    response.callReplacedEnd(text);
   }
 }

@@ -6,6 +6,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  HttpCode,
   HttpException,
   Logger,
   Module,
@@ -15,6 +16,7 @@ import { NestFactory } from '@nestjs/core';
 import { NodeAdapter } from '@nestjs/platform-node';
 
 import { BunAdapter } from '../src/index.ts';
+import type { BunHttpResponse } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 
 type Next = (error?: unknown) => void;
@@ -63,6 +65,12 @@ class FailingController {
     throw Object.assign(new TypeError('upstream failed'), {
       config: { headers: { authorization: 'Bearer TOKEN' } },
     });
+  }
+
+  @Get('unsendable')
+  @HttpCode(999)
+  public giveInvalidStatus(): string {
+    return 'text';
   }
 
   @Get('items/:id')
@@ -185,6 +193,39 @@ describe('An error that the last exception filter passes on', () => {
 
     // Then
     expect([...new Set(names)]).toEqual(['HttpException']);
+  });
+
+  it('is answered also behind an end() that works only once', async () => {
+    // Given
+    const app = await NestFactory.create(FailingModule, new BunAdapter(), { logger: false });
+
+    app.useGlobalFilters(new PassingFilter((error) => error));
+
+    app.use((_request: unknown, response: BunHttpResponse, next: Next) => {
+      const end = response.end.bind(response);
+      let isEnded = false;
+
+      Object.assign(response, {
+        end: (...values: Parameters<typeof end>): unknown => {
+          if (isEnded) return false;
+
+          isEnded = true;
+
+          return end(...values);
+        },
+      });
+
+      next();
+    });
+
+    await app.listen(0, Loopback.host);
+
+    // When
+    const response = await fetch(`${await app.getUrl()}/unsendable`);
+
+    // Then
+    expect([response.status, await response.text()]).toEqual([500, 'Internal Server Error']);
+    await app.close();
   });
 
   it('goes to the other filters when it takes the place of an unknown path', async () => {
