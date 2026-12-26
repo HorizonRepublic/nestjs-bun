@@ -559,6 +559,16 @@ describe('app.inject()', () => {
     },
   );
 
+  it('answers a GET whose payload fails', async () => {
+    // When
+    const answer = await sut.inject({ url: '/text', payload: createReadStream('/none/of/this') });
+
+    await Bun.sleep(5);
+
+    // Then
+    expect(answer.body).toBe('plain text');
+  });
+
   it('asks with TRACE', async () => {
     // Given
     const app = await createApp<NestBunApplication>(new BunAdapter());

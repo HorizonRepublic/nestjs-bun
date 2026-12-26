@@ -61,10 +61,15 @@ export abstract class InjectedRequest {
     const method = (options.method ?? InjectedRequest.defaultMethod).toUpperCase();
     const headers = InjectedRequest.buildHeaders(options, url);
 
+    const payload = options.payload ?? options.body;
+
+    // One that is not sent may fail too, which nobody else would hear
+    if (Reply.isPipe(payload)) payload.on('error', () => undefined);
+
     // As with Bun.serve, a GET has no body; asked first, or a stream would stay open
     const body = BodyReader.isForbidden(method)
       ? null
-      : InjectedRequest.buildBody(options.payload ?? options.body, headers);
+      : InjectedRequest.buildBody(payload, headers);
 
     return new Request(url.href, {
       method,
