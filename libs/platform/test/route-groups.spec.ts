@@ -1,5 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { Controller, Get, Module, Next, Param, Req } from '@nestjs/common';
+import type { RequestHandler } from '@nestjs/common/internal';
 import { NestFactory } from '@nestjs/core';
 import { NodeAdapter } from '@nestjs/platform-node';
 
@@ -55,8 +56,16 @@ class PagesController {
 @Module({ controllers: [PagesController] })
 class PagesModule {}
 
+@Module({})
+class EmptyModule {}
+
 const ask = async (origin: string, path: string): Promise<string> =>
   (await fetch(`${origin}${path}`)).text();
+
+const add: RequestHandler<Passing> = (request, _response, next) => {
+  request.params['added'] = 'by the first';
+  next?.();
+};
 
 describe('Paths of routes and middleware, as on NodeAdapter', () => {
   const apps: INestApplication[] = [];
@@ -86,6 +95,9 @@ describe('Paths of routes and middleware, as on NodeAdapter', () => {
     '/app/{:page.html}',
     '/app/{:page}',
     '/app/{*rest}',
+    '/app/{:lang}/{*path}',
+    '/app/{:lang}/{:page}',
+    '/{:a}/{*rest}',
     '/app{/index.html}',
     '/:any/{index.html}',
     '/:user@:host/{*path}',
@@ -135,6 +147,45 @@ describe('Paths of routes and middleware, as on NodeAdapter', () => {
 
     expect(missed).toEqual([]);
     expect(added.map(([path]) => path)).toEqual([]);
+  });
+
+  it.each([
+    ['/a/:id', '/a/:id', '/a/5'],
+    ['/a/*rest', '/a/*rest', '/a/b/c'],
+    ['*rest', '*rest', '/a/b'],
+    ['*rest', '/*rest', '/a/b'],
+    ['/{*rest}', '/{*rest}', '/a/b'],
+    ['/a/:name.:ext', '/a/:name{.:locale}.:ext', '/a/b.c.d'],
+    ['/a/:user@:host', '/a/:user@:host', '/a/tom@site'],
+    ['/a/:name{.:ext}', '/a/:name{.:ext}', '/a/.env'],
+    ['/a{/:id}', '/a{/:id}', '/a/5'],
+    ['/a/:id', '/a/:other', '/a/5'],
+    ['/a/:id', '/:a/:id', '/a/5'],
+  ])('gives the handlers of %s and %s their params', async (first, second, path) => {
+    // Given
+    const tell = async (adapter: BunAdapter | NodeAdapter): Promise<string> => {
+      const app = await NestFactory.create(EmptyModule, adapter, { logger: false });
+
+      apps.push(app);
+
+      const routes = app.getHttpAdapter();
+
+      routes.get(first, add);
+
+      routes.get(second, (request: Passing, response: { end(text: string): void }) => {
+        response.end(JSON.stringify(request.params));
+      });
+
+      await app.listen(0, Loopback.host);
+
+      return ask(await app.getUrl(), path);
+    };
+
+    // When
+    const [bun, node] = await Promise.all([tell(new BunAdapter()), tell(new NodeAdapter())]);
+
+    // Then
+    expect(bun).toBe(node);
   });
 
   it.each(['/numbers/5', '/replaced/5', '/renamed/5'])(

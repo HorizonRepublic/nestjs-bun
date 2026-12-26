@@ -257,8 +257,9 @@ export class RouteTable {
     const passed = new Set([entry.route]);
 
     // Handlers of one path pass on what they have done to its params, as with a list of handlers
-    const keepsParams = sharing.every(({ paramNames }) =>
-      Bun.deepEquals(paramNames, entry.paramNames),
+    const keepsParams = sharing.every(
+      (other) =>
+        RouteTable.readsAlike(other, entry) && Bun.deepEquals(other.paramNames, entry.paramNames),
     );
 
     for (const { route } of sharing) {
@@ -275,6 +276,20 @@ export class RouteTable {
     for (const route of this.collectCandidates(path)) {
       if (!passed.has(route)) yield* this.matchSolo(route, method, path);
     }
+  }
+
+  // Else NodeAdapter reads the params for each handler: a path with groups or with text next to a
+  // param may be read in several ways, and one that begins with a wildcard gets a value of its own
+  private static readsAlike({ allowsEmpty, route }: RouteEntry, first: RouteEntry): boolean {
+    const [path = '', firstPath] = [route, first.route].map(
+      ({ variants }) => variants[0]?.originalPath,
+    );
+
+    const hasGroups = route.variants.length > 1 || first.route.variants.length > 1;
+
+    return (
+      !allowsEmpty && path.startsWith(RouteTable.separator) && (path === firstPath || !hasGroups)
+    );
   }
 
   private *matchSolo(route: Route, method: string, path: string): Generator<RouteMatch> {
@@ -513,7 +528,7 @@ export class RouteTable {
     const trimmed = path.slice(0, -1);
 
     // The table ignores one final "/", and "/a//" is not "/a/"
-    if (trimmed.endsWith(RouteTable.separator)) return found;
+    if (this.use !== TableUse.Middleware && trimmed.endsWith(RouteTable.separator)) return found;
 
     for (const { route, table } of this.bareRoutes) {
       if (route.order > lastOrder) break;
