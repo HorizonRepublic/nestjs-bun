@@ -27,6 +27,7 @@ import { LegacyRouteConverter } from '@nestjs/core/internal';
 import { BodyParsers } from '../body-parser/body-parsers.ts';
 import { BodyReader } from '../body-parser/body-reader.ts';
 import { MalformedPathError } from '../errors/malformed-path.error.ts';
+import { ParamTooLongError } from '../errors/param-too-long.error.ts';
 import { RequestBodyError } from '../errors/request-body.error.ts';
 import { SendFileError } from '../errors/send-file.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
@@ -34,6 +35,7 @@ import { InjectChain } from '../inject/inject-chain.ts';
 import { CorsPolicy } from '../middleware/cors-policy.ts';
 import { AdapterMethods } from '../nest/adapter-methods.ts';
 import { RouteFactory } from '../nest/route-factory.ts';
+import { NextSignal } from '../router/next-signal.ts';
 import { PathMatcher } from '../router/path-matcher.ts';
 import { RequestRouter } from '../router/request-router.ts';
 import { RequestTarget } from '../router/request-target.ts';
@@ -884,7 +886,8 @@ export class BunAdapter extends AbstractHttpAdapter<
     }
 
     await handler(request, response, (error?: unknown) => {
-      FinalAnswer.send(request, error);
+      if (NextSignal.isError(error)) void this.handleError(error, request, response);
+      else FinalAnswer.send(request);
     });
   }
 
@@ -919,8 +922,11 @@ export class BunAdapter extends AbstractHttpAdapter<
         return;
       }
 
+      // As on NodeAdapter, no filter makes a path of what is refused for its length
+      const refusal = error instanceof ParamTooLongError ? error : undefined;
+
       await handler(error, request, response, (passedOn?: unknown) => {
-        FinalAnswer.send(request, passedOn);
+        FinalAnswer.send(request, NextSignal.isError(passedOn) ? passedOn : refusal);
       });
     } catch (failure) {
       this.failRequest(failure, response);

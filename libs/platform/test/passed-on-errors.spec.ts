@@ -1,5 +1,13 @@
 import type { ArgumentsHost, ExceptionFilter } from '@nestjs/common';
-import { Catch, Controller, Get, HttpException, Module, NotFoundException } from '@nestjs/common';
+import {
+  Catch,
+  Controller,
+  ForbiddenException,
+  Get,
+  HttpException,
+  Module,
+  NotFoundException,
+} from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { NodeAdapter } from '@nestjs/platform-node';
 
@@ -7,16 +15,21 @@ import { BunAdapter } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 
 type Next = (error?: unknown) => void;
+type Choose = (error: unknown) => unknown;
 
 @Catch()
 class PassingFilter implements ExceptionFilter {
-  public constructor(private readonly passesError: boolean) {}
+  public constructor(private readonly choose: Choose) {}
 
   public catch(error: unknown, host: ArgumentsHost): void {
-    const next = host.switchToHttp().getNext<Next>();
+    host.switchToHttp().getNext<Next>()(this.choose(error));
+  }
+}
 
-    if (this.passesError) next(error);
-    else next();
+@Catch(NotFoundException)
+class ReplacingFilter implements ExceptionFilter {
+  public catch(_error: unknown, host: ArgumentsHost): void {
+    host.switchToHttp().getNext<Next>()(new ForbiddenException('not for you'));
   }
 }
 
@@ -32,14 +45,19 @@ class FailingController {
     throw new TypeError('a secret detail');
   }
 
-  @Get('missing')
-  public miss(): never {
-    throw new NotFoundException();
-  }
-
   @Get('odd')
   public failOddly(): never {
     throw Object.assign(new TypeError('odd'), { status: 200 });
+  }
+
+  @Get('text')
+  public failWithText(): never {
+    throw Object.assign(new TypeError('gone'), { status: '404' });
+  }
+
+  @Get('items/:id')
+  public find(): string {
+    return 'found';
   }
 }
 
@@ -48,12 +66,12 @@ class FailingModule {}
 
 const ask = async (
   adapter: BunAdapter | NodeAdapter,
-  passesError: boolean,
+  filter: ExceptionFilter,
   path: string,
 ): Promise<unknown[]> => {
   const app = await NestFactory.create(FailingModule, adapter, { logger: false });
 
-  app.useGlobalFilters(new PassingFilter(passesError));
+  app.useGlobalFilters(filter);
   await app.listen(0, Loopback.host);
 
   try {
@@ -67,21 +85,38 @@ const ask = async (
   }
 };
 
+const compare = (filter: ExceptionFilter, path: string): Promise<unknown[][]> =>
+  Promise.all([ask(new BunAdapter(), filter, path), ask(new NodeAdapter(), filter, path)]);
+
 describe('An error that the last exception filter passes on', () => {
-  it.each(
-    ['refused', 'broken', 'missing', 'odd', 'none%20such?a=1'].flatMap((path) => [
-      { path, passesError: true },
-      { path, passesError: false },
-    ]),
-  )('is answered as on NodeAdapter: %j', async ({ path, passesError }) => {
+  const tooLong = `items/${'x'.repeat(101)}`;
+
+  describe.each<[string, Choose]>([
+    ['next(error)', (error): unknown => error],
+    ['next()', (): undefined => undefined],
+    ['next(null)', (): null => null],
+    ["next('route')", (): string => 'route'],
+    ["next('router')", (): string => 'router'],
+  ])('with %s', (_call, choose) => {
+    it.each(['refused', 'broken', 'odd', 'text', tooLong, 'none%20such?a=1'])(
+      'is answered as on NodeAdapter: %s',
+      async (path) => {
+        // When
+        const [bun, node] = await compare(new PassingFilter(choose), path);
+
+        // Then
+        expect(bun).toEqual(node);
+        expect(bun?.[0]).toBeGreaterThanOrEqual(400);
+      },
+    );
+  });
+
+  it('goes to the other filters when it takes the place of an unknown path', async () => {
     // When
-    const answers = await Promise.all([
-      ask(new BunAdapter(), passesError, path),
-      ask(new NodeAdapter(), passesError, path),
-    ]);
+    const [bun, node] = await compare(new ReplacingFilter(), 'none');
 
     // Then
-    expect(answers[0]).toEqual(answers[1]);
-    expect(answers[0][0]).toBeGreaterThanOrEqual(400);
+    expect(bun).toEqual(node);
+    expect(bun?.[0]).toBe(403);
   });
 });

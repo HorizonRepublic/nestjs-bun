@@ -1,5 +1,6 @@
 import { HttpStatus, Logger } from '@nestjs/common';
 
+import { NextSignal } from '../router/next-signal.ts';
 import { RequestTarget } from '../router/request-target.ts';
 import type { BunHttpRequest } from './bun-http-request.ts';
 import { HttpErrors } from './utils/http-errors.ts';
@@ -18,17 +19,19 @@ export abstract class FinalAnswer {
 
     if (response.headersSent) {
       if (!response.writableEnded) response.destroy();
-    } else if (error === undefined) {
-      FinalAnswer.sendNotFound(request);
-    } else {
+    } else if (NextSignal.isError(error)) {
       FinalAnswer.sendError(request, error);
+    } else {
+      FinalAnswer.sendNotFound(request);
     }
   }
 
   private static sendError(request: BunHttpRequest, error: unknown): void {
     const { statusCode, status } = Object(error);
-    const given: unknown = statusCode ?? status;
-    const code = HttpErrors.isStatus(given) ? Number(given) : HttpStatus.INTERNAL_SERVER_ERROR;
+
+    // Some clients of other services give it as text
+    const given = Number(statusCode ?? status);
+    const code = HttpErrors.isStatus(given) ? given : HttpStatus.INTERNAL_SERVER_ERROR;
 
     if (code >= HttpErrors.lowestServerError) FinalAnswer.logger.error(error);
 
