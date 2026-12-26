@@ -45,6 +45,10 @@ export class RouteTable {
   private static readonly mixedPath =
     /^(?:\/[^/:*{}?(\\]*(?::\w+(?:[-.][^/:*{}?(\\]*)?)*(?:\*\w+)?)+$/;
 
+  // Plain text to find-my-way as well, unlike "\\*", "\\?" and "\\("
+  private static readonly escapedText = /\\[^*?(]/g;
+  private static readonly anyText = ' ';
+
   // Those between whole segments: "/a{/:id}" and "/a/{:id}", but not "/:x{b}"
   private static readonly braces = /(?<=\/)\{|\{(?=\/)|\}(?=[/{}]|$)/g;
 
@@ -332,10 +336,11 @@ export class RouteTable {
     if (known !== undefined) return known;
 
     const path = RouteTable.readPath(route);
+    const text = path.replaceAll(RouteTable.escapedText, RouteTable.anyText);
 
     const isPlain =
-      RouteTable.mixedPath.test(path) ||
-      RouteTable.plainPath.test(path.replaceAll(RouteTable.braces, ''));
+      RouteTable.mixedPath.test(text) ||
+      RouteTable.plainPath.test(text.replaceAll(RouteTable.braces, ''));
 
     const canShare = isPlain && path.startsWith(RouteTable.separator);
     const shared = canShare && !RouteTable.hasFinalSlash(route) ? path : null;
