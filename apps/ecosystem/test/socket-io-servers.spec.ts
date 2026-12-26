@@ -170,6 +170,10 @@ describe.each(platforms)('Socket.IO on %s', (_name, createHttpAdapter, Adapter) 
 
       await Promise.all([here.emitWithAck('join', 'red'), there.emitWithAck('join', 'red')]);
 
+      // The package subscribes after the start, and tells nobody when it is done
+      // oxlint-disable-next-line no-await-in-loop -- asks until the servers see each other
+      while ((await here.emitWithAck('count')) !== 2);
+
       there.on('question', (answer: (text: string) => void) => {
         answer('there');
       });
