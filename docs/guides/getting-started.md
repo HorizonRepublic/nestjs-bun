@@ -57,7 +57,7 @@ curl http://localhost:3000/cats/Tom   # {"hello":"Tom"}
 
 Bun runs TypeScript as it is, so there is no build step. Check the types with `tsc --noEmit` or in the editor.
 
-With `"verbatimModuleSyntax": true`, as `bun init` sets it, import a class that Nest has to inject without `type`: `import { CatsService }`, not `import type { CatsService }`. An imported type in a decorated method, such as that of a `@Req()`, needs `import type`.
+An interface or a type in a decorated method, such as that of a `@Req()`, needs `import type`: without it the start fails with `Export named '...' not found in module`. A class that Nest has to inject is the other way round: `import { CatsService }`, not `import type { CatsService }`. With `"isolatedModules": true` in `tsconfig.json`, `tsc --noEmit` finds the first kind.
 
 ## Gateways
 
