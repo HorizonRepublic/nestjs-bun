@@ -168,8 +168,12 @@ describe('A client of BunWsAdapter', () => {
 
   it('does not wait at the end for an answer that a replaced send() has refused', async () => {
     // Given
+    const tried = Promise.withResolvers<void>();
+
     prepare = (client): void => {
       client.send = (): never => {
+        tried.resolve();
+
         throw new TypeError('refused');
       };
     };
@@ -182,7 +186,7 @@ describe('A client of BunWsAdapter', () => {
     const client = await TestingClient.open(closing.buildUrl());
 
     client.send('echo', 1);
-    await Bun.sleep(20);
+    await tried.promise;
 
     // When
     const begun = performance.now();
