@@ -83,3 +83,27 @@ describe.each(TestApp.adapters)('Swagger on %s', (_name, createAdapter) => {
     expect(yaml).toContain('/cats:');
   });
 });
+
+describe.each(TestApp.adapters)('Swagger at the root on %s', (_name, createAdapter) => {
+  it.each(['', '/'])('shows its page and the routes for the path %j', async (path) => {
+    // Given
+    const app = await TestApp.start(CatsModule, createAdapter(), (created) => {
+      const config = new DocumentBuilder().setTitle('Cats').build();
+
+      SwaggerModule.setup(path, created, SwaggerModule.createDocument(created, config));
+    });
+
+    const origin = await app.getUrl();
+
+    // When
+    const [page, script, cats] = await Promise.all(
+      ['/', '/swagger-ui-init.js', '/cats'].map((url) => fetch(origin + url)),
+    );
+
+    // Then
+    expect([page?.status, script?.status, cats?.status]).toEqual([200, 200, 200]);
+    expect(await page?.text()).toContain('swagger-ui');
+    await Promise.all([script?.text(), cats?.text()]);
+    await app.close();
+  });
+});

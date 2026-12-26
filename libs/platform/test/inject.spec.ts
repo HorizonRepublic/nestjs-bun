@@ -2,7 +2,7 @@ import { createReadStream } from 'node:fs';
 import { mkdtemp, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Readable } from 'node:stream';
+import { Readable, Stream } from 'node:stream';
 
 import type { ArgumentsHost, INestApplication } from '@nestjs/common';
 import {
@@ -152,6 +152,23 @@ const takeApart = async (app: NestBunApplication | NestNodeApplication): Promise
   return [json(), JSON.parse(payload), body, cookies.length];
 };
 
+// As the "form-data" package: no Readable, and it may be over before pipe() returns
+class EarlyForm extends Stream {
+  public constructor(private readonly failure?: Error) {
+    super();
+  }
+
+  public override pipe<T extends NodeJS.WritableStream>(target: T): T {
+    super.pipe(target);
+    this.emit('data', 'whole');
+
+    if (this.failure === undefined) this.emit('end');
+    else this.emit('error', this.failure);
+
+    return target;
+  }
+}
+
 describe('app.inject()', () => {
   let sut: NestBunApplication;
   let node: NestNodeApplication;
@@ -223,6 +240,27 @@ describe('app.inject()', () => {
     'no content': { url: '/empty' },
     'set cookies': { url: '/cookies' },
   };
+
+  it('sends a form that is over within its pipe()', async () => {
+    // Given
+    const payload: unknown = new EarlyForm();
+
+    // When
+    const response = await sut.inject({ method: 'POST', url: '/upload', payload });
+
+    // Then
+    expect(response.json()).toMatchObject({ text: 'whole' });
+  });
+
+  it('fails with the error of a form', async () => {
+    // Given
+    const payload: unknown = new EarlyForm(new TypeError('no file'));
+
+    // Then
+    await expect(
+      Promise.resolve(sut.inject({ method: 'POST', url: '/upload', payload })),
+    ).rejects.toThrow('no file');
+  });
 
   it.each(Object.keys(sameAsNode))('answers %s as NodeAdapter does', async (name) => {
     // Given

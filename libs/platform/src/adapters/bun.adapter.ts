@@ -687,10 +687,17 @@ export class BunAdapter extends AbstractHttpAdapter<
     // Such a route matches "/" too, where its wildcard is empty
     const variants = RoutePath.expand(wildcard === null ? path : `{${path}}`);
 
+    // Swagger at the root adds "//index.html" next to its page; on Node nobody reaches it either
+    if (!variants.some((variant) => RoutePath.isReachable(variant, Infinity))) {
+      this.logger.warn(`No request can reach the route "${path}", as it has an empty segment.`);
+
+      return;
+    }
+
     // Refused here rather than answered 404 on every request
     if (!variants.some((variant) => RoutePath.isReachable(variant, this.maxPathSegments))) {
       throw new UnsupportedFeatureError(
-        `Route path "${path}" with an empty segment or more than maxPathSegments (${this.maxPathSegments})`,
+        `Route path "${path}" with more than maxPathSegments (${this.maxPathSegments})`,
       );
     }
 

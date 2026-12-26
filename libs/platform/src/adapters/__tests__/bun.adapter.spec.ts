@@ -227,14 +227,27 @@ describe('BunAdapter', () => {
     await sut.close();
   });
 
-  it.each(['/a/b/c', '/a//b', '//b'])('refuses %s, which no request could reach', (path) => {
+  it('refuses a route deeper than maxPathSegments', () => {
     // Given
     const limited = new BunAdapter({ maxPathSegments: 2 });
 
     // When / Then
     expect(() => {
-      limited.get(path, noop);
+      limited.get('/a/b/c', noop);
     }).toThrow(UnsupportedFeatureError);
+  });
+
+  it.each(['/a//b', '//b'])('leaves out %s, which no request can reach, and says so', (path) => {
+    // Given
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+    // When
+    new BunAdapter().get(path, noop);
+
+    // Then
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toContain(path);
+    warn.mockRestore();
   });
 
   it('accepts a route with an optional group past maxPathSegments', () => {

@@ -272,10 +272,14 @@ export abstract class InjectedRequest {
     source.once('error', (error: Error) => {
       // Else it was stopped, as the application has refused the body
       if (!bytes.destroyed) InjectedRequest.failures.set(source, error);
+
+      // It ends the body with it
+      bytes.destroy(error);
     });
 
-    // An error of the source ends the body with it
-    pipeline(source, bytes, () => undefined);
+    // A form of "form-data" may end within pipe(), which pipeline() would not notice
+    if (source instanceof Readable) pipeline(source, bytes, () => undefined);
+    else source.pipe(bytes);
 
     return Readable.toWeb(bytes);
   }
