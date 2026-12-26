@@ -233,6 +233,15 @@ export class BunHttpServer extends EventEmitter {
   }
 
   /**
+   * Runs it as Bun runs what nobody has caused: not in the context of who cuts the request of another.
+   *
+   * @internal
+   */
+  public runOutside(act: () => void): void {
+    this.runAsStarted(act);
+  }
+
+  /**
    * Answers every new request with a 503; those running and open WebSockets go on.
    *
    * @internal

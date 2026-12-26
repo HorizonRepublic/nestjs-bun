@@ -950,6 +950,47 @@ describe('BunHttpResponse as a stream', () => {
       expect(await sut.text()).toBe(`${'a'.repeat(1000)}bEND`);
     });
 
+    it.each<[string, string, (request: BunHttpRequest) => unknown]>([
+      ['the response', 'none', (request): unknown => request.res.destroy()],
+      ['the request', 'another', (request): unknown => request.destroy()],
+      ['the socket', 'none', (request): unknown => request.socket.destroy()],
+    ])('tells of the end outside of the context of who destroys %s', async (_what, own, cut) => {
+      // Given
+      const context = new AsyncLocalStorage<string>();
+      const arrival = Promise.withResolvers<BunHttpRequest>();
+      const stores: Record<string, string> = {};
+
+      const note = (name: string) => (): void => {
+        stores[name] = context.getStore() ?? 'none';
+      };
+
+      await answerWith((response, request) => {
+        response.on('close', note('response'));
+        request.socket.on('close', note('socket'));
+        request.on('close', note('request'));
+        response.write('part');
+        arrival.resolve(request);
+      });
+
+      const answer = fetch(`${origin}/stream`).then(
+        (response) => response.text(),
+        () => 'cut',
+      );
+
+      const request = await arrival.promise;
+
+      await wait(20);
+
+      // When
+      context.run('another', () => {
+        cut(request);
+      });
+
+      // Then: "close" of the request itself comes from who destroys it, as on Node
+      expect(await answer.catch(() => 'cut')).toBe('cut');
+      expect(stores).toEqual({ response: 'none', socket: 'none', request: own });
+    });
+
     it('closes the socket as well when both are destroyed after the end', async () => {
       // Given
       const states: unknown[] = [];
