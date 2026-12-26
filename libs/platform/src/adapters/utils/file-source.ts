@@ -12,8 +12,11 @@ import { FileAccess } from './file-access.ts';
  */
 export abstract class FileSource {
   // Opening one of these gives the file of that descriptor, on Linux and on others
-  private static readonly descriptorFolder: string =
-    process.platform === 'linux' ? '/proc/self/fd/' : '/dev/fd/';
+  private static readonly isLinux: boolean = process.platform === 'linux';
+
+  private static readonly descriptorFolder: string = FileSource.isLinux
+    ? '/proc/self/fd/'
+    : '/dev/fd/';
 
   private static readonly fileSystemSymbol = 'kFs';
   private static readonly largestPage = 2 ** 16;
@@ -97,6 +100,10 @@ export abstract class FileSource {
 
       // Bun opens it again, for which the process may have lost the permission
       await FileAccess.assertReadable(path, status);
+
+      // One that was deleted cannot be opened again on every file system. Elsewhere it always can, and
+      // reading here would move the position of the stream
+      if (status.nlink === 0 && FileSource.isLinux) await file.slice(0, 1).bytes();
 
       const isWhole = start === 0 && end >= status.size;
 

@@ -573,26 +573,30 @@ describe('response.sendFile() on BunAdapter', () => {
     expect(names.filter((name) => headers.has(name))).toEqual([]);
   });
 
-  it.each([{ 'bad\nname': 'x' }, { 'x-bad': 'a\nb' }, { 'x-bad': ['a', 'b\nc'] }])(
-    'throws to the handler for the headers %p, and sets none',
-    async (headers) => {
-      // Given
-      await start((response) => {
-        try {
-          response.sendFile('digits.txt', { root, headers: { 'x-good': '1', ...headers } });
-        } catch (error) {
-          response.send(error instanceof TypeError ? 'caught' : 'other');
-        }
-      });
+  it.each([
+    { 'bad\nname': 'x' },
+    { 'x-bad': 'a\nb' },
+    { 'x-bad': ['a', 'b\nc'] },
+    { 'x-bad': 'a\n' },
+    { 'x-bad': 'a\u007F' },
+    Object({ 'x-bad': undefined }),
+  ])('throws to the handler for the headers %p, and sets none', async (headers) => {
+    // Given
+    await start((response) => {
+      try {
+        response.sendFile('digits.txt', { root, headers: { 'x-good': '1', ...headers } });
+      } catch (error) {
+        response.send(error instanceof TypeError ? 'caught' : 'other');
+      }
+    });
 
-      // When
-      const response = await ask();
+    // When
+    const response = await ask();
 
-      // Then
-      expect(await response.text()).toBe('caught');
-      expect(response.headers.get('x-good')).toBeNull();
-    },
-  );
+    // Then
+    expect(await response.text()).toBe('caught');
+    expect(response.headers.get('x-good')).toBeNull();
+  });
 
   it('answers a directory like a path no route takes', async () => {
     // Given

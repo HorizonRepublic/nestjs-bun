@@ -20,7 +20,7 @@ export abstract class IdleConnections {
   private static readonly checkMs: number = Time.toMs({ seconds: 5 });
 
   // Under load, when some library listens on every request, the others must not fill the memory
-  private static readonly mostHeld = 1000;
+  private static readonly mostHeld = 200;
 
   private static waiting: WaitingConnection[] = [];
   private static timer: NodeJS.Timeout | null = null;

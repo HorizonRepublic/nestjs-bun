@@ -21,6 +21,7 @@ import { ResponseStream } from './response-stream.ts';
 import { SentFile } from './sent-file.ts';
 import { FileOptions } from './utils/file-options.ts';
 import { FilePath } from './utils/file-path.ts';
+import { HeaderLine } from './utils/header-line.ts';
 import { HeaderSet } from './utils/header-set.ts';
 import { HttpErrors } from './utils/http-errors.ts';
 import { HttpHeader } from './utils/http-header.ts';
@@ -53,9 +54,6 @@ export class BunHttpResponse extends ResponseStream {
     HttpStatus.RESET_CONTENT,
     HttpStatus.NOT_MODIFIED,
   ]);
-
-  // Bun lets most control characters through; Node refuses them
-  private static readonly forbiddenInHeader = /[^\t\x20-\x7e\x80-\xff]/;
 
   private static readonly unnamedFile = 'inline';
 
@@ -199,17 +197,17 @@ export class BunHttpResponse extends ResponseStream {
       return this.appendHeader(name, value);
     }
 
-    headers.set(name, BunHttpResponse.readLine(name, value));
+    headers.set(name, HeaderLine.read(name, value));
 
     return this;
   }
 
   private setCommon(name: string, value: string | number): boolean {
-    const line = typeof value === 'string' ? value : BunHttpResponse.readLine(name, value);
+    const line = typeof value === 'string' ? value : HeaderLine.read(name, value);
 
     const next =
       this.commonHeaders.find(name, line) ??
-      this.commonHeaders.add(name, BunHttpResponse.readLine(name, line));
+      this.commonHeaders.add(name, HeaderLine.read(name, line));
 
     if (next === null) return false;
 
@@ -222,7 +220,7 @@ export class BunHttpResponse extends ResponseStream {
     const headers = this.openHeaders();
 
     for (const line of [value].flat()) {
-      headers.append(name, BunHttpResponse.readLine(name, line));
+      headers.append(name, HeaderLine.read(name, line));
     }
 
     return this;
@@ -648,7 +646,13 @@ export class BunHttpResponse extends ResponseStream {
     const location = RedirectUrl.encode(isRest ? `/.${text}` : text);
     const note = RedirectNote.build(statusCode, location, this.req.headers[HttpHeader.accept]);
 
-    this.status(statusCode).setHeader(HttpHeader.location, location);
+    this.status(statusCode);
+
+    // Before the headers, which must not stay for the answer of the error
+    // One that is a number may still be put right by whoever wraps the answer
+    if (!this.isWrapped() || Number.isNaN(statusCode)) this.assertStatus();
+
+    this.setHeader(HttpHeader.location, location);
 
     // The note depends on it
     VaryHeader.add(this, BunHttpResponse.varyOnAccept);
@@ -701,17 +705,6 @@ export class BunHttpResponse extends ResponseStream {
     this.ownHeaders ??= this.commonHeaders.copy();
 
     return this.ownHeaders;
-  }
-
-  private static readLine(name: string, value: string | number | undefined): string {
-    // A typo would otherwise send the text "undefined"
-    if (value === undefined) throw new InvalidHeaderValueError(name, true);
-
-    const line = String(value);
-
-    if (BunHttpResponse.forbiddenInHeader.test(line)) throw new InvalidHeaderValueError(name);
-
-    return line;
   }
 
   /**

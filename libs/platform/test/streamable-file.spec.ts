@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import fileSystem, {
   chmodSync,
   createReadStream,
@@ -27,6 +28,7 @@ import {
 } from '@nestjs/common';
 import type { INestApplication } from '@nestjs/common';
 
+import { FileAccess } from '../src/adapters/utils/file-access.ts';
 import type { BunHttpRequest, BunHttpResponse } from '../src/index.ts';
 import { BunAdapter } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
@@ -246,6 +248,20 @@ class FilesController {
     const path = process.platform === 'linux' ? '/sys/class/net/lo/mtu' : 'server-name.txt';
 
     return new StreamableFile(createReadStream(resolve(folder, path)));
+  }
+
+  @Get('deleted')
+  public async sendDeleted(): Promise<StreamableFile> {
+    const path = findPath('deleted.txt');
+
+    await writeFile(path, 'deleted');
+
+    const source = createReadStream(path);
+
+    await once(source, 'open');
+    await unlink(path);
+
+    return new StreamableFile(source);
   }
 
   @Get('missing')
@@ -564,6 +580,29 @@ describe('StreamableFile on BunAdapter', () => {
 
     // Then
     expect(await sut.text()).toMatch(/^\d+\n?$/);
+  });
+
+  it('sends a file that was deleted once its stream was open', async () => {
+    // When
+    const sut = await fetch(`${origin}/deleted`);
+
+    // Then
+    expect(await sut.text()).toBe('deleted');
+  });
+
+  it('sends the stream itself when its file cannot be opened again', async () => {
+    // Given
+    const access = jest
+      .spyOn(FileAccess, 'assertReadable')
+      .mockRejectedValueOnce(new Error('no longer there'));
+
+    // When
+    const sut = await fetch(`${origin}/deleted`);
+
+    // Then
+    expect(await sut.text()).toBe('deleted');
+    expect(access).toHaveBeenCalledTimes(1);
+    access.mockRestore();
   });
 
   it.each(['strings', 'encoded'])('answers HEAD for /%s without reading it', async (path) => {

@@ -227,7 +227,8 @@ export class BunHttpServer extends EventEmitter {
 
   /** Takes no new connections and closes the open ones once their requests are answered or time is up. */
   public close(callback?: () => void): this {
-    if (this.server !== null) this.stopped = this.stop(this.server);
+    // Without one it is behind a server of node:http, or for inject()
+    this.stopped = this.server === null ? this.tellIdle(this.stopped) : this.stop(this.server);
 
     this.server = null;
     void this.callOnceStopped(callback);
@@ -392,13 +393,18 @@ export class BunHttpServer extends EventEmitter {
     // It tells the requests it cuts within the call
     await runAsStarted(() => server.stop(true));
 
-    // Clients of WebSocket hear of it in the next tick, and close() must not be over before that
+    await this.tellIdle();
+    this.emit(BunHttpServer.events.close);
+  }
+
+  // They and clients of WebSocket hear of it in the next tick, and close() must not be over before
+  private async tellIdle(stopped?: Promise<void>): Promise<void> {
+    await stopped;
+    IdleConnections.endAll(this);
+
     await new Promise<void>((resolve) => {
       setImmediate(resolve);
     });
-
-    IdleConnections.endAll(this);
-    this.emit(BunHttpServer.events.close);
   }
 
   private static async waitForAnswers(server: BunServer, deadline: number): Promise<void> {

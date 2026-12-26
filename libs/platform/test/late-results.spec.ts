@@ -81,7 +81,7 @@ describe('What a handler returns when something else has answered', () => {
   });
 
   beforeEach(() => {
-    Reflect.set(IdleConnections, 'mostHeld', 1000);
+    Reflect.set(IdleConnections, 'mostHeld', 200);
     Reflect.set(IdleConnections, 'checkMs', 20);
     Reflect.set(IdleConnections, 'idleMs', 100);
     held.length = 0;
@@ -149,21 +149,29 @@ describe('What a handler returns when something else has answered', () => {
     expect(await released.promise).toBe('observable');
   });
 
-  it('is released with the application', async () => {
+  it.each(['fetch', 'inject'])('is released before the application has closed: %s', async (way) => {
     // Given
+    const order: string[] = [];
+
     const origin = await start(true, (_request, response) => {
       setTimeout(() => response.status(503).send('too slow'), 20);
     });
 
     Reflect.set(IdleConnections, 'idleMs', idle);
-    await (await fetch(`${origin}/observable`)).text();
+    void released.promise.then(() => order.push('released'));
+
+    // For inject() nobody listens
+    if (way === 'inject') app.getHttpServer().close();
+
+    await (way === 'inject' ? app.inject('/observable') : fetch(`${origin}/observable`));
     await wait(50);
 
     // When
     await app.close();
+    order.push('closed');
 
     // Then
-    expect(await released.promise).toBe('observable');
+    expect(order).toEqual(['released', 'closed']);
   });
 
   it('keeps few requests that nobody uses any more', async () => {
