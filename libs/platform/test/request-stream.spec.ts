@@ -1380,7 +1380,7 @@ describe('BunHttpRequest as a stream', () => {
     const sut = await fetch(`${origin}/upload`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify('x'.repeat(400_000)),
+      body: JSON.stringify('x'.repeat(3_000_000)),
     });
 
     await isClosed.promise;
@@ -1388,7 +1388,7 @@ describe('BunHttpRequest as a stream', () => {
 
     // Then
     expect(sut.status).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
-    expect(warn.mock.calls.length).toBeLessThanOrEqual(1);
+    expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
   });
 
