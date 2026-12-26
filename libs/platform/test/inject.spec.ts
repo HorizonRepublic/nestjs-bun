@@ -78,7 +78,12 @@ class InjectController {
   public cookies(@Res() response: BunHttpResponse): void {
     response.cookie('sid', 'a b', { httpOnly: true, path: '/', maxAge: 1000, sameSite: 'lax' });
     response.cookie('theme', 'dark');
-    response.append('Set-Cookie', 'odd=a%3Db; Secure; Partitioned; Domain=cats.example');
+
+    response.append(
+      'Set-Cookie',
+      'odd=a%3Db; Secure; Priority=High; Partitioned; Domain=cats.example',
+    );
+
     response.send('ok');
   }
 

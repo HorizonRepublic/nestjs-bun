@@ -10,6 +10,9 @@ import { CallbackOnce } from './utils/callback-once.ts';
 export class RequestHooks {
   private static readonly logger = new Logger(RequestHooks.name);
 
+  // Hooks have it as "this", as on NodeAdapter
+  public constructor(private readonly adapter: object) {}
+
   public onRequest: RequestHook | null = null;
   public onResponse: ResponseHook | null = null;
 
@@ -19,7 +22,7 @@ export class RequestHooks {
 
     if (onResponse !== null) {
       response.once('finish', () => {
-        void RequestHooks.runLast(onResponse, request, response);
+        void this.runLast(onResponse, request, response);
       });
     }
 
@@ -32,7 +35,7 @@ export class RequestHooks {
     request.enterHook();
 
     CallbackOnce.run(
-      (_none, callback) => onRequest(request, response, callback),
+      (_none, callback) => Reflect.apply(onRequest, this.adapter, [request, response, callback]),
       null,
       (error) => {
         // Express replaces the prototype of what it is handed
@@ -44,13 +47,13 @@ export class RequestHooks {
   }
 
   // The answer is out, so an error can only be logged
-  private static async runLast(
+  private async runLast(
     hook: ResponseHook,
     request: BunHttpRequest,
     response: BunHttpResponse,
   ): Promise<void> {
     try {
-      await hook(request, response);
+      await Reflect.apply(hook, this.adapter, [request, response]);
     } catch (error) {
       RequestHooks.logger.error(error);
     }

@@ -1096,7 +1096,7 @@ describe('BunAdapter when a handler calls next()', () => {
     expect(await response.text()).toBe('second');
   });
 
-  it('answers when the error and not-found handlers only call next()', async () => {
+  it('answers with a 404 when the error and not-found handlers only call next()', async () => {
     // Given
     sut.setErrorHandler((_error, _request, _response, next) => {
       next();
@@ -1115,7 +1115,10 @@ describe('BunAdapter when a handler calls next()', () => {
     const responses = await Promise.all([fetch(`${origin}/fails`), fetch(`${origin}/ends`)]);
 
     // Then
-    expect(responses.map(({ status }) => status)).toEqual([HttpStatus.OK, HttpStatus.OK]);
+    expect(responses.map(({ status }) => status)).toEqual([
+      HttpStatus.NOT_FOUND,
+      HttpStatus.NOT_FOUND,
+    ]);
   });
 
   it.each(['/none', '/a//b'])('hands %s to the not-found handler', async (path) => {

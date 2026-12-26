@@ -68,6 +68,7 @@ import { BunHttpRequest } from './bun-http-request.ts';
 import { BunHttpResponse } from './bun-http-response.ts';
 import { BunHttpServer } from './bun-http-server.ts';
 import { FileReply } from './file-reply.ts';
+import { FinalAnswer } from './final-answer.ts';
 import { NodeBridge } from './node-bridge.ts';
 import { NotFoundScope } from './not-found-scope.ts';
 import { PrefixedHandlers } from './prefixed-handlers.ts';
@@ -548,7 +549,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   private openHooks(): RequestHooks {
-    this.hooks ??= new RequestHooks();
+    this.hooks ??= new RequestHooks(this);
 
     return this.hooks;
   }
@@ -877,13 +878,13 @@ export class BunAdapter extends AbstractHttpAdapter<
     const handler = this.notFoundHandlers.find(RequestTarget.cutQuery(request.url));
 
     if (handler === null) {
-      NotFoundScope.answerOutside(request);
+      FinalAnswer.sendNotFound(request);
 
       return;
     }
 
-    await handler(request, response, () => {
-      response.end();
+    await handler(request, response, (error?: unknown) => {
+      FinalAnswer.send(request, error);
     });
   }
 
@@ -918,8 +919,8 @@ export class BunAdapter extends AbstractHttpAdapter<
         return;
       }
 
-      await handler(error, request, response, () => {
-        response.end();
+      await handler(error, request, response, (passedOn?: unknown) => {
+        FinalAnswer.send(request, passedOn);
       });
     } catch (failure) {
       this.failRequest(failure, response);

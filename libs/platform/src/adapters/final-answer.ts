@@ -1,0 +1,57 @@
+import { HttpStatus, Logger } from '@nestjs/common';
+
+import { RequestTarget } from '../router/request-target.ts';
+import type { BunHttpRequest } from './bun-http-request.ts';
+import { HttpErrors } from './utils/http-errors.ts';
+import { HttpHeader } from './utils/http-header.ts';
+import { MediaType } from './utils/media-type.ts';
+import { RedirectUrl } from './utils/redirect-url.ts';
+import { Reply } from './utils/reply.ts';
+
+/** Answers what everybody has passed on, down to the last filter, as NodeAdapter does. */
+export abstract class FinalAnswer {
+  private static readonly logger = new Logger(FinalAnswer.name);
+
+  /** With an error its status, without one a 404. */
+  public static send(request: BunHttpRequest, error?: unknown): void {
+    const { res: response } = request;
+
+    if (response.headersSent) {
+      if (!response.writableEnded) response.destroy();
+    } else if (error === undefined) {
+      FinalAnswer.sendNotFound(request);
+    } else {
+      FinalAnswer.sendError(request, error);
+    }
+  }
+
+  private static sendError(request: BunHttpRequest, error: unknown): void {
+    const { statusCode, status } = Object(error);
+    const given: unknown = statusCode ?? status;
+    const code = HttpErrors.isStatus(given) ? Number(given) : HttpStatus.INTERNAL_SERVER_ERROR;
+
+    if (code >= HttpErrors.lowestServerError) FinalAnswer.logger.error(error);
+
+    FinalAnswer.sendText(request, code, Reply.nameStatus(code));
+  }
+
+  /** Shows the path as it was sent. */
+  public static sendNotFound(request: BunHttpRequest): void {
+    const path = RequestTarget.cutQuery(request.requestedUrl);
+    const text = `Cannot ${request.method} ${RedirectUrl.encode(path)}`;
+
+    FinalAnswer.sendText(request, HttpStatus.NOT_FOUND, text);
+  }
+
+  // Lets no browser take it for a page
+  private static sendText({ res: response }: BunHttpRequest, status: number, text: string): void {
+    // Not status(), which middleware may have replaced
+    response.statusCode = status;
+
+    response
+      .setHeader(HttpHeader.contentType, MediaType.plainText)
+      .setHeader(HttpHeader.contentSecurityPolicy, "default-src 'none'")
+      .setHeader(HttpHeader.contentTypeOptions, 'nosniff')
+      .end(text);
+  }
+}

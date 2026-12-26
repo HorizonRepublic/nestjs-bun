@@ -15,6 +15,10 @@ export class LoosePattern implements PathWay {
   // Text a request may also send escaped, which a routing path then keeps so
   private static readonly escapable = /[#$%&+,:;=?@]/;
 
+  // Each route and middleware asks for the same one, which a client can make long
+  private static lastPath = '';
+  private static lastRoutingPath = '';
+
   private readonly matchPath: MatchFunction<RouteParams>;
 
   // For middleware alone: other forms of a path that a route may match too
@@ -63,14 +67,14 @@ export class LoosePattern implements PathWay {
 
   /** The parameters of a request that a route takes, or null. */
   public matchRoute(path: string): RouteParams | null {
-    const result = this.matchPath(PathDecoder.decodeKeepingReserved(path));
+    const result = this.matchPath(LoosePattern.decode(path));
 
     return result === false ? null : result.params;
   }
 
   /** For middleware, which runs for every spelling a route may take ("%40" for "@"). */
   public match(path: string): PathMatch | null {
-    const routingPath = PathDecoder.decodeKeepingReserved(path);
+    const routingPath = LoosePattern.decode(path);
     const result = this.matchPath(routingPath) || this.matchOtherForms(routingPath);
 
     if (result === false) return null;
@@ -79,6 +83,15 @@ export class LoosePattern implements PathWay {
       params: result.params,
       mountEnd: this.isMount ? LoosePattern.findEnd(path, result.path) : 0,
     };
+  }
+
+  private static decode(path: string): string {
+    if (path !== LoosePattern.lastPath) {
+      LoosePattern.lastRoutingPath = PathDecoder.decodeKeepingReserved(path);
+      LoosePattern.lastPath = path;
+    }
+
+    return LoosePattern.lastRoutingPath;
   }
 
   private matchOtherForms(routingPath: string): MatchResult<RouteParams> | false {
