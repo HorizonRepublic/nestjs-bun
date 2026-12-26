@@ -20,6 +20,11 @@ import type { RequestServer } from '../types/request.ts';
  * Why: the adapter then runs the same code as for a real one.
  */
 export abstract class InjectedRequest {
+  private static readonly stopCodes: ReadonlySet<unknown> = new Set([
+    'ABORT_ERR',
+    'ERR_STREAM_PREMATURE_CLOSE',
+  ]);
+
   private static readonly defaultMethod = 'GET';
   private static readonly defaultOrigin = 'http://localhost';
   private static readonly https = 'https:';
@@ -72,12 +77,13 @@ export abstract class InjectedRequest {
 
   /** Tells the error of a payload that fails, such as a file that is missing. */
   public static watchPayload({ payload, body }: InjectOptions): { readonly error?: Error } {
-    const failure: { error?: Error } = {};
+    const failure: { error?: NodeJS.ErrnoException } = {};
     const source = payload ?? body;
 
     if (Reply.isPipe(source)) {
-      source.once('error', (error: Error) => {
-        failure.error = error;
+      source.once('error', (error: NodeJS.ErrnoException) => {
+        // It was stopped, as the application has refused the body
+        if (!InjectedRequest.stopCodes.has(error.code)) failure.error = error;
       });
     }
 

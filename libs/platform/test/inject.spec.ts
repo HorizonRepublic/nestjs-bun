@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
-import type { INestApplication } from '@nestjs/common';
+import type { ArgumentsHost, INestApplication } from '@nestjs/common';
 import {
   All,
   Body,
@@ -539,7 +539,48 @@ describe('app.inject()', () => {
   );
 
   it('asks with TRACE', async () => {
-    expect((await sut.inject().trace('/nowhere')).statusCode).toBe(404);
+    // Given
+    const app = await createApp<NestBunApplication>(new BunAdapter());
+
+    app.use('/method', (request: BunHttpRequest, response: BunHttpResponse) => {
+      response.end(request.method);
+    });
+
+    // When
+    const answer = await app.inject().trace('/method');
+
+    // Then
+    expect(answer.body).toBe('TRACE');
+    await app.close();
+  });
+
+  it('gives the refusal of a large stream also when a filter takes its time', async () => {
+    // Given
+    const app = await createApp<NestBunApplication>(new BunAdapter());
+
+    app.useGlobalFilters({
+      catch: async (error: { getStatus?(): number }, host: ArgumentsHost): Promise<void> => {
+        await Bun.sleep(20);
+
+        host
+          .switchToHttp()
+          .getResponse<BunHttpResponse>()
+          .status(error.getStatus?.() ?? 500)
+          .end();
+      },
+    });
+
+    // When
+    const answer = await app.inject({
+      method: 'POST',
+      url: '/upload',
+      headers: { 'content-type': 'application/json' },
+      payload: Readable.from(Array.from({ length: 64 }, () => Buffer.alloc(partSize, 'x'))),
+    });
+
+    // Then
+    expect(answer.statusCode).toBe(413);
+    await app.close();
   });
 
   it('answers requests at the same time without mixing them up', async () => {
