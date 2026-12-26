@@ -26,6 +26,11 @@ export abstract class FinalAnswer {
     }
   }
 
+  /** For the log: not its fields, as clients of other services keep tokens in them. */
+  public static describe(error: unknown): unknown {
+    return (error instanceof Error ? error.stack : undefined) ?? error;
+  }
+
   private static sendError(request: BunHttpRequest, error: unknown): void {
     const { statusCode, status } = Object(error);
 
@@ -33,7 +38,9 @@ export abstract class FinalAnswer {
     const given = Number(statusCode ?? status);
     const code = HttpErrors.isStatus(given) ? given : HttpStatus.INTERNAL_SERVER_ERROR;
 
-    if (code >= HttpErrors.lowestServerError) FinalAnswer.logger.error(error);
+    if (code >= HttpErrors.lowestServerError) {
+      FinalAnswer.logger.error(FinalAnswer.describe(error));
+    }
 
     FinalAnswer.sendText(request, code, Reply.nameStatus(code));
   }
@@ -51,10 +58,10 @@ export abstract class FinalAnswer {
     // Not status(), which middleware may have replaced
     response.statusCode = status;
 
-    response
-      .setHeader(HttpHeader.contentType, MediaType.plainText)
-      .setHeader(HttpHeader.contentSecurityPolicy, "default-src 'none'")
-      .setHeader(HttpHeader.contentTypeOptions, 'nosniff')
-      .end(text);
+    // Not in a chain, as middleware may have replaced one of them
+    response.setHeader(HttpHeader.contentType, MediaType.plainText);
+    response.setHeader(HttpHeader.contentSecurityPolicy, "default-src 'none'");
+    response.setHeader(HttpHeader.contentTypeOptions, 'nosniff');
+    response.end(text);
   }
 }

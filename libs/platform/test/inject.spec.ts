@@ -519,6 +519,25 @@ describe('app.inject()', () => {
     await rm(folder, { recursive: true });
   });
 
+  it.each(['3', '30'])('refuses a payload of another size than its header: %s', async (length) => {
+    // Given
+    const options = {
+      method: 'POST' as const,
+      url: '/upload',
+      headers: { 'content-type': 'application/json', 'content-length': length },
+      payload: '{"a":1}',
+    };
+
+    // When
+    const answers = await Promise.all([sut.inject(options), node.inject(options)]);
+
+    // Then
+    expect(answers.map(({ statusCode, body }) => [statusCode, body])).toEqual([
+      [400, expect.stringContaining('request size did not match content length')],
+      [400, expect.stringContaining('request size did not match content length')],
+    ]);
+  });
+
   it.each(['text/plain', 'application/json'])(
     'counts the bytes of %s that come, not those of the header',
     async (type) => {

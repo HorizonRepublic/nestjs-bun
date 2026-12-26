@@ -119,6 +119,26 @@ export abstract class BodyReader {
     return request.bytes();
   }
 
+  /** Of a request without a server of its own, whose header may tell anything. */
+  public static async readUnmeasured(
+    request: Request,
+    length: string | null,
+    limit: number,
+  ): Promise<Uint8Array> {
+    const bytes = await BodyReader.read(request, null, limit);
+
+    if (length === null || Number(length) === bytes.length) return bytes;
+
+    throw new RequestBodyError(
+      HttpStatus.BAD_REQUEST,
+      'request size did not match content length',
+      {
+        type: RequestBodyError.types.length,
+        details: { expected: Number(length), length: Number(length), received: bytes.length },
+      },
+    );
+  }
+
   /** The same as UTF-8 text. */
   public static readText(request: Request, length: string, limit: number): Promise<string> {
     BodyReader.assertLength(length, limit);

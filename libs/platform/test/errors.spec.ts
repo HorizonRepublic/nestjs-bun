@@ -72,13 +72,13 @@ describe('A global exception filter that fails itself', () => {
     ],
     ['with the status of a success, which gives a 500', new HttpException('secret', 204), 500],
     [
-      'with an exception that is broken itself, which gives a 500',
+      'with an exception that is broken itself, which still gives its status',
       Object.assign(new HttpException('secret', 400), {
         getStatus: () => {
           throw new TypeError('no status');
         },
       }),
-      500,
+      400,
     ],
   ])('%s', async (_what, failure, status) => {
     // Given

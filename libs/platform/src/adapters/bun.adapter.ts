@@ -886,7 +886,9 @@ export class BunAdapter extends AbstractHttpAdapter<
     }
 
     await handler(request, response, (error?: unknown) => {
-      if (NextSignal.isError(error)) void this.handleError(error, request, response);
+      const isOpen = NextSignal.isError(error) && !response.headersSent;
+
+      if (isOpen) void this.handleError(error, request, response);
       else FinalAnswer.send(request);
     });
   }
@@ -905,7 +907,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   ): Promise<void> {
     // Express swapped its prototype, so a filter could only fail and hide the error
     if (!(response instanceof BunHttpResponse)) {
-      this.failRequest(error, response);
+      this.failRequest(error, request, response);
 
       return;
     }
@@ -929,7 +931,7 @@ export class BunAdapter extends AbstractHttpAdapter<
         FinalAnswer.send(request, NextSignal.isError(passedOn) ? passedOn : refusal);
       });
     } catch (failure) {
-      this.failRequest(failure, response);
+      this.failRequest(failure, request, response);
     }
   }
 
@@ -943,21 +945,20 @@ export class BunAdapter extends AbstractHttpAdapter<
   }
 
   // Without this, a failing filter would leave the request unanswered and the log empty
-  private failRequest(failure: unknown, response: BunHttpResponse): void {
-    this.logger.error(failure);
-
+  private failRequest(failure: unknown, request: BunHttpRequest, response: BunHttpResponse): void {
     try {
-      const isAnswer = failure instanceof HttpException && HttpErrors.isStatus(failure.getStatus());
+      const isOpen = response instanceof BunHttpResponse && !response.headersSent;
 
-      if (isAnswer && !response.headersSent) {
-        response.sendStatus(failure.getStatus());
+      if (isOpen) {
+        FinalAnswer.send(request, failure);
 
         return;
       }
     } catch {
-      // An exception or a response that is broken itself: answered below
+      // A response that is broken itself: answered below
     }
 
+    this.logger.error(FinalAnswer.describe(failure));
     BunHttpResponse.abandon(response);
   }
 }

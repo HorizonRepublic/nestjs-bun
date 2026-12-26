@@ -265,7 +265,7 @@ describe('BunAdapter lifecycle', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it('logs an error handler that fails and answers 500 without a body', async () => {
+  it('logs an error handler that fails and answers 500 without its message', async () => {
     // Given
     const failure = new TypeError('broken filter');
     const log = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
@@ -281,8 +281,8 @@ describe('BunAdapter lifecycle', () => {
 
     // Then
     expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
-    expect(await response.text()).toBe('');
-    expect(log).toHaveBeenCalledWith(failure);
+    expect(await response.text()).toBe('Internal Server Error');
+    expect(log).toHaveBeenCalledWith(failure.stack);
   });
 
   it('reports the address the socket is bound to', async () => {

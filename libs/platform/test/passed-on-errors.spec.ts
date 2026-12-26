@@ -1,3 +1,5 @@
+import { inspect } from 'node:util';
+
 import type { ArgumentsHost, ExceptionFilter } from '@nestjs/common';
 import {
   Catch,
@@ -5,6 +7,7 @@ import {
   ForbiddenException,
   Get,
   HttpException,
+  Logger,
   Module,
   NotFoundException,
 } from '@nestjs/common';
@@ -53,6 +56,13 @@ class FailingController {
   @Get('text')
   public failWithText(): never {
     throw Object.assign(new TypeError('gone'), { status: '404' });
+  }
+
+  @Get('service')
+  public askService(): never {
+    throw Object.assign(new TypeError('upstream failed'), {
+      config: { headers: { authorization: 'Bearer TOKEN' } },
+    });
   }
 
   @Get('items/:id')
@@ -109,6 +119,35 @@ describe('An error that the last exception filter passes on', () => {
         expect(bun?.[0]).toBeGreaterThanOrEqual(400);
       },
     );
+  });
+
+  it('is answered with its status when the filter throws it instead', async () => {
+    // Given
+    const filter = new PassingFilter((error) => {
+      throw error;
+    });
+
+    // When
+    const [bun, node] = await compare(filter, 'text');
+
+    // Then
+    expect(bun).toEqual(node);
+  });
+
+  it('is logged without its fields, which may hold a token', async () => {
+    // Given
+    const log = jest.spyOn(Logger.prototype, 'error').mockReturnValue();
+
+    // When
+    await ask(new BunAdapter(), new PassingFilter((error) => error), 'service');
+
+    const logged = inspect(log.mock.calls);
+
+    log.mockRestore();
+
+    // Then
+    expect(logged).toContain('upstream failed');
+    expect(logged).not.toContain('TOKEN');
   });
 
   it('goes to the other filters when it takes the place of an unknown path', async () => {
