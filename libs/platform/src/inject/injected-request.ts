@@ -207,7 +207,8 @@ export abstract class InjectedRequest {
   }
 
   private static buildBody(payload: unknown, headers: Headers): Bun.BodyInit | null {
-    if (payload === undefined || payload === null) return null;
+    // An empty text is none, as for light-my-request
+    if (payload === undefined || payload === null || payload === '') return null;
 
     if (typeof payload === 'string') return InjectedRequest.measure(payload, headers);
 

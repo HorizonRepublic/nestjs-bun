@@ -488,6 +488,24 @@ export class BunHttpRequest extends RequestStream {
   }
 
   /** As `trailers`, always empty. */
+  public get rawTrailers(): string[] {
+    return [];
+  }
+
+  public set rawTrailers(value: string[]) {
+    this.replaceMember('rawTrailers', value);
+  }
+
+  /** False, as those that become a WebSocket go to a gateway. */
+  public get upgrade(): boolean {
+    return false;
+  }
+
+  public set upgrade(value: boolean) {
+    this.replaceMember('upgrade', value);
+  }
+
+  /** As `trailers`, always empty. */
   public get trailersDistinct(): Record<string, string[]> {
     return {};
   }
@@ -541,6 +559,15 @@ export class BunHttpRequest extends RequestStream {
   /** Node's older name for the socket. */
   public get connection(): ClientConnection {
     return this.socket;
+  }
+
+  /** Another name of the socket that Node has. */
+  public get client(): ClientConnection {
+    return this.socket;
+  }
+
+  public set client(value: ClientConnection) {
+    this.replaceMember('client', value);
   }
 
   /** The client: the peer of the socket, or whom trusted proxies name. */
