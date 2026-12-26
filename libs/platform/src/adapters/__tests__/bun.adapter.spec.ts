@@ -240,11 +240,18 @@ describe('BunAdapter', () => {
     },
   );
 
-  it.each(['//index.html', '/api//LICENSE'])('leaves out %s of Swagger at the root', (path) => {
-    expect(() => {
-      new BunAdapter().get(path, noop);
-    }).not.toThrow();
-  });
+  it.each(['//index.html', '/api//LICENSE'])(
+    'leaves out a GET of %s, which Swagger adds at the root, and refuses other methods',
+    (path) => {
+      expect(() => {
+        new BunAdapter().get(path, noop);
+      }).not.toThrow();
+
+      expect(() => {
+        new BunAdapter().all(path, noop);
+      }).toThrow(UnsupportedFeatureError);
+    },
+  );
 
   it('accepts a route with an optional group past maxPathSegments', () => {
     // Given

@@ -254,12 +254,15 @@ export abstract class NodeBridge {
     };
   }
 
-  // An error here would end the process, and the first part meets it again if it stays
+  // An error here would end the process
   private static flush(outgoing: NodeOutgoing): void {
     try {
       if (!outgoing.headersSent) outgoing.flushHeaders?.();
-    } catch {
-      // Left to the pipeline, which cuts this answer alone
+    } catch (error) {
+      // Node's own come again with the first part, if they stay; a library in front tells once
+      const isOfNode = error instanceof Error && 'code' in error;
+
+      if (!isOfNode) outgoing.destroy(error instanceof Error ? error : undefined);
     }
   }
 

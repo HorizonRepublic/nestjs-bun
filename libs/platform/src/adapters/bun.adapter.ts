@@ -81,6 +81,7 @@ import { AdapterSettings } from './utils/adapter-settings.ts';
 import { CallbackOnce } from './utils/callback-once.ts';
 import { HttpErrors } from './utils/http-errors.ts';
 import { HttpHeader } from './utils/http-header.ts';
+import { HttpMethod } from './utils/http-method.ts';
 import { MediaType } from './utils/media-type.ts';
 import { Reply } from './utils/reply.ts';
 import { TimeLimits } from './utils/time-limits.ts';
@@ -691,7 +692,11 @@ export class BunAdapter extends AbstractHttpAdapter<
     // Such a route matches "/" too, where its wildcard is empty
     const variants = RoutePath.expand(wildcard === null ? path : `{${path}}`);
 
-    if (BunAdapter.rootSwagger.test(path)) return;
+    if (methods.join() === HttpMethod.get && BunAdapter.rootSwagger.test(path)) {
+      this.logger.debug(`Left out the route "${path}", which has an empty segment.`);
+
+      return;
+    }
 
     // Refused here rather than answered 404 on every request
     if (!variants.some((variant) => RoutePath.isReachable(variant, this.maxPathSegments))) {
