@@ -47,6 +47,7 @@ export abstract class RequestStream extends LazyReadable {
   // What a parser reads by itself right now: one who listens late gets it as well
   private parsing: Promise<Uint8Array> | null = null;
   private isFollowed = false;
+  private isLostWithAnswer = false;
 
   // Then the time limit is that of the client, whatever the answer does
   protected awaitsPart = false;
@@ -184,6 +185,9 @@ export abstract class RequestStream extends LazyReadable {
   /** Whether the whole body is in. */
   public get complete(): boolean {
     const { webRequest } = this;
+
+    // Lost with its answer, which the error has told: on-finished would wait for more for ever
+    if (this.isLostWithAnswer) return true;
 
     return this.isStreamed
       ? this.readableEnded
@@ -454,8 +458,10 @@ export abstract class RequestStream extends LazyReadable {
   }
 
   private loseBody(): void {
-    // Who reads already is told by the part that does not come
-    if (this.res.writableFinished && !this.isStreamed) {
+    this.isLostWithAnswer = this.res.writableFinished;
+
+    // Who waits for a part is told by the one that does not come
+    if (this.res.writableFinished && !this.awaitsPart) {
       RequestStream.logger.warn(RequestStream.lostBody);
     }
 

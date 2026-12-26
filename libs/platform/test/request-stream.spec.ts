@@ -1427,6 +1427,29 @@ describe('BunHttpRequest as a stream', () => {
     },
   );
 
+  it('is complete once its body is lost, or on-finished would wait for more for ever', async () => {
+    // Given
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const lost = Promise.withResolvers<boolean>();
+
+    const port = await answerWith((incoming, response) => {
+      response.send('done');
+
+      incoming
+        .on('data', () => undefined)
+        .on('error', () => {
+          lost.resolve(incoming.complete);
+        });
+    });
+
+    // When
+    await fetch(`http://${Loopback.host}:${port}/stream`, { method: 'POST', body: 'x' });
+
+    // Then
+    expect(await lost.promise).toBeTrue();
+    warn.mockRestore();
+  });
+
   it('ends for who waits for that alone, also after the answer', async () => {
     // Given: as on-finished does for a parser that comes too late
     const ended = Promise.withResolvers<boolean>();
