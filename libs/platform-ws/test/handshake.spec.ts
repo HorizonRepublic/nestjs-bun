@@ -94,6 +94,21 @@ describe('Handshake of BunWsAdapter', () => {
     expect(await response.text()).toBe('later');
   });
 
+  it.each([499, 440, 599])('refuses with a status that has no name: %d', async (status) => {
+    // Given
+    await start({
+      verifyClient: (_info, callback): void => {
+        callback(false, status, 'expired');
+      },
+    });
+
+    // When
+    const response = await ask();
+
+    // Then
+    expect([response.status, await response.text()]).toEqual([status, 'expired']);
+  });
+
   it.each<[string, VerifyClient]>([
     [
       'throws',

@@ -113,7 +113,9 @@ export class BunWsAdapter extends AbstractWsAdapter {
 
   // Of a subclass written for WsAdapter: never called here, it could be a check of the messages
   private assertKnownMethods(): void {
-    if (BunWsAdapter.unknownMethod in this) {
+    const isCalled = this.bindMessageHandlers !== BunWsAdapter.prototype.bindMessageHandlers;
+
+    if (!isCalled && BunWsAdapter.unknownMethod in this) {
       throw new UnsupportedMethodError(BunWsAdapter.unknownMethod);
     }
   }

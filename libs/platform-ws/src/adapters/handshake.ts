@@ -22,6 +22,7 @@ export class Handshake {
   private static readonly noProtocol = '';
 
   private static readonly lowestStatus: number = HttpStatus.OK;
+  private static readonly highestStatus = 599;
   private static readonly unauthorized: Refusal = { status: HttpStatus.UNAUTHORIZED };
 
   private static readonly forbidden: Refusal = { status: HttpStatus.FORBIDDEN };
@@ -90,10 +91,14 @@ export class Handshake {
   }
 
   // Any other cannot be sent, and the client is refused whatever it says
-  private static readStatus(status: unknown): number {
-    const isKnown = typeof status === 'number' && Object.hasOwn(STATUS_CODES, status);
+  private static readStatus(given: unknown): number {
+    const status = given === null ? NaN : Number(given);
+    const { lowestStatus, highestStatus } = Handshake;
 
-    return isKnown && status >= Handshake.lowestStatus ? status : HttpStatus.UNAUTHORIZED;
+    const isSendable =
+      Number.isInteger(status) && status >= lowestStatus && status <= highestStatus;
+
+    return isSendable ? status : HttpStatus.UNAUTHORIZED;
   }
 
   private static waitForCallback(

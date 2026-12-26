@@ -70,7 +70,8 @@ The log names a client that is dropped for `maxSendBufferSize`, but not one that
 
 - `maxSendBufferSize` is 64 MiB, not 128, and a client that has stopped reading is dropped earlier, see above.
 - Pages of other hosts are refused with a 403 unless `allowedOrigins` lists them.
-- A subclass with a `bindMessageHandler()` of its own stops the start, as nobody would call it: override `bindMessageHandlers()`, or read messages with `setMessageParser()`.
+- `server.close(callback)` calls back once the last client is gone, as with `WsAdapter`. Do not wait for that in `onModuleDestroy()` or `beforeApplicationShutdown()` without closing the clients yourself: the adapter closes them only after these hooks.
+- A subclass with a `bindMessageHandler()` of its own stops the start, as nobody would call it: override `bindMessageHandlers()` as well, or read messages with `setMessageParser()`.
 - An option that would do nothing throws at startup, `cors` among them; Nest itself only warns about those of a second gateway on the same path.
 - A gateway on a port of its own without a `path` serves `/`, not every path.
 - A gateway whose own port is taken stops the start with a `GatewayPortError`, which you can catch.

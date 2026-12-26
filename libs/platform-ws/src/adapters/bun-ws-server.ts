@@ -185,22 +185,23 @@ export class BunWsServer extends EventEmitter {
   }
 
   /**
-   * Lets no new client in; those connected stay. Calls back once the last of them has left, or with
-   * an error when that was before.
+   * Lets no new client in; those connected stay. Calls back once the last of them is gone, though a
+   * slow one may still read, or with an error when the server had closed before.
    */
   public close(callback?: (error?: Error) => void): void {
-    if (callback !== undefined) this.callOnceEnded(callback);
+    const { hasEnded } = this;
 
-    this.isClosed = true;
-    this.endOnceEmpty();
-  }
-
-  private callOnceEnded(callback: (error?: Error) => void): void {
-    if (this.hasEnded) process.nextTick(callback, new ServerClosedError());
-    else {
+    // Code without types may give null, as "ws" takes it
+    if (callback) {
       this.once(BunWsServer.closeEvent, () => {
-        callback();
+        if (hasEnded) callback(new ServerClosedError());
+        else callback();
       });
     }
+
+    this.isClosed = true;
+
+    if (hasEnded) process.nextTick(() => this.emit(BunWsServer.closeEvent));
+    else this.endOnceEmpty();
   }
 }

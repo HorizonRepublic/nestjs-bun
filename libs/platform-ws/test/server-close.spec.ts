@@ -1,3 +1,5 @@
+import { once } from 'node:events';
+
 import { WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
 import type { OnGatewayConnection, OnGatewayDisconnect } from '@nestjs/websockets';
 
@@ -10,16 +12,20 @@ import { TestingGateways } from '../src/testing/testing-gateways.ts';
 describe('server.close() of a gateway', () => {
   let sut: TestingGateways;
   let seen: string[];
+  let last: BunHttpRequest | undefined;
 
   @WebSocketGateway()
   class StoreGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @WebSocketServer()
     public server!: BunWsServer;
 
-    public handleConnection(_client: BunWsClient, request: BunHttpRequest): void {
+    public handleConnection(client: BunWsClient, request: BunHttpRequest): void {
       for (const event of ['aborted', 'error', 'close']) {
         request.on(event, () => seen.push(`request ${event}`));
       }
+
+      last = request;
+      if (request.query['refused'] === '1') client.terminate();
     }
 
     public handleDisconnect(): void {
@@ -78,16 +84,39 @@ describe('server.close() of a gateway', () => {
     expect(await close()).toMatchObject({ message: 'The server is not running' });
   });
 
-  it('is no failure of the requests of the handshakes', async () => {
+  it.each(['/', '/?refused=1'])(
+    'is no failure of the request of a handshake, also when its gateway refuses it: %s',
+    async (path) => {
+      // Given
+      const socket = new WebSocket(sut.buildUrl(path));
+
+      // When
+      await new Promise((resolve) => {
+        socket.addEventListener('open', () => {
+          socket.close();
+        });
+
+        socket.addEventListener('close', resolve);
+      });
+
+      await close();
+
+      // Then
+      expect(seen).toEqual(['client left']);
+      expect([last?.destroyed, last?.aborted]).toEqual([false, false]);
+    },
+  );
+
+  it('takes null for a callback, and tells "close" again for each later call, as "ws" does', async () => {
     // Given
-    const client = await TestingClient.open(sut.buildUrl());
+    const { server } = sut.app.get(StoreGateway);
 
     // When
-    client.socket.close();
-    await client.closed;
-    await close();
+    Reflect.apply(server.close.bind(server), undefined, [null]);
+    await once(server, 'close');
+    server.close();
 
     // Then
-    expect(seen).toEqual(['client left']);
+    expect(await once(server, 'close')).toEqual([]);
   });
 });

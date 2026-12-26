@@ -83,16 +83,14 @@ export abstract class CorsReader {
   // The answer of a function that calls back; one that fails before it does refuses the client too
   private static ask(call: (callback: AnswerCallback) => unknown): Promise<unknown> {
     return new Promise((resolve, reject) => {
-      const refuse = (error: unknown): void => {
-        reject(new CorsRefusalError(error));
-      };
-
       const callback: AnswerCallback = (error, answer) => {
-        if (error) refuse(error);
+        if (error) reject(new CorsRefusalError(error, false));
         else resolve(answer);
       };
 
-      Promise.try(call, callback).catch(refuse);
+      Promise.try(call, callback).catch((error: unknown) => {
+        reject(new CorsRefusalError(error, true));
+      });
     });
   }
 

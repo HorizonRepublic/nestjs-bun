@@ -186,8 +186,6 @@ export class UpgradeRouter implements GatewayHandler {
       headers: server.buildHeaders(request, { [UpgradeRouter.protocolHeader]: protocol }),
     });
 
-    request.isUpgraded = isUpgraded;
-
     return isUpgraded ? undefined : Handshake.answer({ status: HttpStatus.BAD_REQUEST });
   }
 
@@ -220,7 +218,11 @@ export class UpgradeRouter implements GatewayHandler {
     socket.subscribe(server.everyoneTopic);
 
     try {
-      if (request !== null) server.connect(client, request);
+      if (request !== null) {
+        // Now, as a gateway may close the client at once
+        request.isUpgraded = true;
+        server.connect(client, request);
+      }
     } catch (error) {
       this.logger.error(error);
       client.terminate();

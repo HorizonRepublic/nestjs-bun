@@ -182,6 +182,8 @@ export class SocketEngine {
     } catch (error) {
       // An answer like any other, which must not fill the log
       if (error instanceof CorsRefusalError) {
+        if (error.isFailure) this.logger.error(error.cause);
+
         return this.refuseFor(request, SocketEngine.badRequest, {
           name: SocketEngine.failedMiddleware,
           error: error.cause,

@@ -125,8 +125,16 @@ describe('BunWsAdapter', () => {
       }
     }
 
+    // One that calls it itself
+    class CallingAdapter extends CheckingAdapter {
+      public override bindMessageHandlers(): void {
+        this.bindMessageHandler();
+      }
+    }
+
     // Then
     expect(() => new CheckingAdapter().createWithoutListener()).toThrow('bindMessageHandler()');
+    expect(() => new CallingAdapter().createWithoutListener()).not.toThrow();
   });
 
   it('runs the transform of a subclass on what a handler gives', async () => {

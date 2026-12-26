@@ -203,7 +203,7 @@ export abstract class RequestStream extends LazyReadable {
 
   /** Whether the client left before its answer, or was dropped. */
   public get aborted(): boolean {
-    return this.isCut || this.webRequest.signal.aborted;
+    return this.isCut || (this.webRequest.signal.aborted && !this.isUpgraded);
   }
 
   /**
