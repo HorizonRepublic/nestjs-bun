@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createReadStream } from 'node:fs';
 import type { Stats } from 'node:fs';
 import { extname } from 'node:path';
@@ -47,12 +48,17 @@ export class SentFile {
   // Takes back the headers of the file, or an error would be cached as if it were the file
   private undo: (() => void) | null = null;
 
+  // The client may leave in the context of the server, which has no store of the request
+  private readonly runInScope: ReturnType<typeof AsyncLocalStorage.snapshot> | null;
+
   public constructor(
     private readonly response: BunHttpResponse,
     private readonly path: string,
     private readonly settings: SendFileSettings,
     private readonly callback: BunSendFileCallback | null,
-  ) {}
+  ) {
+    this.runInScope = callback === null ? null : AsyncLocalStorage.snapshot();
+  }
 
   public async send(): Promise<void> {
     try {
@@ -303,7 +309,9 @@ export class SentFile {
 
     if (error !== undefined && !this.response.headersSent) this.undo?.();
 
-    if (this.callback !== null) void this.runCallback(this.callback, error);
+    const { callback } = this;
+
+    if (callback !== null) this.runInScope?.(() => void this.runCallback(callback, error));
     else if (error !== undefined) this.report(error);
   }
 

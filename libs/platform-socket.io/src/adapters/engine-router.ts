@@ -15,6 +15,7 @@ export class EngineRouter implements GatewayHandler {
   private static readonly messageTooBig = 1009;
   private static readonly policyViolation = 1008;
   private static readonly probe = '2probe';
+  private static readonly leastPayload = 1;
 
   private readonly logger = new Logger(EngineRouter.name);
   private readonly engines = new Map<string, SocketEngine>();
@@ -35,7 +36,11 @@ export class EngineRouter implements GatewayHandler {
 
   // One for all paths, as Bun has it; a smaller one is checked for each message
   public get maxPayload(): number {
-    return Math.max(...this.engines.values().map(({ maxPayload }) => maxPayload));
+    // None once all have closed, while the application may listen again
+    return Math.max(
+      EngineRouter.leastPayload,
+      ...this.engines.values().map(({ maxPayload }) => maxPayload),
+    );
   }
 
   public get websocket(): Bun.WebSocketHandler<SocketData> {
