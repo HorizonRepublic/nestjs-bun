@@ -278,7 +278,7 @@ export class BunHttpResponse extends ResponseStream {
 
   /** A copy, by names in lower case. */
   public getHeaders(): Record<string, string | string[] | undefined> {
-    return Object.fromEntries(this.getHeaderNames().map((name) => [name, this.getHeader(name)]));
+    return this.readHeaders()?.toJSON() ?? {};
   }
 
   /** Sets each header of `Headers` or a `Map`. */
