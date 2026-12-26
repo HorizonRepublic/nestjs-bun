@@ -185,25 +185,56 @@ describe('app.close() with BunWsAdapter', () => {
     stalled.destroy();
   });
 
-  it('with gracefulShutdown gives all to a slow client that goes on sending', async () => {
-    // Given
-    await start({ gracefulShutdown: true });
+  it.each<[string, (slow: BunWsClient, text: string) => void]>([
+    [
+      'before',
+      (slow, text): void => {
+        slow.send(text);
+      },
+    ],
+    [
+      'to one that is paused',
+      (slow, text): void => {
+        slow.send(text);
+        slow.pause();
+      },
+    ],
+    [
+      'partly while the application closes',
+      (slow, text): void => {
+        slow.send(text.slice(0, 4e5));
 
-    const size = 1e6;
-    const received = readSlowly(await TestingClient.openStalled(sut.port));
+        setTimeout(() => {
+          slow.send(text.slice(4e5));
+        }, 100);
+      },
+    ],
+  ])(
+    'with gracefulShutdown gives all to a slow client that goes on sending: what was sent %s',
+    async (_when, send) => {
+      // Given
+      await start({ gracefulShutdown: true });
 
-    for (const waiting of sut.app.get(SlowGateway).server.clients) waiting.send('x'.repeat(size));
+      const size = 1e6;
+      const received = readSlowly(await TestingClient.openStalled(sut.port));
+      const [, slow] = sut.app.get(SlowGateway).server.clients;
 
-    // When
-    await sut.app.close();
+      if (slow !== undefined) send(slow, 'x'.repeat(size));
 
-    // Then
-    const bytes = await received;
-    const goodbye = bytes.subarray(bytes.lastIndexOf(0x88));
+      // When
+      await sut.app.close();
 
-    expect(bytes.filter((byte) => byte === 'x'.charCodeAt(0)).length).toBeGreaterThanOrEqual(size);
-    expect(goodbye.readUInt16BE(2)).toBe(1001);
-  });
+      // Then
+      const bytes = await received;
+      const goodbye = bytes.subarray(bytes.lastIndexOf(0x88));
+
+      expect(bytes.filter((byte) => byte === 'x'.charCodeAt(0)).length).toBeGreaterThanOrEqual(
+        size,
+      );
+
+      expect(goodbye.readUInt16BE(2)).toBe(1001);
+    },
+  );
 
   it('hides the pong of its own ping from the application', async () => {
     // Given

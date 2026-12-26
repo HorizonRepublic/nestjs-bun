@@ -1,6 +1,6 @@
 import { Logger } from '@nestjs/common';
 
-import type { BunWsClient } from './bun-ws-client.ts';
+import { BunWsClient } from './bun-ws-client.ts';
 
 /** Lets the clients of a server that closes get what they wait for, and closes each after that. */
 export class Farewell {
@@ -43,11 +43,23 @@ export class Farewell {
     let isBusy = false;
 
     for (const client of this.clients) {
-      if (client.queue.checkDone()) this.dismiss(client);
+      if (Farewell.isDone(client)) this.dismiss(client);
       else isBusy = true;
     }
 
     return isBusy;
+  }
+
+  private static isDone(client: BunWsClient): boolean {
+    const { queue } = client;
+
+    // Its answer to a ping has to be read, but the application wants none of its messages
+    if (queue.isOnHold && queue.isIdle) {
+      client.removeAllListeners(BunWsClient.events.message);
+      client.resume();
+    }
+
+    return queue.checkDone();
   }
 
   private dismiss(client: BunWsClient): void {

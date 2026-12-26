@@ -64,6 +64,8 @@ export class MessageQueue {
   // Of the ping before the goodbye
   private lastProbe: string | null = null;
   private probedAt = 0;
+  private probedCount = 0;
+  private hasProbedAgain = false;
   private answeredMs: number | null = null;
 
   public constructor(
@@ -75,23 +77,44 @@ export class MessageQueue {
     this.limit = limits.maxConcurrentMessages;
   }
 
+  /** Nothing runs or waits, and the system has taken every answer. */
+  public get isIdle(): boolean {
+    return this.active === 0 && !this.hasWaiting() && this.outbox.size === 0;
+  }
+
+  /** By the application, not because the client is behind. */
+  public get isOnHold(): boolean {
+    return this.isHeld;
+  }
+
   /**
-   * Nothing runs or waits, and the client has got every answer. Only its pong tells the last: Bun
-   * knows what the system has taken, and closing the server cuts what is still there.
+   * Whether it is idle and the client has got every answer. Only its pong tells: closing the server
+   * cuts what the system still has.
    */
   public checkDone(): boolean {
-    if (this.active > 0 || this.hasWaiting() || this.outbox.size > 0) return false;
+    if (!this.isIdle) return false;
 
-    // Its pong would not be read
-    if (this.isSocketPaused) return true;
+    // Or its pong would not be read
+    this.recheck();
 
-    if (this.lastProbe === null) {
-      this.lastProbe = Bun.randomUUIDv7();
-      this.probedAt = performance.now();
-      this.socket.ping(this.lastProbe);
-    }
+    if (this.lastProbe === null) this.probe();
+    if (this.answeredMs === null) return false;
 
-    return this.answeredMs !== null;
+    // Once more for what handlers of others have sent since, but not for a feed that never ends
+    if (this.outbox.sentCount === this.probedCount || this.hasProbedAgain) return true;
+
+    this.hasProbedAgain = true;
+    this.probe();
+
+    return false;
+  }
+
+  private probe(): void {
+    this.lastProbe = Bun.randomUUIDv7();
+    this.probedAt = performance.now();
+    this.probedCount = this.outbox.sentCount;
+    this.answeredMs = null;
+    this.socket.ping(this.lastProbe);
   }
 
   /** How long its pong took, so how long a goodbye takes at most. */
