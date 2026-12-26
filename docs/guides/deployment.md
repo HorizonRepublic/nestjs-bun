@@ -46,9 +46,11 @@ export class Shutdown implements BeforeApplicationShutdown {
     if (this.isStopping) throw new ServiceUnavailableException();
   }
 
-  async beforeApplicationShutdown(): Promise<void> {
+  async beforeApplicationShutdown(signal?: string): Promise<void> {
     this.isStopping = true;
-    await new Promise((resolve) => setTimeout(resolve, 5000)); // longer than the checks take to notice
+
+    // Not for app.close() in a test; longer than the load balancer takes to notice
+    if (signal !== undefined) await new Promise((resolve) => setTimeout(resolve, 5000));
   }
 }
 
