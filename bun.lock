@@ -11,7 +11,7 @@
         "bun-types": "^1.5.0",
         "eslint-plugin-prefer-arrow": "^1.2.3",
         "knip": "^6.58.0",
-        "nx": "^24.2.0",
+        "nx": "^24.2.1",
         "oxfmt": "^0.84.0",
         "oxlint": "^1.99.0",
         "oxlint-tsgolint": "^7.1.2000",
