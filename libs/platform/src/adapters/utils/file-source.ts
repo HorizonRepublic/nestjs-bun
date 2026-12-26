@@ -28,12 +28,19 @@ export abstract class FileSource {
     return (
       source instanceof ReadStream &&
       FileSource.ownsDescriptor(source) &&
+      source.readableFlowing === null &&
+      !FileSource.hasListeners(source) &&
+      FileSource.givesFile(source)
+    );
+  }
+
+  /** Whether a stream that nobody has begun to read would give the bytes of its file. */
+  public static givesFile(source: ReadStream): boolean {
+    return (
       source.bytesRead === 0 &&
       source.readableLength === 0 &&
-      source.readableFlowing === null &&
       source.readableEncoding === null &&
       Reflect.get(source, 'pos') === Reflect.get(source, 'start') &&
-      !FileSource.hasListeners(source) &&
       FileSource.readsPlainly(source)
     );
   }
@@ -66,7 +73,7 @@ export abstract class FileSource {
   }
 
   // Replaced on the stream itself, any of them may change what is read
-  public static hasOwnMethods(source: ReadStream): boolean {
+  private static hasOwnMethods(source: ReadStream): boolean {
     return Object.getOwnPropertyNames(source).some(
       (name) => typeof Reflect.get(source, name) === 'function',
     );

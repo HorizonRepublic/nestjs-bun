@@ -229,6 +229,37 @@ describe('A stream of the application that is an answer', () => {
     expect(await sut.text()).toBe(bytes.toHex());
   });
 
+  it.each<[string, (source: ReadStream) => void, (text: string) => string]>([
+    [
+      'bytes put in front',
+      (source): void => {
+        source.unshift(Buffer.from('first '));
+      },
+      (text): string => `first ${text}`,
+    ],
+    [
+      'another position',
+      (source): void => {
+        Object.assign(source, { pos: 7 });
+      },
+      (text): string => text.slice(7),
+    ],
+  ])('goes out with %s right after send()', async (_what, change, describeText) => {
+    // Given
+    const url = await answerWith((response) => {
+      const source = createReadStream(import.meta.path);
+
+      response.send(source);
+      change(source);
+    });
+
+    // When
+    const sut = await (await fetch(url)).text();
+
+    // Then
+    expect(sut).toBe(describeText(await Bun.file(import.meta.path).text()));
+  });
+
   it('goes out from the position it was moved to', async () => {
     // Given
     const url = await answerWith((response) => {

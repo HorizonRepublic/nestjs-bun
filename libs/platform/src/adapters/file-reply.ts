@@ -154,8 +154,7 @@ export class FileReply {
     if (guard.isRead() || source.destroyed) return;
 
     this.attempt(() => {
-      const isOwn =
-        file === null || source.readableEncoding !== null || FileSource.hasOwnMethods(source);
+      const isOwn = file === null || !FileSource.givesFile(source);
 
       if (isOwn || this.response.headersSent || this.isUnsplit()) this.sendParts();
       else this.response.sendBlob(file);
