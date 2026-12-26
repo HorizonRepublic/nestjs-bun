@@ -5,6 +5,7 @@ import {
   Module,
   Post,
   ServiceUnavailableException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import type { RequestHandler } from '@nestjs/common/internal';
 import { NestFactory } from '@nestjs/core';
@@ -84,6 +85,124 @@ describe('Security features of Nest on BunAdapter', () => {
       expect(sut.headers).toHaveProperty('x-content-type-options', 'nosniff');
       expect(sut.headers).toHaveProperty('content-security-policy');
     });
+  });
+
+  it.each<[string, () => void]>([
+    [
+      'middleware',
+      (): void => {
+        app.use(turnIntoPost);
+      },
+    ],
+    [
+      'a route',
+      (): void => {
+        adapter.get('/orders', turnIntoPost);
+      },
+    ],
+  ])(
+    'keeps what middleware did to the headers when %s changes the method',
+    async (_who, change) => {
+      // Given
+      app.useSecurityHeaders();
+
+      app.use((_incoming: unknown, response: BunHttpResponse, next: NextFunction) => {
+        response.setHeader('content-security-policy', "script-src 'nonce-a'");
+        response.removeHeader('x-frame-options');
+        next();
+      });
+
+      change();
+      await app.init();
+
+      // When
+      const sut = await request(app.getHttpServer()).get('/orders');
+
+      // Then
+      expect(sut.headers).toHaveProperty('content-security-policy', "script-src 'nonce-a'");
+      expect(sut.headers).not.toHaveProperty('x-frame-options');
+      expect(sut.headers).toHaveProperty('x-content-type-options', 'nosniff');
+    },
+  );
+
+  it.each([undefined, null, false, 0, ''])(
+    'asks the next security hook after one that returns %p',
+    async (passed) => {
+      // Given
+      // Against its type, as JavaScript may do
+      Reflect.apply(adapter.registerSecurityHook.bind(adapter), undefined, [(): unknown => passed]);
+      app.enableCsrfProtection();
+      await app.init();
+
+      // When
+      const forged = await request(app.getHttpServer())
+        .post('/orders')
+        .set('sec-fetch-site', 'cross-site');
+
+      const own = await request(app.getHttpServer()).get('/orders');
+
+      // Then
+      expect([forged.status, own.status]).toEqual([HttpStatus.FORBIDDEN, HttpStatus.OK]);
+      expect(handled).not.toHaveBeenCalled();
+    },
+  );
+
+  it('keeps the headers of a refusal when middleware changes the method', async () => {
+    // Given
+    app.use(turnIntoPost);
+
+    adapter.registerSecurityHook((incoming: BunHttpRequest, response) => {
+      if (incoming.method !== 'POST') return undefined;
+
+      response.setHeader('www-authenticate', 'Key');
+
+      return new UnauthorizedException();
+    });
+
+    await app.init();
+
+    // When
+    const sut = await request(app.getHttpServer()).get('/orders');
+
+    // Then
+    expect(sut.status).toBe(HttpStatus.UNAUTHORIZED);
+    expect(sut.headers).toHaveProperty('www-authenticate', 'Key');
+  });
+
+  it('keeps a security hook of the application next to those of Nest', async () => {
+    // Given
+    const passed = jest.fn();
+
+    adapter.registerSecurityHook((incoming: BunHttpRequest) =>
+      incoming.headers['x-key'] === undefined ? new UnauthorizedException() : undefined,
+    );
+
+    app.useSecurityHeaders();
+    app.enableCsrfProtection();
+
+    adapter.registerSecurityHook(() => {
+      passed();
+    });
+
+    await app.init();
+
+    const server = app.getHttpServer();
+
+    // When
+    const refused = await request(server).get('/orders');
+    const crossSite = { 'x-key': '1', 'sec-fetch-site': 'cross-site' };
+    const forged = await request(server).post('/orders').set(crossSite);
+    const sut = await request(server).get('/orders').set('x-key', '1');
+
+    // Then
+    expect([refused.status, forged.status, sut.status]).toEqual([
+      HttpStatus.UNAUTHORIZED,
+      HttpStatus.FORBIDDEN,
+      HttpStatus.OK,
+    ]);
+
+    expect(passed).toHaveBeenCalledTimes(1);
+    expect(sut.headers).toHaveProperty('x-content-type-options', 'nosniff');
   });
 
   describe('enableCsrfProtection()', () => {

@@ -32,7 +32,7 @@ export interface NestBunApplication extends INestApplication {
   /** Answers a request without a server, for tests; needs `app.init()` before. */
   inject(options?: string | InjectOptions): InjectChain;
 
-  /** Serves the files of a folder: `app.useStaticAssets('public', { prefix: '/assets' })`. */
+  /** Serves the files of a folder, or one file: `app.useStaticAssets('public', { prefix: '/assets' })`. */
   useStaticAssets(folder: string, options?: BunStaticAssetsOptions): this;
 
   /** Chooses the engine of `@Render()`: `'ejs'`, or `{ engine: { ejs }, root: 'views' }`. */
