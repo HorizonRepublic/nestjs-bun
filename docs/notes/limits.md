@@ -19,7 +19,7 @@ JSON of more than 5000 levels is refused, as Bun needs seconds to write it again
 
 Read a body to its end before you reply: Bun drops what is left of it with the answer. The stream then fails with a `RequestAbortedError`, where Node would go on.
 
-For a parsed body `bodyTimeout` counts until the parser has read its end. When middleware listens to the body and pauses the request, that time counts too, also if the client has sent everything.
+For a parsed body `bodyTimeout` counts until the parser has read its end. When middleware listens to the body and pauses the request, that time counts too, but only until the client has sent everything: one that never goes on keeps the request open, as on Node. Over HTTPS the time may go on, and cut it.
 
 The answer to a refused body goes out at once, but for a client that sends `Connection: close`: it gets it once it has sent the rest, or after 10 seconds if it still sends or has stopped in the middle. With a `bodyTimeout` below that, one that has stopped is cut without an answer. A client of HTTP/1.0, or one that sends more than 100 MB or for longer, may miss the answer when it reads only after it has sent everything.
 

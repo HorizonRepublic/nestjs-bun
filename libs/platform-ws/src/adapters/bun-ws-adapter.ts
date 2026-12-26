@@ -231,7 +231,7 @@ export class BunWsAdapter extends AbstractWsAdapter {
     // Nest's own transform does what the queue does faster; that of a subclass has to run
     const isOverridden = this.bindMessageHandlers !== BunWsAdapter.prototype.bindMessageHandlers;
 
-    client.queue.bind(
+    BunWsClient.readQueue(client).bind(
       new Map(
         handlers.map(({ message, callback }) => [
           message,
@@ -251,7 +251,7 @@ export class BunWsAdapter extends AbstractWsAdapter {
       await new Farewell(server.clients, this.limits.gracePeriod).run();
     }
 
-    for (const client of server.clients) client.dismiss();
+    for (const client of server.clients) BunWsClient.dismiss(client);
 
     // Their "close" comes in the next tick: the shutdown hooks must not overtake handleDisconnect()
     await new Promise<void>((resolve) => {

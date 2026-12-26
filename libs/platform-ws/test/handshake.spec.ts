@@ -186,7 +186,11 @@ describe('Handshake of BunWsAdapter', () => {
 
   it.each([
     ['http://127.0.0.1:5173', 101],
+    ['ws://127.0.0.1', 101],
+    ['wss://127.0.0.1:5173', 101],
     ['https://app.test', 403],
+    ['wss://app.test', 403],
+    ['capacitor://127.0.0.1', 403],
   ])('by default answers a page of %s with %d', async (origin, status) => {
     // Given
     await start({});

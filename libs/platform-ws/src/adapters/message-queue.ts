@@ -18,6 +18,10 @@ type QueueLimits = Pick<
   'maxConcurrentMessages' | 'maxSendBufferSize' | 'parse' | 'stalledSeconds'
 >;
 
+interface AnsweringClient {
+  send(text: string, callback?: (error?: Error) => void): void;
+}
+
 type Handlers = ReadonlyMap<string, WsMessageHandler['callback']>;
 
 /**
@@ -45,6 +49,8 @@ export class MessageQueue {
   private readonly gateways: Handlers[] = [];
   private readonly streams = new Set<Subscription>();
   private waiting: (() => void)[] = [];
+  private client: AnsweringClient | null = null;
+  private plainSend: AnsweringClient['send'] | null = null;
 
   private readonly parse: WsMessageParser;
   private readonly limit: number;
@@ -52,6 +58,9 @@ export class MessageQueue {
   // Moves along instead of shift(), which costs more the longer the list is
   private nextWaiting = 0;
   private active = 0;
+
+  // Of a send() that the application has replaced
+  private pendingReplies = 0;
   private isHeld = false;
 
   // Where its last answer ends among all bytes that have waited for it
@@ -80,9 +89,15 @@ export class MessageQueue {
     this.limit = limits.maxConcurrentMessages;
   }
 
+  /** An application may replace send() of its client, which then has to see the answers too. */
+  public answerThrough(client: AnsweringClient, plainSend: AnsweringClient['send']): void {
+    this.client = client;
+    this.plainSend = plainSend;
+  }
+
   /** No handler runs or waits. */
   public get isIdle(): boolean {
-    return this.active === 0 && !this.hasWaiting();
+    return this.active === 0 && this.pendingReplies === 0 && !this.hasWaiting();
   }
 
   /** The server closes, or the client has left. */
@@ -304,10 +319,17 @@ export class MessageQueue {
 
     if (!event) return;
 
+    // Each gateway gets data of its own, as with WsAdapter: one may change what it was given
+    let own: typeof event | null = event;
+
     for (const handlers of this.gateways) {
       const callback = handlers.get(event.event);
 
-      if (callback !== undefined) void this.run(callback, event.data, event.event);
+      if (callback === undefined) continue;
+
+      own ??= this.read(message) ?? event;
+      void this.run(callback, own.data, event.event);
+      own = null;
     }
   }
 
@@ -389,10 +411,39 @@ export class MessageQueue {
     // A function gives no JSON
     if (typeof text !== 'string') return;
 
+    if (this.client !== null && this.client.send !== this.plainSend) {
+      this.replyThrough(this.client, text);
+
+      return;
+    }
+
     const status = this.outbox.send(text);
 
     if (status === 0) this.dropClient();
     if (status < 0) this.checkUnread();
+  }
+
+  // It may send later: until it calls back, the client still waits for an answer
+  private replyThrough(client: AnsweringClient, text: string): void {
+    let isPending = true;
+
+    this.pendingReplies++;
+
+    const settle = (): void => {
+      if (isPending) this.pendingReplies--;
+
+      isPending = false;
+    };
+
+    try {
+      client.send(text, settle);
+    } catch (error) {
+      settle();
+
+      throw error;
+    }
+
+    this.checkUnread();
   }
 
   private checkUnread(): void {

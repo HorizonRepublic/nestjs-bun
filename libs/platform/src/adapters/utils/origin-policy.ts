@@ -14,6 +14,13 @@ export class OriginPolicy {
   private static readonly sameOrigin = 'same-origin';
   private static readonly webProtocols: ReadonlySet<string> = new Set(['http:', 'https:']);
 
+  // Those that applications without a browser may make of the address they connect to
+  private static readonly ownProtocols: ReadonlySet<string> = new Set([
+    ...OriginPolicy.webProtocols,
+    'ws:',
+    'wss:',
+  ]);
+
   // Of applications in a web view, such as "capacitor://localhost"
   private static readonly appOrigin = /^[a-z][a-z\d+.-]*:\/\/[^/?#\s]*$/;
 
@@ -84,7 +91,7 @@ export class OriginPolicy {
   private static isOwn(origin: string, hostname: string | undefined): boolean {
     const page = URL.parse(origin);
 
-    if (page === null || hostname === undefined || !OriginPolicy.webProtocols.has(page.protocol)) {
+    if (page === null || hostname === undefined || !OriginPolicy.ownProtocols.has(page.protocol)) {
       return false;
     }
 

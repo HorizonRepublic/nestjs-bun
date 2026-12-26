@@ -21,7 +21,7 @@ export class Farewell {
   }
 
   public async run(): Promise<void> {
-    for (const { queue } of this.clients) queue.stop();
+    for (const client of this.clients) BunWsClient.readQueue(client).stop();
 
     while (performance.now() < this.deadline && this.letGo()) {
       // oxlint-disable-next-line no-await-in-loop -- looks again after a pause
@@ -40,20 +40,27 @@ export class Farewell {
   // Each as soon as it can go: what it sends is not handled any more, but another instance would
   private letGo(): boolean {
     // All at once, or those who hear that one has left would tell all others, who leave next
-    for (const client of this.clients) if (client.isOpen && client.queue.isIdle) client.goAway();
+    for (const client of this.clients) {
+      if (BunWsClient.isOpen(client) && BunWsClient.readQueue(client).isIdle) {
+        BunWsClient.sendAway(client);
+      }
+    }
 
     let isAnyLeft = false;
 
     for (const client of this.clients) {
-      if (client.isOpen || !client.queue.checkRead()) isAnyLeft = true;
-      else this.dismiss(client);
+      if (BunWsClient.isOpen(client) || !BunWsClient.readQueue(client).checkRead()) {
+        isAnyLeft = true;
+      } else this.dismiss(client);
     }
 
     return isAnyLeft;
   }
 
   private dismiss(client: BunWsClient): void {
-    client.dismiss();
-    this.arrivesAt = Math.max(this.arrivesAt, performance.now() + client.queue.answerMs);
+    const { answerMs } = BunWsClient.readQueue(client);
+
+    BunWsClient.dismiss(client);
+    this.arrivesAt = Math.max(this.arrivesAt, performance.now() + answerMs);
   }
 }

@@ -117,6 +117,8 @@ describe('Handshake of BunIoAdapter', () => {
       ['https://evil.test', { origin: true }, 200, 101],
       ['https://evil.test', { credentials: true }, 200, 101],
       ['https://evil.test', { origin: false }, 403, 403],
+      ['wss://127.0.0.1', undefined, 200, 101],
+      ['wss://evil.test', undefined, 403, 403],
     ])(
       'of %s with cors %p answers polling %d, WebSocket %d',
       async (origin, cors, polling, webSocket) => {
