@@ -37,10 +37,10 @@ For tools, an invisible last line with the number, severity, who meets it, categ
 
 ## Inline comment
 
-One finding on the line that causes it. The title says what to do, in one sentence. The text says what goes wrong and when, in at most three. "Met by" says who meets it, as `REVIEW.md` asks: anybody who wants to, usual, or unusual, and the package, page or client that shows it. Leave it out for a missing test, a text and speed; `metBy` is then null.
+One finding on the line that causes it. The title says what to do, in one sentence. The text says what goes wrong and when, in at most three. "Met by" says who meets it, as `REVIEW.md` asks: anybody who wants to, usual, or unusual, and the package, page or client that shows it. Leave it out for tests, texts, types, speed, workflows, scripts and releases; `metBy` is then null.
 
 ````markdown
-:orange_circle: **R3** · **Major** · Correctness
+:red_circle: **R3** · **Critical** · Security
 
 **Do not copy the value before the serialization.**
 
@@ -88,13 +88,13 @@ Read, not run.
 One for each pull request, always about its last commit.
 
 ```markdown
-### :orange_circle: Merge risk: High
+### :red_circle: Merge risk: Critical
 
 Entities with a `toJSON()` give away the fields it hides, and every route sends its answers this way. Fix R3 before the merge.
 
 |                 |     | Finding                                                | Location                   |
 | --------------- | --- | ------------------------------------------------------ | -------------------------- |
-| :orange_circle: | R3  | [Do not copy the value before the serialization]({{R3}}) | `bun-http-response.ts:354` |
+| :red_circle:    | R3  | [Do not copy the value before the serialization]({{R3}}) | `bun-http-response.ts:354` |
 | :yellow_circle: | R4  | [Add a benchmark for fixed headers]({{R4}})              | `header-set.ts:96`         |
 
 **Since the last review:** fixed R1, R2 · open R3 · new R4
@@ -116,7 +116,7 @@ Entities with a `toJSON()` give away the fields it hides, and every route sends 
 
 </details>
 
-<sub>Reviewed `45b300d` · 1 major · 1 minor</sub>
+<sub>Reviewed `45b300d` · 1 critical · 1 minor</sub>
 ```
 
 - The text has at most two sentences: what could go wrong, and what to do before the merge.
@@ -125,4 +125,4 @@ Entities with a `toJSON()` give away the fields it hides, and every route sends 
 - Changes is left out for a pull request that its title describes in full.
 - "Since the last review" is left out in the first one. A finding counts as fixed only when the code of this commit shows it, not because a reply or a commit message says so. One that was turned down with a good reason is "declined". Both leave the table, and their threads are resolved.
 - Changes has at most six rows, by area and not by file, each in a few words.
-- Check by hand has at most five things: what no test covers, a serious doubt with what would settle it, and what could not be looked at. It names Linux where limits, sockets or streams change.
+- Check by hand has at most five things: what no test covers, a serious doubt with what would settle it, what could not be looked at, and in one line the rare cases of a fix that later reviews do not report. It names Linux where limits, sockets or streams change.
