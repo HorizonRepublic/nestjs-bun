@@ -41,6 +41,12 @@ export type RequestServer = Pick<BunServer, 'requestIP' | 'timeout' | 'protocol'
 
   /** For one that has set the bytes as `body` and still gives them as a stream: a parser may read that. */
   readonly unreadBody?: Uint8Array | undefined;
+
+  /** The URL as another server got it, which decides what exclude() compares, as on Node. */
+  readonly frontUrl?: string | undefined;
+
+  /** The path that server has cut from the URL. */
+  readonly frontBase?: string | undefined;
 };
 
 /**

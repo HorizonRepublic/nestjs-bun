@@ -356,6 +356,43 @@ describe('BunAdapter mounted on a server of node:http', () => {
       expect(actual).toHaveProperty('isKept', true);
     });
 
+    it('knows the URL as the server in front got it, as NodeAdapter does', async () => {
+      // Given
+      const seen: unknown[] = [];
+
+      const ask = async (adapter: BunAdapter | NodeAdapter): Promise<void> => {
+        const app = await createApp(adapter);
+
+        app.use((request: BunHttpRequest, _response: unknown, next: () => void) => {
+          seen.push(Reflect.apply(adapter.getRequestUrl.bind(adapter), undefined, [request]));
+          seen.push(request.baseUrl);
+          next();
+        });
+
+        app.use('/given', (request: BunHttpRequest, _response: unknown, next: () => void) => {
+          seen.push(request.baseUrl);
+          next();
+        });
+
+        await app.init();
+
+        const port = await serve(adapter, (request) => {
+          Object.assign(request, { originalUrl: '/front/given', baseUrl: '/front', url: '/given' });
+        });
+
+        await fetch(`http://${Loopback.host}:${port}/front/given`, { method: 'POST' });
+      };
+
+      // When
+      await ask(new BunAdapter());
+      await ask(new NodeAdapter());
+
+      // Then
+      const expected = ['/front/given', '/front', '/front/given'];
+
+      expect(seen).toEqual([...expected, ...expected]);
+    });
+
     it('shares what it has set, whoever replaces it', async () => {
       // Given
       const adapter = new BunAdapter();

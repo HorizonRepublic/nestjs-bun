@@ -14,6 +14,7 @@ What an application that moves from `@nestjs/platform-node` may notice in its re
 - **A GET or HEAD has no body**, whatever the client sends.
 - **Reading a body after the reply** fails, as Bun drops the rest of it with the answer: read it to its end first.
 - **Paths whose text after a param begins with neither `-` nor `.`**, as in `/:user@:host`, do not always win or lose against the same paths as on Node when a request matches several. `/user-:id@:host/edit` wins against `/user-:id/edit` here, `/user-:id/:tab` against `/u:id@:host/:tab`, and `/user-:id{@:host}` against `/us:name`; on Node it is the other way round, as it also looks at how the whole path ends and at the other forms of the route. Where the order matters, give such a param a segment of its own.
+- **Middleware without a path has no `params`**, also after middleware that has some: Node leaves those of the last path on the request.
 - **`next('router')`** ends in the 404 of the application, which passes the exception filters; on Node a plain text answers.
 
 ## Answers
@@ -24,6 +25,7 @@ What an application that moves from `@nestjs/platform-node` may notice in its re
 - **`return new Response('text')`** goes out as `application/octet-stream`, as Bun does not tell its type: set `content-type`, or return the text itself.
 - **`getHeader()`** gives text, also for a number, and one text for a list, except for `Set-Cookie`. The length of a whole answer is not among the headers.
 - **`end('text')` without a type** goes out as `text/plain`, where Node sends no type and a browser guesses one. Set the type for HTML.
+- **`redirect()` in middleware on a path** puts `/.` before a URL that begins with `//` when the request has two slashes behind that path, so that `redirect(req.url)` stays on the site. A `location` you set yourself goes out as it is, as on Node.
 - **`flushHeaders()` on a HEAD request** sends nothing until the answer ends.
 - **`writeEarlyHints()`, `writeContinue()` and `writeProcessing()`** send nothing, and `addTrailers()` throws. A client that asks with `Expect: 100-continue` hears from Bun itself.
 - **A `content-length` set for an answer in parts**, by `write()` or `pipe()`, is not sent unless the parts are all there at once: the answer goes out chunked, so a client cannot tell how much is still to come.

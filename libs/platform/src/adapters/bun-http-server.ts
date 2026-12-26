@@ -125,16 +125,18 @@ export class BunHttpServer extends EventEmitter {
   }
 
   /**
-   * Tells the listeners of "request", which only watch: the routes answer.
+   * Tells the listeners of "request", which only watch: the routes answer. Whether there are any.
    *
    * @internal
    */
-  public announce(request: BunHttpRequest): void {
-    if (!this.hasWatcher) return;
+  public announce(request: BunHttpRequest): boolean {
+    if (!this.hasWatcher) return false;
 
     request.show();
 
     this.emit(BunHttpServer.events.request, request, request.res);
+
+    return true;
   }
 
   /**

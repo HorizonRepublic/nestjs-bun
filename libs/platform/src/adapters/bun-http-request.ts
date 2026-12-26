@@ -27,7 +27,10 @@ export class BunHttpRequest extends RequestStream {
   // Separators of a URL and of a Host header
   private static readonly pathStart = '/';
   private static readonly hostStart = '//';
-  private static readonly sameFolder = '/.';
+
+  // What an address in a redirect would lose or read as "/"
+  // oxlint-disable-next-line no-control-regex -- these are what it looks for
+  private static readonly unsafeCharacter = /[\\\u0000-\u001f\u007f]/g;
   private static readonly queryStart = '?';
   private static readonly ipv6HostStart = '[';
   private static readonly ipv6HostEnd = ']';
@@ -52,7 +55,10 @@ export class BunHttpRequest extends RequestStream {
   public rawBody: Buffer | undefined;
   public hosts: RouteParams | undefined;
 
-  /** The path the running middleware is mounted on, as sent; empty elsewhere. */
+  /**
+   * The path the running middleware is mounted on; empty elsewhere. Decoded as `path` is, but for a
+   * backslash and control characters, which a browser would not leave alone in a redirect.
+   */
   public baseUrl: string;
 
   /** The route now running, as registered, for code that reports by route; none before it. */
@@ -66,6 +72,14 @@ export class BunHttpRequest extends RequestStream {
   private mountedUrl: string | undefined;
   private mountPath: string;
   private hasAddedSlash: boolean;
+
+  // Before the middleware there has changed its URL
+  private hadHostStart: boolean;
+
+  // By a request hook, when there is one, which may also name another URL as the one sent
+  private keptUrl: string | null;
+  private isUrlNamed: boolean;
+  private isInHook: boolean;
   private cachedQuery: Record<string, unknown> | undefined;
   private cachedHeaders: BunHttpHeaders | undefined;
   private cachedSocket: ClientConnection | undefined;
@@ -96,6 +110,10 @@ export class BunHttpRequest extends RequestStream {
     this.mountedUrl = undefined;
     this.mountPath = '';
     this.hasAddedSlash = false;
+    this.hadHostStart = false;
+    this.keptUrl = null;
+    this.isUrlNamed = false;
+    this.isInHook = false;
     this.cachedQuery = undefined;
     this.cachedHeaders = undefined;
     this.cachedSocket = undefined;
@@ -135,14 +153,23 @@ export class BunHttpRequest extends RequestStream {
     return this.cachedTarget;
   }
 
-  /** The URL as sent, whatever middleware did to url; Bun escapes characters such as "<" in it. */
+  /**
+   * The URL as sent, or as a request hook left it, whatever middleware did to url; Bun escapes
+   * characters such as "<" in it. As on Node, not set yet within a request hook: use url there.
+   */
   public get originalUrl(): string {
-    return this.target;
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as on Node, nobody has set it yet
+    return this.isInHook ? (undefined as unknown as string) : this.requestedUrl;
   }
 
   /** Routers written for Node set it to what it is. */
   public set originalUrl(value: string) {
-    Object.defineProperty(this, 'originalUrl', { value, writable: true, enumerable: true });
+    Object.defineProperty(this, 'originalUrl', {
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
   }
 
   /**
@@ -155,22 +182,115 @@ export class BunHttpRequest extends RequestStream {
 
     this.mountedUrl = undefined;
     this.mountPath = this.url.slice(0, end);
-    this.baseUrl = this.mountPath;
+    this.baseUrl = `${this.bunServer.frontBase ?? ''}${this.decodeMount()}`;
 
     if (end === 0) return;
 
     const rest = this.url.slice(end);
 
-    // A redirect to "//evil.example" would leave the site; cut to one "/" it would pass guards
-    if (rest.startsWith(BunHttpRequest.hostStart)) {
-      this.hasAddedSlash = false;
-      this.mountedUrl = `${BunHttpRequest.sameFolder}${rest}`;
+    this.hasAddedSlash = !rest.startsWith(BunHttpRequest.pathStart);
+    this.hadHostStart = rest.startsWith(BunHttpRequest.hostStart);
+    this.mountedUrl = this.hasAddedSlash ? `${BunHttpRequest.pathStart}${rest}` : rest;
+  }
 
-      return;
+  // As routes are compared: who asks for "/admin" has to see it for "/%61dmin" too
+  private decodeMount(): string {
+    const { mountPath: path } = this;
+    const isEscaped = path.includes('%');
+
+    // What Bun gives has no backslash and no control characters
+    if (!isEscaped && this.changedUrl === null) return path;
+
+    const decoded = isEscaped ? PathDecoder.decodeKeepingReserved(path) : path;
+
+    return decoded.replace(BunHttpRequest.unsafeCharacter, encodeURIComponent);
+  }
+
+  /**
+   * Whether the rest of the path below a mount path may look like the address of another site: a
+   * redirect made from it must not lead there.
+   *
+   * @internal
+   */
+  public get looksLikeHost(): boolean {
+    return (
+      this.mountedUrl !== undefined &&
+      (this.hadHostStart || this.mountedUrl.startsWith(BunHttpRequest.hostStart))
+    );
+  }
+
+  /**
+   * What the client asks for: the URL as sent, or as a request hook left it.
+   *
+   * @internal
+   */
+  public get requestedUrl(): string {
+    if (this.isInHook) return this.nameUrl() ?? this.url;
+
+    return (this.isUrlNamed ? null : this.bunServer.frontUrl) ?? this.servedUrl;
+  }
+
+  /**
+   * The same without what another server in front has cut from it.
+   *
+   * @internal
+   */
+  public get servedUrl(): string {
+    return this.keptUrl ?? this.target;
+  }
+
+  // That of a hook, or of a server in front
+  private nameUrl(): string | null {
+    const named: unknown = Object.hasOwn(this, 'originalUrl') ? this.originalUrl : null;
+
+    return typeof named === 'string' ? named : null;
+  }
+
+  /**
+   * As on Node, "originalUrl" is set only behind a request hook, which may set it first.
+   *
+   * @internal
+   */
+  public enterHook(): void {
+    this.isInHook = true;
+  }
+
+  /**
+   * Also for a hook that has failed, or that answers by itself and whose answer fails.
+   *
+   * @internal
+   */
+  public leaveHook(): void {
+    if (!this.isInHook) return;
+
+    this.isInHook = false;
+    this.keepUrl();
+  }
+
+  /**
+   * The URL a hook or a listener of the server has left counts as the one sent, unless it has named
+   * another.
+   *
+   * @internal
+   */
+  public keepUrl(): void {
+    const named = this.nameUrl();
+
+    // Also when it has taken away the one of a server in front: the URL itself counts then
+    this.isUrlNamed = (named ?? undefined) !== this.bunServer.frontUrl;
+
+    const own: unknown = this.originalUrl;
+
+    // Set again, as on Node, also for a server in front, which shares it
+    if (own === undefined) {
+      if (this.bunServer.frontUrl === undefined) Reflect.deleteProperty(this, 'originalUrl');
+      else this.originalUrl = this.url;
     }
 
-    this.hasAddedSlash = !rest.startsWith(BunHttpRequest.pathStart);
-    this.mountedUrl = this.hasAddedSlash ? `${BunHttpRequest.pathStart}${rest}` : rest;
+    const kept: unknown = (this.isUrlNamed ? named : null) ?? this.url;
+
+    // Another value routes nowhere, and must not break the filters that tell of it
+    this.keptUrl = typeof kept === 'string' ? kept : null;
   }
 
   /** The path as routes see it: decoded, but "%2F" and other reserved characters stay. */

@@ -157,8 +157,13 @@ export class MiddlewareRun {
 
       hasPassed = true;
 
-      if (isPlain) this.runFrom(start);
-      else this.exits.leave();
+      if (isPlain) {
+        this.runFrom(start);
+      } else {
+        // Or the prefix of the application would be looked for in what is left of the URL
+        this.request.mountAt(0);
+        this.exits.leave();
+      }
     };
   }
 

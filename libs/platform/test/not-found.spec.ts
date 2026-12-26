@@ -67,6 +67,10 @@ const ask = async (
   return answer;
 };
 
+const leaveRouter = (_request: unknown, _response: unknown, next: NextFunction): void => {
+  next('router');
+};
+
 const show = (_request: BunHttpRequest, response: BunHttpResponse): void => {
   response.json(response.req.params);
 };
@@ -268,4 +272,23 @@ describe('A wildcard route without a slash, as on NodeAdapter', () => {
     // Then
     expect(actual).toEqual(await ask(new NodeAdapter(), setup, path));
   });
+
+  it.each([undefined, '/api/page'])(
+    'asks the filters after next("router") in middleware on the path %p',
+    async (path) => {
+      // Given
+      const setup: Setup = (app) => {
+        app.setGlobalPrefix('api');
+
+        if (path === undefined) app.use(leaveRouter);
+        else app.use(path, leaveRouter);
+      };
+
+      // When
+      const answer = await ask(new BunAdapter(), setup, '/api/page');
+
+      // Then
+      expect(answer).toHaveProperty('text', expect.stringContaining('"statusCode":404'));
+    },
+  );
 });
