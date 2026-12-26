@@ -303,25 +303,43 @@ describe('Servers of BunIoAdapter', () => {
     await sut.dispose();
   });
 
-  it('lets the application listen again once its gateways have closed', async () => {
+  it('opens a gateway again after the application has listened again without any', async () => {
     // Given
     const http = new BunAdapter();
+
+    const listen = (): Promise<void> =>
+      new Promise((resolve) => {
+        http.listen(0, '127.0.0.1', resolve);
+      });
 
     http.initHttpServer({});
 
     const sut = new BunIoAdapter(http.getHttpServer());
+    const first = sut.createIOServer(0);
 
-    await sut.close(sut.createIOServer(0));
+    await listen();
+    await sut.close(first);
+    await http.close();
 
     // When
-    const isListening = await new Promise((resolve) => {
-      http.listen(0, '127.0.0.1', () => {
-        resolve(http.getHttpServer().listening);
+    await listen();
+
+    const server = sut.createIOServer(0);
+
+    server.on('connection', (socket: Socket) => {
+      socket.on('echo', (text: string, reply: (text: string) => void) => {
+        reply(text);
       });
     });
 
+    const client = connect(`http://127.0.0.1:${readPort(http.getHttpServer().address())}`, {
+      transports: ['websocket'],
+    });
+
     // Then
-    expect(isListening).toBeTrue();
+    expect(await client.emitWithAck('echo', 'again')).toBe('again');
+    client.close();
+    await sut.close(server);
     await http.close();
   });
 

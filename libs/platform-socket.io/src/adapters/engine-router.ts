@@ -15,10 +15,13 @@ export class EngineRouter implements GatewayHandler {
   private static readonly messageTooBig = 1009;
   private static readonly policyViolation = 1008;
   private static readonly probe = '2probe';
-  private static readonly leastPayload = 1;
 
   private readonly logger = new Logger(EngineRouter.name);
   private readonly engines = new Map<string, SocketEngine>();
+
+  // What any engine so far asks for: Bun takes it when it starts, and one may close and open again
+  private largestPayload = 0;
+  private compresses = false;
 
   private readonly stalled: StalledClients<Bun.ServerWebSocket<SocketData>>;
 
@@ -36,11 +39,7 @@ export class EngineRouter implements GatewayHandler {
 
   // One for all paths, as Bun has it; a smaller one is checked for each message
   public get maxPayload(): number {
-    // None once all have closed, while the application may listen again
-    return Math.max(
-      EngineRouter.leastPayload,
-      ...this.engines.values().map(({ maxPayload }) => maxPayload),
-    );
+    return this.largestPayload;
   }
 
   public get websocket(): Bun.WebSocketHandler<SocketData> {
@@ -56,7 +55,7 @@ export class EngineRouter implements GatewayHandler {
       // Without the second, Bun would silently leave messages out
       backpressureLimit: this.limits.maxSendBufferSize,
       closeOnBackpressureLimit: true,
-      perMessageDeflate: this.engines.values().some(({ compression }) => compression !== null),
+      perMessageDeflate: this.compresses,
 
       open: (socket): void => {
         // It may start a timer for all clients, and middleware may have entered a context
@@ -116,6 +115,8 @@ export class EngineRouter implements GatewayHandler {
     }
 
     this.engines.set(engine.path, engine);
+    this.largestPayload = Math.max(this.largestPayload, engine.maxPayload);
+    this.compresses ||= engine.compression !== null;
   }
 
   public remove(engine: SocketEngine): void {
