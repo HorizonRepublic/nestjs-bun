@@ -9,7 +9,6 @@ import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
-import { setTimeout as wait } from 'node:timers/promises';
 
 import type { ArgumentsHost, ExceptionFilter } from '@nestjs/common';
 import {
@@ -404,18 +403,26 @@ describe('BunAdapter mounted on a server of node:http', () => {
     // As "serverless-http" and "@codegenie/serverless-express" make it
     const outgoing = new HttpResponse(Object({ method: 'GET' }));
     const sent = new PassThrough();
+    let text = '';
+
+    sent.setEncoding('utf8').on('data', (part: string) => {
+      text += part;
+    });
 
     outgoing.assignSocket(Object(sent));
-    sent.resume();
     headSeen.resolve();
 
     // When
     answer(Object(incoming), outgoing);
     await once(outgoing, 'finish');
 
-    // Then: an error of the clean-up would come now, and end the process
-    await wait(5);
+    // Then: the pipeline cleans up as "finish" comes, where an error would end the process
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+
     expect(outgoing.statusCode).toBe(200);
+    expect(text).toContain('at last');
   });
 
   describe('with a request the server in front has prepared', () => {
