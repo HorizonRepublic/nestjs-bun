@@ -132,4 +132,11 @@ describe('BunIoAdapter', () => {
     expect(() => server.emit('hello')).not.toThrow();
     await sut.close(server);
   });
+
+  it('gives a slow client half a minute to catch up by default', () => {
+    expect(Reflect.get(BunIoAdapter, 'defaultLimits')).toMatchObject({
+      stalledBufferSize: 2 ** 23,
+      stalledTimeout: 30_000,
+    });
+  });
 });
