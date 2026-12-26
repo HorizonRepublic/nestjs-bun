@@ -49,6 +49,7 @@ export abstract class ResponseStream extends WatchedEmitter {
   private isFinished = false;
   private isClosed = false;
   private isTimed = false;
+  private isLimitSpent = false;
   private hasFile = false;
 
   /**
@@ -267,6 +268,7 @@ export abstract class ResponseStream extends WatchedEmitter {
 
     clearTimeout(this.limitTimer ?? undefined);
     this.limitTimer = null;
+    this.isLimitSpent = false;
 
     if (milliseconds > 0 && !this.isClosed && !this.hasFile) {
       this.limitTimer = setTimeout(
@@ -283,6 +285,9 @@ export abstract class ResponseStream extends WatchedEmitter {
   // Not a method: Express replaces the prototype of the response, and that of the request
   private static expire(response: ResponseStream): void {
     const { socket, writableEnded: wasEnded } = response;
+
+    response.isLimitSpent = true;
+
     const isHeard = response.emit(ResponseStream.events.timeout, socket);
 
     try {
@@ -316,8 +321,8 @@ export abstract class ResponseStream extends WatchedEmitter {
     const timer = setInterval(() => {
       const hasMoved = moves !== this.moveCount || waiting !== this.writableLength;
 
-      // An application with a limit of its own has chosen how long it may take
-      if (hasMoved || this.limitTimer !== null) {
+      // An application with a limit of its own, or with none by 0, has chosen how long it may take
+      if (hasMoved || (this.isTimed && !this.isLimitSpent)) {
         moves = this.moveCount;
         waiting = this.writableLength;
         since = performance.now();
@@ -344,6 +349,7 @@ export abstract class ResponseStream extends WatchedEmitter {
    */
   public refreshTimeout(): void {
     this.moveCount++;
+    this.isLimitSpent = false;
     this.limitTimer?.refresh();
   }
 

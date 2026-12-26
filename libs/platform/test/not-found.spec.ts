@@ -335,10 +335,10 @@ describe('An answer that was begun by who passed the request on', () => {
     await app.close();
   });
 
-  it('is left to the time limit that the application has set', async () => {
+  it.each([10_000, 0])('is left to the time limit of the application: %p', async (limit) => {
     // When
     const outcome = await begin((response, next) => {
-      response.setTimeout(10_000);
+      response.setTimeout(limit);
       response.write('a');
       next();
       setTimeout(() => response.end('b'), 600);
@@ -346,6 +346,22 @@ describe('An answer that was begun by who passed the request on', () => {
 
     // Then
     expect(outcome).toBe('ab');
+  });
+
+  it('is cut once the time limit of the application has passed without an end', async () => {
+    // Given
+    const tell = jest.fn();
+
+    // When
+    const outcome = await begin((response, next) => {
+      response.setTimeout(20, tell);
+      response.write('a');
+      next();
+    });
+
+    // Then
+    expect(outcome).toBe('cut');
+    expect(tell).toHaveBeenCalledTimes(1);
   });
 
   it('goes out whole as long as parts come', async () => {
