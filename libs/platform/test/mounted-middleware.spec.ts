@@ -86,20 +86,27 @@ describe('Mounted middleware on BunAdapter', () => {
     await app.close();
   });
 
-  it.each(['*rest', '{*rest}', '*rest/', '{*rest}/', '/*rest', '/{*rest}'])(
-    'gives middleware on "%s" the params of NodeAdapter',
-    async (path) => {
-      await start();
+  it.each([
+    '*rest',
+    '{*rest}',
+    '*rest/',
+    '{*rest}/',
+    '/*rest',
+    '/{*rest}',
+    '{/}*rest',
+    '{cats/}*rest',
+    '{{*rest}}',
+  ])('gives middleware on "%s" the params of NodeAdapter', async (path) => {
+    await start();
 
-      for (const url of ['/', '/a', '/a/b', '/a/b/']) {
-        // oxlint-disable-next-line no-await-in-loop -- one after another, as each starts two applications
-        expect(await readParams(new BunAdapter(), path, url)).toBe(
-          // oxlint-disable-next-line no-await-in-loop -- as above
-          await readParams(new NodeAdapter(), path, url),
-        );
-      }
-    },
-  );
+    for (const url of ['/', '/a', '/a/b', '/a/b/']) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another, as each starts two applications
+      expect(await readParams(new BunAdapter(), path, url)).toBe(
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await readParams(new NodeAdapter(), path, url),
+      );
+    }
+  });
 
   it.each([
     ['/users', '/users/7?a=/b', ['/users', '/7?a=/b']],
@@ -126,6 +133,7 @@ describe('Mounted middleware on BunAdapter', () => {
     ['{/}*rest', '/', ['', '/']],
     ['{cats/}*rest', '/', ['', '/']],
     ['{{*rest}}', '/', ['', '/']],
+    ['{a/}{b/}{c/}{d/}{e/}{f/}*rest', '/', ['', '/']],
     [['*rest', '/cats'], '/?a=1', ['', '/?a=1']],
     ['{/:tenant}', '/users/7', ['/users', '/7']],
   ])('mounts on %j for %s', async (path, url, expected) => {

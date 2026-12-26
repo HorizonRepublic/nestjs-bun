@@ -1,6 +1,8 @@
 import type { Token } from 'path-to-regexp';
 import { parse, stringify, TokenData } from 'path-to-regexp';
 
+import type { MountPath } from '../types/router.ts';
+
 /** Route paths in Nest 12 syntax (path-to-regexp v8), parsed by the same parser Nest uses. */
 export abstract class RoutePath {
   private static readonly separator = '/';
@@ -22,16 +24,6 @@ export abstract class RoutePath {
     return isAlone && token?.type === 'wildcard' ? token.name : null;
   }
 
-  /** Whether a path without some of its groups is a wildcard alone, as "{/}*path". */
-  public static leavesWildcard(path: string): boolean {
-    return (
-      RoutePath.canExpand(path) &&
-      RoutePath.expandTokens(parse(path).tokens).some(
-        ([first, ...others]) => first?.type === 'wildcard' && others.length === 0,
-      )
-    );
-  }
-
   /** Every path a pattern stands for, optional groups expanded, one per shape; each starts with "/". */
   public static expand(path: string): TokenData[] {
     const variants = RoutePath.expandTokens(parse(path).tokens);
@@ -42,6 +34,31 @@ export abstract class RoutePath {
       const shape = RoutePath.describeShape(variant);
 
       if (!byShape.has(shape)) byShape.set(shape, variant);
+    }
+
+    return [...byShape.values()];
+  }
+
+  /**
+   * The same for middleware. Without a slash before it a wildcard takes the first one too, so what
+   * is "*path" alone, also as "{/:lang}*path" without its group, stands for "/" as well.
+   */
+  public static expandMount(path: string): MountPath[] {
+    const byShape = new Map<string, MountPath>();
+
+    const add = (tokens: Token[], wildcard: string | null): void => {
+      const variant = new TokenData(RoutePath.withLeadingSlash(tokens), path);
+      const shape = RoutePath.describeShape(variant);
+
+      if (!byShape.has(shape)) byShape.set(shape, { variant, wildcard });
+    };
+
+    for (const tokens of RoutePath.expandTokens(parse(path).tokens)) {
+      const [first, ...others] = tokens;
+      const wildcard = first?.type === 'wildcard' && others.length === 0 ? first.name : null;
+
+      add(tokens, wildcard);
+      if (wildcard !== null) add([], wildcard);
     }
 
     return [...byShape.values()];
