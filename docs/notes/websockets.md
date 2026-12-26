@@ -64,7 +64,7 @@ Each client may hold a little more than `maxSendBufferSize` in memory until it i
 
 The log names a client that is dropped for `maxSendBufferSize`, but not one that `broadcast()` or `publish()` was too much for.
 
-`app.close()` closes clients with the code 1001. With `gracefulShutdown`, running handlers may finish first, for up to `gracePeriod` milliseconds; a client that waits for none is closed as soon as it has read everything sent to it, which its answer to a ping tells. One that does not answer holds this up until `gracePeriod` is over, and one that is closed no longer gets what handlers of other clients still send.
+`app.close()` closes clients with the code 1001. With `gracefulShutdown`, running handlers may finish first, for up to `gracePeriod` milliseconds; a client that waits for none is closed as soon as it has read everything sent to it, which its answer to a ping tells. One that does not answer holds this up until `gracePeriod` is over, and a client whose own handlers are done is not promised what others still send. One that you have paused cannot answer, so it is closed once the system has taken what waits for it.
 
 ## Coming from `WsAdapter`
 

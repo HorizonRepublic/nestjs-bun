@@ -1,3 +1,5 @@
+import { Logger } from '@nestjs/common';
+
 import type { BunWsClient } from './bun-ws-client.ts';
 
 /** Lets the clients of a server that closes get what they wait for, and closes each after that. */
@@ -6,6 +8,7 @@ export class Farewell {
   private static readonly checkMs = 10;
   private static readonly longestWayMs = 250;
 
+  private readonly logger = new Logger(Farewell.name);
   private readonly deadline: number;
 
   // When the last goodbye has reached its client: closing the server before that may lose it
@@ -13,7 +16,7 @@ export class Farewell {
 
   public constructor(
     private readonly clients: ReadonlySet<BunWsClient>,
-    gracePeriod: number,
+    private readonly gracePeriod: number,
   ) {
     this.deadline = performance.now() + gracePeriod;
   }
@@ -24,6 +27,12 @@ export class Farewell {
     while (performance.now() < this.deadline && this.dismissDone()) {
       // oxlint-disable-next-line no-await-in-loop -- looks again after a pause
       await Bun.sleep(Farewell.checkMs);
+    }
+
+    if (this.clients.size > 0) {
+      this.logger.warn(
+        `${this.clients.size} clients were closed before they were done, as "gracePeriod" (${this.gracePeriod} ms) is over.`,
+      );
     }
 
     await Bun.sleep(Math.max(0, Math.min(this.arrivesAt, this.deadline) - performance.now()));

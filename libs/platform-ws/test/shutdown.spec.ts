@@ -201,12 +201,32 @@ describe('app.close() with BunWsAdapter', () => {
     expect(goodbye.readUInt16BE(2)).toBe(1001);
   });
 
+  it('hides the pong of its own ping from the application', async () => {
+    // Given
+    await start({ gracefulShutdown: true });
+
+    const pongs: string[] = [];
+
+    for (const waiting of sut.app.get(SlowGateway).server.clients) {
+      waiting.on('pong', (data: Buffer) => pongs.push(data.toString()));
+      waiting.ping('own');
+    }
+
+    // When
+    await sut.app.close();
+
+    // Then
+    expect(await client.closed).toMatchObject({ code: 1001 });
+    expect(pongs).toEqual(['own']);
+  });
+
   it('waits no longer than gracePeriod', async () => {
     // Given
     await start({ gracefulShutdown: true, gracePeriod: 50 });
     client.send('slow');
     await Bun.sleep(5);
 
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     const startedAt = performance.now();
 
     // When
@@ -215,6 +235,8 @@ describe('app.close() with BunWsAdapter', () => {
     // Then
     expect(performance.now() - startedAt).toBeLessThan(1000);
     expect(performance.now() - startedAt).toBeGreaterThan(45);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('1 clients'));
+    warn.mockRestore();
     SlowGateway.release.resolve();
   });
 

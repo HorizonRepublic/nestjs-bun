@@ -99,11 +99,13 @@ export class MessageQueue {
     return this.answeredMs ?? 0;
   }
 
-  /** The client has read all that was sent before the ping. */
-  public hearPong(payload: Buffer): void {
-    if (this.lastProbe === null || payload.toString() !== this.lastProbe) return;
+  /** Whether it is the answer to that ping: the client has read all that was sent before it. */
+  public hearPong(payload: Buffer): boolean {
+    if (this.lastProbe === null || payload.toString() !== this.lastProbe) return false;
 
     this.answeredMs ??= performance.now() - this.probedAt;
+
+    return true;
   }
 
   public get isPaused(): boolean {
