@@ -10,7 +10,7 @@ import type {
   ProbeArguments,
   ProbeData,
 } from '../types/message.ts';
-import type { BunSocket, CodeRange } from '../types/socket.ts';
+import type { BunSocket, CodeRange, Goodbye } from '../types/socket.ts';
 import type { MessageQueue } from './message-queue.ts';
 import type { Outbox } from './outbox.ts';
 import { Payload } from './utils/payload.ts';
@@ -52,6 +52,14 @@ export class BunWsClient extends EventEmitter {
    */
   public static readonly goingAway = 1001;
 
+  // Of the application, while the server lets its clients read all first
+  private goodbye: Goodbye | null = null;
+
+  private static readonly serverGoodbye: Goodbye = {
+    code: BunWsClient.goingAway,
+    reason: 'Going Away',
+  };
+
   /** For the application, such as the user the handshake found. */
   public readonly data: Record<string, unknown> = {};
 
@@ -70,13 +78,15 @@ export class BunWsClient extends EventEmitter {
     super();
   }
 
-  /** 1 while it is open, 3 after that, as Bun has nothing in between. */
+  /** 1 while it is open, 3 after that, as Bun has nothing in between; 2 only while the server closes. */
   public get readyState(): number {
-    return this.socket.readyState;
+    const { readyState } = this.socket;
+
+    return this.goodbye !== null && readyState === this.OPEN ? this.CLOSING : readyState;
   }
 
   public get isOpen(): boolean {
-    return this.socket.readyState === this.OPEN;
+    return this.readyState === this.OPEN;
   }
 
   /** Bytes that wait until the client reads. */
@@ -186,9 +196,13 @@ export class BunWsClient extends EventEmitter {
     return data instanceof ArrayBuffer ? data : undefined;
   }
 
-  /** Reads no more from the client until `resume()`. */
+  /**
+   * Reads no more from the client until `resume()`, or until a graceful shutdown says goodbye to it:
+   * what it sends from there on is lost.
+   */
   public pause(): void {
-    this.queue.hold();
+    // Or its answer to the ping before a goodbye would not be read
+    if (this.isOpen) this.queue.hold();
   }
 
   public resume(): void {
@@ -205,9 +219,41 @@ export class BunWsClient extends EventEmitter {
       throw new InvalidCloseReasonError(BunWsClient.maxReasonLength);
     }
 
+    // Closing the server right after it would cut what the client has not read
+    if (this.queue.isEnding) {
+      this.prepareGoodbye({ code, reason });
+
+      return;
+    }
+
     // Bun sends what waits before the goodbye, but no longer tells how much of it is left
     this.outbox.release();
     this.socket.close(code, reason);
+  }
+
+  // As with "ws" it gets nothing new from here on, and is closed once it has read all
+  private prepareGoodbye(goodbye: Goodbye): void {
+    this.goodbye = goodbye;
+
+    // Before its streams end, which may publish something
+    for (const topic of this.socket.subscriptions) this.socket.unsubscribe(topic);
+
+    this.queue.finish();
+
+    if (!this.queue.isOnHold) return;
+
+    // Its answer to a ping has to be read, but the application wants none of its messages
+    this.removeAllListeners(BunWsClient.events.message);
+    this.resume();
+  }
+
+  /**
+   * Begins the goodbye of a server that lets its clients read all first.
+   *
+   * @internal
+   */
+  public goAway(): void {
+    this.prepareGoodbye(BunWsClient.serverGoodbye);
   }
 
   /**
@@ -216,7 +262,9 @@ export class BunWsClient extends EventEmitter {
    * @internal
    */
   public dismiss(): void {
-    this.socket.close(BunWsClient.goingAway, 'Going Away');
+    const { code, reason } = this.goodbye ?? BunWsClient.serverGoodbye;
+
+    this.socket.close(code, reason);
   }
 
   private static isCloseCode(code: number): boolean {
@@ -239,7 +287,7 @@ export class BunWsClient extends EventEmitter {
 
   /** Joins a topic of its gateway: `server.publish()` reaches every client of one at once. */
   public subscribe(topic: string): boolean {
-    return this.socket.subscribe(this.topicPrefix + topic);
+    return this.isOpen && this.socket.subscribe(this.topicPrefix + topic);
   }
 
   public unsubscribe(topic: string): boolean {

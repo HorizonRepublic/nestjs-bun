@@ -38,3 +38,9 @@ export interface CodeRange {
   readonly first: number;
   readonly last: number;
 }
+
+/** What a client is closed with. */
+export interface Goodbye {
+  readonly code: number | undefined;
+  readonly reason: string | undefined;
+}

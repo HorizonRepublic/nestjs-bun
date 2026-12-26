@@ -15,7 +15,7 @@ import type { WsLimits } from './utils/ws-limits.ts';
 
 type QueueLimits = Pick<
   WsLimits,
-  'idleSeconds' | 'maxConcurrentMessages' | 'maxSendBufferSize' | 'parse'
+  'maxConcurrentMessages' | 'maxSendBufferSize' | 'parse' | 'stalledSeconds'
 >;
 
 type Handlers = ReadonlyMap<string, WsMessageHandler['callback']>;
@@ -31,6 +31,9 @@ export class MessageQueue {
   private static readonly open = 1;
 
   private static readonly ignore = (): void => undefined;
+
+  // An answer to a ping that takes longer has waited behind others
+  private static readonly shortWayMs = 50;
 
   // Without reading, only a failed write tells that the client has left
   private static readonly pingMs: number = Time.toMs({ seconds: 5 });
@@ -54,12 +57,19 @@ export class MessageQueue {
   // Where its last answer ends among all bytes that have waited for it
   private answersEnd = 0;
   private isStopped = false;
+  private isFinished = false;
   private isSocketPaused = false;
   private pingTimer: Timer | undefined;
 
   // Since the client has last read something of what waits for it, while it is paused
   private stalledMs = MessageQueue.notStalled;
   private lastLeft = 0;
+
+  // Of the ping before the goodbye
+  private lastProbe: string | null = null;
+  private probedAt = 0;
+  private hasProbedAgain = false;
+  private answeredMs: number | null = null;
 
   public constructor(
     private readonly socket: QueueSocket,
@@ -70,9 +80,68 @@ export class MessageQueue {
     this.limit = limits.maxConcurrentMessages;
   }
 
-  /** Nothing runs or waits, and the client has got every answer. */
+  /** No handler runs or waits. */
   public get isIdle(): boolean {
-    return this.active === 0 && !this.hasWaiting() && this.outbox.size === 0;
+    return this.active === 0 && !this.hasWaiting();
+  }
+
+  /** The server closes, or the client has left. */
+  public get isEnding(): boolean {
+    return this.isStopped;
+  }
+
+  /** By the application, not because the client is behind. */
+  public get isOnHold(): boolean {
+    return this.isHeld;
+  }
+
+  /** The client gets a goodbye next: what its handlers still have to say comes too late. */
+  public finish(): void {
+    this.isFinished = true;
+    this.dropWaiting();
+  }
+
+  /**
+   * Whether the client has got all that was sent to it. Only its pong tells: closing the server cuts
+   * what the system still has.
+   */
+  public checkRead(): boolean {
+    if (this.outbox.size > 0) return false;
+
+    // Or its pong would not be read
+    this.recheck();
+
+    if (this.lastProbe === null) this.probe();
+    if (this.answeredMs === null) return false;
+
+    // With much before it, it does not tell yet how long the goodbye takes
+    if (this.hasProbedAgain || this.answeredMs <= MessageQueue.shortWayMs) return true;
+
+    this.hasProbedAgain = true;
+    this.probe();
+
+    return false;
+  }
+
+  private probe(): void {
+    this.lastProbe = Bun.randomUUIDv7();
+    this.probedAt = performance.now();
+    this.answeredMs = null;
+    this.socket.ping(this.lastProbe);
+  }
+
+  /** How long its last pong took. */
+  public get answerMs(): number {
+    return this.answeredMs ?? 0;
+  }
+
+  /** Whether it is the answer to that ping: the client has read all that was sent before it. */
+  public hearPong(payload: Buffer): boolean {
+    if (this.lastProbe === null || payload.toString() !== this.lastProbe) return false;
+
+    this.answeredMs ??= performance.now() - this.probedAt;
+
+    return true;
   }
 
   public get isPaused(): boolean {
@@ -117,11 +186,14 @@ export class MessageQueue {
   /** The client has left: nobody waits for the answers. */
   public abandon(): void {
     this.stop();
-    this.waiting = [];
-    this.nextWaiting = 0;
-
     this.stopPinging();
     this.outbox.follow(null);
+    this.dropWaiting();
+  }
+
+  private dropWaiting(): void {
+    this.waiting = [];
+    this.nextWaiting = 0;
 
     for (const stream of this.streams) this.endStream(stream);
   }
@@ -208,14 +280,14 @@ export class MessageQueue {
 
   // Bun looks neither for idle clients nor, on Linux, for those that have left while it does not read
   private watchPaused(): void {
-    const { idleSeconds, maxSendBufferSize } = this.limits;
+    const { stalledSeconds, maxSendBufferSize } = this.limits;
     const left = this.outbox.look();
     const isStalled = this.outbox.isBehind && left === this.lastLeft;
 
     this.lastLeft = left;
     this.stalledMs = isStalled ? this.stalledMs + MessageQueue.pingMs : MessageQueue.notStalled;
 
-    if (idleSeconds === 0 || this.stalledMs < idleSeconds * Time.second) this.socket.ping();
+    if (stalledSeconds === 0 || this.stalledMs < stalledSeconds * Time.second) this.socket.ping();
     else if (this.outbox.size > maxSendBufferSize) this.dropClient();
     else this.socket.terminate();
   }
@@ -292,7 +364,7 @@ export class MessageQueue {
       });
 
       // It may have left while the handler was busy
-      if (this.socket.readyState !== MessageQueue.open) stream.unsubscribe();
+      if (!this.takesAnswers()) stream.unsubscribe();
     });
   }
 
@@ -305,9 +377,12 @@ export class MessageQueue {
     }
   }
 
+  private takesAnswers(): boolean {
+    return !this.isFinished && this.socket.readyState === MessageQueue.open;
+  }
+
   private reply(answer: unknown): void {
-    if (answer === undefined || answer === null) return;
-    if (this.socket.readyState !== MessageQueue.open) return;
+    if (answer === undefined || answer === null || !this.takesAnswers()) return;
 
     const text: unknown = JSON.stringify(answer);
 
