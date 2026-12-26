@@ -127,42 +127,66 @@ describe('A client that closes the connection and reads only once it has sent a 
   }, 15_000);
 });
 
-describe('The rest of a refused body', () => {
-  afterEach(() => {
-    jest.restoreAllMocks();
+const buildEndless = (
+  pull: (controller: ReadableStreamDefaultController<Uint8Array>) => void,
+): Request =>
+  new Request('http://h.test', {
+    method: 'POST',
+    headers: { connection: 'close' },
+    body: new ReadableStream<Uint8Array>({ pull }, { highWaterMark: 0 }),
   });
 
-  it.each<[string, (request: Request) => Promise<unknown>]>([
-    ['refused by its length', async (request): Promise<unknown> => BodyReader.drop(request)],
+describe('The rest of a refused body', () => {
+  const partOfRest = new Uint8Array(2 ** 20);
+
+  const ways: [string, (request: Request) => Promise<unknown>][] = [
+    ['by its length', (request): Promise<unknown> => BodyReader.drop(request)],
     [
-      'refused by its size',
-      async (request): Promise<unknown> => BodyReader.read(request, null, 1).catch(() => null),
+      'by its size',
+      (request): Promise<unknown> => BodyReader.read(request, null, 1).catch(() => null),
     ],
-  ])('is not read for ever, %s', async (_how, read) => {
+  ];
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it.each(ways)('is read up to 100 MB when it is refused %s', async (_how, read) => {
     // Given
-    let time = 0;
     let pulled = 0;
 
-    const endless = new ReadableStream<Uint8Array>({
-      pull: (controller): void => {
-        pulled++;
-        time += 1000;
-        controller.enqueue(new Uint8Array(16));
-      },
+    const sut = buildEndless((controller) => {
+      pulled++;
+      controller.enqueue(partOfRest);
     });
 
-    jest.spyOn(performance, 'now').mockImplementation(() => time);
-
     // When
-    await read(
-      new Request('http://h.test', {
-        method: 'POST',
-        headers: { connection: 'close' },
-        body: endless,
-      }),
-    );
+    await read(sut);
 
     // Then
-    expect(pulled).toBeWithin(10, 16);
+    expect(pulled).toBeWithin(100, 105);
+  });
+
+  it.each(ways)('is waited for 10 seconds when it is refused %s', async (_how, read) => {
+    // Given
+    jest.useFakeTimers();
+
+    const isPending = Promise.withResolvers<void>();
+    let pulled = 0;
+
+    const sut = buildEndless((controller) => {
+      if (pulled++ === 0) controller.enqueue(partOfRest);
+      else isPending.resolve();
+    });
+
+    // When
+    const isRead = read(sut);
+
+    await isPending.promise;
+    jest.advanceTimersByTime(10_000);
+
+    // Then
+    await isRead;
+    expect(pulled).toBe(2);
   });
 });

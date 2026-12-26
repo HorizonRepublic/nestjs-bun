@@ -3,11 +3,11 @@ import type { Readable } from 'node:stream';
 import { HttpStatus, RequestMethod } from '@nestjs/common';
 
 import { HttpHeader } from '../adapters/utils/http-header.ts';
+import { Time } from '../adapters/utils/time.ts';
 import { RequestAbortedError } from '../errors/request-aborted.error.ts';
 import { RequestBodyError } from '../errors/request-body.error.ts';
 import type { BodyErrorDetails } from '../types/body-error.ts';
 import type { SharedBody } from '../types/body-parser.ts';
-import { DropLimit } from './drop-limit.ts';
 
 /**
  * Reads a whole request body, up to a limit in bytes.
@@ -20,6 +20,11 @@ export abstract class BodyReader {
     RequestMethod[RequestMethod.GET],
     RequestMethod[RequestMethod.HEAD],
   ]);
+
+  private static readonly longestDrop: number = Time.toMs({ seconds: 10 });
+
+  // Below the 128 MB of Bun, which answers by itself
+  private static readonly largestDrop = 100 * 2 ** 20;
 
   private static readonly emptyLength = '0';
   private static readonly closing = /(?:^|,)\s*close\s*(?:,|$)/i;
@@ -40,16 +45,33 @@ export abstract class BodyReader {
 
   /** Reads what is left of a refused body and keeps none of it, as Node's parsers do. */
   public static async drop({ body, bodyUsed }: Request): Promise<void> {
-    if (body === null || bodyUsed) return;
+    if (body !== null && !bodyUsed) await BodyReader.dropRest(body);
+  }
 
-    const dropped = new DropLimit();
+  private static async dropRest(body: ReadableStream<Uint8Array>): Promise<void> {
+    const reader = body.getReader();
+    let size = 0;
+
+    // A client that reads while it sends gets its answer then, and so does one that has stopped
+    const timer = setTimeout(() => {
+      void reader.cancel();
+    }, BodyReader.longestDrop);
 
     try {
-      for await (const part of body) {
-        if (dropped.isReachedBy(part)) break;
+      while (size <= BodyReader.largestDrop) {
+        // oxlint-disable-next-line no-await-in-loop -- one part after the other
+        const { done, value } = await reader.read();
+
+        if (done) return;
+
+        size += value.length;
       }
+
+      void reader.cancel();
     } catch {
       // The client has left
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -58,7 +80,7 @@ export abstract class BodyReader {
     if (source.destroyed || source.readableEnded) return;
 
     const { promise, resolve } = Promise.withResolvers<void>();
-    const timer = setTimeout(resolve, DropLimit.longest);
+    const timer = setTimeout(resolve, BodyReader.longestDrop);
 
     // Its "close" comes after an error too
     source.once('end', resolve);
@@ -191,31 +213,26 @@ export abstract class BodyReader {
   }
 
   private static async readStream(request: Request, limit: number): Promise<Uint8Array> {
+    const { body } = request;
     const sink = BodyReader.openSink();
     let size = 0;
-    let dropped: DropLimit | null = null;
 
-    for await (const chunk of request.body ?? []) {
+    for await (const chunk of body?.values({ preventCancel: true }) ?? []) {
       size += chunk.length;
 
-      if (size <= limit) {
-        sink.write(chunk);
-        continue;
-      }
+      if (size > limit) break;
 
-      if (!BodyReader.losesEarlyAnswer(request)) break;
-
-      // What it holds is of no use any more
-      if (dropped === null) sink.end();
-
-      dropped ??= new DropLimit();
-
-      if (dropped.isReachedBy(chunk)) break;
+      sink.write(chunk);
     }
 
-    if (size > limit) throw BodyReader.buildTooLargeError({ limit, received: size });
+    const bytes = new Uint8Array(sink.end());
 
-    return new Uint8Array(sink.end());
+    if (size <= limit || body === null) return bytes;
+
+    if (BodyReader.losesEarlyAnswer(request)) await BodyReader.dropRest(body);
+    else void body.cancel();
+
+    throw BodyReader.buildTooLargeError({ limit, received: size });
   }
 
   public static buildTooLargeError(details: BodyErrorDetails): RequestBodyError {
