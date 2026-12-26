@@ -5,6 +5,7 @@ import type { BinaryBody, EndCallback, WriteCallback } from '../types/response.t
 import type { BunHttpRequest } from './bun-http-request.ts';
 import { ClientConnection } from './client-connection.ts';
 import { ResponseBody } from './response-body.ts';
+import { HttpHeader } from './utils/http-header.ts';
 import { HttpMethod } from './utils/http-method.ts';
 import { Reply } from './utils/reply.ts';
 import { TimeLimits } from './utils/time-limits.ts';
@@ -638,14 +639,24 @@ export abstract class ResponseStream extends WatchedEmitter {
     this.beginFile(hasFile);
 
     this.sentResponse = response;
+    if (this.req.isLast) ResponseStream.askToLeave(response);
 
     // First: a broken request must not keep the answer
-    if (this.bodyParts?.stream === null) this.answerAtEnd(this.bodyParts, response);
-    else this.resolveResult?.(response);
+    this.passOn(response);
 
     this.settleRequest(isLarge);
 
     if (this.isWatched && this.bodyParts === null) this.announceAnswer();
+  }
+
+  private passOn(response: Response): void {
+    if (this.bodyParts?.stream === null) this.answerAtEnd(this.bodyParts, response);
+    else this.resolveResult?.(response);
+  }
+
+  // Or a client sends its next request on a connection that closes at that moment
+  private static askToLeave({ headers }: Response): void {
+    if (!headers.has(HttpHeader.connection)) headers.set(HttpHeader.connection, 'close');
   }
 
   private settleRequest(isLarge: boolean): void {

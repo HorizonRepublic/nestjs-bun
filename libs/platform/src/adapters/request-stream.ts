@@ -132,6 +132,16 @@ export abstract class RequestStream extends LazyReadable {
   }
 
   /**
+   * Whether the connection has to end with the answer, as the application closes. Not while the client
+   * still sends a large body: Bun would stop to read it, and the answer would be lost.
+   *
+   * @internal
+   */
+  public get isLast(): boolean {
+    return this.adapterSettings.limits.endsConnections && !this.isSending;
+  }
+
+  /**
    * Whether middleware or a library reads the body as a stream.
    *
    * @internal
