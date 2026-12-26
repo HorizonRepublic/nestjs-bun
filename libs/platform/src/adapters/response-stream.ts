@@ -639,7 +639,7 @@ export abstract class ResponseStream extends WatchedEmitter {
     this.beginFile(hasFile);
 
     this.sentResponse = response;
-    if (this.req.isLate) ResponseStream.askToLeave(response);
+    if (this.req.isLast) ResponseStream.askToLeave(response);
 
     // First: a broken request must not keep the answer
     this.passOn(response);

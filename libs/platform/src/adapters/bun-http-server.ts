@@ -304,6 +304,7 @@ export class BunHttpServer extends EventEmitter {
     this.runAsStarted = AsyncLocalStorage.snapshot();
     this.deadline = null;
     this.handlers.limits.isClosing = false;
+    this.handlers.limits.endsConnections = false;
     this.refusesRequests = false;
     this.hasStopped = false;
 
@@ -355,8 +356,9 @@ export class BunHttpServer extends EventEmitter {
    *
    * @internal
    */
-  public announceClose(): void {
+  public announceClose(endsConnections: boolean): void {
     this.handlers.limits.isClosing = true;
+    this.handlers.limits.endsConnections = endsConnections;
   }
 
   /**

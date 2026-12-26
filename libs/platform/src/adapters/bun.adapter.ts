@@ -298,7 +298,8 @@ export class BunAdapter extends AbstractHttpAdapter<
 
   /** Nest calls it before the shutdown hooks run, which may take a while. */
   public override beforeClose(): void {
-    this.httpServer.announceClose();
+    // Or a request that reuses a connection would not get its 503
+    this.httpServer.announceClose(!this.refusesOnClosing);
 
     if (this.refusesOnClosing) this.httpServer.refuseRequests();
   }

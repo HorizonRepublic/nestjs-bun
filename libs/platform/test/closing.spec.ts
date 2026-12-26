@@ -1,8 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { once } from 'node:events';
 import { createReadStream } from 'node:fs';
-// oxlint-disable-next-line no-restricted-imports -- a client with a pool, as other services use
-import { Agent, get } from 'node:http';
 import { connect } from 'node:net';
 import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -152,6 +150,39 @@ describe('A BunAdapter application that closes', () => {
     await closed;
   });
 
+  it('answers a client that reads only once it has sent a refused body', async () => {
+    // Given
+    gates.shutdown = Promise.withResolvers<void>();
+
+    const sut = await NestFactory.create<NestBunApplication>(SlowModule, new BunAdapter(), {
+      logger: false,
+    });
+
+    await sut.listen(0, Loopback.host);
+
+    const client = connect(Loopback.readPort(sut.getHttpServer()), Loopback.host).pause();
+    const size = 3e7;
+    const closed = sut.close();
+
+    // When
+    client.write(
+      `POST /fast HTTP/1.1\r\nHost: h.test\r\nContent-Type: application/json\r\nContent-Length: ${size}\r\n\r\n`,
+    );
+
+    await new Promise((resolve) => {
+      client.write(Buffer.alloc(size, 'x'), resolve);
+    });
+
+    const [answer] = await once(client.resume(), 'data');
+
+    // Then
+    expect(String(answer)).toStartWith('HTTP/1.1 413');
+
+    client.destroy();
+    gates.shutdown.resolve();
+    await closed;
+  });
+
   it.each([
     [true, HttpStatus.SERVICE_UNAVAILABLE, 'Service Unavailable', 'close'],
     [false, HttpStatus.OK, 'ok', 'close'],
@@ -282,8 +313,6 @@ describe('A BunAdapter application that closes', () => {
     // Given
     gates.arrival = Promise.withResolvers<void>();
     gates.request = Promise.withResolvers<void>();
-    gates.shutdown = Promise.withResolvers<void>();
-    gates.shutdown.resolve();
 
     const sut = await NestFactory.create<NestBunApplication>(SlowModule, new BunAdapter(), {
       logger: false,
@@ -292,38 +321,33 @@ describe('A BunAdapter application that closes', () => {
 
     await sut.listen(0, Loopback.host);
 
-    // As from a pool of one connection, which opens another once it is told to
-    const pool = new Agent({ keepAlive: true, maxSockets: 1 });
-    const port = Loopback.readPort(sut.getHttpServer());
+    const client = connect(Loopback.readPort(sut.getHttpServer()), Loopback.host);
+    const ended = Promise.withResolvers<void>();
+    let text = '';
 
-    const ask = async (path: string): Promise<number | undefined> => {
-      const [answer] = await once(
-        get({ port, path, agent: pool, host: Loopback.host }),
-        'response',
-      );
+    client.setEncoding('utf8').once('close', ended.resolve);
 
-      answer.resume();
+    client.on('data', (part: string) => {
+      // The next request goes out with the answer, as from a pool of one connection
+      if (text === '') client.write('GET /fast HTTP/1.1\r\nHost: x\r\n\r\n');
 
-      return answer.statusCode;
-    };
+      text += part;
+    });
 
-    const running = ask('/slow');
-
+    gates.shutdown = Promise.withResolvers<void>();
+    gates.shutdown.resolve();
+    client.write('GET /slow HTTP/1.1\r\nHost: x\r\n\r\n');
     await gates.arrival.promise;
-
-    const waiting = ask('/fast');
 
     // When
     const closed = sut.close();
 
     await Bun.sleep(20);
     gates.request.resolve();
+    await Promise.all([closed, ended.promise]);
 
     // Then
-    expect([await running, await waiting]).toEqual([200, 503]);
-
-    pool.destroy();
-    await closed;
+    expect(text.match(/HTTP\/1.1 \d+/g)).toEqual(['HTTP/1.1 200', 'HTTP/1.1 503']);
   });
 
   it('tells the requests it cuts in the context of listen(), not of who closes it', async () => {

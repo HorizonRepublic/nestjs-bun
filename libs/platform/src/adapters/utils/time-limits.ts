@@ -27,8 +27,11 @@ export class TimeLimits {
   private static readonly smallAnswer = 2 ** 16;
   private static readonly bytesPerCharacter = 3;
 
-  /** Whether the application closes: a connection then takes no request after the next answer. */
+  /** Whether the application closes, and shares one deadline. */
   public isClosing = false;
+
+  /** Whether answers then ask their clients to close the connection. */
+  public endsConnections = false;
 
   private idleSeconds: number;
   private bodySeconds: number;
