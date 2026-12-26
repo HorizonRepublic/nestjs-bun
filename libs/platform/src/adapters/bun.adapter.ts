@@ -857,9 +857,26 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     return new Promise((resolve) => {
       this.httpServer.follow(request, () => {
-        resolve(answer());
+        resolve(BunAdapter.tellEnd(request.res, answer()));
       });
     });
+  }
+
+  // The answer goes past our response, whose end the tool waits for
+  private static async tellEnd(
+    shown: BunHttpResponse,
+    answer: Promise<Response | undefined>,
+  ): Promise<Response | undefined> {
+    const response = await answer;
+
+    if (response !== undefined) shown.statusCode = response.status;
+
+    setImmediate(() => {
+      shown.emit('finish');
+      shown.emit('close');
+    });
+
+    return response;
   }
 
   private handleRequest(
