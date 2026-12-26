@@ -379,6 +379,18 @@ describe('Handshake of BunIoAdapter', () => {
   });
 
   describe('allowRequest', () => {
+    it('lets nobody in when it is on but no function', async () => {
+      // Given
+      await start(Object({ allowRequest: 'yes' }));
+
+      // When
+      const answer = await poll();
+
+      // Then
+      expect(answer.status).toBe(403);
+      expect(seen).toEqual([]);
+    });
+
     it.each([false, null])('lets clients in when it is off by %p', async (off) => {
       // Given
       await start(Object({ allowRequest: off }));

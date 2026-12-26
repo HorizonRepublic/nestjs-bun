@@ -111,7 +111,7 @@ export interface BunGatewayOptions {
   host?: string;
   maxPayload?: number;
 
-  /** Lets everybody in when it is off, by `null` or `false` too. */
+  /** Off by `null` or `false` too; `allowedOrigins` is checked all the same. */
   verifyClient?: VerifyClient | false | null;
   handleProtocols?: HandleProtocols | false | null;
 }

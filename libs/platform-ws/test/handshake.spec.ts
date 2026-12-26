@@ -271,6 +271,18 @@ describe('Handshake of BunWsAdapter', () => {
     expect([response.status, response.headers.get('sec-websocket-protocol')]).toEqual([101, 'v1']);
   });
 
+  it('lets nobody in when verifyClient is on but no function', async () => {
+    // Given
+    await start(Object({ verifyClient: 'yes' }));
+
+    // When
+    const response = await ask();
+
+    // Then
+    expect(response.status).toBe(500);
+    expect(seen).toEqual([]);
+  });
+
   it('lets nobody in when handleProtocols fails', async () => {
     // Given
     await start({
