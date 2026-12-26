@@ -207,10 +207,12 @@ export abstract class ResponseStream extends WatchedEmitter {
     // Not this.write(): compression replaces it, and calls this end() when it is done
     if (last !== null) this.writePart(this.bodyParts, last, encoding);
 
-    // Now, not once the last part is taken: a client that reads no more would never be cut
-    this.req.settle(this.bodyParts.isLarge);
     this.bodyParts.keepScope();
     this.bodyParts.end();
+
+    // Now, not once the last part is taken: a client that reads no more would never be cut. After
+    // end(), which may still open the stream
+    this.req.settle(this.bodyParts.isLarge);
   }
 
   protected callOnFinish(callback: EndCallback): void {

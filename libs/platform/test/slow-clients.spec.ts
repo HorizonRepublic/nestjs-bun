@@ -9,6 +9,15 @@ type Send = (response: BunHttpResponse, text: string) => void;
 const large = 100_000;
 
 const kinds: readonly [string, Send][] = [
+  [
+    'write() behind cork()',
+    (response, text): void => {
+      response.write('first');
+      response.cork();
+      response.write(text);
+      response.end();
+    },
+  ],
   ['send()', (response, text): void => void response.send(text)],
   ['send() of bytes', (response, text): void => void response.type('text').send(Buffer.from(text))],
   ['json()', (response, text): void => void response.json({ text })],
