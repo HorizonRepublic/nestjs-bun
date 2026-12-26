@@ -163,7 +163,7 @@ describe('Body parsers of an application', () => {
     [
       'an error with a status of its own',
       (): never => {
-        throw Object.assign(new TypeError('later'), {
+        throw Object.assign(new RangeError('later'), {
           status: 503,
           statusCode: 503,
           expose: true,

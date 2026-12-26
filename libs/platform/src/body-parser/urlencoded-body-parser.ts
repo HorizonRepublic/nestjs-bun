@@ -1,5 +1,6 @@
 import { HttpStatus } from '@nestjs/common';
 
+import { HttpErrors } from '../adapters/utils/http-errors.ts';
 import { OptionNames } from '../adapters/utils/option-names.ts';
 import { QueryString } from '../adapters/utils/query.ts';
 import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.error.ts';
@@ -121,7 +122,9 @@ export class UrlencodedBodyParser extends BodyParser {
       if (error instanceof InvalidBodyError) throw new InvalidBodyError(error.message, text);
 
       // Any other is a mistake in code, which has to be logged
-      const isOfInput = UrlencodedBodyParser.inputErrors.some((type) => error instanceof type);
+      const isOfInput =
+        UrlencodedBodyParser.inputErrors.some((type) => error instanceof type) &&
+        !HttpErrors.isStatus(Reflect.get(Object(error), 'statusCode'));
 
       throw isOfInput ? new InvalidBodyError(UrlencodedBodyParser.refusal, text, error) : error;
     }

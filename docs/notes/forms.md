@@ -18,7 +18,7 @@ app.useBodyParser('urlencoded', { parser: (text) => qs.parse(text) });
 - This replaces `{ extended: true }` of the other adapters, which throws here.
 - The function gets the body as text, and its result becomes `req.body`.
 - `limit` and `parameterLimit` (1000 fields) are checked before it runs. The limits on depth and array size, and the handling of `__proto__` keys, are then those of the parser you pass; check its defaults.
-- A `RangeError`, `SyntaxError` or `URIError` of the function is a 400, such as that of `strictDepth`. Any other error goes to the exception filters as it is.
+- A `RangeError`, `SyntaxError` or `URIError` that the function throws is a 400, such as that of `strictDepth`, but not the rejection of an async one. Any other error goes to the exception filters as it is.
 - The built-in parser answers a form with a `__proto__` key with a 400.
 
 ## Charsets
