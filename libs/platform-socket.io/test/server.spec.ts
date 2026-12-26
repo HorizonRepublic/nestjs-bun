@@ -11,12 +11,19 @@ import { io as connect } from 'socket.io-client';
 
 import { BunAdapter } from '@nestjs-bun/platform';
 import type { NestBunApplication } from '@nestjs-bun/platform';
+import type { GatewayHandler } from '@nestjs-bun/platform/internal';
 
 import { GatewayConflictError } from '../src/errors/gateway-conflict.error.ts';
 import { BunIoAdapter, GatewayPortError } from '../src/index.ts';
 import type { IoServer, IoServerOptions } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 import { TestingSockets } from '../src/testing/testing-sockets.ts';
+
+interface Listening {
+  readonly http: BunAdapter;
+  create(this: void, options: object): IoServer;
+  closeFirst(this: void): Promise<void>;
+}
 
 const readPort = (address: { port: number } | string | null): number =>
   typeof address === 'object' ? (address?.port ?? 0) : 0;
@@ -67,6 +74,29 @@ const openSlow = async (port: number): Promise<Bun.Socket> => {
   await isJoined;
 
   return slow;
+};
+
+// With one gateway for 100 bytes
+const listen = async (...others: readonly GatewayHandler[]): Promise<Listening> => {
+  const http = new BunAdapter();
+
+  http.initHttpServer({});
+
+  const sut = new BunIoAdapter(http.getHttpServer());
+
+  const create = (options: object): IoServer =>
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Nest passes on what a gateway sets
+    sut.createIOServer(0, options as IoServerOptions);
+
+  const first = create({ maxHttpBufferSize: 100 });
+
+  for (const other of others) http.getHttpServer().handleGateways(other);
+
+  await new Promise<void>((resolve) => {
+    http.listen(0, '127.0.0.1', resolve);
+  });
+
+  return { create, http, closeFirst: () => sut.close(first) };
 };
 
 describe('Servers of BunIoAdapter', () => {
@@ -301,6 +331,113 @@ describe('Servers of BunIoAdapter', () => {
     expect(() => create()).not.toThrow();
 
     await sut.dispose();
+  });
+
+  it('opens a gateway again after the application has listened again without any', async () => {
+    // Given
+    const http = new BunAdapter();
+
+    const listen = (): Promise<void> =>
+      new Promise((resolve) => {
+        http.listen(0, '127.0.0.1', resolve);
+      });
+
+    http.initHttpServer({});
+
+    const sut = new BunIoAdapter(http.getHttpServer());
+    const first = sut.createIOServer(0);
+
+    await listen();
+    await sut.close(first);
+    await http.close();
+
+    // When
+    await listen();
+
+    const server = sut.createIOServer(0);
+
+    server.on('connection', (socket: Socket) => {
+      socket.on('echo', (text: string, reply: (text: string) => void) => {
+        reply(text);
+      });
+    });
+
+    const client = connect(`http://127.0.0.1:${readPort(http.getHttpServer().address())}`, {
+      transports: ['websocket'],
+    });
+
+    // Then
+    expect(await client.emitWithAck('echo', 'again')).toBe('again');
+    client.close();
+    await sut.close(server);
+    await http.close();
+  });
+
+  describe('while the application listens', () => {
+    // As that of GraphQL subscriptions
+    const subscriptions: GatewayHandler = {
+      websocket: { maxPayloadLength: 2 ** 20, perMessageDeflate: true, message: () => undefined },
+      serves: () => false,
+      owns: () => false,
+      listenForUpgrades: () => undefined,
+      handle: () => Promise.resolve(undefined),
+    };
+
+    it('refuses a gateway that asks for more than the server has started with', async () => {
+      // Given
+      const { create, http, closeFirst } = await listen();
+
+      await closeFirst();
+
+      // Then
+      expect(() => create({})).toThrow('"maxHttpBufferSize" before the application listens');
+
+      expect(() => create({ maxHttpBufferSize: 9, perMessageDeflate: true })).toThrow(
+        '"perMessageDeflate" before the application listens',
+      );
+
+      expect(() => create({ maxHttpBufferSize: 100 })).not.toThrow();
+
+      await http.close();
+    });
+
+    it('takes one that only polls, whose size does not count for others', async () => {
+      // Given
+      const { create, http } = await listen();
+      const transports = ['polling'];
+
+      // Then
+      expect(() => create({ path: '/a', maxHttpBufferSize: 5e6, transports })).not.toThrow();
+      expect(() => create({ path: '/b', maxHttpBufferSize: 5e6 })).toThrow(GatewayConflictError);
+
+      expect(() => create({ path: '/c', maxHttpBufferSize: 2e8, transports })).toThrow(
+        GatewayConflictError,
+      );
+
+      await http.close();
+    });
+
+    it('takes one that fits what others have asked of the server', async () => {
+      // Given
+      const { create, http, closeFirst } = await listen(subscriptions);
+
+      await closeFirst();
+
+      // Then
+      expect(() => create({ perMessageDeflate: true })).not.toThrow();
+
+      await http.close();
+    });
+
+    it('names a path that is taken before a size that does not fit', async () => {
+      // Given
+      const { create, http } = await listen();
+
+      // Then
+      expect(() => create({})).toThrow('Two Socket.IO servers on the path "/socket.io/"');
+
+      await http.close();
+    });
   });
 
   it('takes the application only once it can serve it', async () => {

@@ -19,6 +19,10 @@ export class EngineRouter implements GatewayHandler {
   private readonly logger = new Logger(EngineRouter.name);
   private readonly engines = new Map<string, SocketEngine>();
 
+  // What any engine so far asks for: Bun takes it when it starts, and one may close and open again
+  private largestPayload = 0;
+  private compresses = false;
+
   private readonly stalled: StalledClients<Bun.ServerWebSocket<SocketData>>;
 
   public constructor(private readonly limits: SendLimits) {
@@ -35,7 +39,7 @@ export class EngineRouter implements GatewayHandler {
 
   // One for all paths, as Bun has it; a smaller one is checked for each message
   public get maxPayload(): number {
-    return Math.max(...this.engines.values().map(({ maxPayload }) => maxPayload));
+    return this.largestPayload;
   }
 
   public get websocket(): Bun.WebSocketHandler<SocketData> {
@@ -51,7 +55,7 @@ export class EngineRouter implements GatewayHandler {
       // Without the second, Bun would silently leave messages out
       backpressureLimit: this.limits.maxSendBufferSize,
       closeOnBackpressureLimit: true,
-      perMessageDeflate: this.engines.values().some(({ compression }) => compression !== null),
+      perMessageDeflate: this.compresses,
 
       open: (socket): void => {
         // It may start a timer for all clients, and middleware may have entered a context
@@ -102,15 +106,20 @@ export class EngineRouter implements GatewayHandler {
     }
   }
 
-  public add(engine: SocketEngine): void {
-    // It would silently take the clients of the other, past its checks
+  // It would silently take the clients of the other, past its checks
+  public assertFree(engine: SocketEngine): void {
     if (this.engines.has(engine.path)) {
       throw new GatewayConflictError(
         `Two Socket.IO servers on the path "${engine.path}"; use namespaces, or the same options.`,
       );
     }
+  }
 
+  public add(engine: SocketEngine): void {
+    this.assertFree(engine);
     this.engines.set(engine.path, engine);
+    this.largestPayload = Math.max(this.largestPayload, engine.maxPayload);
+    this.compresses ||= engine.compression !== null;
   }
 
   public remove(engine: SocketEngine): void {

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { truncateSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, rm, symlink, unlink, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -813,6 +814,29 @@ describe('response.sendFile() on BunAdapter', () => {
       // Then
       expect(await told.promise).toMatchObject({ code: 'ECONNABORTED' });
     });
+  });
+
+  it('calls back in the context of its call when the answer is cut from another', async () => {
+    // Given
+    const context = new AsyncLocalStorage<string>();
+    const told = Promise.withResolvers<unknown>();
+
+    await start((response) => {
+      context.run('the request', () => {
+        response.sendFile('digits.txt', { root }, (error) => {
+          told.resolve([error?.message, context.getStore()]);
+        });
+      });
+
+      // Before the file is found
+      response.destroy();
+    });
+
+    // When
+    await Promise.allSettled([ask()]);
+
+    // Then
+    expect(await told.promise).toEqual(['Request aborted', 'the request']);
   });
 
   it('does not ask a filter for ever whose own file is missing', async () => {

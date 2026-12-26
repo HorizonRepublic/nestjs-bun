@@ -102,6 +102,10 @@ export class SocketEngine {
     return this.settings.maxPayload;
   }
 
+  public get usesWebSocket(): boolean {
+    return this.settings.transports.includes(SocketEngine.webSocket);
+  }
+
   public get compression(): EngineCompression | null {
     return this.settings.compression;
   }

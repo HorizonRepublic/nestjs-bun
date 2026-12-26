@@ -244,7 +244,7 @@ export abstract class ResponseStream extends WatchedEmitter {
 
   /**
    * Emits "timeout" after that long without a new part; cuts the answer when nobody listens. Call it
-   * before a large part: of one that is on its way Bun only tells each megabyte that is out.
+   * before a large part: of one that is on its way Bun only tells every megabyte or two.
    */
   public setTimeout(milliseconds: number, callback?: () => void): this {
     const { timeout, close } = ResponseStream.events;

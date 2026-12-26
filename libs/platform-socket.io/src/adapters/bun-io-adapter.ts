@@ -5,6 +5,7 @@ import { IoAdapter } from '@nestjs/platform-socket.io';
 import { BunAdapter, BunHttpServer, GatewayPortError } from '@nestjs-bun/platform';
 import type { BunTrustProxy } from '@nestjs-bun/platform';
 import { OptionNames, ProxyTrust, Time } from '@nestjs-bun/platform/internal';
+import type { GatewayLimits } from '@nestjs-bun/platform/internal';
 
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
 import { MissingBunServerError } from '../errors/missing-bun-server.error.ts';
@@ -21,10 +22,6 @@ import { EngineSettings } from './utils/engine-settings.ts';
 interface OwnPort {
   readonly router: EngineRouter;
   readonly http: BunAdapter;
-
-  /** What the port took when it opened, which Bun cannot raise. */
-  readonly maxPayload: number;
-  readonly compresses: boolean;
 }
 
 /** Where a server gets its clients from. */
@@ -149,9 +146,31 @@ export class BunIoAdapter extends IoAdapter {
       this.#sharedRouter = router;
     }
 
+    const taken = this.#application.gatewayLimits ?? null;
+
+    this.#sharedRouter.assertFree(engine);
+    BunIoAdapter.#assertFits(engine, taken, 'before the application listens');
     this.#sharedRouter.add(engine);
 
     return this.#sharedRouter;
+  }
+
+  // A server that listens already keeps what the gateways before have asked for
+  static #assertFits(engine: SocketEngine, taken: GatewayLimits | null, when: string): void {
+    if (taken === null) return;
+
+    // One that polls gets its messages as bodies
+    const most = engine.usesWebSocket ? taken.maxPayload : taken.maxBody;
+
+    if (engine.maxPayload > most) {
+      throw new GatewayConflictError(
+        `Declare the gateway with the largest "maxHttpBufferSize" ${when}.`,
+      );
+    }
+
+    if (engine.usesWebSocket && engine.compression !== null && !taken.compresses) {
+      throw new GatewayConflictError(`Declare the gateway with "perMessageDeflate" ${when}.`);
+    }
   }
 
   #serveOwnPort(port: number, engine: SocketEngine): EngineRouter {
@@ -159,22 +178,13 @@ export class BunIoAdapter extends IoAdapter {
 
     if (known === undefined) return this.#openPort(port, engine);
 
-    // The port listens already, on what its first gateway has asked for
-    if (engine.maxPayload > known.maxPayload) {
-      throw new GatewayConflictError(
-        `Declare the gateway with the largest "maxHttpBufferSize" on port ${port} first.`,
-      );
-    }
+    const { router, http } = known;
 
-    if (engine.compression !== null && !known.compresses) {
-      throw new GatewayConflictError(
-        `Declare the gateway with "perMessageDeflate" on port ${port} first.`,
-      );
-    }
+    router.assertFree(engine);
+    BunIoAdapter.#assertFits(engine, http.getHttpServer().gatewayLimits, `on port ${port} first`);
+    router.add(engine);
 
-    known.router.add(engine);
-
-    return known.router;
+    return router;
   }
 
   #openPort(port: number, engine: SocketEngine): EngineRouter {
@@ -196,12 +206,7 @@ export class BunIoAdapter extends IoAdapter {
     // Bun binds at once; only the "error" event with the reason comes later
     if (!httpServer.listening) throw new GatewayPortError(port);
 
-    this.#ownPorts.set(port, {
-      router,
-      http,
-      maxPayload: router.maxPayload,
-      compresses: engine.compression !== null,
-    });
+    this.#ownPorts.set(port, { router, http });
 
     return router;
   }
