@@ -28,7 +28,7 @@ export abstract class FinalAnswer {
 
   /** For the log: not its fields, as clients of other services keep tokens in them. */
   public static describe(error: unknown): unknown {
-    return (error instanceof Error ? error.stack : undefined) ?? error;
+    return Object(error).stack ?? error;
   }
 
   private static sendError(request: BunHttpRequest, error: unknown): void {

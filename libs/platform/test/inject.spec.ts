@@ -538,6 +538,32 @@ describe('app.inject()', () => {
     ]);
   });
 
+  it('refuses such a payload also when middleware listens to it', async () => {
+    // Given
+    const app = await NestFactory.create<NestBunApplication>(InjectModule, new BunAdapter(), {
+      logger: false,
+    });
+
+    app.use((request: BunHttpRequest, _response: unknown, next: () => void) => {
+      request.on('data', () => undefined);
+      next();
+    });
+
+    await app.init();
+
+    // When
+    const { statusCode } = await app.inject({
+      method: 'POST',
+      url: '/upload',
+      headers: { 'content-type': 'application/json', 'content-length': '30' },
+      payload: '{"a":1}',
+    });
+
+    // Then
+    expect(statusCode).toBe(400);
+    await app.close();
+  });
+
   it.each(['text/plain', 'application/json'])(
     'counts the bytes of %s that come, not those of the header',
     async (type) => {

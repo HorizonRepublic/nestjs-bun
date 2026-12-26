@@ -200,7 +200,11 @@ export class BodyParsers {
     limit: number,
   ): Promise<Uint8Array> {
     try {
-      return await BodyReader.readShared(request, length, limit);
+      const bytes = await BodyReader.readShared(request, length, limit);
+
+      if (!request.isMeasured) BodyReader.assertMatch(bytes, length);
+
+      return bytes;
     } catch (error) {
       if (BodyParsers.holdsAnswer(request)) await BodyReader.outlast(request);
 

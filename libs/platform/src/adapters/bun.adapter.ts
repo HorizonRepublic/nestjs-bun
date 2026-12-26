@@ -919,7 +919,7 @@ export class BunAdapter extends AbstractHttpAdapter<
       const handler = this.errorHandlers.findAny(BunAdapter.readSentPath(request));
 
       if (handler === null) {
-        BunHttpResponse.abandon(response);
+        FinalAnswer.send(request, error);
 
         return;
       }

@@ -134,20 +134,43 @@ describe('An error that the last exception filter passes on', () => {
     expect(bun).toEqual(node);
   });
 
-  it('is logged without its fields, which may hold a token', async () => {
+  it.each<[string, Choose]>([
+    ['an error', (error): unknown => error],
+    [
+      'an object with a stack',
+      (error): object => ({ ...Object(error), stack: 'upstream failed at ...' }),
+    ],
+  ])('is logged without the fields of %s, which may hold a token', async (_what, choose) => {
     // Given
     const log = jest.spyOn(Logger.prototype, 'error').mockReturnValue();
 
     // When
-    await ask(new BunAdapter(), new PassingFilter((error) => error), 'service');
+    await ask(new BunAdapter(), new PassingFilter(choose), 'service');
 
-    const logged = inspect(log.mock.calls);
+    const logged = inspect(log.mock.calls, { depth: null });
 
     log.mockRestore();
 
     // Then
     expect(logged).toContain('upstream failed');
     expect(logged).not.toContain('TOKEN');
+  });
+
+  it('is named as on NodeAdapter when a parameter is too long', async () => {
+    // Given
+    const names: unknown[] = [];
+
+    const filter = new PassingFilter((error) => {
+      names.push(Object(error).name);
+
+      return error;
+    });
+
+    // When
+    await compare(filter, `items/${'x'.repeat(101)}`);
+
+    // Then
+    expect([...new Set(names)]).toEqual(['HttpException']);
   });
 
   it('goes to the other filters when it takes the place of an unknown path', async () => {

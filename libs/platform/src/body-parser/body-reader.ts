@@ -127,14 +127,23 @@ export abstract class BodyReader {
   ): Promise<Uint8Array> {
     const bytes = await BodyReader.read(request, null, limit);
 
-    if (length === null || Number(length) === bytes.length) return bytes;
+    BodyReader.assertMatch(bytes, length);
+
+    return bytes;
+  }
+
+  /** Throws for a body of another size than its header has told. */
+  public static assertMatch({ length: received }: Uint8Array, length: string | null): void {
+    const expected = Number(length);
+
+    if (length === null || expected === received) return;
 
     throw new RequestBodyError(
       HttpStatus.BAD_REQUEST,
       'request size did not match content length',
       {
         type: RequestBodyError.types.length,
-        details: { expected: Number(length), length: Number(length), received: bytes.length },
+        details: { expected, length: expected, received },
       },
     );
   }

@@ -175,7 +175,7 @@ describe('BunAdapter', () => {
     expect(sut.getHeader(response, 'x-one')).toBe('1, 2');
   });
 
-  it('answers 500 without a body when a handler fails before Nest installs its error handler', async () => {
+  it('answers 500 without the message when a handler fails before Nest installs its error handler', async () => {
     // Given
     sut.initHttpServer({});
 
@@ -202,7 +202,7 @@ describe('BunAdapter', () => {
       HttpStatus.INTERNAL_SERVER_ERROR,
     ]);
 
-    expect(bodies).toEqual(['', '']);
+    expect(bodies).toEqual(['Internal Server Error', 'Internal Server Error']);
 
     await sut.close();
   });
@@ -398,7 +398,7 @@ describe('BunAdapter', () => {
       // Then
       expect(await wildcard.json()).toEqual({ path: ['a', 'b'] });
       expect(await trailingSlash.json()).toEqual({ id: '7' });
-      expect(tooLong.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+      expect(tooLong.status).toBe(HttpStatus.URI_TOO_LONG);
     } finally {
       await sut.close();
     }
