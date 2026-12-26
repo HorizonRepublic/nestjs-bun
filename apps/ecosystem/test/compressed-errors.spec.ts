@@ -1,3 +1,5 @@
+import { gzipSync } from 'node:zlib';
+
 import { Catch, Controller, Get, HttpCode, Module, UseFilters } from '@nestjs/common';
 import type { ArgumentsHost, ExceptionFilter, INestApplication } from '@nestjs/common';
 
@@ -24,10 +26,28 @@ class LargeFilter implements ExceptionFilter {
   }
 }
 
+@Catch()
+class ZippingFilter implements ExceptionFilter {
+  public catch(_error: unknown, host: ArgumentsHost): void {
+    host
+      .switchToHttp()
+      .getResponse<BunHttpResponse>()
+      .status(500)
+      .setHeader('content-encoding', 'gzip')
+      .send(gzipSync(JSON.stringify({ text })));
+  }
+}
+
 @Controller()
 class TextController {
   @Get('text')
   public text(): string {
+    return text;
+  }
+
+  @Get('zipped')
+  @UseFilters(ZippingFilter)
+  public zipped(): string {
     return text;
   }
 
@@ -121,6 +141,22 @@ describe('An error of an answer that compression has begun', () => {
 
     // Then
     expect(answer).toEqual([500, { text }]);
+  });
+
+  it('keeps the encoding of a filter that compresses by itself', async () => {
+    // When
+    const answer = await ask(new BunAdapter(), 'zipped', [failAtHead, endOnce]);
+
+    // Then
+    expect(answer).toEqual([500, { text }]);
+  });
+
+  it('can be read for any size, when the listener that fails comes last', async () => {
+    // Given
+    const middleware = [compression({ threshold: 0 }), endOnce, failAtHead];
+
+    // When / Then
+    expect(await ask(new BunAdapter(), 'text', middleware)).toEqual(failure);
   });
 
   it('can be read when a listener of the headers fails, whose body NodeAdapter cuts', async () => {

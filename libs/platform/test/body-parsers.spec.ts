@@ -140,6 +140,13 @@ describe('Body parsers of an application', () => {
       HttpStatus.BAD_REQUEST,
     ],
     [
+      'a broken escape',
+      (): never => {
+        throw new URIError('URI error');
+      },
+      HttpStatus.BAD_REQUEST,
+    ],
+    [
       'a mistake in the code',
       (): never => {
         throw new TypeError('no function');

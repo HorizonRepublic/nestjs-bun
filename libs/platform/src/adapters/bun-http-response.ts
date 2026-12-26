@@ -73,6 +73,7 @@ export class BunHttpResponse extends ResponseStream {
 
   // A replaced end() was called for it, and may ignore the call for the answer of the error
   private hasHeadFailed = false;
+  private failedEncoding: HeaderValue | undefined = undefined;
 
   // Of an answer that has a type without a header of its own
   private sentHead: Response | null = null;
@@ -776,6 +777,9 @@ export class BunHttpResponse extends ResponseStream {
 
   // One of a session library works once: without this the client of a failed answer waits for ever
   private callReplacedEnd(body?: string | BinaryBody): unknown {
+    // One that the filter has set, not one left of the answer that failed
+    const given = this.hasHeadFailed ? this.getHeader(HttpHeader.contentEncoding) : undefined;
+    const encoding = given === this.failedEncoding ? undefined : given;
     const outcome = this.tryReplacedEnd(body);
     const isIgnored = outcome === false || outcome === undefined;
     const isUnanswered = isIgnored && !this.isHeadWritten && this.sentResponse === null;
@@ -784,11 +788,18 @@ export class BunHttpResponse extends ResponseStream {
 
     this.writeReplacedHead();
 
-    // Of a library that would have compressed it
-    this.takeHeaders().delete(HttpHeader.contentEncoding);
+    // A library that would have compressed it may set its own with the head
+    if (encoding === undefined) this.takeHeaders().delete(HttpHeader.contentEncoding);
+    else this.takeHeaders().set(HttpHeader.contentEncoding, String(encoding));
+
     this.sendLast(body ?? null, undefined);
 
     return this;
+  }
+
+  private noteFailedHead(): void {
+    this.hasHeadFailed = true;
+    this.failedEncoding = this.getHeader(HttpHeader.contentEncoding);
   }
 
   // Such libraries give false for a call they ignore, and others nothing
@@ -796,7 +807,7 @@ export class BunHttpResponse extends ResponseStream {
     try {
       return this.end(body);
     } catch (error) {
-      this.hasHeadFailed = true;
+      this.noteFailedHead();
 
       throw error;
     }
@@ -835,7 +846,7 @@ export class BunHttpResponse extends ResponseStream {
     try {
       this.writeHead(this.statusCode);
     } catch (error) {
-      this.hasHeadFailed = true;
+      this.noteFailedHead();
 
       throw error;
     }
@@ -876,7 +887,7 @@ export class BunHttpResponse extends ResponseStream {
     const { lowestStatus, highestStatus } = BunHttpResponse;
 
     if (!(this.statusCode >= lowestStatus && this.statusCode <= highestStatus)) {
-      this.hasHeadFailed = true;
+      this.noteFailedHead();
 
       throw new InvalidStatusCodeError(this.statusCode, lowestStatus, highestStatus);
     }
