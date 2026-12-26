@@ -18,6 +18,9 @@ export class PathMatcher {
   // Requests are compared decoded, so such a path would silently protect nothing
   private static readonly escape = /%[\da-f]{2}/i;
 
+  // It would match nothing, and silently protect nothing; a wildcard takes the first one itself
+  private static readonly lacksSlash = /^[^/*{]/;
+
   // Names what is below a mount, where only the shape of a path counts
   private static readonly belowName = 'below';
 
@@ -28,8 +31,10 @@ export class PathMatcher {
   private readonly patterns: readonly RoutePattern[] | null;
 
   public constructor(paths: readonly string[], coversSubPaths: boolean) {
-    this.ways = paths.flatMap((path) => PathMatcher.buildWays(path, coversSubPaths));
-    this.patterns = PathMatcher.compile(paths, coversSubPaths);
+    const full = paths.map((path) => (PathMatcher.lacksSlash.test(path) ? `/${path}` : path));
+
+    this.ways = full.flatMap((path) => PathMatcher.buildWays(path, coversSubPaths));
+    this.patterns = PathMatcher.compile(full, coversSubPaths);
   }
 
   /** What the first matching path took of a request path, or null when none matches. */
