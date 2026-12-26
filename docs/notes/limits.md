@@ -21,7 +21,7 @@ Read a body to its end before you reply: Bun drops what is left of it with the a
 
 For a parsed body `bodyTimeout` counts until the parser has read its end. When middleware listens to the body and pauses the request, that time counts too, also if the client has sent everything.
 
-The answer to a refused body goes out at once, but for a client that sends `Connection: close`: it gets it once it has sent the rest, or after 10 seconds if it still sends. A client of HTTP/1.0, or one that sends more than 100 MB or for longer, may miss the answer when it reads only after it has sent everything.
+The answer to a refused body goes out at once, but for a client that sends `Connection: close`: it gets it once it has sent the rest, or after 10 seconds if it still sends or has stopped in the middle. With a `bodyTimeout` below that, one that has stopped is cut without an answer. A client of HTTP/1.0, or one that sends more than 100 MB or for longer, may miss the answer when it reads only after it has sent everything.
 
 `bodyTimeout` also counts while your code has not begun to read: a body of more than about 1 MB waits at the client then. Start to read an upload in time, or raise the limit when a guard or middleware before it is slow. Over HTTPS a body that no parser and no stream reads may count until the answer, also when all of it has come: raise the limit when a handler leaves a body unread, or reads it by `request.webRequest`, and works longer than that.
 

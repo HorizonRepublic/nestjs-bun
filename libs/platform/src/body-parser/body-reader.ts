@@ -45,7 +45,7 @@ export abstract class BodyReader {
 
   /** Reads what is left of a refused body and keeps none of it, as Node's parsers do. */
   public static async drop({ body, bodyUsed }: Request): Promise<void> {
-    if (body !== null && !bodyUsed) await BodyReader.dropRest(body);
+    if (body !== null && !bodyUsed && !body.locked) await BodyReader.dropRest(body);
   }
 
   private static async dropRest(body: ReadableStream<Uint8Array>): Promise<void> {
@@ -54,7 +54,7 @@ export abstract class BodyReader {
 
     // A client that reads while it sends gets its answer then, and so does one that has stopped
     const timer = setTimeout(() => {
-      void reader.cancel();
+      BodyReader.ignore(reader.cancel());
     }, BodyReader.longestDrop);
 
     try {
@@ -67,12 +67,17 @@ export abstract class BodyReader {
         size += value.length;
       }
 
-      void reader.cancel();
+      BodyReader.ignore(reader.cancel());
     } catch {
       // The client has left
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  // The refusal is what counts, not a source that fails to stop
+  private static ignore(cancelled: Promise<void>): void {
+    cancelled.catch(() => undefined);
   }
 
   /** Waits as long for a body that somebody else reads. */
@@ -230,7 +235,7 @@ export abstract class BodyReader {
     if (size <= limit || body === null) return bytes;
 
     if (BodyReader.losesEarlyAnswer(request)) await BodyReader.dropRest(body);
-    else void body.cancel();
+    else BodyReader.ignore(body.cancel());
 
     throw BodyReader.buildTooLargeError({ limit, received: size });
   }

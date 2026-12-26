@@ -168,6 +168,45 @@ describe('The rest of a refused body', () => {
     expect(pulled).toBeWithin(100, 105);
   });
 
+  it('stays with who holds its reader', async () => {
+    // Given
+    const sut = buildEndless(() => undefined);
+
+    sut.body?.getReader();
+
+    // When / Then
+    await expect(BodyReader.drop(sut)).resolves.toBeUndefined();
+  });
+
+  it('may fail to stop', async () => {
+    // Given
+    const failed = jest.fn();
+
+    const source = new ReadableStream<Uint8Array>({
+      pull: (controller): void => {
+        controller.enqueue(partOfRest);
+      },
+      cancel: async (): Promise<void> => {
+        throw new RangeError('of the source');
+      },
+    });
+
+    process.on('unhandledRejection', failed);
+
+    // When
+    const reading = BodyReader.read(
+      new Request('http://h.test', { method: 'POST', body: source }),
+      null,
+      1,
+    );
+
+    // Then
+    await expect(reading).rejects.toThrow('request entity too large');
+    await Bun.sleep(5);
+    process.off('unhandledRejection', failed);
+    expect(failed).not.toHaveBeenCalled();
+  });
+
   it('is waited for 10 seconds when somebody else reads it', async () => {
     // Given
     jest.useFakeTimers();
