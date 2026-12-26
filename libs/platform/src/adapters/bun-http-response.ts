@@ -772,13 +772,18 @@ export class BunHttpResponse extends ResponseStream {
     }
 
     // Libraries take a view of larger items for a list of numbers
+    const hadHead = this.isHeadWritten;
     const outcome = this.callReplacedEnd(Reply.isBinary(body) ? Reply.viewBytes(body) : body);
 
-    // Compression sends it only later, and code that goes on after the answer must not change it.
-    // It gives false for a call after the end
-    if (this.isHeadWritten) {
-      this.endedStatus = outcome === false ? this.headStatus : this.finalStatus;
+    // Such libraries give false for a call after the end
+    if (hadHead && outcome === false) {
+      this.endedStatus = this.headStatus;
+
+      throw new ResponseAlreadySentError();
     }
+
+    // Compression sends it only later, and code that goes on after the answer must not change it
+    if (this.isHeadWritten) this.endedStatus = this.finalStatus;
   }
 
   // Once the head is written only an error counts, as it must not go out as a success

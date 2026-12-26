@@ -47,7 +47,12 @@ class TextController {
   public end(@Res() response: JsonResponse): void {
     response.setHeader('content-type', 'application/json');
     response.status(403).end(JSON.stringify({ text }));
-    response.status(200);
+
+    try {
+      response.status(200).json({ second: true });
+    } catch {
+      // Refused, as the first one is over
+    }
   }
 
   @Get('changed')
