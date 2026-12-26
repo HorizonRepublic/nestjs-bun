@@ -26,7 +26,7 @@ What an application that moves from `@nestjs/platform-node` may notice in its re
 - **`return new Response('text')`** goes out as `application/octet-stream`, as Bun does not tell its type: set `content-type`, or return the text itself.
 - **`getHeader()`** gives text, also for a number, and one text for a list, except for `Set-Cookie`. The length of a whole answer is not among the headers.
 - **`end()` without a type** sends a text as `text/plain` and bytes as `application/octet-stream`, where Node sends no type and a browser guesses one. Set the type for HTML and images.
-- **`response.destroy()` on an answer that has ended** leaves it 10 ms to go out. A client that does not read keeps its connection a few seconds longer, though the answer is `closed`.
+- **`response.destroy()` on an answer that has ended** does nothing to one sent whole, as by `send()` or `end(body)`. One sent in parts gets 10 ms to go out. A client that does not read keeps its connection a few seconds longer, though the answer is `closed`.
 - **A `statusCode` set after `writeHead()`** still counts until the first part of the body goes out, so an error after it is not sent as a success.
 - **A HEAD request whose answer is destroyed** gets an empty 500, and its connection stays open.
 - **`redirect()` in middleware on a path** puts `/.` before a URL that begins with `//` when the request has two slashes behind that path, so that `redirect(req.url)` stays on the site. A `location` you set yourself goes out as it is, as on Node.

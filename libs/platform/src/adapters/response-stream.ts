@@ -42,9 +42,15 @@ export abstract class ResponseStream extends WatchedEmitter {
   private isFollowed = false;
   private isFinished = false;
   private isClosed = false;
-  private isLeaving = false;
   private isTimed = false;
   private hasFile = false;
+
+  /**
+   * Ended and then destroyed, with a moment to go out: not lost yet.
+   *
+   * @internal
+   */
+  public isLeaving = false;
 
   // Destroyed before anything was sent: as in Node, what comes later is no error, and lost
   protected isCut = false;
@@ -200,6 +206,7 @@ export abstract class ResponseStream extends WatchedEmitter {
     this.isLeaving = true;
 
     setTimeout(() => {
+      this.isLeaving = false;
       if (!this.writableFinished) this.cutOff(error);
     }, ResponseStream.lastPartMs);
 
@@ -438,6 +445,12 @@ export abstract class ResponseStream extends WatchedEmitter {
     return parts;
   }
 
+  // Without a body nothing was cut, and the connection goes on
+  private endConnection({ stream }: ResponseBody): void {
+    if (stream === null) this.req.settle();
+    else this.req.endSoon();
+  }
+
   private forwardEvents(parts: ResponseBody): void {
     const { drain, finish, close, error } = ResponseStream.events;
     const { signal } = this.req.webRequest;
@@ -459,7 +472,7 @@ export abstract class ResponseStream extends WatchedEmitter {
 
     parts.on(close, () => {
       // Bun cuts no client that has stopped reading, so a time limit has to
-      if (!parts.writableFinished) this.req.endSoon();
+      if (!parts.writableFinished) this.endConnection(parts);
 
       this.close();
     });

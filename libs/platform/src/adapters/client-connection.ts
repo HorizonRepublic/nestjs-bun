@@ -7,6 +7,7 @@ import { WatchedEmitter } from './utils/watched-emitter.ts';
 /** The answer that a connection carries now. */
 interface ConnectionOwner {
   readonly destroyed: boolean;
+  readonly isLeaving: boolean;
   readonly writableEnded: boolean;
   readonly writableFinished: boolean;
   once(event: string, listener: () => void): unknown;
@@ -141,7 +142,9 @@ export class ClientConnection extends WatchedEmitter {
 
   // Cut by the request, the response or a time limit
   private get hasLostAnswer(): boolean {
-    return this.#owner.destroyed && !this.#owner.writableFinished;
+    const { destroyed, isLeaving, writableFinished } = this.#owner;
+
+    return destroyed && !isLeaving && !writableFinished;
   }
 
   /** Cuts the connection with the answer under way; after an answer Bun keeps it for the next one. */

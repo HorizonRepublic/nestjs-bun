@@ -950,6 +950,53 @@ describe('BunHttpResponse as a stream', () => {
       expect(await sut.text()).toBe(`${'a'.repeat(1000)}bEND`);
     });
 
+    it('closes the socket as well when both are destroyed after the end', async () => {
+      // Given
+      const states: unknown[] = [];
+      const isClosed = Promise.withResolvers<void>();
+
+      await answerWith((response, request) => {
+        request.socket.on('close', isClosed.resolve);
+        response.write('a');
+        response.end('b');
+        response.destroy();
+        states.push(response.destroyed, request.socket.destroyed);
+        request.socket.destroy();
+        states.push(request.socket.destroyed);
+      });
+
+      // When
+      const sut = await fetch(`${origin}/stream`);
+
+      // Then
+      expect(await sut.text()).toBe('ab');
+      await isClosed.promise;
+      expect(states).toEqual([true, false, true]);
+    });
+
+    it('keeps the connection of a HEAD request whose answer was destroyed', async () => {
+      // Given
+      await answerWith((response) => {
+        response.write('a');
+        response.destroy();
+      });
+
+      const client = connect(readPort(), Loopback.host);
+      let received = '';
+
+      client.on('data', (part: Buffer) => (received += part.toString()));
+      client.write('HEAD /stream HTTP/1.1\r\nHost: x\r\n\r\n');
+
+      // When: longer than the limit of a connection that was cut
+      await Bun.sleep(6000);
+      client.write('HEAD /stream HTTP/1.1\r\nHost: x\r\n\r\n');
+      await Bun.sleep(100);
+
+      // Then
+      expect(received.match(/HTTP\/1.1 500/g)).toHaveLength(2);
+      client.destroy();
+    }, 15_000);
+
     it('lets no client hold the connection of an answer that was destroyed', async () => {
       // Given
       app = await NestFactory.create<NestBunApplication>(

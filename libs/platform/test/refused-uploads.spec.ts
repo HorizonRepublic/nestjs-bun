@@ -1,6 +1,7 @@
 import { once } from 'node:events';
 import { connect } from 'node:net';
 import type { Socket } from 'node:net';
+import { Readable } from 'node:stream';
 
 import type { INestApplication } from '@nestjs/common';
 import { Body, Controller, HttpStatus, Module, Post } from '@nestjs/common';
@@ -165,6 +166,24 @@ describe('The rest of a refused body', () => {
 
     // Then
     expect(pulled).toBeWithin(100, 105);
+  });
+
+  it('is waited for 10 seconds when somebody else reads it', async () => {
+    // Given
+    jest.useFakeTimers();
+
+    const over = jest.fn();
+
+    // When
+    const outlasted = BodyReader.outlast(new Readable({ read: (): void => undefined })).then(over);
+
+    jest.advanceTimersByTime(9999);
+    await Promise.resolve();
+
+    // Then
+    expect(over).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1);
+    await outlasted;
   });
 
   it.each(ways)('is waited for 10 seconds when it is refused %s', async (_how, read) => {
