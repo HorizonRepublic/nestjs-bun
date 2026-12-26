@@ -23,9 +23,20 @@ bun add @nestjs-bun/platform
 +const app = await NestFactory.create<NestBunApplication>(AppModule, new BunAdapter());
 ```
 
-The second argument matters: without it Nest loads its Express adapter, when that is installed. In tests, pass it to `moduleRef.createNestApplication(new BunAdapter())`.
+The second argument matters: without it Nest starts its Express adapter without a word, when that is installed. `app.getHttpAdapter().constructor.name` tells which one runs. In tests, pass it to `moduleRef.createNestApplication(new BunAdapter())`.
 
-Options of `NestFactory.create()` such as `cors`, `bodyParser`, `rawBody`, `httpsOptions` and `logger` work as before.
+Options of the adapter are needed before Nest starts, so read them from `process.env`, not from `ConfigService`. A function such as `createAdapter()` that `main.ts` and the tests share keeps them equal.
+
+There is no build step any more:
+
+| Script       | Before               | After                     |
+| ------------ | -------------------- | ------------------------- |
+| `start`      | `nest start`         | `bun src/main.ts`         |
+| `start:dev`  | `nest start --watch` | `bun --watch src/main.ts` |
+| `start:prod` | `node dist/main`     | `bun src/main.ts`         |
+| `build`      | `nest build`         | `tsc --noEmit`            |
+
+Options of `NestFactory.create()` such as `cors`, `bodyParser`, `rawBody` and `logger` work as before. Of `httpsOptions` Bun knows the usual ones, such as `key`, `cert` and `ca`, but no `pfx` and no `SNICallback`: [HTTPS](../notes/https.md).
 
 ## 3. Change the types
 
@@ -37,19 +48,38 @@ Options of `NestFactory.create()` such as `cors`, `bodyParser`, `rawBody`, `http
 
 The last two are classes, so Nest's metadata can name them, with `import` as with `import type`.
 
+Change all types first: `tsc --noEmit` then lists every method of Express that is missing. Your own fields on the request, declared for Express before, are declared like this:
+
+```ts
+declare module '@nestjs-bun/platform' {
+  interface BunHttpRequest {
+    user?: User;
+  }
+}
+```
+
 ## 4. Look for code that uses the platform
 
 Search the project for `@Req()`, `@Res()`, `app.use(`, `getHttpAdapter()` and `getInstance()`.
 
 **From Express.** The request and the response have what Node gives, and these of Express:
 
-| Works                                                                                                                                                                     | Is not there; write instead                                                                                                                                                                              |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `req.get()`, `header()`, `is()`, `query`, `params`, `body`, `ip`, `ips`, `protocol`, `secure`, `hostname`, `path`, `originalUrl`                                          | `req.accepts()` and its kind: the `accepts` package takes the request. `req.host`, `subdomains`, `xhr`, `fresh`, `range()`: read the header                                                              |
-| `res.status()`, `send()`, `json()`, `sendStatus()`, `sendFile()`, `redirect()`, `cookie()`, `clearCookie()`, `set()`, `header()`, `append()`, `get()`, `type()`, `locals` | `res.render()`: `@Render()`. `res.download()` and `attachment()`: `sendFile()` with `Content-Disposition` set. `res.location()`, `links()`, `vary()`: `set()`. `res.jsonp()`, `format()`: write them out |
+| Works                                                                                                                                                                     | Is not there; write instead                                                                                                                                                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `req.get()`, `header()`, `is()`, `query`, `params`, `body`, `ip`, `ips`, `protocol`, `secure`, `hostname`, `path`, `originalUrl`                                          | `req.accepts()` and its kind: the `accepts` package takes the request. `req.host`, `subdomains`, `xhr`, `fresh`, `range()`: read the header                                                                                                                                         |
+| `res.status()`, `send()`, `json()`, `sendStatus()`, `sendFile()`, `redirect()`, `cookie()`, `clearCookie()`, `set()`, `header()`, `append()`, `get()`, `type()`, `locals` | `res.render()`: `@Render()`. `res.download()` and `attachment()`: set `Content-Disposition`, see below. `res.location()`: `set()`. `res.links()` and `vary()`: `append()`, which keeps what is there, such as the `Vary: Origin` of CORS. `res.jsonp()`, `format()`: write them out |
 
-- `app.set('trust proxy', 1)` becomes `new BunAdapter({ trustProxy: '10.0.0.0/8' })`: name the addresses, not a number. See [Behind a proxy](../notes/proxies.md).
-- `app.set('query parser', 'extended')` becomes the `querystringParser` option. Without it `?user[name]=John` stays flat. See [Query strings](../notes/query-strings.md) and, for bodies, [Forms](../notes/forms.md).
+- `app.set('trust proxy', 1)` becomes `new BunAdapter({ trustProxy: '10.0.0.0/8' })`: name the addresses. When you do not know them, `(_address, hop) => hop < 1` counts proxies as Express does with `1`; use it only where nobody can reach the application past the proxy. See [Behind a proxy](../notes/proxies.md).
+- `app.set('query parser', 'extended')` becomes the `querystringParser` option. Without it `?user[name]=John` stays flat. See [Query strings](../notes/query-strings.md).
+- **Forms are flat too**, while Express nests them without being asked: `app.useBodyParser('urlencoded', { parser: (text) => qs.parse(text) })`, see [Forms](../notes/forms.md).
+- `res.download(path, name)` becomes `sendFile()` with a header. The `content-disposition` package writes names with any letters:
+
+  ```ts
+  response.sendFile(file, { root: uploads, headers: { 'Content-Disposition': contentDisposition(name) } });
+  ```
+
+  For an answer that you write yourself, such as a CSV, `response.setHeader('Content-Disposition', ...)` does.
+
 - An Express application or `Router` cannot be mounted: turn its routes into controllers.
 
 **From Fastify.** Hooks, decorators and plugins (`app.register()`) have no counterpart: use middleware, guards and interceptors of Nest. `reply.code()` is `response.status()`, and `request.raw` is the request itself.
@@ -66,19 +96,23 @@ Functions `(req, res, next)` run as before, with `app.use()` and `consumer.apply
 
 ## 6. What Nest packages need
 
-| Package                                                                        | What to do                                                                                                      |
-| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| `@nestjs/swagger`, `@nestjs/passport`, `@nestjs/throttler`, `@nestjs/terminus` | nothing                                                                                                         |
-| `@nestjs/graphql` with Apollo                                                  | install `@as-integrations/express5`; for subscriptions see [Integrations](../notes/integrations.md)             |
-| `@nestjs/platform-ws`                                                          | `@nestjs-bun/platform-ws`, see [WebSockets](../notes/websockets.md#coming-from-wsadapter)                       |
-| `@nestjs/platform-socket.io`                                                   | keep it, and add `@nestjs-bun/platform-socket.io`, see [Socket.IO](../notes/socket-io.md#coming-from-ioadapter) |
-| `@nestjs/serve-static`                                                         | `app.useStaticAssets()`, see [Static files](../notes/static-files.md)                                           |
+| Package                                                                                                | What to do                                                                                                      |
+| ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `@nestjs/swagger`, `@nestjs/passport`, `@nestjs/throttler`, `@nestjs/terminus`, `@nestjs/serve-static` | nothing                                                                                                         |
+| `@nestjs/graphql` with Apollo                                                                          | install `@as-integrations/express5`; for subscriptions see [Integrations](../notes/integrations.md)             |
+| `@nestjs/platform-ws`                                                                                  | `@nestjs-bun/platform-ws`, see [WebSockets](../notes/websockets.md#coming-from-wsadapter)                       |
+| `@nestjs/platform-socket.io`                                                                           | keep it, and add `@nestjs-bun/platform-socket.io`, see [Socket.IO](../notes/socket-io.md#coming-from-ioadapter) |
 
 A package that asks Nest for the name of the platform is told `node`. For one that knows only `express`, set `new BunAdapter({ platformType: 'express' })`.
 
 ## 7. Behaviour to test
 
 - **Limits.** A body above 100 KB gets a 413, as on Express. New are the time limits: 10 seconds for a silent client, 60 for a body, 10 for running requests after `app.close()`. See [Limits and timeouts](../notes/limits.md).
+- **Paths are case-sensitive**, as on `platform-node`: `/API/Products` is a 404 when the route is `/api/products`. Express finds it.
+- **No `ETag` on what handlers return**, so no 304 either. Express adds one to JSON and texts; set it yourself, or let the proxy do it. Files have theirs.
+- **Texts are `text/plain`**, also a 404 outside of the global prefix; Express says `text/html`. Set the type for HTML.
+- **A `__proto__` key in a JSON body** is a 400, and the texts of the 400 for broken bodies are other ones.
+- **Refused before any middleware**: a path with `//` at its start, dot segments or a broken escape. Such answers have no headers of `helmet` or CORS.
 - **Bodies after the answer.** Bun drops what has not been read, so read a body to its end before you reply.
 - **Gateways refuse pages of other hosts.** Add your frontend to `allowedOrigins`, or to `cors` for Socket.IO.
 - **JSON.** A `toJSON()` that changes other fields of the same object comes too late: they have been read by then.
@@ -87,6 +121,19 @@ A package that asks Nest for the name of the platform is told `node`. For one th
 ## 8. Tests
 
 `supertest` with `app.getHttpServer()` works. `app.inject()` answers without a port: [Testing without a server](../notes/testing.md). Jest runs on Node.js, where the adapter cannot start, so run the tests with `bun test`, which knows `describe`, `it`, `expect` and `jest.fn()`.
+
+**`bun test` does not find Nest's `*.e2e-spec.ts`**, and says nothing about it: it looks for `.spec`, `_spec`, `.test` and `_test` before the extension. Name the files, or rename them to `*.e2e.spec.ts`, and check that as many tests run as before:
+
+```sh
+bun test ./test/*.e2e-spec.ts
+```
+
+| Jest                               | `bun test`                                                      |
+| ---------------------------------- | --------------------------------------------------------------- |
+| `setupFiles`                       | `--preload ./test/setup.ts`                                     |
+| `testTimeout`                      | `--timeout 20000`; 5 seconds by default                         |
+| modules of each file by themselves | `--isolate`                                                     |
+| `@types/jest`                      | `@types/bun`, with `"types": ["bun", "bun-types/test-globals"]` |
 
 ## When something does not work
 

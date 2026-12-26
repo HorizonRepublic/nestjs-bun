@@ -8,7 +8,7 @@
 
 A `StreamableFile` of `createReadStream()` answers a `Range` header by itself, with a 206 or a 416; on Node it is always sent whole. One that covers only a part of its file is not split further. A stream that you have changed, with a method of its own or a listener, is sent whole here too, without a length. Begin to read it yourself in the same turn as you send it: later Bun has the file, and the stream gives you nothing.
 
-Bun reads a file itself, so it goes out with its length and without passing through JavaScript. It has a `Content-Disposition: inline` unless you set another: without one Bun would tell the name of the file.
+Bun reads a file itself, so it goes out with its length and without passing through JavaScript, unless middleware such as `compression` wants to see every part. It has a `Content-Disposition: inline` unless you set another: without one Bun would tell the name of the file.
 
 ## `response.sendFile()`
 

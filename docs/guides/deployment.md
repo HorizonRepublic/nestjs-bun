@@ -18,8 +18,10 @@ EXPOSE 3000
 CMD ["bun", "src/main.ts"]
 ```
 
-- **Start `bun` itself, not `bun run start`**, so that the signal to stop reaches the application.
-- **Keep `tsconfig.json` in the image**: without its decorator options Nest cannot inject anything.
+- **Start `bun` itself, not `bun run start`**: one process less, and the container ends with the exit code of the application.
+- **The user `bun` may not write to `/app`.** Give it the folders it needs before `USER bun`: `RUN mkdir uploads && chown bun:bun uploads`. Copy others that the application reads, such as `public`.
+- A health check without other tools: `HEALTHCHECK CMD ["bun", "-e", "process.exit((await fetch('http://127.0.0.1:3000/health')).ok ? 0 : 1)"]`.
+- **Keep `tsconfig.json` in the image**: without its decorator options the start fails with an error such as `undefined is not an object (evaluating 'descriptor.value')`.
 - `app.listen(3000)` listens on all addresses. For one machine only, name it: `app.listen(3000, '127.0.0.1')`.
 - An executable instead of the sources starts faster and needs less memory, but answers no faster: [AOT and JIT](../notes/aot-and-jit.md).
 
@@ -31,7 +33,7 @@ app.enableShutdownHooks();
 
 Without this line a container that is stopped drops the requests that run. With it, SIGTERM calls `app.close()`: no new connections, up to `shutdownTimeout` (10 seconds) for running requests, then the `onApplicationShutdown()` hooks. Give the container longer than that; Kubernetes waits 30 seconds by default.
 
-A load balancer may send requests for a few more seconds. Let it notice first: a health check that fails in `beforeApplicationShutdown()` with a short wait there, or `return503OnClosing: true` in the options of `NestFactory.create()`, which answers late requests with a 503. See [HTTPS and closing](../notes/https.md#closing).
+A load balancer may send requests for a few more seconds. Wait for it in `beforeApplicationShutdown()`, while the application still answers and its health check already fails. `return503OnClosing: true` in the options of `NestFactory.create()` answers what comes in that time with a 503; without the wait it helps little, as the server then stops at once. See [HTTPS and closing](../notes/https.md#closing).
 
 ## Behind a proxy
 
