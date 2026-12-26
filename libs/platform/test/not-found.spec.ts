@@ -1,8 +1,13 @@
+import { once } from 'node:events';
+import { connect } from 'node:net';
+
 import type { INestApplication } from '@nestjs/common';
 import { Controller, Get, Logger, Module, RequestMethod } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { NodeAdapter } from '@nestjs/platform-node';
 
+import { ResponseStream } from '../src/adapters/response-stream.ts';
+import { TimeLimits } from '../src/adapters/utils/time-limits.ts';
 import type { BunHttpRequest, BunHttpResponse } from '../src/index.ts';
 import { BunAdapter } from '../src/index.ts';
 import type { NextFunction } from '../src/types/route.ts';
@@ -232,6 +237,225 @@ describe('A path without a route on BunAdapter', () => {
     // Then
     expect(answer).toHaveProperty('text', 'done');
     expect(count).toBe(0);
+  });
+});
+
+const begin = async (
+  act: (response: BunHttpResponse, next: NextFunction) => void,
+): Promise<string> => {
+  const app = await NestFactory.create(PagesModule, new BunAdapter(), { logger: false });
+
+  app.use((_request: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
+    act(response, next);
+  });
+
+  await app.listen(0, '127.0.0.1');
+
+  try {
+    return await (await fetch(`${await app.getUrl()}/none`)).text();
+  } catch (error) {
+    return error instanceof Error ? 'cut' : 'odd';
+  } finally {
+    await app.close();
+  }
+};
+
+describe('An answer that was begun by who passed the request on', () => {
+  const wait = Number(Reflect.get(ResponseStream, 'silentMs'));
+  const longest = TimeLimits.longestTakeMs;
+
+  beforeAll(() => {
+    Reflect.set(ResponseStream, 'silentMs', 250);
+  });
+
+  afterEach(() => {
+    Reflect.set(TimeLimits, 'longestTakeMs', longest);
+  });
+
+  afterAll(() => {
+    Reflect.set(ResponseStream, 'silentMs', wait);
+  });
+
+  it.each<[string, (response: BunHttpResponse) => void]>([
+    [
+      'its headers',
+      (response): void => {
+        response.flushHeaders();
+      },
+    ],
+    [
+      'a status',
+      (response): void => {
+        response.writeHead(200);
+      },
+    ],
+    [
+      'a part',
+      (response): void => {
+        response.write('part');
+      },
+    ],
+  ])('is cut after %s when nobody goes on with it', async (_what, start) => {
+    // When
+    const outcome = await begin((response, next) => {
+      start(response);
+      next();
+    });
+
+    // Then
+    expect(outcome).toBe('cut');
+  });
+
+  it('is cut in the end for a client that takes nothing', async () => {
+    // Given
+    const isClosed = Promise.withResolvers<boolean>();
+    const app = await NestFactory.create(PagesModule, new BunAdapter(), { logger: false });
+
+    Reflect.set(TimeLimits, 'longestTakeMs', 400);
+
+    app.use((_request: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
+      response.on('close', () => {
+        isClosed.resolve(response.writableFinished);
+      });
+
+      response.write(Buffer.alloc(2e7));
+      next();
+    });
+
+    await app.listen(0, '127.0.0.1');
+
+    // When
+    const client = connect(Number(new URL(await app.getUrl()).port), '127.0.0.1');
+
+    client.on('error', () => undefined).write('GET /none HTTP/1.1\r\nHost: x\r\n\r\n');
+
+    // Then
+    expect(await isClosed.promise).toBeFalse();
+    client.destroy();
+    await app.close();
+  });
+
+  it('goes out whole to a client that pauses for longer than that', async () => {
+    // Given
+    const size = 2e7;
+    const app = await NestFactory.create(PagesModule, new BunAdapter(), { logger: false });
+
+    app.use((_request: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
+      response.once('drain', () => response.end('last'));
+      response.write(Buffer.alloc(size));
+      next();
+    });
+
+    await app.listen(0, '127.0.0.1');
+
+    // When
+    const client = connect(Number(new URL(await app.getUrl()).port), '127.0.0.1');
+    let received = 0;
+    let tail = '';
+
+    client.write('GET /none HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n');
+    await once(client, 'readable');
+    await Bun.sleep(600);
+
+    client.on('data', (part: Buffer) => {
+      received += part.length;
+      tail = (tail + part.toString('latin1')).slice(-20);
+    });
+
+    await once(client, 'close');
+
+    // Then
+    expect(received).toBeGreaterThan(size);
+    expect(tail).toContain('last');
+    await app.close();
+  });
+
+  it.each([10_000, 0])('is left to the time limit of the application: %p', async (limit) => {
+    // When
+    const outcome = await begin((response, next) => {
+      response.setTimeout(limit);
+      response.write('a');
+      next();
+      setTimeout(() => response.end('b'), 600);
+    });
+
+    // Then
+    expect(outcome).toBe('ab');
+  });
+
+  it.each([Number.NaN, -1])(
+    'is cut when the time limit of the application is %p',
+    async (limit) => {
+      // When
+      const outcome = await begin((response, next) => {
+        response.setTimeout(limit);
+        response.write('a');
+        next();
+      });
+
+      // Then
+      expect(outcome).toBe('cut');
+    },
+  );
+
+  it('is left to a time limit that starts again with a part', async () => {
+    // Given
+    let count = 0;
+
+    // When
+    const outcome = await begin((response, next) => {
+      response.setTimeout(400, () => {
+        count++;
+
+        if (count === 1) response.write('b');
+        else response.end('c');
+      });
+
+      response.write('a');
+      next();
+    });
+
+    // Then
+    expect(outcome).toBe('abc');
+  });
+
+  it('is cut once the time limit of the application has passed without an end', async () => {
+    // Given
+    const tell = jest.fn();
+
+    // When
+    const outcome = await begin((response, next) => {
+      response.setTimeout(20, tell);
+      response.write('a');
+      next();
+    });
+
+    // Then
+    expect(outcome).toBe('cut');
+    expect(tell).toHaveBeenCalledTimes(1);
+  });
+
+  it('goes out whole as long as parts come', async () => {
+    // When
+    const outcome = await begin((response, next) => {
+      response.write('a');
+      next();
+
+      // For longer than the limit
+      const parts = Array.from({ length: 12 }, () => 'b');
+
+      const timer = setInterval(() => {
+        const part = parts.shift();
+
+        if (part === undefined) {
+          clearInterval(timer);
+          response.end('e');
+        } else response.write(part);
+      }, 30);
+    });
+
+    // Then
+    expect(outcome).toBe(`a${'b'.repeat(12)}e`);
   });
 });
 

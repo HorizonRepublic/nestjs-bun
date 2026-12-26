@@ -7,6 +7,7 @@ import type {
   BunSendFileOptions,
   SendFileSettings,
 } from '../../types/send-file.ts';
+import { HeaderLine } from './header-line.ts';
 import { Time } from './time.ts';
 
 /** Checks the options of `response.sendFile()` and fills in the defaults of Express. */
@@ -102,7 +103,9 @@ export abstract class FileOptions {
     const headers = { ...given };
     const probe = new Headers();
 
-    for (const [name, value] of Object.entries(headers)) probe.set(name, String(value));
+    for (const [name, value] of Object.entries(headers)) {
+      for (const line of [value].flat()) probe.append(name, HeaderLine.read(name, line));
+    }
 
     return headers;
   }

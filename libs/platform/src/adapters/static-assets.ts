@@ -181,7 +181,11 @@ export class StaticAssets {
 
   private static redirectToFolder({ originalUrl, res }: BunHttpRequest): void {
     // Something else may have answered while the disk was read
-    if (res.headersSent) return;
+    if (res.headersSent) {
+      res.expectEnd();
+
+      return;
+    }
 
     const [path = '', ...query] = originalUrl.split('?');
     const folder = `${path}/`.replace(StaticAssets.leadingSlashes, '/');

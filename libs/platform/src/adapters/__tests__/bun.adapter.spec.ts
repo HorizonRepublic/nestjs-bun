@@ -348,6 +348,17 @@ describe('BunAdapter', () => {
     expect(() => new BunAdapter(options)).toThrow(InvalidAdapterOptionError);
   });
 
+  it('gives the response back to who sets a status or a header, as NodeAdapter does', () => {
+    // Given
+    const { res: response } = TestingRequest.create();
+
+    // Then
+    expect(sut.status(response, 201)).toBe(response);
+    expect(sut.setHeader(response, 'x-a', '1')).toBe(response);
+    expect(sut.appendHeader(response, 'x-a', '2')).toBe(response);
+    expect([response.statusCode, response.getHeader('x-a')]).toEqual([201, '1, 2']);
+  });
+
   it('names what is no middleware in a list of functions', () => {
     expect(() => {
       sut.use([noop, undefined]);

@@ -412,8 +412,10 @@ export class BunAdapter extends AbstractHttpAdapter<
     return request.requestedUrl;
   }
 
-  public override status(response: BunHttpResponse, statusCode: number): void {
+  public override status(response: BunHttpResponse, statusCode: number): BunHttpResponse {
     response.statusCode = statusCode;
+
+    return response;
   }
 
   /**
@@ -480,12 +482,20 @@ export class BunAdapter extends AbstractHttpAdapter<
     return response.getHeader(name);
   }
 
-  public override setHeader(response: BunHttpResponse, name: string, value: HeaderValue): void {
-    response.set(name, value);
+  public override setHeader(
+    response: BunHttpResponse,
+    name: string,
+    value: HeaderValue,
+  ): BunHttpResponse {
+    return response.set(name, value);
   }
 
-  public override appendHeader(response: BunHttpResponse, name: string, value: HeaderValue): void {
-    response.appendHeader(name, value);
+  public override appendHeader(
+    response: BunHttpResponse,
+    name: string,
+    value: HeaderValue,
+  ): BunHttpResponse {
+    return response.appendHeader(name, value);
   }
 
   /**
@@ -897,7 +907,11 @@ export class BunAdapter extends AbstractHttpAdapter<
     }
 
     // Middleware answers it, and still called next()
-    if (response.headersSent) return;
+    if (response.headersSent) {
+      response.expectEnd();
+
+      return;
+    }
 
     const handler = this.notFoundHandlers.find(RequestTarget.cutQuery(request.url));
 

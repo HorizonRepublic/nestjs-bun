@@ -9,6 +9,7 @@ import { NestFactory } from '@nestjs/core';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { NodeAdapter } from '@nestjs/platform-node';
 
+import { ResponseStream } from '../src/adapters/response-stream.ts';
 import { StaticAssets } from '../src/adapters/static-assets.ts';
 import { InvalidAdapterOptionError } from '../src/errors/invalid-adapter-option.error.ts';
 import { InvalidSendFileError } from '../src/errors/invalid-send-file.error.ts';
@@ -321,6 +322,28 @@ describe('app.useStaticAssets()', () => {
       expect(response.body).not.toContain('<p>docs</p>');
     },
   );
+
+  it('cuts an answer that middleware has begun for a folder and nobody ends', async () => {
+    // Given
+    const wait = Number(Reflect.get(ResponseStream, 'silentMs'));
+
+    Reflect.set(ResponseStream, 'silentMs', 100);
+
+    bun.use((_request: BunHttpRequest, response: BunHttpResponse, next: NextFunction) => {
+      response.write('begun');
+      next();
+    });
+
+    bun.useStaticAssets(folder);
+    await bun.listen(0, Loopback.host);
+
+    // When
+    const outcome = fetch(`${await bun.getUrl()}/docs`).then((response) => response.text());
+
+    // Then
+    await expect(outcome).rejects.toThrow('closed');
+    Reflect.set(ResponseStream, 'silentMs', wait);
+  });
 
   it('leaves the answer of other middleware alone', async () => {
     // Given

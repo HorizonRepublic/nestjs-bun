@@ -8,6 +8,7 @@ import { ResponseBody } from './response-body.ts';
 import { HttpMethod } from './utils/http-method.ts';
 import { Reply } from './utils/reply.ts';
 import { TimeLimits } from './utils/time-limits.ts';
+import { Time } from './utils/time.ts';
 import { WatchedEmitter } from './utils/watched-emitter.ts';
 
 /**
@@ -29,6 +30,9 @@ export abstract class ResponseStream extends WatchedEmitter {
   // What an end gets to leave when the answer is destroyed
   private static readonly lastPartMs = 10;
 
+  private static readonly silentMs: number = Time.toMs({ seconds: 5 });
+  private static readonly looks = 5;
+
   private static readonly smallPiece = 2 ** 16;
 
   // Without a time limit, which may still come: smaller ones cost a tenth more
@@ -38,11 +42,14 @@ export abstract class ResponseStream extends WatchedEmitter {
   protected resolveResult: ((response: Response) => void) | null = null;
   private bodyParts: ResponseBody | null = null;
   private limitTimer: NodeJS.Timeout | null = null;
+  private isExpected = false;
+  private moveCount = 0;
   private isWatched = false;
   private isFollowed = false;
   private isFinished = false;
   private isClosed = false;
   private isTimed = false;
+  private isLimitSpent = false;
   private hasFile = false;
 
   /**
@@ -262,6 +269,9 @@ export abstract class ResponseStream extends WatchedEmitter {
     clearTimeout(this.limitTimer ?? undefined);
     this.limitTimer = null;
 
+    // 0 is a choice, no number or one below is none
+    this.isLimitSpent = !(milliseconds >= 0);
+
     if (milliseconds > 0 && !this.isClosed && !this.hasFile) {
       this.limitTimer = setTimeout(
         () => {
@@ -277,6 +287,9 @@ export abstract class ResponseStream extends WatchedEmitter {
   // Not a method: Express replaces the prototype of the response, and that of the request
   private static expire(response: ResponseStream): void {
     const { socket, writableEnded: wasEnded } = response;
+
+    response.isLimitSpent = true;
+
     const isHeard = response.emit(ResponseStream.events.timeout, socket);
 
     try {
@@ -293,12 +306,55 @@ export abstract class ResponseStream extends WatchedEmitter {
   }
 
   /**
+   * Whoever has begun the answer has passed the request on, and nobody has taken it. Node cuts it at
+   * once; here it may still be ended, as long as parts come or are taken.
+   *
+   * @internal
+   */
+  public expectEnd(): void {
+    if (this.writableEnded || this.isClosed || this.isExpected) return;
+
+    this.isExpected = true;
+
+    let moves = this.moveCount;
+    let waiting = this.writableLength;
+    let since = performance.now();
+
+    const timer = setInterval(() => {
+      const hasMoved = moves !== this.moveCount || waiting !== this.writableLength;
+
+      // An application with a limit of its own, or with none by 0, has chosen how long it may take
+      if (hasMoved || (this.isTimed && !this.isLimitSpent)) {
+        moves = this.moveCount;
+        waiting = this.writableLength;
+        since = performance.now();
+      } else if (performance.now() - since >= ResponseStream.readPatience(waiting)) {
+        clearInterval(timer);
+        if (!this.writableEnded) this.cutOff();
+      }
+    }, ResponseStream.silentMs / ResponseStream.looks).unref();
+
+    this.once(ResponseStream.events.close, () => {
+      clearInterval(timer);
+    });
+  }
+
+  // What waits is up to the client, of which Linux tells only every megabyte or two
+  private static readPatience(waiting: number): number {
+    return waiting > 0 ? TimeLimits.longestTakeMs : ResponseStream.silentMs;
+  }
+
+  /**
    * Counts setTimeout() from now: parts of the request keep a connection alive too.
    *
    * @internal
    */
   public refreshTimeout(): void {
-    this.limitTimer?.refresh();
+    this.moveCount++;
+    if (this.limitTimer === null) return;
+
+    this.isLimitSpent = false;
+    this.limitTimer.refresh();
   }
 
   /** The connection of the client, as on the request. */
