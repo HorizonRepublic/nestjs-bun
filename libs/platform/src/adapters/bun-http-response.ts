@@ -1,5 +1,3 @@
-import type { Readable } from 'node:stream';
-
 import { HttpStatus } from '@nestjs/common';
 import type { StreamableFile } from '@nestjs/common';
 
@@ -368,13 +366,7 @@ export class BunHttpResponse extends ResponseStream {
   }
 
   private sendStream(file: StreamableFile): void {
-    if (this.takesMore()) {
-      this.goOnWith(file.getStream());
-
-      return;
-    }
-
-    if (this.headersSent) {
+    if (this.headersSent && !this.takesMore()) {
       // Nobody reads it, and it may still fail to open its file
       file
         .getStream()
@@ -393,20 +385,10 @@ export class BunHttpResponse extends ResponseStream {
 
   // On Node a stream goes after what was written, unless it still had to set its type
   private takesMore(): boolean {
-    return this.isStreaming && !this.writableEnded && this.hasHeader(HttpHeader.contentType);
-  }
+    const isOpen = !this.writableEnded && this.endedStatus === null;
 
-  private goOnWith(source: Readable): void {
-    source
-      .on('error', () => {
-        this.cutOff();
-      })
-      .pipe(this);
-
-    // A client that has left reads none of it
-    this.once('close', () => {
-      source.destroy();
-    });
+    // Behind compression only the head tells that it has begun
+    return isOpen && this.headersSent && this.hasHeader(HttpHeader.contentType);
   }
 
   // The message may name a path on the server

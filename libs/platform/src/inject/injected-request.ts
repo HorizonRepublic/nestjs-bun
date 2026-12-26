@@ -4,6 +4,7 @@ import { HttpHeader } from '../adapters/utils/http-header.ts';
 import { MediaType } from '../adapters/utils/media-type.ts';
 import { Reply } from '../adapters/utils/reply.ts';
 import { BodyReader } from '../body-parser/body-reader.ts';
+import { StreamClosedError } from '../errors/stream-closed.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import type {
   InjectCookies,
@@ -260,6 +261,21 @@ export abstract class InjectedRequest {
     return body as Bun.BodyInit;
   }
 
+  // Such as of the "readable-stream" package, which may also close without an end
+  private static pipeForeign(source: NodeJS.ReadableStream, bytes: PassThrough): void {
+    let hasEnded = false;
+
+    source
+      .once('end', () => {
+        hasEnded = true;
+      })
+      .once('close', () => {
+        if (!hasEnded) bytes.destroy(new StreamClosedError());
+      });
+
+    source.pipe(bytes);
+  }
+
   // Text becomes bytes on the way, and the "form-data" package gives no Readable
   private static toWebStream(source: NodeJS.ReadableStream): Bun.BodyInit {
     const bytes = new PassThrough();
@@ -279,7 +295,7 @@ export abstract class InjectedRequest {
 
     // A form of "form-data" may end within pipe(), which pipeline() would not notice
     if (source instanceof Readable) pipeline(source, bytes, () => undefined);
-    else source.pipe(bytes);
+    else InjectedRequest.pipeForeign(source, bytes);
 
     return Readable.toWeb(bytes);
   }

@@ -254,6 +254,15 @@ export abstract class NodeBridge {
     };
   }
 
+  // An error here would end the process, and the first part meets it again if it stays
+  private static flush(outgoing: NodeOutgoing): void {
+    try {
+      if (!outgoing.headersSent) outgoing.flushHeaders?.();
+    } catch {
+      // Left to the pipeline, which cuts this answer alone
+    }
+  }
+
   private static async send(
     response: Response,
     outgoing: NodeOutgoing,
@@ -278,7 +287,7 @@ export abstract class NodeBridge {
     } else {
       // Its head would wait for the first part, and an event stream may have none for long
       const flushing = setImmediate(() => {
-        if (!outgoing.headersSent) outgoing.flushHeaders?.();
+        NodeBridge.flush(outgoing);
       });
 
       try {

@@ -116,6 +116,10 @@ export class BunAdapter extends AbstractHttpAdapter<
   // Read before a tool can replace one
   private static readonly methods = new AdapterMethods(BunAdapter.prototype);
 
+  // What Swagger at the root adds next to its page: "//index.html", or "/api//LICENSE". Any other route
+  // with an empty segment is refused, as it could be meant to protect something
+  private static readonly rootSwagger = /\/\/(?:index\.html|LICENSE)$/;
+
   private readonly logger = new Logger(BunAdapter.name);
   private readonly settings: RequestSettings;
   private readonly router: RequestRouter;
@@ -687,17 +691,12 @@ export class BunAdapter extends AbstractHttpAdapter<
     // Such a route matches "/" too, where its wildcard is empty
     const variants = RoutePath.expand(wildcard === null ? path : `{${path}}`);
 
-    // Swagger at the root adds "//index.html" next to its page; on Node nobody reaches it either
-    if (!variants.some((variant) => RoutePath.isReachable(variant, Infinity))) {
-      this.logger.warn(`No request can reach the route "${path}", as it has an empty segment.`);
-
-      return;
-    }
+    if (BunAdapter.rootSwagger.test(path)) return;
 
     // Refused here rather than answered 404 on every request
     if (!variants.some((variant) => RoutePath.isReachable(variant, this.maxPathSegments))) {
       throw new UnsupportedFeatureError(
-        `Route path "${path}" with more than maxPathSegments (${this.maxPathSegments})`,
+        `Route path "${path}" with an empty segment or more than maxPathSegments (${this.maxPathSegments})`,
       );
     }
 

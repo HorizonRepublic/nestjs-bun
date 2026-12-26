@@ -268,6 +268,14 @@ describe('BunHttpResponse as a stream', () => {
         },
         'abc',
       ],
+      [
+        'a Blob',
+        (response): void => {
+          response.type('text/csv').write('a');
+          response.send(new Blob(['bc'], { type: 'text/plain' }));
+        },
+        'abc',
+      ],
     ])('goes on after its first part with a send() of %s', async (_what, act, expected) => {
       // Given
       let failure: unknown;
@@ -301,6 +309,78 @@ describe('BunHttpResponse as a stream', () => {
 
       // Then
       await expect(sut).rejects.toThrow('closed');
+    });
+
+    it.each<[string, () => Readable]>([
+      [
+        'has failed before',
+        (): Readable =>
+          new Readable({ read: (): void => undefined }).destroy(new TypeError('gone')),
+      ],
+      ['gives numbers', (): Readable => Readable.from([{ a: 1 }])],
+    ])('cuts an answer that was to go on with a stream that %s', async (_what, open) => {
+      // Given
+      await answerWith(async (response) => {
+        response.type('text/csv').write('a');
+
+        const source = open().on('error', () => undefined);
+
+        await wait(2);
+        response.send(source);
+      });
+
+      // When
+      const sut = fetch(`${origin}/stream`).then((response) => response.text());
+
+      // Then
+      await expect(sut).rejects.toThrow('closed');
+    });
+
+    it.each(['before', 'after'])(
+      'releases a stream when the client leaves %s it is sent',
+      async (when) => {
+        // Given
+        const source = new Readable({ read: (): void => undefined });
+        const isLeft = Promise.withResolvers<void>();
+        const leaving = new AbortController();
+
+        await answerWith(async (response) => {
+          response.type('text/csv').write('a');
+          response.on('close', isLeft.resolve);
+          if (when === 'before') await isLeft.promise;
+
+          response.send(source);
+        });
+
+        // When
+        const sut = await fetch(`${origin}/stream`, { signal: leaving.signal });
+
+        leaving.abort();
+        await sut.text().catch(() => undefined);
+        await isLeft.promise;
+        await wait(20);
+
+        // Then
+        expect(source.destroyed).toBeTrue();
+      },
+    );
+
+    it('answers HEAD without waiting for the end of a stream', async () => {
+      // Given
+      await answerWith((response) => {
+        response.type('text/csv').write('a');
+
+        const source = new Readable({ read: (): void => undefined });
+
+        source.push('b');
+        response.send(source);
+      });
+
+      // When
+      const { status } = await fetch(`${origin}/stream`, { method: 'HEAD' });
+
+      // Then
+      expect(status).toBe(200);
     });
 
     it('keeps the status of its answer when a late redirect is refused', async () => {
