@@ -42,6 +42,7 @@ export interface EngineClient extends VolatileClient {
   readonly readyState: string;
   flush(): void;
   listeners(event: string): readonly unknown[];
+  on(event: string, listener: (...values: unknown[]) => void): unknown;
   emitReserved(event: string, ...values: unknown[]): unknown;
 }
 

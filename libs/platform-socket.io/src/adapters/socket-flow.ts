@@ -4,6 +4,8 @@ import { Logger } from '@nestjs/common';
 
 import type { EngineClient, SocketData } from '../types/engine.ts';
 
+type Sent = Parameters<Bun.ServerWebSocket['send']>[0];
+
 /**
  * Tells an application how fast a WebSocket client reads, by `transport.writable` and "drain" of
  * `socket.conn`, as engine.io does.
@@ -25,6 +27,11 @@ export class SocketFlow {
   private joined = 0;
   private lastSize = 0;
 
+  // Whether anything was written since the application was told
+  private isUntold = false;
+
+  // The same, with somebody who listens: a loop that asks "writable" ends, as with engine.io
+  private isAwaited = false;
   private tell: (() => void) | null = null;
   private tellAt = 0;
 
@@ -49,15 +56,19 @@ export class SocketFlow {
   }
 
   private get takesMore(): boolean {
-    return this.isHandingOver || !(this.isBehind || this.tell !== null);
+    return this.isHandingOver || !(this.isBehind || this.isAwaited);
   }
 
   /** Gives the status of Bun: below 0 when something waits, above when nothing does. */
-  public send(hand: () => number): number {
+  public send(
+    write: (data: Sent, compress: boolean) => number,
+    data: Sent,
+    compress: boolean,
+  ): number {
     // Before it too: with as much sent as is read, nothing would seem to leave
     if (this.isBehind) this.look();
 
-    const status = hand();
+    const status = write(data, compress);
 
     if (status > 0) this.isBehind = false;
     else if (status < 0) {
@@ -82,40 +93,74 @@ export class SocketFlow {
     this.isBehind = this.lastSize > 0;
   }
 
-  // Never within a write: a message with binary data goes out in parts, with nothing in between
-  private tellSoon(): void {
-    const { tell } = this;
-
-    // Not behind any more for what it was told of, but still "not writable" until it is told
-    this.tellAt = Infinity;
-
-    setImmediate(() => {
-      this.tell = null;
-
-      // One of the application that fails must not end the process
-      try {
-        tell?.();
-      } catch (error) {
-        SocketFlow.logger.error(error);
-      }
-    });
+  /** Something was written; whoever listens is told once the client has read it. */
+  public noteWrite(isHeard: boolean, tell: () => void): void {
+    this.isUntold = true;
+    this.isAwaited = isHeard;
+    if (isHeard) this.promise(tell);
   }
 
-  /** Tells it once the client has read all that waits now. */
-  public announce(tell: () => void): void {
-    if (this.tell !== null) return;
+  /** For somebody who begins to listen after a write. */
+  public promise(tell: () => void): void {
+    if (this.tell !== null || !this.isUntold) return;
 
     // In the context of the handler that sends, not in that of the event that tells it is out
     this.tell = AsyncResource.bind(tell);
-    this.tellAt = this.joined;
+    this.awaitReading();
+  }
 
+  private awaitReading(): void {
+    this.tellAt = this.joined;
     if (!this.isBehind) this.tellSoon();
+  }
+
+  // Never within a write: a message with binary data goes out in parts, with nothing in between
+  private tellSoon(): void {
+    const wasBehind = this.isBehind;
+
+    this.tellAt = Infinity;
+
+    setImmediate(() => {
+      // What was written in the same turn has filled the socket
+      if (this.isBehind && !wasBehind) this.awaitReading();
+      else this.tellNow();
+    });
+  }
+
+  private tellNow(): void {
+    const { tell } = this;
+
+    this.tell = null;
+    this.isAwaited = false;
+
+    // While others write it is told now and then, and once more when nothing waits any more
+    this.isUntold = this.isBehind;
+
+    // One of the application that fails must not end the process
+    try {
+      tell?.();
+    } catch (error) {
+      SocketFlow.logger.error(error);
+    }
   }
 
   /** Lets the client of the engine write through the flow of its socket, once it has one. */
   public static guide(client: EngineClient): void {
     const flush = client.flush.bind(client);
     const emit = client.emitReserved.bind(client);
+    const on = client.on.bind(client);
+
+    const isHeard = (): boolean => client.listeners(SocketFlow.drain).length > 0;
+
+    const tell = (): void => {
+      if (client.readyState === SocketFlow.closed) return;
+
+      try {
+        emit(SocketFlow.drain);
+      } finally {
+        if (isHeard()) client.transport.socket?.data.flow?.promise(tell);
+      }
+    };
 
     client.flush = (): void => {
       const flow = client.transport.socket?.data.flow;
@@ -128,13 +173,19 @@ export class SocketFlow {
       const flow = client.transport.socket?.data.flow;
 
       if (event !== SocketFlow.drain || !flow) return emit(event, ...values);
-      if (client.listeners(SocketFlow.drain).length === 0) return false;
 
-      flow.announce(() => {
-        if (client.readyState !== SocketFlow.closed) emit(SocketFlow.drain);
-      });
+      flow.noteWrite(isHeard(), tell);
 
       return true;
+    };
+
+    // once() goes through it too
+    client.on = (event, listener): unknown => {
+      const result = on(event, listener);
+
+      if (event === SocketFlow.drain) client.transport.socket?.data.flow?.promise(tell);
+
+      return result;
     };
   }
 

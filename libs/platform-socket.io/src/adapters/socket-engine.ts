@@ -112,8 +112,8 @@ export class SocketEngine {
     let isDropped = false;
 
     socket.send = (data): number => {
-      const hand = (): number => send(data, this.isCompressed(data));
-      const status = socket.data.flow?.send(hand) ?? hand();
+      const isCompressed = this.isCompressed(data);
+      const status = socket.data.flow?.send(send, data, isCompressed) ?? send(data, isCompressed);
 
       if (status === 0 && !isDropped && SocketEngine.measure(data) > 0) {
         isDropped = true;

@@ -729,6 +729,41 @@ describe('Servers of BunIoAdapter', () => {
         context.run('the handler', send);
       }
 
+      @SubscribeMessage('later')
+      public async waitLater(client: Socket, size: number): Promise<void> {
+        for (let round = 0; round < 20; round++) {
+          client.emit('data', Buffer.alloc(size));
+
+          // oxlint-disable-next-line no-await-in-loop -- one after the other
+          await new Promise<void>((resolve) => {
+            client.conn.once('drain', resolve);
+          });
+
+          outcome.sent = round + 1;
+          outcome.isWritable &&= Reflect.get(client.conn.transport, 'writable');
+        }
+      }
+
+      @SubscribeMessage('crowd')
+      public sendInCrowd(client: Socket): void {
+        const text = 'a'.repeat(1e5);
+
+        outcome.sent = 0;
+
+        const send = (): void => {
+          while (Reflect.get(client.conn.transport, 'writable') && outcome.sent < 50) {
+            outcome.sent++;
+            client.emit('data', text);
+          }
+        };
+
+        client.conn.on('drain', send);
+        send();
+
+        // Of others, in the same turn
+        for (let count = 0; count < 20; count++) client.nsp.emit('news', text);
+      }
+
       @SubscribeMessage('many')
       public sendMany(client: Socket): void {
         this.feed(client, 20_000, 'x');
@@ -815,6 +850,40 @@ describe('Servers of BunIoAdapter', () => {
       expect(received).toEqual(Array.from({ length: 100 }, (_item, index) => index + 1));
       expect(outcome.turns).toBe(100);
       expect([...stores]).toEqual(['the handler']);
+    });
+
+    it.each([1000, 2e6])(
+      'tells one that listens only after a binary message of %d',
+      async (size) => {
+        // Given
+        const client = await sut.open('/', { transports: ['websocket'] });
+        let received = 0;
+
+        client.on('data', () => received++);
+        Object.assign(outcome, { sent: 0, isWritable: true });
+
+        // When
+        client.emit('later', size);
+        await TestingSockets.until(() => received === 20 && outcome.sent === 20);
+
+        // Then
+        expect(outcome.isWritable).toBe(true);
+      },
+    );
+
+    it('goes on when others have sent to the client meanwhile', async () => {
+      // Given
+      const client = await sut.open('/', { transports: ['websocket'] });
+      let received = 0;
+
+      client.on('data', () => received++);
+
+      // When
+      client.emit('crowd');
+      await TestingSockets.until(() => received === 50 || !client.connected);
+
+      // Then
+      expect(client.connected).toBe(true);
     });
 
     it('sends any number to one that reads', async () => {
