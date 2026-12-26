@@ -55,6 +55,20 @@ describe('Gateways of an application that listens already', () => {
   @Module({})
   class EmptyModule {}
 
+  it('are refused also for the maxPayload of the adapter', async () => {
+    // Given
+    const app = await NestFactory.create(EmptyModule, new BunAdapter(), { logger: false });
+    const adapter = new BunWsAdapter(app, { maxPayload: 5e6 });
+
+    app.useWebSocketAdapter(adapter);
+    adapter.create(0, { path: '/small', maxPayload: 100 });
+    await app.listen(0, host);
+
+    // Then
+    expect(() => adapter.create(0, { path: '/late' })).toThrow('maxPayload');
+    await app.close();
+  });
+
   it('are refused when they take larger messages than Bun was told', async () => {
     // Given
     const app = await NestFactory.create(EmptyModule, new BunAdapter(), { logger: false });

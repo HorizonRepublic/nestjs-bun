@@ -131,7 +131,10 @@ export class BunWsAdapter extends AbstractWsAdapter {
     }
   }
 
-  private share(server: BunWsServer, { maxPayload }: BunGatewayOptions): void {
+  private share(
+    server: BunWsServer,
+    { maxPayload = this.options.maxPayload }: BunGatewayOptions,
+  ): void {
     const router = this.shareRouter();
 
     // Bun takes the limit once, when the application begins to listen
