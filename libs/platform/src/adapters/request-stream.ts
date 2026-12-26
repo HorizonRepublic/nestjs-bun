@@ -429,7 +429,9 @@ export abstract class RequestStream extends LazyReadable {
     const hasLeft = this.isParsed && this.webRequest.signal.aborted;
     const isOver = this.readableEnded && !hasLeft;
 
-    this.isCut = !isOver && !this.isDropped && !this.res.writableFinished;
+    const isRefused = this.isDropped && !this.webRequest.signal.aborted;
+
+    this.isCut = !isOver && !isRefused && !this.res.writableFinished;
 
     if (this.isCut) {
       this.emit(RequestStream.abortedEvent);

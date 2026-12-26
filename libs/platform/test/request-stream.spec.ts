@@ -883,6 +883,53 @@ describe('BunHttpRequest as a stream', () => {
       },
     );
 
+    it('tells of a client that leaves between the refusal of its body and the answer', async () => {
+      // Given
+      await app.close();
+
+      const parsing = await NestFactory.create<NestBunApplication>(
+        UploadsModule,
+        new BunAdapter(),
+        { logger: false },
+      );
+
+      const refused = Promise.withResolvers<void>();
+      const aborted = Promise.withResolvers<boolean>();
+
+      app = parsing;
+
+      app.use((incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+        incoming.on('aborted', () => {
+          aborted.resolve(true);
+        });
+
+        next();
+      });
+
+      parsing.useBodyParser('json');
+
+      app.use((_error: unknown, _incoming: unknown, _response: unknown, _next: unknown) => {
+        refused.resolve();
+      });
+
+      await app.listen(0, Loopback.host);
+
+      const client = connect(Loopback.readPort(app.getHttpServer()), Loopback.host);
+
+      client.write(
+        'POST /unread HTTP/1.1\r\nHost: h.test\r\nContent-Type: application/json\r\n' +
+          `Transfer-Encoding: chunked\r\n\r\n30d40\r\n${'x'.repeat(200_000)}\r\n`,
+      );
+
+      await refused.promise;
+
+      // When
+      client.destroy();
+
+      // Then
+      expect(await aborted.promise).toBeTrue();
+    });
+
     it('tells a late reader of a refused body in chunks that it has lost it', async () => {
       // Given
       await app.close();
