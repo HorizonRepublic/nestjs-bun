@@ -17,13 +17,13 @@ What the adapter refuses with its default options. All of it can be changed, exc
 
 The limits of Node's server work by their names, on `app.getHttpServer()`:
 
-| Name                                     | Here                                                                   |
-| ---------------------------------------- | ---------------------------------------------------------------------- |
-| `keepAliveTimeout`                       | `idleTimeout`; more than 255 seconds is no limit                       |
-| `requestTimeout`                         | `bodyTimeout`; more than 255 seconds is 255                            |
-| `headersTimeout`                         | raises `idleTimeout`, as Bun has one limit for both                    |
-| `setTimeout()`, `timeout`                | both; no handler is cut for working longer, see `request.setTimeout()` |
-| `maxConnections`, `maxRequestsPerSocket` | throw: set them in the proxy                                           |
+| Name                                     | Here                                                                                         |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `keepAliveTimeout`                       | `idleTimeout`: 0 for no limit, up to 255 seconds; more throws                                |
+| `requestTimeout`                         | `bodyTimeout`: the same range                                                                |
+| `headersTimeout`                         | not kept: headers count within `idleTimeout`, and a shorter limit logs a warning             |
+| `setTimeout()`, `timeout`                | `response.setTimeout()` for each request; files and silent connections have the limits above |
+| `maxConnections`, `maxRequestsPerSocket` | throw: set them in the proxy                                                                 |
 
 JSON of more than 5000 levels is refused, as Bun needs seconds to write it again, which many handlers and exception filters do, and no other client is answered meanwhile. A WebSocket gateway ignores such a message, as it does one that is no JSON, unless a `messageParser` of your own reads it, which then has to look at the levels itself; Socket.IO closes the connection of the client, with all its namespaces.
 

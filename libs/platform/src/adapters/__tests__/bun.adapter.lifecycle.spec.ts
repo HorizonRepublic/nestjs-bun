@@ -4,6 +4,7 @@ import { UnsupportedFeatureError } from '../../errors/unsupported-feature.error.
 import { Loopback } from '../../testing/loopback.ts';
 import { RawHttp } from '../../testing/raw-http.ts';
 import type { RouteHandler } from '../../types/route.ts';
+import type { BunHttpResponse } from '../bun-http-response.ts';
 import { BunAdapter } from '../bun.adapter.ts';
 import { TimeLimits } from '../utils/time-limits.ts';
 
@@ -124,6 +125,65 @@ describe('BunAdapter lifecycle', () => {
     expect(stalledBody).toBe('');
     expect(RawHttp.readBody(fast)).toBe('fast');
   }, 20_000);
+
+  it.each<[string, string, string]>([
+    ['cuts an answer that never comes', '/?never', 'cut'],
+    ['leaves one whose parts keep coming', '/?parts', 'abcdef'],
+    ['leaves a request that has lifted it', '/?lifted', 'late'],
+  ])('%s, by setTimeout() of the server', async (_what, path, expected) => {
+    // Given
+    const origin = await listen(async (request, response) => {
+      if (request.url === '/?never') return;
+
+      if (request.url === '/?lifted') {
+        response.setTimeout(0);
+        await Bun.sleep(400);
+        response.send('late');
+
+        return;
+      }
+
+      for (const part of 'abcdef') {
+        response.write(part);
+        // oxlint-disable-next-line no-await-in-loop -- one part after the other
+        await Bun.sleep(60);
+      }
+
+      response.end();
+    });
+
+    sut.getHttpServer().setTimeout(200);
+
+    // When
+    const answer = await fetch(`${origin}${path}`)
+      .then((response) => response.text())
+      .catch(() => 'cut');
+
+    // Then
+    expect(answer).toBe(expected);
+  });
+
+  it('gives the callback of setTimeout() the socket, and leaves the answer to it', async () => {
+    // Given
+    const waiting: BunHttpResponse[] = [];
+    const sockets: unknown[] = [];
+
+    const origin = await listen((_request, response) => {
+      waiting.push(response);
+    });
+
+    sut.getHttpServer().setTimeout(20, (socket) => {
+      sockets.push(socket);
+      waiting[0]?.status(503).send('too slow');
+    });
+
+    // When
+    const answer = await fetch(origin);
+
+    // Then
+    expect([answer.status, await answer.text()]).toEqual([503, 'too slow']);
+    expect(sockets).toEqual([expect.objectContaining({ remoteAddress: Loopback.host })]);
+  });
 
   it('answers the running requests before it closes, and takes no new ones', async () => {
     // Given

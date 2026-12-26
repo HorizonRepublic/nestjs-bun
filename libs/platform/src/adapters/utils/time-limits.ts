@@ -86,30 +86,12 @@ export class TimeLimits {
       : Math.max(one, other);
   }
 
-  /**
-   * By a name of Node, which counts further than Bun: a longer time is none, as a proxy that keeps
-   * connections for so long would otherwise meet closed ones.
-   */
   public setIdle(milliseconds: number): void {
-    this.idleSeconds =
-      milliseconds > TimeLimits.highestMs
-        ? TimeLimits.none
-        : TimeLimits.readSeconds('keepAliveTimeout', milliseconds);
+    this.idleSeconds = TimeLimits.readSeconds('keepAliveTimeout', milliseconds);
   }
 
-  public raiseIdle(milliseconds: number): void {
-    const { idleSeconds } = this;
-
-    this.setIdle(milliseconds);
-    this.idleSeconds = TimeLimits.pickLonger(idleSeconds, this.idleSeconds);
-  }
-
-  /** The same, but a longer time is the longest Bun counts: a client must not stop for good. */
   public setBody(milliseconds: number): void {
-    this.bodySeconds = TimeLimits.readSeconds(
-      'requestTimeout',
-      milliseconds > TimeLimits.highestMs ? TimeLimits.highestMs : milliseconds,
-    );
+    this.bodySeconds = TimeLimits.readSeconds('requestTimeout', milliseconds);
   }
 
   public static toMilliseconds(seconds: number): number {

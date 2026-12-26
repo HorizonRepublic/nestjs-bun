@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 
 import { HttpStatus, Logger } from '@nestjs/common';
 
+import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.error.ts';
 import { MissingGatewayAdapterError } from '../errors/missing-gateway-adapter.error.ts';
 import { ServerAlreadyListeningError } from '../errors/server-already-listening.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
@@ -16,6 +17,8 @@ import type {
 import type { BunListenOptions, ListenTarget } from '../types/listen.ts';
 import type { BunServer } from '../types/route.ts';
 import type { BunHttpRequest } from './bun-http-request.ts';
+import type { BunHttpResponse } from './bun-http-response.ts';
+import type { ClientConnection } from './client-connection.ts';
 import { GatewayGroup } from './gateway-group.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { IdleConnections } from './utils/idle-connections.ts';
@@ -65,6 +68,8 @@ export class BunHttpServer extends EventEmitter {
 
   // A field, as every request asks for it; stays true after the last listener has left
   private hasWatcher = false;
+  private answerLimit = 0;
+  private onSilence: ((socket: ClientConnection) => void) | null = null;
   private refusesRequests = false;
 
   // Bun calls a handler in the context it was given in: that of listen(), as on Node, and never that
@@ -139,18 +144,24 @@ export class BunHttpServer extends EventEmitter {
     this.handlers.limits.setBody(milliseconds);
   }
 
-  /** Bun has one limit for headers that do not end and for silent connections: the longer counts. */
+  /** Milliseconds. Bun counts headers within `keepAliveTimeout`, so a shorter limit is not kept. */
   public get headersTimeout(): number {
     return this.keepAliveTimeout;
   }
 
   public set headersTimeout(milliseconds: number) {
-    this.handlers.limits.raiseIdle(milliseconds);
+    const { keepAliveTimeout } = this;
+
+    if (milliseconds > 0 && (keepAliveTimeout === 0 || milliseconds < keepAliveTimeout)) {
+      this.logger.warn(
+        `Headers may take as long as keepAliveTimeout, ${keepAliveTimeout} ms (0 is no limit): Bun has no headersTimeout.`,
+      );
+    }
   }
 
-  /** As `setTimeout()`. */
+  /** Milliseconds, as `setTimeout()` has set them; 0 for none. */
   public get timeout(): number {
-    return this.keepAliveTimeout;
+    return this.answerLimit;
   }
 
   public set timeout(milliseconds: number) {
@@ -158,27 +169,35 @@ export class BunHttpServer extends EventEmitter {
   }
 
   /**
-   * Sets `keepAliveTimeout` and `requestTimeout` at once. Unlike on Node it never cuts a handler that
-   * works for longer: `request.setTimeout()` does.
+   * What `response.setTimeout()` does, for each request from now on: cuts an answer that long without
+   * a new part, or calls back instead. A request may set another limit for itself.
    */
-  public setTimeout(milliseconds: number, callback?: () => void): this {
-    if (callback !== undefined) {
-      throw new UnsupportedFeatureError('A callback of setTimeout() of the HTTP server');
+  public setTimeout(milliseconds = 0, callback?: (socket: ClientConnection) => void): this {
+    if (!(milliseconds >= 0)) {
+      throw new InvalidAdapterOptionError(
+        'timeout',
+        milliseconds,
+        'milliseconds from 0, for no limit',
+        'the HTTP server',
+      );
     }
 
-    this.handlers.limits.setIdle(milliseconds);
-    this.handlers.limits.setBody(milliseconds);
+    this.answerLimit = milliseconds;
+    this.onSilence = callback ?? this.onSilence;
+    this.hasWatcher ||= milliseconds > 0;
 
     return this;
   }
 
-  /** Bun counts no connections, so setting a limit throws: let the proxy or the system hold it. */
+  /** Bun counts no connections, so a limit throws: let the proxy or the system hold it. */
   public get maxConnections(): number | undefined {
     return undefined;
   }
 
   public set maxConnections(count: number | undefined) {
-    BunHttpServer.refuseLimit('maxConnections', count);
+    if (count !== undefined && count !== Infinity) {
+      throw new UnsupportedFeatureError('"maxConnections" of the HTTP server');
+    }
   }
 
   /** As `maxConnections`; 0 is no limit. */
@@ -187,14 +206,9 @@ export class BunHttpServer extends EventEmitter {
   }
 
   public set maxRequestsPerSocket(count: number) {
-    BunHttpServer.refuseLimit('maxRequestsPerSocket', count);
-  }
-
-  // One that did nothing would leave the application without the protection it counts on
-  private static refuseLimit(name: string, count: unknown): void {
-    const isNone = count === undefined || count === null || count === 0 || count === Infinity;
-
-    if (!isNone) throw new UnsupportedFeatureError(`"${name}" of the HTTP server`);
+    if (count !== 0) {
+      throw new UnsupportedFeatureError('"maxRequestsPerSocket" of the HTTP server');
+    }
   }
 
   /** @internal */
@@ -210,11 +224,28 @@ export class BunHttpServer extends EventEmitter {
   public announce(request: BunHttpRequest): boolean {
     if (!this.hasWatcher) return false;
 
+    this.limitAnswer(request.res);
+
     request.show();
 
     this.emit(BunHttpServer.events.request, request, request.res);
 
     return true;
+  }
+
+  private limitAnswer(response: BunHttpResponse): void {
+    if (this.answerLimit === 0) return;
+
+    const { onSilence } = this;
+
+    response.setTimeout(
+      this.answerLimit,
+      onSilence === null
+        ? undefined
+        : (): void => {
+            onSilence(response.socket);
+          },
+    );
   }
 
   /**
