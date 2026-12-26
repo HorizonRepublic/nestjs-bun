@@ -77,6 +77,9 @@ export class BunIoAdapter extends IoAdapter {
   readonly #limits: SendLimits;
   #sharedRouter: EngineRouter | null = null;
 
+  // Of the last server that closed, for the ports without an application to ask
+  #deadline = 0;
+
   public constructor(
     app?: INestApplicationContext | BunHttpServer,
     options: BunIoAdapterOptions = {},
@@ -242,16 +245,20 @@ export class BunIoAdapter extends IoAdapter {
     attachment?.engine.stop();
 
     // The clients of all gateways and the requests of the application share one time
-    attachment?.engine.engine.lastWrites.hurry(
-      this.#application.openDeadline?.() ??
-        performance.now() + BunHttpServer.defaultShutdownTimeout,
-    );
+    this.#deadline = this.#application.openDeadline?.() ?? this.#readOwnDeadline();
+    attachment?.engine.engine.lastWrites.hurry(this.#deadline);
 
     await super.close(server);
     if (attachment !== undefined) await this.#waitForClients(attachment.engine);
 
     // Only now: until then a new server on the path would get its clients
     attachment?.router.remove(attachment.engine);
+  }
+
+  #readOwnDeadline(): number {
+    const timeout = this.forceCloseConnections ? 0 : BunHttpServer.defaultShutdownTimeout;
+
+    return performance.now() + timeout;
   }
 
   async #waitForClients({ engine: { lastWrites } }: SocketEngine): Promise<void> {
@@ -270,11 +277,11 @@ export class BunIoAdapter extends IoAdapter {
   public override async dispose(): Promise<void> {
     await super.dispose();
 
-    const deadline = this.#application.openDeadline?.();
+    const deadline = this.#application.openDeadline?.() ?? this.#deadline;
 
     await Promise.all(
       this.#ownPorts.values().map(({ http }) => {
-        if (deadline !== undefined) http.getHttpServer().closeBy(deadline);
+        http.getHttpServer().closeBy(deadline);
 
         return http.close();
       }),

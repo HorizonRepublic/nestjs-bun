@@ -204,6 +204,63 @@ describe('Servers of BunIoAdapter', () => {
     client.close();
   });
 
+  it.each([
+    [true, 0, 1500],
+    [false, 9900, 12_000],
+  ])(
+    'waits once on a port of its own without an application, forceCloseConnections: %p',
+    async (forceCloseConnections, least, most) => {
+      // Given
+      const port = await Loopback.findFreePort();
+      const isAsked = Promise.withResolvers<void>();
+
+      @WebSocketGateway(port, {
+        allowRequest: (request: { url?: string }, decide: (error: null, ok: boolean) => void) => {
+          if (request.url?.includes('polling') === true) isAsked.resolve();
+          else decide(null, true);
+        },
+      })
+      class SilentGateway {
+        @SubscribeMessage('slow')
+        public join(): number {
+          return 1;
+        }
+      }
+
+      @Module({ providers: [SilentGateway] })
+      class SilentModule {}
+
+      const app = await NestFactory.create<NestBunApplication>(SilentModule, new BunAdapter(), {
+        forceCloseConnections,
+        logger: false,
+      });
+
+      app.useWebSocketAdapter(new BunIoAdapter());
+      await app.init();
+
+      const slow = await openSlow(port);
+
+      const answer = Promise.allSettled([
+        fetch(`http://127.0.0.1:${port}/socket.io/?EIO=4&transport=polling`),
+      ]);
+
+      await isAsked.promise;
+
+      const startedAt = performance.now();
+
+      // When
+      await app.close();
+
+      // Then
+      const took = performance.now() - startedAt;
+
+      slow.end();
+      await answer;
+      expect(took).toBeWithin(least, most);
+    },
+    20_000,
+  );
+
   it('shares a port of its own between paths, the largest messages first', async () => {
     // Given
     const port = await Loopback.findFreePort();
