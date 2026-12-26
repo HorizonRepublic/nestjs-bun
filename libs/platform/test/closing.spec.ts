@@ -1,6 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { once } from 'node:events';
 import { createReadStream } from 'node:fs';
+// oxlint-disable-next-line no-restricted-imports -- a client with a pool, as other services use
+import { Agent, get } from 'node:http';
 import { connect } from 'node:net';
 import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -90,9 +92,68 @@ class SlowController implements BeforeApplicationShutdown {
 class SlowModule {}
 
 describe('A BunAdapter application that closes', () => {
+  it.each<[string, (response: BunHttpResponse) => void, string]>([
+    ['whole', (response): void => void response.send('ok'), 'close'],
+    ['without a body', (response): void => void response.status(204).end(), 'close'],
+    [
+      'in parts',
+      (response): void => {
+        response.write('o');
+        response.end('k');
+      },
+      'close',
+    ],
+    [
+      'with a header of its own',
+      (response): void => void response.setHeader('Connection', 'keep-alive').end('ok'),
+      'keep-alive',
+    ],
+  ])('ends a connection with the next answer: one sent %s', async (_how, answer, expected) => {
+    // Given
+    gates.shutdown = Promise.withResolvers<void>();
+
+    const sut = await NestFactory.create<NestBunApplication>(SlowModule, new BunAdapter(), {
+      logger: false,
+    });
+
+    sut.use((_request: BunHttpRequest, response: BunHttpResponse) => {
+      answer(response);
+    });
+
+    await sut.listen(0, Loopback.host);
+
+    const client = connect(Loopback.readPort(sut.getHttpServer()), Loopback.host);
+
+    const ask = async (): Promise<string> => {
+      client.write('GET / HTTP/1.1\r\nHost: h.test\r\n\r\n');
+
+      const [part] = await once(client, 'data');
+
+      return /^connection: (.*)\r$/im.exec(String(part))?.[1] ?? 'none';
+    };
+
+    // When
+    const before = await ask();
+
+    await Bun.sleep(20);
+    client.read();
+
+    const closed = sut.close();
+    const after = await ask();
+
+    // Then: while the hook still waits
+    if (expected === 'close') await once(client.resume(), 'close');
+
+    expect([before, after]).toEqual([expected === 'close' ? 'none' : expected, expected]);
+
+    client.destroy();
+    gates.shutdown.resolve();
+    await closed;
+  });
+
   it.each([
     [true, HttpStatus.SERVICE_UNAVAILABLE, 'Service Unavailable', 'close'],
-    [false, HttpStatus.OK, 'ok', null],
+    [false, HttpStatus.OK, 'ok', 'close'],
   ])(
     'with return503OnClosing: %p answers new requests with %i, and still those that run',
     async (return503OnClosing, status, text, connection) => {
@@ -220,6 +281,8 @@ describe('A BunAdapter application that closes', () => {
     // Given
     gates.arrival = Promise.withResolvers<void>();
     gates.request = Promise.withResolvers<void>();
+    gates.shutdown = Promise.withResolvers<void>();
+    gates.shutdown.resolve();
 
     const sut = await NestFactory.create<NestBunApplication>(SlowModule, new BunAdapter(), {
       logger: false,
@@ -228,33 +291,38 @@ describe('A BunAdapter application that closes', () => {
 
     await sut.listen(0, Loopback.host);
 
-    const client = connect(Loopback.readPort(sut.getHttpServer()), Loopback.host);
-    const ended = Promise.withResolvers<void>();
-    let text = '';
+    // As from a pool of one connection, which opens another once it is told to
+    const pool = new Agent({ keepAlive: true, maxSockets: 1 });
+    const port = Loopback.readPort(sut.getHttpServer());
 
-    client.setEncoding('utf8').once('close', ended.resolve);
+    const ask = async (path: string): Promise<number | undefined> => {
+      const [answer] = await once(
+        get({ port, path, agent: pool, host: Loopback.host }),
+        'response',
+      );
 
-    client.on('data', (part: string) => {
-      // The next request goes out with the answer, as from a pool of one connection
-      if (text === '') client.write('GET /fast HTTP/1.1\r\nHost: x\r\n\r\n');
+      answer.resume();
 
-      text += part;
-    });
+      return answer.statusCode;
+    };
 
-    gates.shutdown = Promise.withResolvers<void>();
-    gates.shutdown.resolve();
-    client.write('GET /slow HTTP/1.1\r\nHost: x\r\n\r\n');
+    const running = ask('/slow');
+
     await gates.arrival.promise;
+
+    const waiting = ask('/fast');
 
     // When
     const closed = sut.close();
 
     await Bun.sleep(20);
     gates.request.resolve();
-    await Promise.all([closed, ended.promise]);
 
     // Then
-    expect(text.match(/HTTP\/1.1 \d+/g)).toEqual(['HTTP/1.1 200', 'HTTP/1.1 503']);
+    expect([await running, await waiting]).toEqual([200, 503]);
+
+    pool.destroy();
+    await closed;
   });
 
   it('tells the requests it cuts in the context of listen(), not of who closes it', async () => {

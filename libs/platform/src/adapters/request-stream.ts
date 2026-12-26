@@ -132,6 +132,15 @@ export abstract class RequestStream extends LazyReadable {
   }
 
   /**
+   * Whether the application that answers closes.
+   *
+   * @internal
+   */
+  public get isLate(): boolean {
+    return this.adapterSettings.limits.isClosing;
+  }
+
+  /**
    * Whether middleware or a library reads the body as a stream.
    *
    * @internal

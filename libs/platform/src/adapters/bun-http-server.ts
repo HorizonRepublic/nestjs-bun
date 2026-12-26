@@ -88,7 +88,6 @@ export class BunHttpServer extends EventEmitter {
   private stopped: Promise<void> = Promise.resolve();
   private hasSentLarge = false;
   private deadline: number | null = null;
-  private isClosing = false;
   private takenForGateways: GatewayLimits | null = null;
 
   /**
@@ -304,7 +303,7 @@ export class BunHttpServer extends EventEmitter {
 
     this.runAsStarted = AsyncLocalStorage.snapshot();
     this.deadline = null;
-    this.isClosing = false;
+    this.handlers.limits.isClosing = false;
     this.refusesRequests = false;
     this.hasStopped = false;
 
@@ -357,7 +356,7 @@ export class BunHttpServer extends EventEmitter {
    * @internal
    */
   public announceClose(): void {
-    this.isClosing = true;
+    this.handlers.limits.isClosing = true;
   }
 
   /**
@@ -369,7 +368,7 @@ export class BunHttpServer extends EventEmitter {
   public openDeadline(): number {
     const deadline = this.deadline ?? performance.now() + this.handlers.shutdownTimeout;
 
-    if (this.isClosing) this.deadline = deadline;
+    if (this.handlers.limits.isClosing) this.deadline = deadline;
 
     return deadline;
   }
@@ -389,7 +388,7 @@ export class BunHttpServer extends EventEmitter {
    * @internal
    */
   public refuseWhenClosing(): void {
-    if (this.isClosing) this.refuseRequests();
+    if (this.handlers.limits.isClosing) this.refuseRequests();
   }
 
   /**

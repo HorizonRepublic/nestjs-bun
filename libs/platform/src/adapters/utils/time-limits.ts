@@ -27,6 +27,9 @@ export class TimeLimits {
   private static readonly smallAnswer = 2 ** 16;
   private static readonly bytesPerCharacter = 3;
 
+  /** Whether the application closes: a connection then takes no request after the next answer. */
+  public isClosing = false;
+
   private idleSeconds: number;
   private bodySeconds: number;
 
