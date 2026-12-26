@@ -436,8 +436,10 @@ export class BunAdapter extends AbstractHttpAdapter<
     return BunAdapter.replyObject(response, body, statusCode);
   }
 
-  private static replyObject(response: BunHttpResponse, body: object, statusCode = 0): unknown {
+  private static replyObject(response: BunHttpResponse, value: object, statusCode = 0): unknown {
     const isFailed = response.statusCode >= HttpErrors.lowest;
+    const isError = isFailed && value instanceof Error;
+    const body = isError ? Reply.describeStatus(response.statusCode) : value;
     const contentType = response.getHeader(HttpHeader.contentType);
 
     // The handler may have set text/html before it failed, and errors often quote the request
@@ -449,9 +451,7 @@ export class BunAdapter extends AbstractHttpAdapter<
       response.removeHeader(HttpHeader.contentType);
     }
 
-    return response.json(
-      isFailed && body instanceof Error ? Reply.describeStatus(response.statusCode) : body,
-    );
+    return response.json(body);
   }
 
   public override end(response: BunHttpResponse, message?: string): void {

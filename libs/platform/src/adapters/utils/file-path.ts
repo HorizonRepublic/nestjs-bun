@@ -51,7 +51,10 @@ export abstract class FilePath {
     }
 
     // Not resolve() for a root: the slash at the end asks for the index
-    return root === null ? FilePath.keepSlash(resolve(path), path) : normalize(join(root, inside));
+    if (root === null) return FilePath.keepSlash(resolve(path), path);
+
+    // The root itself, which may be a file
+    return normalize(path === '' ? root : join(root, inside));
   }
 
   private static keepSlash(resolved: string, path: string): string {

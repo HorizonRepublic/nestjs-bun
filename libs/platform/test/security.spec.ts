@@ -86,6 +86,44 @@ describe('Security features of Nest on BunAdapter', () => {
     });
   });
 
+  it.each<[string, () => void]>([
+    [
+      'middleware',
+      (): void => {
+        app.use(turnIntoPost);
+      },
+    ],
+    [
+      'a route',
+      (): void => {
+        adapter.get('/orders', turnIntoPost);
+      },
+    ],
+  ])(
+    'keeps what middleware did to the headers when %s changes the method',
+    async (_who, change) => {
+      // Given
+      app.useSecurityHeaders();
+
+      app.use((_incoming: unknown, response: BunHttpResponse, next: NextFunction) => {
+        response.setHeader('content-security-policy', "script-src 'nonce-a'");
+        response.removeHeader('x-frame-options');
+        next();
+      });
+
+      change();
+      await app.init();
+
+      // When
+      const sut = await request(app.getHttpServer()).get('/orders');
+
+      // Then
+      expect(sut.headers).toHaveProperty('content-security-policy', "script-src 'nonce-a'");
+      expect(sut.headers).not.toHaveProperty('x-frame-options');
+      expect(sut.headers).toHaveProperty('x-content-type-options', 'nosniff');
+    },
+  );
+
   describe('enableCsrfProtection()', () => {
     it('answers a cross-site POST with 403 before anything else runs', async () => {
       // Given

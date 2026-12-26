@@ -255,8 +255,16 @@ export class RequestRun implements MiddlewareExits {
 
     if (request.method === this.checkedMethod) return;
 
+    // The hook of Nest sets its headers each time, over those of middleware
+    const restoreHeaders = this.checkedMethod === null ? null : request.res.saveHeaders();
+
     this.checkedMethod = request.method;
-    this.router.actions.checkSecurity(request, request.res);
+
+    try {
+      this.router.actions.checkSecurity(request, request.res);
+    } finally {
+      restoreHeaders?.();
+    }
   }
 
   private isChanged(): boolean {
