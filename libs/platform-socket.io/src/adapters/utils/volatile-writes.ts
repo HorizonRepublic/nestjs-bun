@@ -2,7 +2,7 @@ import type { VolatileClient, WriteOptions } from '../../types/engine.ts';
 
 /** Leaves out volatile messages for a client that has not read the earlier ones, as engine.io does. */
 export abstract class VolatileWrites {
-  /** Why here: the engine always tells "socket.io" that a WebSocket can take more. */
+  /** Why next to `transport.writable`: a message may fall behind between its own parts. */
   public static dropFor(client: VolatileClient): void {
     const write = client.write.bind(client);
     let current: WriteOptions | undefined;

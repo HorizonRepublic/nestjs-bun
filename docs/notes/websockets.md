@@ -77,6 +77,6 @@ The log names a client that is dropped for `maxSendBufferSize`, but not one that
 - The callback of `client.send()` runs without an error when you close the client right after it: Bun then sends what waits, but does not tell when the client has it.
 - `client.send()` knows no `fin`: each call is a whole message. It refuses a `Blob`: send the bytes that `await blob.bytes()` gives.
 - The client has `on()` and `once()`, but not `addEventListener()`, `onmessage`, `onclose` and the like, `binaryType`, `extensions`, `url` or `_socket`: `handleConnection(client, request)` has the address in `request.ip`.
-- The server of a gateway has no `address()`, no `options` and no "listening" event: ask `app.getHttpServer().address()`.
+- The server of a gateway has no `address()`, no `options` and no "listening" event: on the port of the application, `app.getHttpServer().address()` tells.
 - `perMessageDeflate` is set for the whole adapter, and only messages sent with `{ compress: true }` are compressed.
 - A gateway with a port of its own shares it only with gateways of the same `host`.

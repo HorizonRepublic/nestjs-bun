@@ -680,7 +680,9 @@ describe('Servers of BunIoAdapter', () => {
   });
 
   describe('for a handler that sends the next message on "drain"', () => {
-    const outcome = { sent: 0, isWritable: true, isConnected: false };
+    const outcome = { sent: 0, turns: 0, isWritable: true, isConnected: false };
+    const context = new AsyncLocalStorage<string>();
+    const stores = new Set<unknown>();
 
     @WebSocketGateway()
     class PacedGateway {
@@ -689,6 +691,42 @@ describe('Servers of BunIoAdapter', () => {
         this.feed(client, 40, 'a'.repeat(2e5));
 
         return 1;
+      }
+
+      @SubscribeMessage('binary')
+      public sendBinary(client: Socket): void {
+        let left = 50;
+
+        const next = (): void => {
+          if (left-- === 0) return;
+
+          client.conn.once('drain', next);
+          client.emit('data', { text: 'a', bytes: Buffer.alloc(1000) });
+        };
+
+        next();
+      }
+
+      @SubscribeMessage('pump')
+      public pump(client: Socket): void {
+        let sent = 0;
+        let turns = 0;
+
+        const send = (): void => {
+          turns++;
+
+          while (Reflect.get(client.conn.transport, 'writable') && sent < 100) {
+            sent++;
+            context.run('the handler', () => client.emit('data', sent));
+          }
+
+          stores.add(context.getStore());
+          if (sent === 100) client.conn.removeListener('drain', send);
+          outcome.turns = turns;
+        };
+
+        client.conn.on('drain', send);
+        context.run('the handler', send);
       }
 
       @SubscribeMessage('many')
@@ -744,6 +782,39 @@ describe('Servers of BunIoAdapter', () => {
       expect(before.isWritable).toBe(false);
       expect(outcome.isConnected).toBe(true);
       slow.end();
+    });
+
+    it('keeps the parts of binary messages together', async () => {
+      // Given
+      const client = await sut.open('/', { transports: ['websocket'] });
+      const received: unknown[] = [];
+
+      client.on('data', (data) => received.push(data));
+
+      // When
+      client.emit('binary');
+      await TestingSockets.until(() => received.length === 50 || !client.connected);
+
+      // Then
+      expect(client.connected).toBe(true);
+      expect(received[49]).toEqual({ text: 'a', bytes: Buffer.alloc(1000) });
+    });
+
+    it('is asked again for each part while it sends as long as it may, in its own context', async () => {
+      // Given
+      const client = await sut.open('/', { transports: ['websocket'] });
+      const received: unknown[] = [];
+
+      client.on('data', (data) => received.push(data));
+
+      // When
+      client.emit('pump');
+      await TestingSockets.until(() => received.length === 100);
+
+      // Then
+      expect(received).toEqual(Array.from({ length: 100 }, (_item, index) => index + 1));
+      expect(outcome.turns).toBe(100);
+      expect([...stores]).toEqual(['the handler']);
     });
 
     it('sends any number to one that reads', async () => {

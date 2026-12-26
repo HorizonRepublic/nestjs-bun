@@ -9,7 +9,6 @@ import type { GatewayHandler } from '@nestjs-bun/platform/internal';
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
 import type { SendLimits, SocketData } from '../types/engine.ts';
 import { SocketEngine } from './socket-engine.ts';
-import { FlowControl } from './utils/flow-control.ts';
 
 /** The Socket.IO servers on one port: brings each request to the server of its path. */
 export class EngineRouter implements GatewayHandler {
@@ -66,7 +65,7 @@ export class EngineRouter implements GatewayHandler {
         EngineRouter.receive(socket, message);
       },
       drain: (socket): void => {
-        FlowControl.settle(socket);
+        socket.data.flow?.settle();
       },
       close: (socket, code, reason): void => {
         this.stalled.remove(socket);

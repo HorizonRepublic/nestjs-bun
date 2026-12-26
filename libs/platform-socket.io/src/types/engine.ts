@@ -9,6 +9,7 @@ import type {
 import type { OriginPolicy } from '@nestjs-bun/platform/internal';
 
 import type { SocketEngine } from '../adapters/socket-engine.ts';
+import type { SocketFlow } from '../adapters/socket-flow.ts';
 
 /** What Bun keeps for each socket. */
 export interface SocketData extends WebSocketData {
@@ -17,14 +18,8 @@ export interface SocketData extends WebSocketData {
   /** It has asked whether it may take over from polling. */
   isProbed: boolean;
 
-  /** Something waits until the client reads. */
-  isBehind: boolean;
-
-  /** The engine hands over what is to be sent. */
-  isFlushing: boolean;
-
-  /** Tells the application, once nothing waits any more. */
-  whenDrained: (() => void) | null;
+  /** How fast the client reads; null until the socket is open. */
+  flow: SocketFlow | null;
 }
 
 /** What "socket.io" says with each write: the same object for all parts of one message. */
@@ -44,7 +39,9 @@ export interface EngineClient extends VolatileClient {
     readonly socket?: Pick<Bun.ServerWebSocket<SocketData>, 'data' | 'getBufferedAmount'>;
   };
   readonly writeBuffer: readonly unknown[];
+  readonly readyState: string;
   flush(): void;
+  listeners(event: string): readonly unknown[];
   emitReserved(event: string, ...values: unknown[]): unknown;
 }
 
