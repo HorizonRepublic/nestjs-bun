@@ -343,6 +343,38 @@ describe('Servers of BunIoAdapter', () => {
     await http.close();
   });
 
+  it('refuses a gateway that asks for more than the running server took', async () => {
+    // Given
+    const http = new BunAdapter();
+
+    http.initHttpServer({});
+
+    const sut = new BunIoAdapter(http.getHttpServer());
+
+    const create = (options: object): IoServer =>
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Nest passes on what a gateway sets
+      sut.createIOServer(0, options as IoServerOptions);
+
+    const first = create({ maxHttpBufferSize: 100 });
+
+    await new Promise<void>((resolve) => {
+      http.listen(0, '127.0.0.1', resolve);
+    });
+
+    await sut.close(first);
+
+    // Then
+    expect(() => create({})).toThrow(GatewayConflictError);
+
+    expect(() => create({ maxHttpBufferSize: 100, perMessageDeflate: true })).toThrow(
+      GatewayConflictError,
+    );
+
+    expect(() => create({ maxHttpBufferSize: 100 })).not.toThrow();
+
+    await http.close();
+  });
+
   it('takes the application only once it can serve it', async () => {
     // Given
     const http = new BunAdapter();

@@ -149,9 +149,30 @@ export class BunIoAdapter extends IoAdapter {
       this.#sharedRouter = router;
     }
 
+    if (this.#application.listening === true) {
+      BunIoAdapter.#assertFits(engine, this.#sharedRouter, 'before the application listens');
+    }
+
     this.#sharedRouter.add(engine);
 
     return this.#sharedRouter;
+  }
+
+  // The server listens already, on what the gateways before have asked for
+  static #assertFits(
+    engine: SocketEngine,
+    known: Pick<OwnPort, 'maxPayload' | 'compresses'>,
+    when: string,
+  ): void {
+    if (engine.maxPayload > known.maxPayload) {
+      throw new GatewayConflictError(
+        `Declare the gateway with the largest "maxHttpBufferSize" ${when}.`,
+      );
+    }
+
+    if (engine.compression !== null && !known.compresses) {
+      throw new GatewayConflictError(`Declare the gateway with "perMessageDeflate" ${when}.`);
+    }
   }
 
   #serveOwnPort(port: number, engine: SocketEngine): EngineRouter {
@@ -159,19 +180,7 @@ export class BunIoAdapter extends IoAdapter {
 
     if (known === undefined) return this.#openPort(port, engine);
 
-    // The port listens already, on what its first gateway has asked for
-    if (engine.maxPayload > known.maxPayload) {
-      throw new GatewayConflictError(
-        `Declare the gateway with the largest "maxHttpBufferSize" on port ${port} first.`,
-      );
-    }
-
-    if (engine.compression !== null && !known.compresses) {
-      throw new GatewayConflictError(
-        `Declare the gateway with "perMessageDeflate" on port ${port} first.`,
-      );
-    }
-
+    BunIoAdapter.#assertFits(engine, known, `on port ${port} first`);
     known.router.add(engine);
 
     return known.router;

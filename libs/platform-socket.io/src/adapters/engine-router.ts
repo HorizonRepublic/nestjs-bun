@@ -21,7 +21,7 @@ export class EngineRouter implements GatewayHandler {
 
   // What any engine so far asks for: Bun takes it when it starts, and one may close and open again
   private largestPayload = 0;
-  private compresses = false;
+  private hasCompression = false;
 
   private readonly stalled: StalledClients<Bun.ServerWebSocket<SocketData>>;
 
@@ -40,6 +40,10 @@ export class EngineRouter implements GatewayHandler {
   // One for all paths, as Bun has it; a smaller one is checked for each message
   public get maxPayload(): number {
     return this.largestPayload;
+  }
+
+  public get compresses(): boolean {
+    return this.hasCompression;
   }
 
   public get websocket(): Bun.WebSocketHandler<SocketData> {
@@ -116,7 +120,7 @@ export class EngineRouter implements GatewayHandler {
 
     this.engines.set(engine.path, engine);
     this.largestPayload = Math.max(this.largestPayload, engine.maxPayload);
-    this.compresses ||= engine.compression !== null;
+    this.hasCompression ||= engine.compression !== null;
   }
 
   public remove(engine: SocketEngine): void {
