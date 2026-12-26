@@ -57,6 +57,9 @@ export interface RouteMatch {
   readonly handler: RouteHandler;
   readonly params: RouteParams;
   readonly entry: RouteEntry;
+
+  /** For a further handler of the same path, which sees what the one before did to them. */
+  readonly keepsParams?: boolean;
 }
 
 /** What answers a request first; without an entry it is no route, so next() has none to try. */

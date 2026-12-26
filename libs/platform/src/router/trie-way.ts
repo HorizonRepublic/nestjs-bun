@@ -43,11 +43,16 @@ export class TrieWay implements PathWay {
     const { params } = match;
     const subPath = params[this.subPathName];
 
-    if (this.needsSlash && subPath === undefined && !path.endsWith('/')) return null;
+    if (this.needsSlash && !TrieWay.keepsSlash(path, subPath)) return null;
 
     delete params[this.subPathName];
 
     return { params, mountEnd: this.isMount ? TrieWay.findEnd(path, subPath) : 0 };
+  }
+
+  // What follows "/files/" begins with a "/" of its own: "/files//a" is below it, "/files/a" is not
+  private static keepsSlash(path: string, subPath: string | string[] | undefined): boolean {
+    return subPath === undefined ? path.endsWith('/') : subPath[0] === '';
   }
 
   // The table leaves out one final "/", but here the first belongs to the path and the second may follow

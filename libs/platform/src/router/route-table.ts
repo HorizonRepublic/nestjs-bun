@@ -256,11 +256,17 @@ export class RouteTable {
 
     const passed = new Set([entry.route]);
 
+    // Handlers of one path pass on what they have done to its params, as with a list of handlers
+    const keepsParams = sharing.every(({ paramNames }) =>
+      Bun.deepEquals(paramNames, entry.paramNames),
+    );
+
     for (const { route } of sharing) {
       if (passed.has(route)) continue;
 
       passed.add(route);
-      yield* this.matchSolo(route, foundMethod, path);
+
+      for (const match of this.matchSolo(route, foundMethod, path)) yield { ...match, keepsParams };
     }
 
     // Read only now, as the handlers before may have changed it
@@ -557,7 +563,11 @@ export class RouteTable {
     );
 
     if (closed.length > 0 && bare.length > 0) {
-      const table = new RouteTable(this.maxParamLength, TableUse.OneRoute);
+      // One of middleware has to be as careful with escapes as this one
+      const table = new RouteTable(
+        this.maxParamLength,
+        this.use === TableUse.Middleware ? this.use : TableUse.OneRoute,
+      );
 
       table.insert(route, bare);
       this.bareRoutes.push({ route, table });
