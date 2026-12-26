@@ -279,6 +279,31 @@ describe('Handshake of BunIoAdapter', () => {
       log.mockRestore();
     });
 
+    it('names no page when a function lets every one in with "*"', async () => {
+      // Given: the next page is let in by its name
+      await start({
+        cors: {
+          credentials: true,
+          origin: (origin, callback): void => {
+            callback(null, origin === app ? origin : '*');
+          },
+        },
+      });
+
+      // When
+      const answers = await Promise.all(
+        ['http://evil.test', app].map((origin) => poll({ origin })),
+      );
+
+      // Then
+      expect(answers.map(({ status }) => status)).toEqual([200, 200]);
+
+      expect(answers.map(({ headers }) => headers.get('access-control-allow-origin'))).toEqual([
+        '*',
+        app,
+      ]);
+    });
+
     it('answers a preflight with optionsSuccessStatus', async () => {
       // Given
       await start({ cors: { origin: app, optionsSuccessStatus: 200 } });

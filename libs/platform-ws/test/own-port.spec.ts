@@ -1,8 +1,11 @@
 import type { Type } from '@nestjs/common';
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
 import { ConnectedSocket, SubscribeMessage, WebSocketGateway } from '@nestjs/websockets';
 import type { OnGatewayConnection } from '@nestjs/websockets';
 
 import type { BunHttpRequest } from '@nestjs-bun/platform';
+import { BunAdapter } from '@nestjs-bun/platform';
 
 import { BunWsAdapter, GatewayPortError } from '../src/index.ts';
 import type { BunGatewayOptions, BunWsAdapterOptions, BunWsClient } from '../src/index.ts';
@@ -47,6 +50,25 @@ const buildGateway = (port: number, options: BunGatewayOptions, name: string): T
 
   return PortGateway;
 };
+
+describe('Gateways of an application that listens already', () => {
+  @Module({})
+  class EmptyModule {}
+
+  it('are refused when they take larger messages than Bun was told', async () => {
+    // Given
+    const app = await NestFactory.create(EmptyModule, new BunAdapter(), { logger: false });
+    const adapter = new BunWsAdapter(app);
+
+    app.useWebSocketAdapter(adapter);
+    await app.listen(0, host);
+
+    // Then
+    expect(() => adapter.create(0, { path: '/late', maxPayload: 5e6 })).toThrow('maxPayload');
+    expect(() => adapter.create(0, { path: '/late' })).not.toThrow();
+    await app.close();
+  });
+});
 
 describe('Gateways on a port of their own', () => {
   let sut: TestingGateways | undefined;

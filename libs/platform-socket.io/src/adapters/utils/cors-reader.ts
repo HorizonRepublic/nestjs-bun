@@ -8,6 +8,7 @@ import type { IoServerOptions } from '../../types/options.ts';
 
 type Cors = NonNullable<IoServerOptions['cors']>;
 type CorsOptions = Exclude<Cors, (...rest: never) => void>;
+type CorsHeaders = Exclude<NonNullable<CorsSettings['headers']>, (...rest: never) => void>;
 type AnswerCallback = (error: unknown, answer?: unknown) => void;
 type Origin = NonNullable<CorsOptions['origin']>;
 
@@ -25,8 +26,12 @@ export abstract class CorsReader {
   public static compile(cors: unknown): (request: BunHttpRequest) => Promise<ReadCors> | ReadCors {
     if (typeof cors !== 'function') {
       const read = CorsReader.complete(cors);
+      const { origin }: { origin?: unknown } = Object(cors);
 
-      return () => read;
+      // What a function answers for one page must not reach the headers for another
+      return CorsReader.isFunction(origin)
+        ? (): ReadCors => CorsReader.complete(cors)
+        : (): ReadCors => read;
     }
 
     return async (request) => {
@@ -106,18 +111,20 @@ export abstract class CorsReader {
 
     if (origin === false) return CorsReader.ownHostOnly;
 
+    const headers: CorsHeaders = {
+      // OriginPolicy has decided by then, so the page is named to its browser
+      origin: origin === CorsReader.anyOrigin ? origin : true,
+      ...(methods === undefined ? {} : { methods }),
+      ...(allowedHeaders === undefined ? {} : { allowedHeaders }),
+      ...(exposedHeaders === undefined ? {} : { exposedHeaders }),
+      ...(credentials === undefined ? {} : { credentials }),
+      ...(maxAge === undefined ? {} : { maxAge }),
+    };
+
     return {
-      allowed: CorsReader.readOrigin(origin),
+      allowed: CorsReader.readOrigin(origin, headers),
       preflightStatus: optionsSuccessStatus,
-      headers: {
-        // OriginPolicy has decided by then, so the page is named to its browser
-        origin: origin === CorsReader.anyOrigin ? origin : true,
-        ...(methods === undefined ? {} : { methods }),
-        ...(allowedHeaders === undefined ? {} : { allowedHeaders }),
-        ...(exposedHeaders === undefined ? {} : { exposedHeaders }),
-        ...(credentials === undefined ? {} : { credentials }),
-        ...(maxAge === undefined ? {} : { maxAge }),
-      },
+      headers,
     };
   }
 
@@ -139,8 +146,8 @@ export abstract class CorsReader {
     return 'origin' in options ? (options.origin ?? false) : CorsReader.anyOrigin;
   }
 
-  private static readOrigin(origin: Exclude<Origin, false>): AllowedOrigins {
-    if (typeof origin === 'function') return CorsReader.wrap(origin);
+  private static readOrigin(origin: Exclude<Origin, false>, headers: CorsHeaders): AllowedOrigins {
+    if (typeof origin === 'function') return CorsReader.wrap(origin, headers);
     if (origin === true) return CorsReader.anyOrigin;
 
     return CorsReader.toOrigins(origin);
@@ -163,12 +170,19 @@ export abstract class CorsReader {
   }
 
   // It answers a callback, with a boolean or with origins
-  private static wrap(check: (...rest: never) => unknown): OriginCheck {
+  private static wrap(check: (...rest: never) => unknown, headers: CorsHeaders): OriginCheck {
     return async (origin, request) => {
       const answer = await CorsReader.askOrigin(check, origin);
 
       if (!answer || answer === true) return answer === true;
       if (CorsReader.names(answer, origin)) return true;
+
+      // Any page, and none by its name: browsers then keep credentials out of it
+      if (answer === CorsReader.anyOrigin) {
+        headers.origin = answer;
+
+        return true;
+      }
 
       return new OriginPolicy(CorsReader.toOrigins(answer)).allows(request);
     };

@@ -75,6 +75,7 @@ The log names a client that is dropped for `maxSendBufferSize`, but not one that
 - An option that would do nothing throws at startup, `cors` among them; Nest itself only warns about those of a second gateway on the same path.
 - A gateway on a port of its own without a `path` serves `/`, not every path.
 - A gateway whose own port is taken stops the start with a `GatewayPortError`, which you can catch.
+- A client that breaks the protocol, or sends more than `maxPayload`, gives no "error" event and no line in the log, only "close" with 1006.
 - `client.readyState` goes from 1 to 3 at once, but for a graceful shutdown, and `close()` without a code tells the client 1000, not 1005.
 - The callback of `client.send()` runs without an error when you close the client right after it: Bun then sends what waits, but does not tell when the client has it.
 - `client.send()` knows no `fin`: each call is a whole message. It refuses a `Blob`: send the bytes that `await blob.bytes()` gives.
