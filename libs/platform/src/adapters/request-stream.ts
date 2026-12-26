@@ -48,6 +48,9 @@ export abstract class RequestStream extends LazyReadable {
   private parsing: Promise<Uint8Array> | null = null;
   private isFollowed = false;
 
+  // It has ended with the answer, though nobody has read it
+  private isDumped = false;
+
   // Then the time limit is that of the client, whatever the answer does
   protected awaitsPart = false;
   private isLimitedWhole = false;
@@ -184,6 +187,8 @@ export abstract class RequestStream extends LazyReadable {
   /** Whether the whole body is in. */
   public get complete(): boolean {
     const { webRequest } = this;
+
+    if (this.isDumped) return false;
 
     return this.isStreamed
       ? this.readableEnded
@@ -446,14 +451,23 @@ export abstract class RequestStream extends LazyReadable {
       return;
     }
 
-    const isLost = this.isStreamed && !this.readableEnded;
-
     // Bun drops what is left of a body with the answer: whoever waits for the end must learn of it
-    const isFailure = isLost || !(this.res.writableFinished || this.isParsed);
+    const isFailure = this.isCutShort() || !(this.res.writableFinished || this.isParsed);
 
     if (isFailure) this.destroy(new RequestAbortedError());
     else if (this.isParsed || this.isStreamed) this.destroy();
     else this.dump();
+  }
+
+  private isCutShort(): boolean {
+    return (this.isStreamed || this.isAwaited()) && !this.readableEnded;
+  }
+
+  // The first part is asked for only a tick after somebody has begun to listen
+  private isAwaited(): boolean {
+    if (!this.expectsBody || this.isParsed) return false;
+
+    return this.listenerCount('data') > 0 || this.listenerCount('readable') > 0;
   }
 
   // Whoever only waits for the end starts nothing
@@ -478,6 +492,7 @@ export abstract class RequestStream extends LazyReadable {
 
   // As Node does with a body that nobody has read: it ends with the answer
   private dump(): void {
+    this.isDumped = this.expectsBody;
     this.closeAtEnd();
     this.push(null);
     this.resume();
