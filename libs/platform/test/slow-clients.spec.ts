@@ -230,6 +230,7 @@ describe('The seconds a client has to take an answer', () => {
 
     // When
     sut.res.write('part');
+    await new Promise(setImmediate); // small parts leave a moment later
 
     // Then
     expect(limits.at(-1)).toBe(0);

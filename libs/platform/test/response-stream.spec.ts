@@ -632,11 +632,131 @@ describe('BunHttpResponse as a stream', () => {
       expect(seen).toEqual([
         [true, false, 0, false, false],
         [true, false, 0, false, true],
-        [true, false, partSize + 3, true, true],
-        [false, true, partSize + 3, false, true],
+        [true, false, partSize, true, true],
+        [false, true, partSize, false, true],
         true,
         true,
       ]);
+    });
+
+    // Not after a pause: a timer or the network may take long
+    it.each([
+      [
+        'in one go',
+        (end: () => void): void => {
+          end();
+        },
+      ],
+      [
+        'a tick later',
+        (end: () => void): void => {
+          process.nextTick(end);
+        },
+      ],
+      [
+        'after a promise',
+        (end: () => void): void => {
+          queueMicrotask(end);
+        },
+      ],
+    ])('tells the length of an answer whose last part comes %s', async (_when, wait) => {
+      // Given: a writer that uses its bytes again
+      await answerWith((response) => {
+        const bytes = Buffer.from('first ');
+
+        response.setHeader('content-type', 'text/plain');
+
+        response.write(bytes, () => {
+          bytes.fill('x');
+        });
+
+        wait(() => {
+          response.end('last');
+        });
+      });
+
+      // When
+      const sut = await fetch(`${origin}/stream`);
+
+      // Then
+      expect(sut.headers.get('content-length')).toBe('10');
+      expect(sut.headers.get('content-type')).toBe('text/plain');
+      expect(await sut.text()).toBe('first last');
+    });
+
+    it('gives parts without a type none', async () => {
+      // Given
+      await answerWith((response) => {
+        response.write('first ');
+        response.end('last');
+      });
+
+      // When
+      const sut = await fetch(`${origin}/stream`);
+
+      // Then
+      expect(sut.headers.get('content-type')).toBeNull();
+      expect(await sut.text()).toBe('first last');
+    });
+
+    it('sends a small first part while the rest is not there', async () => {
+      // Given
+      const rest = Promise.withResolvers<void>();
+
+      await answerWith(async (response) => {
+        const bytes = Buffer.from('first');
+
+        response.write(bytes, () => {
+          bytes.fill('x');
+        });
+
+        await rest.promise;
+        response.end('last');
+      });
+
+      // When
+      const sut = await fetch(`${origin}/stream`);
+      const reader = sut.body?.pipeThrough(new TextDecoderStream()).getReader();
+      const first = await reader?.read();
+
+      rest.resolve();
+
+      const last = await reader?.read();
+
+      // Then
+      expect([first?.value, last?.value]).toEqual(['first', 'last']);
+    });
+
+    it('sends small parts in order before a large one', async () => {
+      // Given
+      const large = 'b'.repeat(partSize);
+
+      await answerWith((response) => {
+        response.write('a');
+        response.write('a');
+        response.write(large);
+        response.end('c');
+      });
+
+      // When
+      const sut = await fetch(`${origin}/stream`);
+
+      // Then
+      expect(await sut.text()).toBe(`aa${large}c`);
+    });
+
+    it('does not make half an answer look whole when it is cut in the same go', async () => {
+      // Given
+      await answerWith((response) => {
+        response.write('first');
+        response.destroy();
+      });
+
+      // When
+      const text = fetch(`${origin}/stream`).then((sut) => sut.text());
+
+      // Then
+      await expect(text).rejects.toThrow(/socket|closed|connection/i);
     });
 
     it('ends a stream once, and answers a status without a body with none', async () => {
@@ -784,11 +904,12 @@ describe('BunHttpResponse as a stream', () => {
 
         process.on('uncaughtException', ({ message }) => console.log(message));
 
-        const body = new ResponseBody(true);
+        const sent = Promise.withResolvers();
+        const body = new ResponseBody(sent.resolve);
 
         body.write('first', () => { throw new RangeError('uncaught'); });
         setTimeout(() => body.end('last'), 20);
-        console.log(await new Response(body.stream).text());
+        console.log(await new Response(await sent.promise).text());
       `;
 
       // When

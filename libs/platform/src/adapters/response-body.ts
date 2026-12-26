@@ -19,8 +19,12 @@ export class ResponseBody extends Writable {
     act();
   };
 
-  /** Null when the client gets no body, as for HEAD: the parts are then dropped. */
-  public readonly stream: ReadableStream<Uint8Array> | null;
+  // Of small parts, which are copied
+  private static readonly heldSize = 2 ** 16;
+
+  // Until it is known how the body goes out; null from then on
+  private held: Uint8Array[] | null = [];
+  private opening: NodeJS.Immediate | null = null;
   private controller: ReadableStreamDefaultController<Uint8Array> | null = null;
   private takeNext: ((error?: Error) => void) | null = null;
   private size = 0;
@@ -31,9 +35,48 @@ export class ResponseBody extends Writable {
   // Of the last write() or end(): Bun asks for more in the context that opened the stream
   private runInScope: (act: () => void) => void = ResponseBody.runHere;
 
-  public constructor(isSent: boolean) {
+  /** `send` gets the body once, whole or as a stream; null when the client gets none, as for HEAD. */
+  public constructor(
+    private readonly send:
+      | ((body: Uint8Array<ArrayBuffer> | ReadableStream<Uint8Array>) => void)
+      | null,
+  ) {
     super();
-    this.stream = isSent ? this.openStream() : null;
+    if (send === null) this.held = null;
+  }
+
+  /** Whether the client gets a body: else the parts are dropped. */
+  public get isSent(): boolean {
+    return this.send !== null;
+  }
+
+  /** Sends what there is, and the rest as it comes. */
+  public open(): void {
+    const { held } = this;
+
+    if (held === null) return;
+
+    this.stopHolding();
+
+    const stream = this.openStream();
+
+    for (const part of held) this.controller?.enqueue(part);
+
+    this.send?.(stream);
+  }
+
+  private stopHolding(): void {
+    this.held = null;
+    if (this.opening !== null) clearImmediate(this.opening);
+  }
+
+  // The writer may reuse the bytes, so they are copied
+  private hold(held: Uint8Array[], part: Uint8Array): void {
+    held.push(Buffer.from(part));
+
+    this.opening ??= setImmediate(() => {
+      this.open();
+    });
   }
 
   /** Whether a client may take long for what has been written so far. */
@@ -55,10 +98,22 @@ export class ResponseBody extends Writable {
     _encoding: string,
     callback: (error?: Error) => void,
   ): void {
+    const { held } = this;
+
+    this.size += part.byteLength;
+
+    if (held !== null && this.size <= ResponseBody.heldSize) {
+      this.hold(held, part);
+      callback();
+
+      return;
+    }
+
+    this.open();
+
     const { controller } = this;
 
     controller?.enqueue(part);
-    this.size += part.byteLength;
 
     // A client that reads slowly holds back the source, not our memory
     if (controller !== null && (controller.desiredSize ?? 0) <= 0) {
@@ -69,13 +124,23 @@ export class ResponseBody extends Writable {
   }
 
   public override _final(callback: () => void): void {
-    this.controller?.close();
+    const { held } = this;
+
+    if (held === null) this.controller?.close();
+    else {
+      this.stopHolding();
+      this.send?.(Buffer.concat(held));
+    }
+
     callback();
   }
 
   // Cuts the connection, or half an answer would look complete
   public override _destroy(error: Error | null, callback: (error: Error | null) => void): void {
-    if (!this.writableFinished) this.cut();
+    if (!this.writableFinished) {
+      this.open();
+      this.cut();
+    }
 
     // Whoever waits to write the next part would wait for ever
     this.releaseNext(error ?? new StreamClosedError());

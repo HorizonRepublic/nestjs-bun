@@ -34,6 +34,9 @@ export abstract class ResponseStream extends WatchedEmitter {
   private static readonly silentMs: number = Time.toMs({ seconds: 5 });
   private static readonly looks = 5;
 
+  // Stands for an answer whose first parts are still held
+  private static readonly unsent = new Response(null);
+
   private static readonly smallPiece = 2 ** 16;
 
   // Without a time limit, which may still come: smaller ones cost a tenth more
@@ -217,7 +220,7 @@ export abstract class ResponseStream extends WatchedEmitter {
 
   /** Sends the status and headers before there is a body; for HEAD, with the end of the answer. */
   public flushHeaders(): void {
-    if (this.sentResponse === null) this.openParts();
+    if (this.sentResponse === null) this.openParts().open();
   }
 
   /**
@@ -562,23 +565,67 @@ export abstract class ResponseStream extends WatchedEmitter {
   }
 
   private openWith(head: ResponseInit, hasBody: boolean): ResponseBody {
-    const parts = new ResponseBody(hasBody);
+    const parts = new ResponseBody(
+      hasBody
+        ? (body): void => {
+            ResponseStream.sendParts(this, body, head);
+          }
+        : null,
+    );
 
     this.bodyParts = parts;
     if (this.limitTimer !== null) this.followTakes();
-    this.forwardEvents(parts);
-    this.answerWith(new Response(parts.stream, head));
+    this.answerWith(hasBody ? ResponseStream.unsent : new Response(null, head));
 
-    // A source may be quiet for longer than an idle connection
-    this.req.liftTimeout();
+    // After the answer, which it sends when the client has already left
+    this.forwardEvents(parts);
+
+    // The end of the request may take long
+    if (!hasBody) this.req.liftTimeout();
 
     return parts;
   }
 
+  // Not a method: Express replaces the prototype of the response
+  private static sendParts(
+    response: ResponseStream,
+    body: Uint8Array<ArrayBuffer> | ReadableStream<Uint8Array>,
+    head: ResponseInit,
+  ): void {
+    const answer = ResponseStream.buildAnswer(body, head);
+
+    response.sentResponse = answer;
+    if (response.req.isLast) ResponseStream.askToLeave(answer);
+
+    response.resolveResult?.(answer);
+
+    // A source may be quiet for longer than an idle connection
+    if (body instanceof ReadableStream) response.req.liftTimeout();
+  }
+
+  // Bun calls bytes without a type a file to download, but not a stream, whose length it still tells
+  private static buildAnswer(
+    body: Uint8Array<ArrayBuffer> | ReadableStream<Uint8Array>,
+    head: ResponseInit,
+  ): Response {
+    const answer = new Response(body, head);
+
+    if (body instanceof ReadableStream || answer.headers.has(HttpHeader.contentType)) return answer;
+
+    const stream = new ReadableStream<Uint8Array>({
+      start: (controller): void => {
+        controller.enqueue(body);
+        controller.close();
+      },
+    });
+
+    return new Response(stream, head);
+  }
+
   // Without a body nothing was cut, and the connection goes on
-  private endConnection({ stream }: ResponseBody): void {
-    if (stream === null) this.req.settle();
-    else this.req.endSoon();
+  private endConnection({ isSent }: ResponseBody): void {
+    if (isSent) this.req.endSoon();
+    else this.req.settle();
   }
 
   private forwardEvents(parts: ResponseBody): void {
@@ -627,7 +674,9 @@ export abstract class ResponseStream extends WatchedEmitter {
     return new Promise((resolve) => {
       this.resolveResult = resolve;
 
-      if (this.sentResponse !== null) resolve(this.sentResponse);
+      const { sentResponse } = this;
+
+      if (sentResponse !== null && sentResponse !== ResponseStream.unsent) resolve(sentResponse);
     });
   }
 
@@ -639,7 +688,7 @@ export abstract class ResponseStream extends WatchedEmitter {
     this.beginFile(hasFile);
 
     this.sentResponse = response;
-    if (this.req.isLast) ResponseStream.askToLeave(response);
+    if (this.req.isLast && response !== ResponseStream.unsent) ResponseStream.askToLeave(response);
 
     // First: a broken request must not keep the answer
     this.passOn(response);
@@ -650,8 +699,10 @@ export abstract class ResponseStream extends WatchedEmitter {
   }
 
   private passOn(response: Response): void {
-    if (this.bodyParts?.stream === null) this.answerAtEnd(this.bodyParts, response);
-    else this.resolveResult?.(response);
+    if (response === ResponseStream.unsent) return;
+
+    if (this.bodyParts === null) this.resolveResult?.(response);
+    else this.answerAtEnd(this.bodyParts, response);
   }
 
   // Or a client sends its next request on a connection that closes at that moment
