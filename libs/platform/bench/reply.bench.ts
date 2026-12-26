@@ -79,13 +79,26 @@ MicroBench.add('new response + empty', () => {
 });
 
 // A stream listens to its request, so each of these rows builds a request too
+MicroBench.add('new request and response + two parts at once', async () => {
+  const { res: response } = TestingRequest.create();
+  const result = response.takeResult();
+
+  response.setHeader('content-type', 'text/plain');
+  response.write('first');
+  response.end('last');
+  MicroBench.keep(await (await result).text());
+});
+
 MicroBench.add('new request and response + stream of two parts', async () => {
   const { res: response } = TestingRequest.create();
   const result = response.takeResult();
 
   response.write('first');
+
+  const answer = await result;
+
   response.end('last');
-  MicroBench.keep(await (await result).text());
+  MicroBench.keep(await answer.text());
 });
 
 MicroBench.add('new request and response + stream cut short', async () => {

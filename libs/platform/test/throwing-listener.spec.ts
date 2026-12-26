@@ -69,8 +69,11 @@ describe('A listener for the body that throws', () => {
 
       process.on('uncaughtException', () => {
         ${after}
-        console.log('limit ' + limits.at(-1));
-        process.exit();
+        // Small parts leave a moment later
+        setImmediate(() => {
+          console.log('limit ' + limits.at(-1));
+          process.exit();
+        });
       });
       parsers.add('json', {}, false);
       sut.show();

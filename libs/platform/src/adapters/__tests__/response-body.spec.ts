@@ -1,12 +1,28 @@
 import { ResponseBody } from '../response-body.ts';
 
+const openBody = (): { sut: ResponseBody; stream: ReadableStream<Uint8Array> } => {
+  const bodies: unknown[] = [];
+
+  const sut = new ResponseBody((body) => {
+    bodies.push(body);
+  });
+
+  sut.open();
+
+  const [stream] = bodies;
+
+  if (!(stream instanceof ReadableStream)) throw new TypeError('The body is no stream');
+
+  return { sut, stream };
+};
+
 describe('ResponseBody', () => {
   it('calls back only once its reader asks for more, so the bytes of a part may be reused', async () => {
     // Given: a reader that waits already, as Bun does for a fast client
-    const sut = new ResponseBody(true);
-    const reader = sut.stream?.getReader();
+    const { sut, stream } = openBody();
+    const reader = stream.getReader();
     const callback = jest.fn();
-    const first = reader?.read();
+    const first = reader.read();
 
     // When
     sut.write(Buffer.from('part'), callback);
@@ -15,7 +31,7 @@ describe('ResponseBody', () => {
 
     const callsBefore = callback.mock.calls.length;
 
-    const second = reader?.read();
+    const second = reader.read();
 
     await Bun.sleep(1);
     sut.end();
@@ -28,7 +44,7 @@ describe('ResponseBody', () => {
 
   it('drops the parts of an answer that has no body, without waiting', async () => {
     // Given
-    const sut = new ResponseBody(false);
+    const sut = new ResponseBody(null);
 
     // When
     const written = new Promise((resolve) => {
@@ -36,7 +52,7 @@ describe('ResponseBody', () => {
     });
 
     // Then
-    expect(sut.stream).toBeNull();
+    expect(sut.isSent).toBeFalse();
     await expect(written).resolves.toBeFalsy();
   });
 
@@ -48,8 +64,8 @@ describe('ResponseBody', () => {
       tasks.push(task);
     });
 
-    const sut = new ResponseBody(true);
-    const text = new Response(sut.stream).text();
+    const { sut, stream } = openBody();
+    const text = new Response(stream).text();
 
     // When
     sut.write('first ', () => {
