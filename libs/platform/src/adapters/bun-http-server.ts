@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 
 import { HttpStatus, Logger } from '@nestjs/common';
 
+import { MissingGatewayAdapterError } from '../errors/missing-gateway-adapter.error.ts';
 import { ServerAlreadyListeningError } from '../errors/server-already-listening.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import type {
@@ -105,9 +106,7 @@ export class BunHttpServer extends EventEmitter {
   // There is no raw socket to give them, so a gateway handler has to know what to do instead
   private listenForUpgrades(): void {
     if (this.gatewayHandler?.listenForUpgrades === undefined) {
-      throw new UnsupportedFeatureError(
-        'The "upgrade" event of the HTTP server without BunWsAdapter or BunSubscriptionServer.attach()',
-      );
+      throw new MissingGatewayAdapterError();
     }
 
     this.gatewayHandler.listenForUpgrades(this);

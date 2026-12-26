@@ -396,6 +396,8 @@ describe('BunSubscriptionServer', () => {
   });
 
   it('is needed for a listener of "upgrade": without BunWsAdapter there is an error', () => {
-    expect(() => app.getHttpServer().on('upgrade', () => undefined)).toThrow('BunWsAdapter');
+    expect(() => app.getHttpServer().on('upgrade', () => undefined)).toThrow(
+      expect.objectContaining({ message: expect.stringMatching(/BunWsAdapter.*BunIoAdapter/) }),
+    );
   });
 });
