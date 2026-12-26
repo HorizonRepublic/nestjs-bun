@@ -8,6 +8,7 @@ For the routes of controllers that is nearly always so: `app.use()`, `app.enable
 - **Routes added before the start** through `app.getHttpAdapter()` are always asked before the controllers, whatever else is set. A catch-all such as `/{*any}` there hides every controller, so add it after `app.init()`.
 - **`app.use()` after `app.init()` or `app.listen()`** does not run for the routes that are there already, only for what they leave. That comes before the 404 of Nest here, while on Node Nest answers first: a fallback for a single-page application added so late has to leave out the paths of your API.
 - **Routes added after `app.init()`** through `app.getHttpAdapter()` take what the controllers leave, whatever comes first by its path. On Node they are never asked for a path that Nest itself answers with a 404; here they are, so let a fallback such as `{*any}` leave out the paths of your API.
+- **`enableCsrfProtection()` and `useSecurityHeaders()`** come before all middleware, wherever you call them: they see the headers as sent, and a request that they refuse carries no CORS headers. Behind a proxy that changes `Host`, name your pages in `trustedOrigins`.
 
 When a route calls `next()` and a later route takes over, the middleware between the two runs first.
 

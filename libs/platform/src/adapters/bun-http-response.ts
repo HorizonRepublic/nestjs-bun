@@ -1,3 +1,5 @@
+import type { Readable } from 'node:stream';
+
 import { HttpStatus } from '@nestjs/common';
 import type { StreamableFile } from '@nestjs/common';
 
@@ -318,7 +320,9 @@ export class BunHttpResponse extends ResponseStream {
   /** Objects, numbers and booleans go out as JSON, bytes and streams as binary, the rest as text. */
   public send(body?: unknown): this {
     if (body === undefined || body === null) {
-      this.sendEmpty();
+      // After parts it is their end, and after the end nothing, as on Node
+      if (this.headersSent) this.end();
+      else this.sendEmpty();
     } else if (Reply.isBinary(body)) {
       this.sendBody(body, MediaType.octetStream);
     } else if (Reply.isStream(body)) {
@@ -361,6 +365,12 @@ export class BunHttpResponse extends ResponseStream {
   }
 
   private sendStream(file: StreamableFile): void {
+    if (this.takesMore()) {
+      this.goOnWith(file.getStream());
+
+      return;
+    }
+
     if (this.headersSent) {
       // Nobody reads it, and it may still fail to open its file
       file
@@ -376,6 +386,24 @@ export class BunHttpResponse extends ResponseStream {
     });
 
     new FileReply(file, this).send();
+  }
+
+  // On Node a stream goes after what was written, unless it still had to set its type
+  private takesMore(): boolean {
+    return this.isStreaming && !this.writableEnded && this.hasHeader(HttpHeader.contentType);
+  }
+
+  private goOnWith(source: Readable): void {
+    source
+      .on('error', () => {
+        this.cutOff();
+      })
+      .pipe(this);
+
+    // A client that has left reads none of it
+    this.once('close', () => {
+      source.destroy();
+    });
   }
 
   // The message may name a path on the server
@@ -648,6 +676,9 @@ export class BunHttpResponse extends ResponseStream {
     const isRest = text.startsWith('//') && this.req.looksLikeHost;
     const location = RedirectUrl.encode(isRest ? `/.${text}` : text);
     const note = RedirectNote.build(statusCode, location, this.req.headers[HttpHeader.accept]);
+
+    // First of all, as logs read the status of the answer that is out
+    if (this.headersSent) throw new ResponseAlreadySentError();
 
     this.status(statusCode);
 

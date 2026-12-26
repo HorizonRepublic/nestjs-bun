@@ -232,6 +232,98 @@ describe('BunHttpResponse as a stream', () => {
       });
     });
 
+    it.each<[string, Act, string]>([
+      [
+        'nothing',
+        async (response): Promise<void> => {
+          response.write('a');
+          await wait(2);
+          response.send();
+        },
+        'a',
+      ],
+      [
+        'null after flushHeaders()',
+        async (response): Promise<void> => {
+          response.flushHeaders();
+          await wait(2);
+          response.send(null);
+        },
+        '',
+      ],
+      [
+        'nothing, twice',
+        (response): void => {
+          response.end('a');
+          response.send();
+          response.send();
+        },
+        'a',
+      ],
+      [
+        'a stream',
+        (response): void => {
+          response.type('text/csv').write('a');
+          response.send(Readable.from(['b', 'c']));
+        },
+        'abc',
+      ],
+    ])('goes on after its first part with a send() of %s', async (_what, act, expected) => {
+      // Given
+      let failure: unknown;
+
+      await answerWith(async (response) => {
+        try {
+          await act(response, response.req);
+        } catch (error) {
+          failure = error;
+          response.destroy();
+        }
+      });
+
+      // When
+      const sut = await fetch(`${origin}/stream`);
+
+      // Then
+      expect([sut.status, await sut.text()]).toEqual([200, expected]);
+      expect(failure).toBeUndefined();
+    });
+
+    it('cuts an answer that a broken stream was to go on with', async () => {
+      // Given
+      await answerWith((response) => {
+        response.type('text/csv').write('a');
+        response.send(Readable.from(failAfterFirst()));
+      });
+
+      // When
+      const sut = fetch(`${origin}/stream`).then((response) => response.text());
+
+      // Then
+      await expect(sut).rejects.toThrow('closed');
+    });
+
+    it('keeps the status of its answer when a late redirect is refused', async () => {
+      // Given
+      const seen: unknown[] = [];
+
+      await answerWith((response) => {
+        response.json({ a: 1 });
+
+        try {
+          response.redirect('/x');
+        } catch {
+          seen.push(response.statusCode);
+        }
+      });
+
+      // When
+      await fetch(`${origin}/stream`);
+
+      // Then
+      expect(seen).toEqual([200]);
+    });
+
     it('fixes the headers with writeHead(), and refuses a second one', async () => {
       // Given
       const failures: string[] = [];
