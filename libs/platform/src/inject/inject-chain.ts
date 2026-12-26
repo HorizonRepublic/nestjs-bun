@@ -129,7 +129,20 @@ export class InjectChain implements Promise<InjectResponse> {
   }
 
   private async send(): Promise<InjectResponse> {
-    const failure = InjectedRequest.watchPayload(this.settings);
+    try {
+      const response = await this.ask();
+      const failure = InjectedRequest.findFailure(this.settings);
+
+      if (failure === undefined) return response;
+
+      throw failure;
+    } catch (error) {
+      // Of the test, not of the application
+      throw InjectedRequest.findFailure(this.settings) ?? error;
+    }
+  }
+
+  private async ask(): Promise<InjectResponse> {
     const request = InjectedRequest.build(this.settings);
 
     const { promise: whenRead, resolve } = Promise.withResolvers<boolean>();
@@ -142,14 +155,10 @@ export class InjectChain implements Promise<InjectResponse> {
       );
 
       resolve(true);
-      if (failure.error === undefined) return response;
-    } catch (error) {
-      if (failure.error === undefined) throw error;
+
+      return response;
     } finally {
       resolve(false);
     }
-
-    // Of the test, not of the application
-    throw failure.error;
   }
 }

@@ -538,6 +538,27 @@ describe('app.inject()', () => {
     },
   );
 
+  it.each(['application/json', 'text/plain'])(
+    'rejects with the error of a payload of %s that the test has aborted',
+    async (type) => {
+      // Given: it fails before the request goes out, when nobody else listens yet
+      const payload = createReadStream(import.meta.path, { signal: AbortSignal.abort() });
+
+      payload.on('error', () => undefined);
+
+      // When
+      const answer = sut.inject({
+        method: 'POST',
+        url: '/upload',
+        headers: { 'content-type': type },
+        payload,
+      });
+
+      // Then
+      await expect(answer).rejects.toMatchObject({ name: 'AbortError' });
+    },
+  );
+
   it('asks with TRACE', async () => {
     // Given
     const app = await createApp<NestBunApplication>(new BunAdapter());
@@ -568,7 +589,7 @@ describe('app.inject()', () => {
           .switchToHttp()
           .getResponse<BunHttpResponse>()
           .status(error.getStatus?.() ?? 500)
-          .end();
+          .end('from the filter');
       },
     });
 
@@ -583,7 +604,7 @@ describe('app.inject()', () => {
     });
 
     // Then
-    expect(answer.statusCode).toBe(413);
+    expect([answer.statusCode, answer.body]).toEqual([413, 'from the filter']);
     await app.close();
   });
 

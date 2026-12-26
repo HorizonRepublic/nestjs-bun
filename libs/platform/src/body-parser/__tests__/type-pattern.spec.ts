@@ -12,6 +12,7 @@ describe('TypePattern', () => {
     ['*/*', '', false],
     ['*/*', 'application/json foo', false],
     ['text/*', 'text/* charset=utf-8', false],
+    ['text/*', 'text/*', false],
     ['+json', 'a/b/c+json', false],
     ['+json', 'application/vnd.api+json', true],
     ['+json', 'application/json', false],

@@ -44,9 +44,8 @@ export abstract class TypePattern {
   }
 
   public static matches(pattern: string, mediaType: string): boolean {
-    if (pattern === mediaType) return true;
-
     if (!TypeMatch.isValid(mediaType)) return false;
+    if (pattern === mediaType) return true;
 
     const [type, subtype = ''] = pattern.split(TypePattern.separator, 2);
     const [actualType, actualSubtype = ''] = mediaType.split(TypePattern.separator, 2);
