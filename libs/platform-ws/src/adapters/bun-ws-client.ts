@@ -13,6 +13,7 @@ import type {
 import type { BunSocket, CodeRange, Goodbye } from '../types/socket.ts';
 import type { MessageQueue } from './message-queue.ts';
 import type { Outbox } from './outbox.ts';
+import { ClientKey } from './utils/client-key.ts';
 import { Payload } from './utils/payload.ts';
 
 /**
@@ -52,14 +53,24 @@ export class BunWsClient extends EventEmitter {
    */
   public static readonly goingAway = 1001;
 
-  // Not "private": an application keeps state of its own on a client, and may use any name for it
-  readonly #socket: BunSocket;
-  readonly #topicPrefix: string;
-  readonly #outbox: Outbox;
-  readonly #queue: MessageQueue;
+  /** @internal */
+  public readonly [ClientKey.socket]!: BunSocket;
 
-  // Of the application, while the server lets its clients read all first
-  #goodbye: Goodbye | null = null;
+  /** @internal */
+  public readonly [ClientKey.topicPrefix]!: string;
+
+  /** @internal */
+  public readonly [ClientKey.outbox]!: Outbox;
+
+  /** @internal */
+  public readonly [ClientKey.queue]!: MessageQueue;
+
+  /**
+   * Of the application, while the server lets its clients read all first.
+   *
+   * @internal
+   */
+  public [ClientKey.goodbye]: Goodbye | null = null;
 
   private static readonly serverGoodbye: Goodbye = {
     code: BunWsClient.goingAway,
@@ -80,24 +91,24 @@ export class BunWsClient extends EventEmitter {
     public readonly protocol: string,
   ) {
     super();
-    this.#socket = socket;
-    this.#topicPrefix = topicPrefix;
-    this.#outbox = outbox;
-    this.#queue = queue;
+    this[ClientKey.socket] = socket;
+    this[ClientKey.topicPrefix] = topicPrefix;
+    this[ClientKey.outbox] = outbox;
+    this[ClientKey.queue] = queue;
 
     queue.answerThrough(this);
   }
 
   /** @internal */
   public static readQueue(client: BunWsClient): MessageQueue {
-    return client.#queue;
+    return client[ClientKey.queue];
   }
 
   /** 1 while it is open, 3 after that, as Bun has nothing in between; 2 only while the server closes. */
   public get readyState(): number {
-    const { readyState } = this.#socket;
+    const { readyState } = this[ClientKey.socket];
 
-    return this.#goodbye !== null && readyState === this.OPEN ? this.CLOSING : readyState;
+    return this[ClientKey.goodbye] !== null && readyState === this.OPEN ? this.CLOSING : readyState;
   }
 
   public get isOpen(): boolean {
@@ -106,11 +117,11 @@ export class BunWsClient extends EventEmitter {
 
   /** Bytes that wait until the client reads. */
   public get bufferedAmount(): number {
-    return this.#outbox.size;
+    return this[ClientKey.outbox].size;
   }
 
   public get isPaused(): boolean {
-    return this.#queue.isPaused;
+    return this[ClientKey.queue].isPaused;
   }
 
   /** The callback runs once the message has left, so waiting for it keeps the pace of the client. */
@@ -126,41 +137,46 @@ export class BunWsClient extends EventEmitter {
       typeof options === 'function' ? [{}, options] : [options ?? {}, callback];
 
     if (!this.isOpen) {
-      if (done !== undefined) this.#outbox.callSoon(done, new SocketClosedError());
+      if (done !== undefined) this[ClientKey.outbox].callSoon(done, new SocketClosedError());
 
       return;
     }
 
-    this.#transmit(Payload.encode(message, settings.binary), settings.compress, done);
+    BunWsClient.transmit(this, Payload.encode(message, settings.binary), settings.compress, done);
   }
 
-  #transmit(
+  private static transmit(
+    client: BunWsClient,
     payload: ReturnType<typeof Payload.encode>,
     compress: boolean | undefined,
     done: WsSendCallback | undefined,
   ): void {
-    const status = this.#handOver(payload, compress);
+    const status = BunWsClient.handOver(client, payload, compress);
 
     if (done === undefined) return;
 
     // Whoever waits for it then sends no faster than the client reads, as with "ws"
     if (status < 0) {
-      this.#outbox.callOnceRead(done);
+      client[ClientKey.outbox].callOnceRead(done);
 
       return;
     }
 
-    this.#outbox.callSoon(
+    client[ClientKey.outbox].callSoon(
       done,
       BunWsClient.isDropped(status, payload) ? new SocketClosedError() : undefined,
     );
   }
 
   // Bun may close the connection within it, and tell so at once
-  #handOver(payload: ReturnType<typeof Payload.encode>, compress?: boolean): number {
-    const status = this.#outbox.send(payload, compress);
+  private static handOver(
+    client: BunWsClient,
+    payload: ReturnType<typeof Payload.encode>,
+    compress?: boolean,
+  ): number {
+    const status = client[ClientKey.outbox].send(payload, compress);
 
-    if (BunWsClient.isDropped(status, payload)) this.#queue.dropClient();
+    if (BunWsClient.isDropped(status, payload)) client[ClientKey.queue].dropClient();
 
     return status;
   }
@@ -176,28 +192,32 @@ export class BunWsClient extends EventEmitter {
    * @internal
    */
   public static settle(client: BunWsClient, error?: Error): void {
-    if (error === undefined) client.#outbox.settle();
-    else client.#outbox.release(error);
+    if (error === undefined) client[ClientKey.outbox].settle();
+    else client[ClientKey.outbox].release(error);
   }
 
   /** Takes the arguments of the "ws" package: data, whether to mask, and a callback. */
   public ping(data?: ProbeData | number | WsSendCallback, ...rest: ProbeArguments): void {
-    this.#probe((bytes) => this.#socket.ping(bytes), [data, ...rest]);
+    BunWsClient.probe(this, (bytes) => this[ClientKey.socket].ping(bytes), [data, ...rest]);
   }
 
   public pong(data?: ProbeData | number | WsSendCallback, ...rest: ProbeArguments): void {
-    this.#probe((bytes) => this.#socket.pong(bytes), [data, ...rest]);
+    BunWsClient.probe(this, (bytes) => this[ClientKey.socket].pong(bytes), [data, ...rest]);
   }
 
-  #probe(send: (data?: ProbeData) => void, given: readonly unknown[]): void {
+  private static probe(
+    client: BunWsClient,
+    send: (data?: ProbeData) => void,
+    given: readonly unknown[],
+  ): void {
     const [data] = given;
     const done = given.find((value) => typeof value === 'function');
-    const { isOpen } = this;
+    const { isOpen } = client;
 
     if (isOpen) send(BunWsClient.readProbeData(data));
 
     if (done !== undefined) {
-      this.#outbox.callSoon(() => {
+      client[ClientKey.outbox].callSoon(() => {
         Reflect.apply(done, undefined, isOpen ? [] : [new SocketClosedError()]);
       });
     }
@@ -217,11 +237,11 @@ export class BunWsClient extends EventEmitter {
    */
   public pause(): void {
     // Or its answer to the ping before a goodbye would not be read
-    if (this.isOpen) this.#queue.hold();
+    if (this.isOpen) this[ClientKey.queue].hold();
   }
 
   public resume(): void {
-    this.#queue.release();
+    this[ClientKey.queue].release();
   }
 
   public close(code?: number, reason?: string): void {
@@ -235,31 +255,33 @@ export class BunWsClient extends EventEmitter {
     }
 
     // Closing the server right after it would cut what the client has not read
-    if (this.#queue.isEnding) {
-      this.#prepareGoodbye({ code, reason });
+    if (this[ClientKey.queue].isEnding) {
+      BunWsClient.prepareGoodbye(this, { code, reason });
 
       return;
     }
 
     // Bun sends what waits before the goodbye, but no longer tells how much of it is left
-    this.#outbox.release();
-    this.#socket.close(code, reason);
+    this[ClientKey.outbox].release();
+    this[ClientKey.socket].close(code, reason);
   }
 
   // As with "ws" it gets nothing new from here on, and is closed once it has read all
-  #prepareGoodbye(goodbye: Goodbye): void {
-    this.#goodbye = goodbye;
+  private static prepareGoodbye(client: BunWsClient, goodbye: Goodbye): void {
+    client[ClientKey.goodbye] = goodbye;
 
     // Before its streams end, which may publish something
-    for (const topic of this.#socket.subscriptions) this.#socket.unsubscribe(topic);
+    for (const topic of client[ClientKey.socket].subscriptions) {
+      client[ClientKey.socket].unsubscribe(topic);
+    }
 
-    this.#queue.finish();
+    client[ClientKey.queue].finish();
 
-    if (!this.#queue.isOnHold) return;
+    if (!client[ClientKey.queue].isOnHold) return;
 
     // Its answer to a ping has to be read, but the application wants none of its messages
-    this.removeAllListeners(BunWsClient.events.message);
-    this.resume();
+    client.removeAllListeners(BunWsClient.events.message);
+    client.resume();
   }
 
   /**
@@ -268,7 +290,7 @@ export class BunWsClient extends EventEmitter {
    * @internal
    */
   public static sendAway(client: BunWsClient): void {
-    client.#prepareGoodbye(BunWsClient.serverGoodbye);
+    BunWsClient.prepareGoodbye(client, BunWsClient.serverGoodbye);
   }
 
   /**
@@ -277,9 +299,9 @@ export class BunWsClient extends EventEmitter {
    * @internal
    */
   public static dismiss(client: BunWsClient): void {
-    const { code, reason } = client.#goodbye ?? BunWsClient.serverGoodbye;
+    const { code, reason } = client[ClientKey.goodbye] ?? BunWsClient.serverGoodbye;
 
-    client.#socket.close(code, reason);
+    client[ClientKey.socket].close(code, reason);
   }
 
   private static isCloseCode(code: number): boolean {
@@ -297,26 +319,26 @@ export class BunWsClient extends EventEmitter {
 
   /** Drops the connection without a goodbye. */
   public terminate(): void {
-    this.#socket.terminate();
+    this[ClientKey.socket].terminate();
   }
 
   /** Joins a topic of its gateway: `server.publish()` reaches every client of one at once. */
   public subscribe(topic: string): boolean {
-    return this.isOpen && this.#socket.subscribe(this.#topicPrefix + topic);
+    return this.isOpen && this[ClientKey.socket].subscribe(this[ClientKey.topicPrefix] + topic);
   }
 
   public unsubscribe(topic: string): boolean {
-    return this.#socket.unsubscribe(this.#topicPrefix + topic);
+    return this[ClientKey.socket].unsubscribe(this[ClientKey.topicPrefix] + topic);
   }
 
   public isSubscribed(topic: string): boolean {
-    return this.#socket.isSubscribed(this.#topicPrefix + topic);
+    return this[ClientKey.socket].isSubscribed(this[ClientKey.topicPrefix] + topic);
   }
 
   /** To the other clients of a topic. */
   public publish(topic: string, message: WsPayload, options: WsSendOptions = {}): void {
-    this.#socket.publish(
-      this.#topicPrefix + topic,
+    this[ClientKey.socket].publish(
+      this[ClientKey.topicPrefix] + topic,
       Payload.encode(message, options.binary),
       options.compress,
     );

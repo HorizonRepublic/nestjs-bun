@@ -19,7 +19,7 @@ type QueueLimits = Pick<
 >;
 
 interface AnsweringClient {
-  send(text: string): void;
+  send(text: string, callback?: (error?: Error) => void): void;
 }
 
 type Handlers = ReadonlyMap<string, WsMessageHandler['callback']>;
@@ -58,6 +58,9 @@ export class MessageQueue {
   // Moves along instead of shift(), which costs more the longer the list is
   private nextWaiting = 0;
   private active = 0;
+
+  // Of a send() that the application has replaced
+  private pendingReplies = 0;
   private isHeld = false;
 
   // Where its last answer ends among all bytes that have waited for it
@@ -95,7 +98,7 @@ export class MessageQueue {
 
   /** No handler runs or waits. */
   public get isIdle(): boolean {
-    return this.active === 0 && !this.hasWaiting();
+    return this.active === 0 && this.pendingReplies === 0 && !this.hasWaiting();
   }
 
   /** The server closes, or the client has left. */
@@ -410,8 +413,7 @@ export class MessageQueue {
     if (typeof text !== 'string') return;
 
     if (this.client !== null && this.client.send !== this.plainSend) {
-      this.client.send(text);
-      this.checkUnread();
+      this.replyThrough(this.client, text);
 
       return;
     }
@@ -420,6 +422,21 @@ export class MessageQueue {
 
     if (status === 0) this.dropClient();
     if (status < 0) this.checkUnread();
+  }
+
+  // It may send later: until it calls back, the client still waits for an answer
+  private replyThrough(client: AnsweringClient, text: string): void {
+    let isPending = true;
+
+    this.pendingReplies++;
+
+    client.send(text, () => {
+      if (isPending) this.pendingReplies--;
+
+      isPending = false;
+    });
+
+    this.checkUnread();
   }
 
   private checkUnread(): void {

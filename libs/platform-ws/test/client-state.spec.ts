@@ -104,10 +104,13 @@ describe('A client of BunWsAdapter', () => {
 
   it('sends answers of handlers through a send() that the application has replaced', async () => {
     // Given
+    const callbacks: string[] = [];
+
     prepare = (client): void => {
       const send = client.send.bind(client);
 
-      client.send = (message): void => {
+      client.send = (message, ...rest: readonly unknown[]): void => {
+        callbacks.push(typeof rest[0]);
         send(JSON.stringify({ wrapped: JSON.parse(typeof message === 'string' ? message : '') }));
       };
     };
@@ -124,6 +127,63 @@ describe('A client of BunWsAdapter', () => {
       { wrapped: { event: 'own', data: 1 } },
     ]);
 
+    // As WsAdapter does, for its own messages alone
+    expect(callbacks).toEqual(['function', 'undefined']);
+
+    client.socket.close();
+  });
+
+  it('waits at the end for a replaced send() that sends later', async () => {
+    // Given
+    prepare = (client): void => {
+      const send = client.send.bind(client);
+
+      client.send = (message, callback?: unknown): void => {
+        const done = typeof callback === 'function' ? (): unknown => callback() : undefined;
+
+        setTimeout(() => {
+          send(message, done);
+        }, 50);
+      };
+    };
+
+    const closing = await TestingGateways.start(
+      { providers: [StateGateway] },
+      { gracefulShutdown: true },
+    );
+
+    const client = await TestingClient.open(closing.buildUrl());
+    const answer = client.take(1);
+
+    client.send('echo', 1);
+    await Bun.sleep(10);
+
+    // When
+    await closing.app.close();
+
+    // Then
+    expect(await answer).toEqual([{ event: 'echo', data: 1 }]);
+  });
+
+  it('works for an application that keeps it in a proxy', async () => {
+    // Given
+    const seen: unknown[] = [];
+
+    prepare = (client): void => {
+      // oxlint-disable-next-line no-restricted-globals -- what an application may do
+      const proxy = new Proxy(client, {});
+
+      seen.push(proxy.readyState, proxy.isOpen, proxy.bufferedAmount, proxy.subscribe('a'));
+      proxy.ping();
+      proxy.send(JSON.stringify({ event: 'proxied' }));
+    };
+
+    // When
+    const client = await TestingClient.open(sut.buildUrl());
+
+    // Then
+    expect(await client.take(1)).toEqual([{ event: 'proxied' }]);
+    expect(seen).toEqual([1, true, 0, true]);
     client.socket.close();
   });
 

@@ -13,6 +13,10 @@ import { BunWsAdapter } from '../bun-ws-adapter.ts';
 import { BunWsClient } from '../bun-ws-client.ts';
 
 describe('BunWsAdapter', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   it.each([
     ['cors', '"allowedOrigins"'],
     ['allowedOrigins', 'the whole adapter'],
@@ -157,7 +161,8 @@ describe('BunWsAdapter', () => {
 
     const client: object = {};
     const queue: object = { bind };
-    const read = jest.spyOn(BunWsClient, 'readQueue').mockReturnValue(Object.assign(queue));
+
+    jest.spyOn(BunWsClient, 'readQueue').mockReturnValue(Object.assign(queue));
 
     // When
     new MarkingAdapter().bindMessageHandlers(
@@ -173,8 +178,6 @@ describe('BunWsAdapter', () => {
     );
 
     const answer = bind.mock.calls[0]?.[0].get('a')?.(null);
-
-    read.mockRestore();
 
     // Then
     expect(await lastValueFrom(from(answer ?? []))).toEqual(['b', 'marked']);

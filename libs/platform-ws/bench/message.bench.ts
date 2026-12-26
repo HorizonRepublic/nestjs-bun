@@ -46,6 +46,8 @@ const socket: QueueSocket = {
 
 const queue = new MessageQueue(socket, limits, new Outbox(socket, new BacklogWatch()));
 
+// As a client does, whose send() is then compared for every answer
+queue.answerThrough({ send: () => undefined });
 queue.bind(new Map(handlers.map(({ message: event, callback }) => [event, callback])));
 
 MicroBench.add('message to answer', () => {
