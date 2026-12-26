@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { channel } from 'node:diagnostics_channel';
 import { EventEmitter } from 'node:events';
 
 import { HttpStatus, Logger } from '@nestjs/common';
@@ -48,6 +49,9 @@ export class BunHttpServer extends EventEmitter {
 
   private static readonly upgrade = 'upgrade';
 
+  // Where a server of Node tells of each request; tools that watch them wrap emit() of that server
+  private static readonly requestStart = channel('http.server.request.start');
+
   // EventEmitter's own, sent before a listener is added
   private static readonly newListener = 'newListener';
 
@@ -69,6 +73,16 @@ export class BunHttpServer extends EventEmitter {
 
   // A field, as every request asks for it; stays true after the last listener has left
   private hasWatcher = false;
+
+  /**
+   * Whether a tool follows the requests, such as Sentry: each then runs within the "request" event, so
+   * that what the tool sets around the event is there for it alone.
+   *
+   * @internal
+   */
+  public isFollowed = false;
+
+  private readonly followed = new WeakMap<object, () => void>();
   private answerLimit = 0;
   private headersLimit = 0;
 
@@ -225,6 +239,40 @@ export class BunHttpServer extends EventEmitter {
     return this.gatewayHandler;
   }
 
+  /** Runs what waits for the event within it, as whoever has wrapped this method expects. */
+  public override emit(event: string | symbol, ...args: unknown[]): boolean {
+    const isHeard = super.emit(event, ...args);
+
+    if (event === BunHttpServer.events.request) this.runFollowed(args[0]);
+
+    return isHeard;
+  }
+
+  private runFollowed(request: unknown): void {
+    const run = typeof request === 'object' && request !== null && this.followed.get(request);
+
+    if (!run) return;
+
+    this.followed.delete(Object(request));
+    run();
+  }
+
+  /**
+   * Starts a request for the tools that follow them; it may be answered by one of them.
+   *
+   * @internal
+   */
+  public follow(request: BunHttpRequest, run: () => void): void {
+    const { res: response, socket } = request;
+
+    if (!response.isForGateway) this.limitAnswer(response);
+
+    request.show();
+    this.followed.set(request, run);
+    BunHttpServer.requestStart.publish({ request, response, socket, server: this });
+    this.emit(BunHttpServer.events.request, request, response);
+  }
+
   /**
    * Tells the listeners of "request", which only watch: the routes answer. Whether there are any.
    *
@@ -307,6 +355,7 @@ export class BunHttpServer extends EventEmitter {
     this.handlers.limits.endsConnections = false;
     this.refusesRequests = false;
     this.hasStopped = false;
+    this.isFollowed = BunHttpServer.requestStart.hasSubscribers;
 
     try {
       this.server = this.serve(ListenAddress.read(target, hostname));

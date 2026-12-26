@@ -830,7 +830,10 @@ export class BunAdapter extends AbstractHttpAdapter<
     let limit = idle;
 
     try {
-      const response = await handler.handle(request, webRequest, server, path);
+      const response = await this.answerGateway(request, () =>
+        handler.handle(request, webRequest, server, path),
+      );
+
       const length = Number(response?.headers.get(HttpHeader.contentLength) ?? 0);
 
       if (TimeLimits.isLargeSize(length)) {
@@ -843,6 +846,37 @@ export class BunAdapter extends AbstractHttpAdapter<
       // Or a client it refused could keep the connection for good
       server.timeout(webRequest, limit);
     }
+  }
+
+  // On Node a tool hears of a poll as of any request, but not of a handshake of WebSocket
+  private answerGateway(
+    request: BunHttpRequest,
+    answer: () => Promise<Response | undefined>,
+  ): Promise<Response | undefined> {
+    if (!this.httpServer.isFollowed || request.upgrade) return answer();
+
+    return new Promise((resolve) => {
+      this.httpServer.follow(request, () => {
+        resolve(BunAdapter.tellEnd(request.res, answer()));
+      });
+    });
+  }
+
+  // The answer goes past our response, whose end the tool waits for
+  private static async tellEnd(
+    shown: BunHttpResponse,
+    answer: Promise<Response | undefined>,
+  ): Promise<Response | undefined> {
+    const response = await answer;
+
+    if (response !== undefined) shown.statusCode = response.status;
+
+    setImmediate(() => {
+      shown.emit('finish');
+      shown.emit('close');
+    });
+
+    return response;
   }
 
   private handleRequest(
@@ -869,8 +903,16 @@ export class BunAdapter extends AbstractHttpAdapter<
     // Before the hooks, which take their time too and may answer by themselves
     this.limitTime(request, server);
 
-    const isWatched = this.httpServer.announce(request);
+    if (this.httpServer.isFollowed) {
+      this.httpServer.follow(request, () => {
+        this.run(first, request, true);
+      });
+    } else this.run(first, request, this.httpServer.announce(request));
 
+    return result;
+  }
+
+  private run(first: FirstHandler, request: BunHttpRequest, isWatched: boolean): void {
     // The URL that a listener has left is routed by, so checks have to go by it too. Once, behind the
     // hook if there is one; and not for Express, which has replaced the prototype
     if (isWatched && this.hooks?.onRequest == null && request instanceof BunHttpRequest) {
@@ -887,8 +929,6 @@ export class BunAdapter extends AbstractHttpAdapter<
         else this.router.run(first, request);
       });
     }
-
-    return result;
   }
 
   // Bun lifts the limit itself once a body is in, over TLS not always; before that a silent client

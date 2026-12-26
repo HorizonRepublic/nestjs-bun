@@ -4,9 +4,15 @@ Most packages of the Nest ecosystem need nothing special: GraphQL with Apollo, P
 
 - Some packages ask `getType()` of the adapter for the platform. It answers "node", as requests and responses follow Nest's Node adapter. A package that refuses "node", or knows only Express, may work with `new BunAdapter({ platformType: 'express' })`; with `'bun'` your own code can tell this adapter apart, but `@nestjs/apollo` does not start.
 
-- The HTTP server emits `request` for tools that watch requests. Listeners only watch: the route runs for every request, also when a listener answers it or the other listeners are removed. Requests that a WebSocket gateway takes, and those refused while the application closes, are not among them.
+- The HTTP server emits `request` for tools that watch requests. Listeners only watch: the route runs for every request, also when a listener answers it or the other listeners are removed. Requests that a gateway takes, but for polls when a tool follows the requests, and those refused while the application closes, are not among them.
 
   The server cannot tell of connections: a listener of `connection` is accepted and never called. A listener of `upgrade` is refused, unless `BunWsAdapter` or `BunSubscriptionServer.attach()` is there to serve GraphQL subscriptions.
+
+## Sentry
+
+`@sentry/nestjs` works as its guide for Nest shows, with `import './instrument.ts'` first in `main.ts`. Start with `bun --preload @sentry/bun/import src/main.ts`, with `@sentry/bun` of the same version installed, 11.15 or newer: without it, traces have no names of routes, controllers and filters. A bundle or an executable needs the plugin of `@sentry/bun/plugin` when it is built instead. Do not add `bunServerIntegration()` nor call `init()` of `@sentry/bun`, or each request is traced twice.
+
+It works because the server tells of each request on the channel `http.server.request.start` of `node:diagnostics_channel`, as a server of `node:http` does on Node, polling of Socket.IO included. As there, messages on a WebSocket have no request of their own: use `Sentry.withIsolationScope()` before `setUser()` in a gateway. Other tools that follow it work too, when they subscribe before `app.listen()`.
 
 ## Another server in front
 
