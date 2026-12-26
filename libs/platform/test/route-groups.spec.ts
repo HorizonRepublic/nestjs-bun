@@ -177,6 +177,7 @@ describe('Paths of routes and middleware, as on NodeAdapter', () => {
     ['/:x{.:y}', '/:x{.:y}', '/x.'],
     ['/', '/', '/'],
     ['/t/:x{b}', '/t/:x{b}', '/t/5'],
+    ['/t/:x/a\\(', '/t/:x/a\\(', '/t/5/a('],
     ['/f/:name.:ext', '/f/:name.:ext', '/f/a.b'],
     ['/f/:name.:ext', '/f/:name.:ext', '/f/.env'],
     ['/f/:one-:two', '/f/:one-:two', '/f/a-b'],

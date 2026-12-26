@@ -39,10 +39,11 @@ import { StaticPathFilter } from './static-path-filter.ts';
  */
 export class RouteTable {
   // Each segment is a text, a param or a wildcard: "/a{/:id}", but not "/:name{.:ext}"
-  private static readonly plainPath = /^(?:\/(?:[^/:*]*|[:*]\w+))+$/;
+  private static readonly plainPath = /^(?:\/(?:[^/:*?(\\]*|[:*]\w+))+$/;
 
   // Without groups also "/:name.:ext" and "/user-:id", which the tree of find-my-way can hold
-  private static readonly mixedPath = /^(?:\/[^/:*{}]*(?::\w+(?:[-.][^/:*{}]*)?)*(?:\*\w+)?)+$/;
+  private static readonly mixedPath =
+    /^(?:\/[^/:*{}?(\\]*(?::\w+(?:[-.][^/:*{}?(\\]*)?)*(?:\*\w+)?)+$/;
 
   // Those between whole segments: "/a{/:id}" and "/a/{:id}", but not "/:x{b}"
   private static readonly braces = /(?<=\/)\{|\{(?=\/)|\}(?=[/{}]|$)/g;
@@ -323,8 +324,8 @@ export class RouteTable {
     return isShared;
   }
 
-  // Null where each handler reads its own, as on NodeAdapter: a path that ends with "/", begins with
-  // a wildcard, or that find-my-way cannot hold
+  // Null where each handler reads its own: as on NodeAdapter a path that ends with "/", begins with
+  // a wildcard, or that find-my-way cannot hold; here also one with a group within a segment
   private readSharedPath(route: Route): string | null {
     const known = this.sharedPaths.get(route);
 
