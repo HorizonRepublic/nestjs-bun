@@ -830,7 +830,10 @@ export class BunAdapter extends AbstractHttpAdapter<
     let limit = idle;
 
     try {
-      const response = await handler.handle(request, webRequest, server, path);
+      const response = await this.answerGateway(request, () =>
+        handler.handle(request, webRequest, server, path),
+      );
+
       const length = Number(response?.headers.get(HttpHeader.contentLength) ?? 0);
 
       if (TimeLimits.isLargeSize(length)) {
@@ -843,6 +846,20 @@ export class BunAdapter extends AbstractHttpAdapter<
       // Or a client it refused could keep the connection for good
       server.timeout(webRequest, limit);
     }
+  }
+
+  // On Node a tool hears of a poll as of any request, but not of a handshake of WebSocket
+  private answerGateway(
+    request: BunHttpRequest,
+    answer: () => Promise<Response | undefined>,
+  ): Promise<Response | undefined> {
+    if (!this.httpServer.isFollowed || request.upgrade) return answer();
+
+    return new Promise((resolve) => {
+      this.httpServer.follow(request, () => {
+        resolve(answer());
+      });
+    });
   }
 
   private handleRequest(

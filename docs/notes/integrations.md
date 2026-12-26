@@ -10,9 +10,9 @@ Most packages of the Nest ecosystem need nothing special: GraphQL with Apollo, P
 
 ## Sentry
 
-`@sentry/nestjs` works as its guide for Nest shows, with `import './instrument.ts'` first in `main.ts`. Start with `bun --preload @sentry/bun/import src/main.ts`, with `@sentry/bun` installed: without it, traces have no names of routes, controllers and filters. Do not add `bunServerIntegration()` nor call `init()` of `@sentry/bun`, or each request is traced twice.
+`@sentry/nestjs` works as its guide for Nest shows, with `import './instrument.ts'` first in `main.ts`. Start with `bun --preload @sentry/bun/import src/main.ts`, with `@sentry/bun` of the same version installed, 11.15 or newer: without it, traces have no names of routes, controllers and filters. A bundle or an executable needs the plugin of `@sentry/bun/plugin` when it is built instead. Do not add `bunServerIntegration()` nor call `init()` of `@sentry/bun`, or each request is traced twice.
 
-It works because the server tells of each request on the channel `http.server.request.start` of `node:diagnostics_channel`, as a server of `node:http` does on Node. Other tools that follow it work too, when they subscribe before `app.listen()`.
+It works because the server tells of each request on the channel `http.server.request.start` of `node:diagnostics_channel`, as a server of `node:http` does on Node, polling of Socket.IO included. As there, messages on a WebSocket have no request of their own: use `Sentry.withIsolationScope()` before `setUser()` in a gateway. Other tools that follow it work too, when they subscribe before `app.listen()`.
 
 ## Another server in front
 

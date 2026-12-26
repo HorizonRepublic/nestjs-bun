@@ -119,9 +119,11 @@ describe('Requests that a tool follows', () => {
     expect(seen).toEqual(['/scopes/1']);
   });
 
-  it('are not followed when nobody has subscribed before the start', async () => {
+  it('are not followed when somebody subscribes after the start', async () => {
     // Given
     const origin = await start();
+
+    subscribe(requestStart, wrapServer);
 
     // When
     const response = await fetch(`${origin}/scopes/1`);

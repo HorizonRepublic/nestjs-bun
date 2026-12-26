@@ -265,7 +265,8 @@ export class BunHttpServer extends EventEmitter {
   public follow(request: BunHttpRequest, run: () => void): void {
     const { res: response, socket } = request;
 
-    this.limitAnswer(response);
+    if (!response.isForGateway) this.limitAnswer(response);
+
     request.show();
     this.followed.set(request, run);
     BunHttpServer.requestStart.publish({ request, response, socket, server: this });
