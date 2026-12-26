@@ -5,6 +5,7 @@ import {
   Module,
   Post,
   ServiceUnavailableException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import type { RequestHandler } from '@nestjs/common/internal';
 import { NestFactory } from '@nestjs/core';
@@ -123,6 +124,42 @@ describe('Security features of Nest on BunAdapter', () => {
       expect(sut.headers).toHaveProperty('x-content-type-options', 'nosniff');
     },
   );
+
+  it('keeps a security hook of the application next to those of Nest', async () => {
+    // Given
+    const passed = jest.fn();
+
+    adapter.registerSecurityHook((incoming: BunHttpRequest) =>
+      incoming.headers['x-key'] === undefined ? new UnauthorizedException() : undefined,
+    );
+
+    app.useSecurityHeaders();
+    app.enableCsrfProtection();
+
+    adapter.registerSecurityHook(() => {
+      passed();
+    });
+
+    await app.init();
+
+    const server = app.getHttpServer();
+
+    // When
+    const refused = await request(server).get('/orders');
+    const crossSite = { 'x-key': '1', 'sec-fetch-site': 'cross-site' };
+    const forged = await request(server).post('/orders').set(crossSite);
+    const sut = await request(server).get('/orders').set('x-key', '1');
+
+    // Then
+    expect([refused.status, forged.status, sut.status]).toEqual([
+      HttpStatus.UNAUTHORIZED,
+      HttpStatus.FORBIDDEN,
+      HttpStatus.OK,
+    ]);
+
+    expect(passed).toHaveBeenCalledTimes(1);
+    expect(sut.headers).toHaveProperty('x-content-type-options', 'nosniff');
+  });
 
   describe('enableCsrfProtection()', () => {
     it('answers a cross-site POST with 403 before anything else runs', async () => {

@@ -517,9 +517,16 @@ export class BunAdapter extends AbstractHttpAdapter<
     };
   }
 
-  /** Runs before everything else, also for a request no route takes. */
+  /** Runs before everything else, also for a request no route takes; several run in their order. */
   public override registerSecurityHook(hook: SecurityRequestHook<BunHttpRequest>): void {
-    this.securityHook = hook;
+    const { securityHook: earlier } = this;
+
+    // Nest registers one of its own, which must not take the place of that of the application
+    this.securityHook =
+      earlier === null
+        ? hook
+        : (request, response): Error | undefined =>
+            earlier(request, response) ?? hook(request, response);
   }
 
   /** Runs before everything else; the request goes on once it calls its last argument. */
@@ -560,7 +567,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     });
   }
 
-  /** Serves the files of a folder: `app.useStaticAssets('public', { prefix: '/assets' })`. */
+  /** Serves the files of a folder, or one file: `app.useStaticAssets('public', { prefix: '/assets' })`. */
   public override useStaticAssets(folder: string, options: BunStaticAssetsOptions = {}): this {
     const assets = new StaticAssets(folder, options);
 

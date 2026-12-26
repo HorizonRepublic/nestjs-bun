@@ -57,6 +57,15 @@ export abstract class FilePath {
     return normalize(path === '' ? root : join(root, inside));
   }
 
+  /** The same with an extension, which the root itself takes when the path is empty. */
+  public static extend(path: string, extension: string, settings: SendFileSettings): string {
+    const { root } = settings;
+
+    return path === '' && root !== null
+      ? `${resolve(root)}.${extension}`
+      : FilePath.resolve(`${path}.${extension}`, settings);
+  }
+
   private static keepSlash(resolved: string, path: string): string {
     return path.endsWith(sep) && !resolved.endsWith(sep) ? `${resolved}${sep}` : resolved;
   }

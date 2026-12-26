@@ -191,6 +191,9 @@ describe('app.useStaticAssets()', () => {
     ['/app.js/', 'app.js', { prefix: '/app.js' }],
     ['/start', 'link.js', { prefix: '/start' }],
     ['/hidden', '.env', { prefix: '/hidden' }],
+    ['/about', 'about', { prefix: '/about', extensions: ['htm', 'html'] }],
+    ['/docs', 'docs/', { prefix: '/docs', extensions: ['html'], redirect: false }],
+    ['/none', 'none/', { prefix: '/none', extensions: ['html'] }],
   ])('answers %s with the file %s and %j as serve-static does', async (path, name, options) => {
     // Given
     await listen(options, join(folder, name));

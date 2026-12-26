@@ -29,7 +29,7 @@ export abstract class FileFinder {
       if (!isMissing || !isNamed || settings.extensions.length === 0) throw error;
 
       return FileFinder.findFirst(
-        settings.extensions.map((extension) => FilePath.resolve(`${path}.${extension}`, settings)),
+        settings.extensions.map((extension) => FilePath.extend(path, extension, settings)),
       );
     }
   }
