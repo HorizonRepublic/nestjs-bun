@@ -387,6 +387,20 @@ describe('app.useStaticAssets()', () => {
     expect((await bun.inject('/about')).body).toBe('<p>about</p>');
   });
 
+  it('does not take a file that cannot be read for a missing one, as serve-static', async () => {
+    // Given
+    await listen({ extensions: ['txt', 'html'] });
+
+    // When
+    const [actual, expected] = await Promise.all(
+      [bun, node].map((app) => fetch(`${Loopback.buildOrigin(app.getHttpServer())}/locked`)),
+    );
+
+    // Then
+    expect(actual?.status).toBe(expected?.status);
+    expect(actual?.status).not.toBe(404);
+  });
+
   it('tries the extensions in turn', async () => {
     // Given
     bun.useStaticAssets(folder, { extensions: ['htm', 'html'] });

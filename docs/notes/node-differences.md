@@ -36,6 +36,6 @@ What an application that moves from `@nestjs/platform-node` may notice in its re
 - **`flushHeaders()` on a HEAD request** sends nothing until the answer ends.
 - **`writeEarlyHints()`, `writeContinue()` and `writeProcessing()`** send nothing, and `addTrailers()` throws. A client that asks with `Expect: 100-continue` hears from Bun itself.
 - **A `content-length` set for an answer in parts**, by `write()` or `pipe()`, is not sent unless the parts are all there at once: the answer goes out chunked, so a client cannot tell how much is still to come.
-- **"close" of `request.socket`** does not come after a complete answer, only when the client leaves before that or the answer is cut: listen to that of the response.
+- **"close" of `request.socket`** comes when the client leaves before the answer is complete or the answer is cut. After a complete one it comes 5 seconds later, whether the client has left or not: listen to that of the response.
 - **`socket.destroy()` after an answer** leaves the connection open for the next request.
 - **A `toJSON()` that changes its neighbours** in the same object comes too late: they have been read by then.

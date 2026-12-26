@@ -529,6 +529,17 @@ describe('@Render() on BunAdapter', () => {
     expect(response.statusCode).toBe(HttpStatus.CONFLICT);
   });
 
+  it('answers 500, not an empty page, when a compiled template gives nothing', async () => {
+    // Given
+    await useEngine({ engine: { tpl: { compile: (): (() => void) => () => undefined } } });
+
+    // When
+    const response = await app.inject('/page');
+
+    // Then
+    expect(response.statusCode).toBe(500);
+  });
+
   it('takes an object that stands for a text from a compiled template', async () => {
     // Given
     const safe = { toString: (): string => 'safe' };

@@ -8,6 +8,7 @@ import type { FoundFile } from '../../types/found-file.ts';
 import type { SendFileSettings } from '../../types/send-file.ts';
 import { FileAccess } from './file-access.ts';
 import { FilePath } from './file-path.ts';
+import { HttpErrors } from './http-errors.ts';
 
 /** Finds the plain file a path stands for, or tells why there is none. */
 export abstract class FileFinder {
@@ -55,10 +56,19 @@ export abstract class FileFinder {
     try {
       return await FileFinder.inspect(path);
     } catch (error) {
-      if (others.length === 0) throw error;
+      // One that is there and cannot be read is not missing
+      if (others.length === 0 || !FileFinder.isMissing(error)) throw error;
 
       return FileFinder.findFirst(others);
     }
+  }
+
+  private static isMissing(error: unknown): boolean {
+    if (!(error instanceof SendFileError)) return false;
+
+    const status: number = error.statusCode;
+
+    return status < HttpErrors.lowestServerError;
   }
 
   private static async inspect(path: string): Promise<FoundFile> {

@@ -73,6 +73,9 @@ export abstract class ViewEngine {
           // Handlebars reads its helpers and partials here, not in compile()
           const html = await template.call(engine, data, ViewEngine.readRuntime(file, settings));
 
+          // A broken template must not look like an empty page
+          if (html === undefined) throw new ViewError('The compiled template has given nothing');
+
           return ViewEngine.toText(html);
         };
       }
