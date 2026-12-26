@@ -16,7 +16,7 @@ Gateways, guards, pipes, interceptors and filters work as with Nest's `IoAdapter
 ## Requirements
 
 - [Bun](https://bun.com) 1.5 or newer
-- [NestJS](https://nestjs.com) 12 on [`@nestjs-bun/platform`](https://github.com/HorizonRepublic/nestjs-bun/tree/main/libs/platform)
+- [NestJS](https://nestjs.com) 12.7 or newer, with `@nestjs/websockets` and `@nestjs/platform-socket.io`, on [`@nestjs-bun/platform`](https://github.com/HorizonRepublic/nestjs-bun/tree/main/libs/platform)
 
 ## License
 

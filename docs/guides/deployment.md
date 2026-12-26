@@ -1,0 +1,63 @@
+# Deployment
+
+## Container
+
+```dockerfile
+FROM oven/bun:1.5
+WORKDIR /app
+
+COPY package.json bun.lock ./
+RUN bun install --frozen-lockfile --production
+
+COPY tsconfig.json ./
+COPY src ./src
+
+USER bun
+ENV NODE_ENV=production
+EXPOSE 3000
+CMD ["bun", "src/main.ts"]
+```
+
+- **Start `bun` itself, not `bun run start`**, so that the signal to stop reaches the application.
+- **Keep `tsconfig.json` in the image**: without its decorator options Nest cannot inject anything.
+- `app.listen(3000)` listens on all addresses. For one machine only, name it: `app.listen(3000, '127.0.0.1')`.
+- An executable instead of the sources starts faster and needs less memory, but answers no faster: [AOT and JIT](../notes/aot-and-jit.md).
+
+## Stopping
+
+```ts
+app.enableShutdownHooks();
+```
+
+Without this line a container that is stopped drops the requests that run. With it, SIGTERM calls `app.close()`: no new connections, up to `shutdownTimeout` (10 seconds) for running requests, then the `onApplicationShutdown()` hooks. Give the container longer than that; Kubernetes waits 30 seconds by default.
+
+A load balancer may send requests for a few more seconds. Let it notice first: a health check that fails in `beforeApplicationShutdown()` with a short wait there, or `return503OnClosing: true` in the options of `NestFactory.create()`, which answers late requests with a 503. See [HTTPS and closing](../notes/https.md#closing).
+
+## Behind a proxy
+
+- **Name the proxy in `trustProxy`**, or `req.ip` is that of the proxy, for rate limits and logs too: [Behind a proxy](../notes/proxies.md).
+- **Set `idleTimeout` above the idle timeout of the proxy**, in milliseconds. Otherwise the proxy now and then sends a request on a connection that closes at that moment, and answers with a 502. For a proxy that keeps connections for 60 seconds: `new BunAdapter({ idleTimeout: 75_000 })`. Bun counts up to 255 seconds; 0 is no limit.
+- **Let the proxy keep its connections open.** nginx needs an `upstream` with `keepalive`, and in the location `proxy_http_version 1.1` and `proxy_set_header Connection ""`.
+- **WebSocket** needs the `Upgrade` and `Connection` headers passed on, and `Host` or `trustProxy`, as gateways compare the origin of a page with the host.
+- On the same machine a Unix socket saves the way through the network: `app.listen('/run/app.sock')`, see [Listening](../notes/listening.md).
+
+## Several processes
+
+One process uses one core for JavaScript. In a cluster, start more containers. On one Linux machine several processes can share a port:
+
+```ts
+await app.listen({ port: 3000, host: '0.0.0.0', reusePort: true });
+```
+
+What a process keeps in memory then belongs to one of them: sessions, counters of a rate limiter, scheduled jobs, rooms of gateways. Move it to Redis or a database. Clients of Socket.IO that poll have to reach the same process each time.
+
+## Limits worth a look
+
+| What                        | Default | Raise it for                                       |
+| --------------------------- | ------- | -------------------------------------------------- |
+| `idleTimeout`               | 10 s    | proxies that keep connections longer, slow clients |
+| `bodyTimeout`               | 60 s    | guards that take long before an upload is read     |
+| `shutdownTimeout`           | 10 s    | downloads and reports that run longer              |
+| `limit` of the body parsers | 100 KB  | larger JSON                                        |
+
+All of them: [Limits and timeouts](../notes/limits.md).

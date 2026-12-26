@@ -1,6 +1,17 @@
-# Notes
+# Documentation
 
-Short notes to keep until the full documentation is written. Each note states what a user or a contributor must know, and why. They are not a guide yet: no setup steps, no API reference.
+## Guides
+
+| Guide                                        | About                                                                  |
+| -------------------------------------------- | ---------------------------------------------------------------------- |
+| [Getting started](guides/getting-started.md) | A new application, from an empty folder to an answer                   |
+| [Moving an application](guides/migration.md) | From Express, Fastify or Node to Bun, step by step                     |
+| [Deployment](guides/deployment.md)           | Containers, stopping without lost requests, proxies, several processes |
+| [Performance](guides/performance.md)         | What makes an application fast, and how to measure it                  |
+
+## Notes
+
+Each note states what you have to know about one subject, and why.
 
 | Note                                                 | About                                                                                       |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------- |

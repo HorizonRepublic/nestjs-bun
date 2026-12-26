@@ -39,4 +39,6 @@ What an application that moves from `@nestjs/platform-node` may notice in its re
 - **A `content-length` set for an answer in parts**, by `write()` or `pipe()`, is not sent unless the parts are all there at once: the answer goes out chunked, so a client cannot tell how much is still to come.
 - **"close" of `request.socket`** comes when the client leaves before the answer is complete or the answer is cut. After a complete one do not count on it: it comes two minutes later, whether the client has left or not, or when the server closes, and only while something still uses the request. Listen to that of the response. What a handler returned and nobody needs any more, such as an `Observable` after the 503 of a time limit, is stopped then.
 - **`socket.destroy()` after an answer** leaves the connection open for the next request.
+- **With `fastRoutes` the answer goes out a little sooner**, so a header set from a promise that nobody waits for is more often late.
+- **A handler that returns a function or a symbol** answers with an empty body; Node sends its text.
 - **A `toJSON()` that changes its neighbours** in the same object comes too late: they have been read by then.
