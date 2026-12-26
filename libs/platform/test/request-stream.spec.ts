@@ -38,7 +38,9 @@ interface UploadedText {
 }
 
 // Without a length, as nobody knows it before the end
-const sendInParts = async function* sendInParts(text: string): AsyncGenerator<string> {
+const sendInParts = async function* sendInParts(
+  text: string | Buffer,
+): AsyncGenerator<string | Buffer> {
   yield text.slice(0, 5);
   await wait(5);
   yield text.slice(5);
@@ -834,6 +836,53 @@ describe('BunHttpRequest as a stream', () => {
       await sut.text();
     });
 
+    it.each<[string, (incoming: BunHttpRequest, tell: (error?: unknown) => void) => void]>([
+      [
+        'a listener of "end"',
+        (incoming, tell): void =>
+          void incoming.once('end', () => {
+            tell();
+          }),
+      ],
+      ['finished()', (incoming, tell): void => void finished(incoming, tell)],
+    ])(
+      'answers 413 for a body in chunks to %s that comes during the parse',
+      async (_who, listen) => {
+        // Given
+        await app.close();
+
+        const parsing = await NestFactory.create<NestBunApplication>(
+          UploadsModule,
+          new BunAdapter(),
+          { logger: false },
+        );
+
+        const ended = Promise.withResolvers<unknown>();
+
+        app = parsing;
+
+        app.use((incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+          next();
+          listen(incoming, ended.resolve);
+        });
+
+        parsing.useBodyParser('json');
+        app.use(answerAtEnd);
+        await app.listen(0, Loopback.host);
+
+        // When
+        const sut = await fetch(`${await app.getUrl()}/unread`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: new Response(sendInParts('x'.repeat(200_000))).body,
+        });
+
+        // Then
+        expect(sut.status).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
+        expect(await ended.promise).toBeUndefined();
+      },
+    );
+
     it.each([undefined, 'gzip'])(
       'answers 413 for a body in chunks to one who waits for its end first: encoding %p',
       async (encoding) => {
@@ -865,13 +914,7 @@ describe('BunHttpRequest as a stream', () => {
             'content-type': 'application/json',
             ...(encoding === undefined ? {} : { 'content-encoding': encoding }),
           },
-          body: new Response(
-            (async function* send(): AsyncGenerator<Uint8Array> {
-              yield body.subarray(0, 5);
-              await wait(5);
-              yield body.subarray(5);
-            })(),
-          ).body,
+          body: new Response(sendInParts(body)).body,
         });
 
         // Then

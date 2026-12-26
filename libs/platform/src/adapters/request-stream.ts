@@ -4,6 +4,7 @@ import { Logger } from '@nestjs/common';
 
 import { BodyReader } from '../body-parser/body-reader.ts';
 import { RequestAbortedError } from '../errors/request-aborted.error.ts';
+import { RequestBodyError } from '../errors/request-body.error.ts';
 import type { RequestServer, RequestSettings } from '../types/request.ts';
 import type { AnyListener } from '../types/response.ts';
 import type { BunHttpResponse } from './bun-http-response.ts';
@@ -42,7 +43,7 @@ export abstract class RequestStream extends LazyReadable {
   private isParsed = false;
 
   // By a parser, whose error still has to go out as the answer
-  private isRefused = false;
+  private isDropped = false;
 
   // What a parser reads by itself right now: one who listens late gets it as well
   private parsing: Promise<Uint8Array> | null = null;
@@ -201,8 +202,10 @@ export abstract class RequestStream extends LazyReadable {
    * @internal
    */
   protected get isSending(): boolean {
-    if (!this.expectsBody || this.isParsed) return false;
-    if (this.isSetUp && this.readableEnded) return false;
+    const isIn = this.isParsed || (this.isSetUp && this.readableEnded);
+
+    // Of a refused body the client may still send the rest, though nobody reads it
+    if (!this.expectsBody || (isIn && !this.isDropped)) return false;
 
     const length = this.webRequest.headers.get(HttpHeader.contentLength);
 
@@ -305,12 +308,8 @@ export abstract class RequestStream extends LazyReadable {
     if (this.bunServer.protocol === 'https') this.limitTime(TimeLimits.none);
   }
 
-  /**
-   * The parser has refused the body, or lost it: nobody waits for more of it.
-   *
-   * @internal
-   */
-  public giveUp(): void {
+  // The parser has refused the body, or lost it: nobody waits for more of it
+  private giveUp(): void {
     this.awaitsPart = false;
 
     // Or a quiet answer in parts would be cut by the limit of a body that is in
@@ -327,9 +326,13 @@ export abstract class RequestStream extends LazyReadable {
     this.giveUp();
     this.liftLimit();
 
-    const isGone = this.parsing !== null && !this.isShared && !this.webRequest.signal.aborted;
+    if (this.parsing === null || this.webRequest.signal.aborted) return;
 
-    if (isGone) this.markParsed();
+    this.isDropped = true;
+
+    // Whoever has begun to listen meanwhile gets the "end" as an event
+    if (this.isShared) this.startIfIdle();
+    else this.markParsed();
   }
 
   private markParsed(): void {
@@ -414,7 +417,7 @@ export abstract class RequestStream extends LazyReadable {
     const hasLeft = this.isParsed && this.webRequest.signal.aborted;
     const isOver = this.readableEnded && !hasLeft;
 
-    this.isCut = !isOver && !this.isRefused && !this.res.writableFinished;
+    this.isCut = !isOver && !this.res.writableFinished;
 
     if (this.isCut) {
       this.emit(RequestStream.abortedEvent);
@@ -589,8 +592,10 @@ export abstract class RequestStream extends LazyReadable {
   ): Promise<IteratorResult<Uint8Array> | undefined> {
     try {
       return await parts.next();
-    } catch {
-      this.isRefused = !this.webRequest.signal.aborted;
+    } catch (error) {
+      // Refused by the parser: as on Node the request ends, and only its answer tells of the error
+      if (RequestBodyError.isOne(error)) return { done: true, value: undefined };
+
       this.destroy(new RequestAbortedError());
 
       return undefined;
