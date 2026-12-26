@@ -6,7 +6,6 @@ import { BunWsClient } from './bun-ws-client.ts';
 export class Farewell {
   // Bun has no event for it, and handlers may start others until the last one ends
   private static readonly checkMs = 10;
-  private static readonly longestWayMs = 250;
 
   private readonly logger = new Logger(Farewell.name);
   private readonly deadline: number;
@@ -24,7 +23,7 @@ export class Farewell {
   public async run(): Promise<void> {
     for (const { queue } of this.clients) queue.stop();
 
-    while (performance.now() < this.deadline && this.dismissDone()) {
+    while (performance.now() < this.deadline && this.letGo()) {
       // oxlint-disable-next-line no-await-in-loop -- looks again after a pause
       await Bun.sleep(Farewell.checkMs);
     }
@@ -39,33 +38,22 @@ export class Farewell {
   }
 
   // Each as soon as it can go: what it sends is not handled any more, but another instance would
-  private dismissDone(): boolean {
-    let isBusy = false;
+  private letGo(): boolean {
+    // All at once, or those who hear that one has left would tell all others, who leave next
+    for (const client of this.clients) if (client.isOpen && client.queue.isIdle) client.goAway();
+
+    let isAnyLeft = false;
 
     for (const client of this.clients) {
-      if (Farewell.isDone(client)) this.dismiss(client);
-      else isBusy = true;
+      if (client.isOpen || !client.queue.checkRead()) isAnyLeft = true;
+      else this.dismiss(client);
     }
 
-    return isBusy;
-  }
-
-  private static isDone(client: BunWsClient): boolean {
-    const { queue } = client;
-
-    // Its answer to a ping has to be read, but the application wants none of its messages
-    if (queue.isOnHold && queue.isIdle) {
-      client.removeAllListeners(BunWsClient.events.message);
-      client.resume();
-    }
-
-    return queue.checkDone();
+    return isAnyLeft;
   }
 
   private dismiss(client: BunWsClient): void {
-    const wayMs = Math.min(client.queue.answerMs, Farewell.longestWayMs);
-
     client.dismiss();
-    this.arrivesAt = Math.max(this.arrivesAt, performance.now() + wayMs);
+    this.arrivesAt = Math.max(this.arrivesAt, performance.now() + client.queue.answerMs);
   }
 }

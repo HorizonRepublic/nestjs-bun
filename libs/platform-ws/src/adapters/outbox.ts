@@ -17,7 +17,6 @@ export class Outbox {
 
   // Some may be missed, which only makes a callback late
   private joined = 0;
-  private sent = 0;
   private lastSize = 0;
 
   // Of whoever has stopped reading from the client until it has read more
@@ -43,16 +42,9 @@ export class Outbox {
     return this.joined;
   }
 
-  /** How many messages it was given. */
-  public get sentCount(): number {
-    return this.sent;
-  }
-
   /** Gives the status of Bun: 0 for a message that is lost, below 0 for one that waits. */
   public send(payload: string | Bun.BufferSource, compress?: boolean): number {
     const wasBehind = this.isBehind;
-
-    this.sent++;
 
     // Before it too: with as much sent as is read, nothing would seem to leave
     if (wasBehind) this.look();

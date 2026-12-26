@@ -6,6 +6,9 @@ import type { OnApplicationShutdown } from '@nestjs/common';
 import { SubscribeMessage, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
 import type { OnGatewayConnection, OnGatewayDisconnect } from '@nestjs/websockets';
 
+import { finalize, interval, map } from 'rxjs';
+import type { Observable } from 'rxjs';
+
 import type { BunWsAdapterOptions, BunWsClient, BunWsServer } from '../src/index.ts';
 import { TestingClient } from '../src/testing/testing-client.ts';
 import { TestingGateways } from '../src/testing/testing-gateways.ts';
@@ -185,12 +188,14 @@ describe('app.close() with BunWsAdapter', () => {
     stalled.destroy();
   });
 
-  it.each<[string, (slow: BunWsClient, text: string) => void, number?]>([
+  it.each<[string, (slow: BunWsClient, text: string) => void, number, boolean]>([
     [
       'before',
       (slow, text): void => {
         slow.send(text);
       },
+      1001,
+      true,
     ],
     [
       'to one that is paused',
@@ -198,9 +203,11 @@ describe('app.close() with BunWsAdapter', () => {
         slow.send(text);
         slow.pause();
       },
+      1001,
+      true,
     ],
     [
-      'partly while the application closes',
+      'while its handler runs',
       (slow, text): void => {
         slow.send(text.slice(0, 4e5));
 
@@ -208,48 +215,136 @@ describe('app.close() with BunWsAdapter', () => {
           slow.send(text.slice(4e5));
         }, 100);
       },
+      1001,
+      true,
     ],
     [
-      'and then closed by a handler',
+      'before a handler closes it',
       (slow, text): void => {
         setTimeout(() => {
           slow.send(text);
-          slow.close(4000, 'done');
+          slow.close(4000, 'bye');
           slow.send('too late');
-        }, 5);
+        }, 20);
       },
       4000,
+      false,
     ],
   ])(
     'with gracefulShutdown gives all to a slow client that goes on sending: what was sent %s',
-    async (_when, send, code = 1001) => {
+    async (_when, send, code, isAnswered) => {
       // Given
       await start({ gracefulShutdown: true });
 
       const size = 1e6;
-      const received = readSlowly(await TestingClient.openStalled(sut.port));
+      const socket = await TestingClient.openStalled(sut.port);
+
+      socket.write(TestingClient.frame('{"event":"slow"}'));
+
+      // oxlint-disable-next-line no-await-in-loop -- looks again after a pause
+      while (SlowGateway.calls === 0) await Bun.sleep(1);
+
+      const received = readSlowly(socket);
       const [, slow] = sut.app.get(SlowGateway).server.clients;
 
-      client.send('slow');
-      setTimeout(SlowGateway.release.resolve, 200);
-
       if (slow !== undefined) send(slow, 'x'.repeat(size));
+
+      setTimeout(SlowGateway.release.resolve, 200);
 
       // When
       await sut.app.close();
 
       // Then
-      const bytes = await received;
-      const goodbye = bytes.subarray(bytes.lastIndexOf(0x88));
+      const text = (await received).toString('latin1');
+      const goodbye = Buffer.from(text.slice(text.lastIndexOf('\u0088')), 'latin1');
 
-      expect(bytes.filter((byte) => byte === 'x'.charCodeAt(0)).length).toBeGreaterThanOrEqual(
-        size,
-      );
-
+      expect(text.split('x').length).toBeGreaterThan(size);
+      expect(text.includes('done')).toBe(isAnswered);
+      expect(text).not.toContain('too late');
       expect(goodbye.readUInt16BE(2)).toBe(code);
-      expect(bytes.toString('latin1')).not.toContain('too late');
     },
   );
+
+  it('with gracefulShutdown ends what waits for the end of a client that a handler closes', async () => {
+    // Given
+    const isLeft = Promise.withResolvers<void>();
+    let isStreaming = false;
+
+    @WebSocketGateway()
+    class EndlessGateway {
+      @SubscribeMessage('kick')
+      public async kick(kicked: BunWsClient): Promise<void> {
+        await Bun.sleep(20);
+        kicked.close(4000);
+        await once(kicked, 'close');
+        isLeft.resolve();
+      }
+
+      @SubscribeMessage('endless')
+      public count(): Observable<unknown> {
+        isStreaming = true;
+
+        return interval(1).pipe(
+          map(() => ({ event: 'tick' })),
+          finalize(() => {
+            isStreaming = false;
+          }),
+        );
+      }
+    }
+
+    const endless = await TestingGateways.start(
+      { providers: [EndlessGateway] },
+      { gracefulShutdown: true },
+    );
+
+    const kicked = await TestingClient.open(endless.buildUrl());
+
+    kicked.send('endless');
+    kicked.send('kick');
+    await kicked.take(1);
+
+    const startedAt = performance.now();
+
+    // When
+    await endless.app.close();
+
+    // Then
+    await isLeft.promise;
+    expect(await kicked.closed).toMatchObject({ code: 4000 });
+    expect(isStreaming).toBe(false);
+    expect(performance.now() - startedAt).toBeLessThan(1000);
+  });
+
+  it('with gracefulShutdown lets all idle clients go before one hears of another', async () => {
+    // Given
+    const sent: number[] = [];
+
+    @WebSocketGateway()
+    class RoomGateway implements OnGatewayDisconnect {
+      @WebSocketServer()
+      private readonly server!: BunWsServer;
+
+      public handleDisconnect(): void {
+        for (const { isOpen } of this.server.clients) if (isOpen) sent.push(1);
+      }
+    }
+
+    const room = await TestingGateways.start(
+      { providers: [RoomGateway] },
+      { gracefulShutdown: true },
+    );
+
+    const urls = Array.from({ length: 20 }, () => room.buildUrl());
+
+    await Promise.all(urls.map((url) => TestingClient.open(url)));
+
+    // When
+    await room.app.close();
+
+    // Then
+    expect(sent).toEqual([]);
+  });
 
   it('hides the pong of its own ping from the application', async () => {
     // Given

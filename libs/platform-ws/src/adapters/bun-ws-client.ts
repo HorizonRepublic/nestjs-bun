@@ -55,6 +55,11 @@ export class BunWsClient extends EventEmitter {
   // Of the application, while the server lets its clients read all first
   private goodbye: Goodbye | null = null;
 
+  private static readonly serverGoodbye: Goodbye = {
+    code: BunWsClient.goingAway,
+    reason: 'Going Away',
+  };
+
   /** For the application, such as the user the handshake found. */
   public readonly data: Record<string, unknown> = {};
 
@@ -193,7 +198,8 @@ export class BunWsClient extends EventEmitter {
 
   /** Reads no more from the client until `resume()`. */
   public pause(): void {
-    this.queue.hold();
+    // Or its answer to the ping before a goodbye would not be read
+    if (this.isOpen) this.queue.hold();
   }
 
   public resume(): void {
@@ -212,7 +218,7 @@ export class BunWsClient extends EventEmitter {
 
     // Closing the server right after it would cut what the client has not read
     if (this.queue.isEnding) {
-      this.goodbye = { code, reason };
+      this.prepareGoodbye({ code, reason });
 
       return;
     }
@@ -222,13 +228,36 @@ export class BunWsClient extends EventEmitter {
     this.socket.close(code, reason);
   }
 
+  // As with "ws" it gets nothing new from here on, and is closed once it has read all
+  private prepareGoodbye(goodbye: Goodbye): void {
+    this.goodbye = goodbye;
+    this.queue.finish();
+
+    for (const topic of this.socket.subscriptions) this.socket.unsubscribe(topic);
+
+    if (!this.queue.isOnHold) return;
+
+    // Its answer to a ping has to be read, but the application wants none of its messages
+    this.removeAllListeners(BunWsClient.events.message);
+    this.resume();
+  }
+
+  /**
+   * Begins the goodbye of a server that lets its clients read all first.
+   *
+   * @internal
+   */
+  public goAway(): void {
+    this.prepareGoodbye(BunWsClient.serverGoodbye);
+  }
+
   /**
    * For a server that closes and will not wait for the client: what is not out yet may be lost.
    *
    * @internal
    */
   public dismiss(): void {
-    const { code, reason } = this.goodbye ?? { code: BunWsClient.goingAway, reason: 'Going Away' };
+    const { code, reason } = this.goodbye ?? BunWsClient.serverGoodbye;
 
     this.socket.close(code, reason);
   }
@@ -253,7 +282,7 @@ export class BunWsClient extends EventEmitter {
 
   /** Joins a topic of its gateway: `server.publish()` reaches every client of one at once. */
   public subscribe(topic: string): boolean {
-    return this.socket.subscribe(this.topicPrefix + topic);
+    return this.isOpen && this.socket.subscribe(this.topicPrefix + topic);
   }
 
   public unsubscribe(topic: string): boolean {

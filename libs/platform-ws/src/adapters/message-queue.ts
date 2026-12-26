@@ -32,6 +32,9 @@ export class MessageQueue {
 
   private static readonly ignore = (): void => undefined;
 
+  // An answer to a ping that takes longer has waited behind others
+  private static readonly shortWayMs = 50;
+
   // Without reading, only a failed write tells that the client has left
   private static readonly pingMs: number = Time.toMs({ seconds: 5 });
 
@@ -54,6 +57,7 @@ export class MessageQueue {
   // Where its last answer ends among all bytes that have waited for it
   private answersEnd = 0;
   private isStopped = false;
+  private isFinished = false;
   private isSocketPaused = false;
   private pingTimer: Timer | undefined;
 
@@ -64,7 +68,6 @@ export class MessageQueue {
   // Of the ping before the goodbye
   private lastProbe: string | null = null;
   private probedAt = 0;
-  private probedCount = 0;
   private hasProbedAgain = false;
   private answeredMs: number | null = null;
 
@@ -77,9 +80,9 @@ export class MessageQueue {
     this.limit = limits.maxConcurrentMessages;
   }
 
-  /** Nothing runs or waits, and the system has taken every answer. */
+  /** No handler runs or waits. */
   public get isIdle(): boolean {
-    return this.active === 0 && !this.hasWaiting() && this.outbox.size === 0;
+    return this.active === 0 && !this.hasWaiting();
   }
 
   /** The server closes, or the client has left. */
@@ -92,12 +95,18 @@ export class MessageQueue {
     return this.isHeld;
   }
 
+  /** The client gets a goodbye next: what its handlers still have to say comes too late. */
+  public finish(): void {
+    this.isFinished = true;
+    this.dropWaiting();
+  }
+
   /**
-   * Whether it is idle and the client has got every answer. Only its pong tells: closing the server
-   * cuts what the system still has.
+   * Whether the client has got all that was sent to it. Only its pong tells: closing the server cuts
+   * what the system still has.
    */
-  public checkDone(): boolean {
-    if (!this.isIdle) return false;
+  public checkRead(): boolean {
+    if (this.outbox.size > 0) return false;
 
     // Or its pong would not be read
     this.recheck();
@@ -105,8 +114,8 @@ export class MessageQueue {
     if (this.lastProbe === null) this.probe();
     if (this.answeredMs === null) return false;
 
-    // Once more for what handlers of others have sent since, but not for a feed that never ends
-    if (this.outbox.sentCount === this.probedCount || this.hasProbedAgain) return true;
+    // With much before it, it does not tell yet how long the goodbye takes
+    if (this.hasProbedAgain || this.answeredMs <= MessageQueue.shortWayMs) return true;
 
     this.hasProbedAgain = true;
     this.probe();
@@ -117,12 +126,11 @@ export class MessageQueue {
   private probe(): void {
     this.lastProbe = Bun.randomUUIDv7();
     this.probedAt = performance.now();
-    this.probedCount = this.outbox.sentCount;
     this.answeredMs = null;
     this.socket.ping(this.lastProbe);
   }
 
-  /** How long its pong took, so how long a goodbye takes at most. */
+  /** How long its last pong took. */
   public get answerMs(): number {
     return this.answeredMs ?? 0;
   }
@@ -178,11 +186,14 @@ export class MessageQueue {
   /** The client has left: nobody waits for the answers. */
   public abandon(): void {
     this.stop();
-    this.waiting = [];
-    this.nextWaiting = 0;
-
     this.stopPinging();
     this.outbox.follow(null);
+    this.dropWaiting();
+  }
+
+  private dropWaiting(): void {
+    this.waiting = [];
+    this.nextWaiting = 0;
 
     for (const stream of this.streams) this.endStream(stream);
   }
@@ -353,7 +364,7 @@ export class MessageQueue {
       });
 
       // It may have left while the handler was busy
-      if (this.socket.readyState !== MessageQueue.open) stream.unsubscribe();
+      if (!this.takesAnswers()) stream.unsubscribe();
     });
   }
 
@@ -366,9 +377,12 @@ export class MessageQueue {
     }
   }
 
+  private takesAnswers(): boolean {
+    return !this.isFinished && this.socket.readyState === MessageQueue.open;
+  }
+
   private reply(answer: unknown): void {
-    if (answer === undefined || answer === null) return;
-    if (this.socket.readyState !== MessageQueue.open) return;
+    if (answer === undefined || answer === null || !this.takesAnswers()) return;
 
     const text: unknown = JSON.stringify(answer);
 

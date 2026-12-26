@@ -64,7 +64,7 @@ Each client may hold a little more than `maxSendBufferSize` in memory until it i
 
 The log names a client that is dropped for `maxSendBufferSize`, but not one that `broadcast()` or `publish()` was too much for.
 
-`app.close()` closes clients with the code 1001. With `gracefulShutdown`, running handlers may finish first, for up to `gracePeriod` milliseconds; a client that waits for none is closed as soon as it has read everything sent to it, which its answer to a ping tells. One that does not answer holds this up until `gracePeriod` is over, and a client whose own handlers are done is not promised what others still send.
+`app.close()` closes clients with the code 1001. With `gracefulShutdown`, running handlers may finish first, for up to `gracePeriod` milliseconds; a client that waits for none gets nothing new, and is closed as soon as it has read everything sent to it before, which its answer to a ping tells. One that does not answer holds this up until `gracePeriod` is over. `client.close()` of your own works the same in this time.
 
 ## Coming from `WsAdapter`
 
@@ -73,7 +73,7 @@ The log names a client that is dropped for `maxSendBufferSize`, but not one that
 - An option that would do nothing throws at startup, `cors` among them; Nest itself only warns about those of a second gateway on the same path.
 - A gateway on a port of its own without a `path` serves `/`, not every path.
 - A gateway whose own port is taken stops the start with a `GatewayPortError`, which you can catch.
-- `client.readyState` goes from 1 to 3 at once, and `close()` without a code tells the client 1000, not 1005.
+- `client.readyState` goes from 1 to 3 at once, but for a graceful shutdown, and `close()` without a code tells the client 1000, not 1005.
 - The callback of `client.send()` runs without an error when you close the client right after it: Bun then sends what waits, but does not tell when the client has it.
 - `client.send()` knows no `fin`: each call is a whole message. It refuses a `Blob`: send the bytes that `await blob.bytes()` gives.
 - The client has `on()` and `once()`, but not `addEventListener()`, `binaryType`, `extensions`, `url` or `_socket`: `handleConnection(client, request)` has the address in `request.ip`.
