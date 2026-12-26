@@ -234,9 +234,11 @@ export class BunWsClient extends EventEmitter {
   // As with "ws" it gets nothing new from here on, and is closed once it has read all
   private prepareGoodbye(goodbye: Goodbye): void {
     this.goodbye = goodbye;
-    this.queue.finish();
 
+    // Before its streams end, which may publish something
     for (const topic of this.socket.subscriptions) this.socket.unsubscribe(topic);
+
+    this.queue.finish();
 
     if (!this.queue.isOnHold) return;
 

@@ -280,6 +280,9 @@ describe('app.close() with BunWsAdapter', () => {
         isLeft.resolve();
       }
 
+      @WebSocketServer()
+      private readonly server!: BunWsServer;
+
       @SubscribeMessage('endless')
       public count(): Observable<unknown> {
         isStreaming = true;
@@ -288,6 +291,7 @@ describe('app.close() with BunWsAdapter', () => {
           map(() => ({ event: 'tick' })),
           finalize(() => {
             isStreaming = false;
+            this.server.broadcast('"left"');
           }),
         );
       }
@@ -313,6 +317,7 @@ describe('app.close() with BunWsAdapter', () => {
     await isLeft.promise;
     expect(await kicked.closed).toMatchObject({ code: 4000 });
     expect(isStreaming).toBe(false);
+    expect(await kicked.take(kicked.count)).not.toContain('left');
     expect(performance.now() - startedAt).toBeLessThan(1000);
   });
 
