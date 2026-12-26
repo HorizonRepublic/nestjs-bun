@@ -459,13 +459,12 @@ export abstract class RequestStream extends LazyReadable {
   }
 
   private loseBody(): void {
+    this.isLostWithAnswer = this.res.writableFinished;
+
     // Whoever has left it early wants none of it
     if (this.destroyed) return;
 
-    if (this.res.writableFinished) {
-      this.isLostWithAnswer = true;
-      this.tellLoss();
-    }
+    if (this.res.writableFinished) this.tellLoss();
 
     this.destroy(new RequestAbortedError());
   }

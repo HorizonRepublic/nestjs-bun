@@ -1486,6 +1486,36 @@ describe('BunHttpRequest as a stream', () => {
     warn.mockRestore();
   });
 
+  it('is complete once a body that was left early is answered', async () => {
+    // Given
+    const seen = Promise.withResolvers<boolean[]>();
+
+    const port = await answerWith(async (incoming, response) => {
+      incoming.on('error', () => undefined);
+
+      for await (const part of incoming) if (part.length > 0) break;
+
+      const before = incoming.complete;
+
+      response.once('close', () =>
+        setImmediate(() => {
+          seen.resolve([before, incoming.complete]);
+        }),
+      );
+
+      response.send('done');
+    });
+
+    // When
+    await fetch(`http://${Loopback.host}:${port}/stream`, {
+      method: 'POST',
+      body: 'x'.repeat(400_000),
+    });
+
+    // Then
+    expect(await seen.promise).toEqual([false, true]);
+  });
+
   it('is complete once its body is lost, or on-finished would wait for more for ever', async () => {
     // Given
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
