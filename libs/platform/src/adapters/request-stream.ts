@@ -68,6 +68,13 @@ export abstract class RequestStream extends LazyReadable {
   public receivedSize = 0;
 
   /**
+   * Whether a parser has refused the body: no later one may take it.
+   *
+   * @internal
+   */
+  public isBodyRefused = false;
+
+  /**
    * Whether its connection is a WebSocket by now, whose end is no failure of the request.
    *
    * @internal
