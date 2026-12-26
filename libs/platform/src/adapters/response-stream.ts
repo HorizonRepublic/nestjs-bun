@@ -26,7 +26,7 @@ export abstract class ResponseStream extends WatchedEmitter {
     timeout: 'timeout',
   } as const;
 
-  // What an end gets to leave when the answer is destroyed right after it
+  // What an end gets to leave when the answer is destroyed
   private static readonly lastPartMs = 10;
 
   private static readonly smallPiece = 2 ** 16;
@@ -42,7 +42,7 @@ export abstract class ResponseStream extends WatchedEmitter {
   private isFollowed = false;
   private isFinished = false;
   private isClosed = false;
-  private endedAt = -Infinity;
+  private isLeaving = false;
   private isTimed = false;
   private hasFile = false;
 
@@ -172,7 +172,6 @@ export abstract class ResponseStream extends WatchedEmitter {
     this.req.settle(this.bodyParts.isLarge);
     this.bodyParts.keepScope();
     this.bodyParts.end();
-    this.endedAt = performance.now();
   }
 
   protected callOnFinish(callback: EndCallback): void {
@@ -186,17 +185,19 @@ export abstract class ResponseStream extends WatchedEmitter {
   }
 
   /**
-   * Cuts the connection, so that nobody takes half an answer for a whole one. One that was ended just
-   * before gets a moment to leave: on Node it is with the system by then.
+   * Cuts the connection, so that nobody takes half an answer for a whole one. One that was ended
+   * gets a moment to leave first: on Node it is with the system by then.
    */
   public destroy(error?: Error): this {
-    const isJustEnded = performance.now() - this.endedAt < ResponseStream.lastPartMs;
+    const isEnded = this.bodyParts?.writableEnded === true;
 
-    if (!isJustEnded || this.req.webRequest.signal.aborted) {
+    if (!isEnded || this.req.webRequest.signal.aborted) {
       this.cutOff(error);
 
       return this;
     }
+
+    this.isLeaving = true;
 
     setTimeout(() => {
       if (!this.writableFinished) this.cutOff(error);
@@ -338,7 +339,7 @@ export abstract class ResponseStream extends WatchedEmitter {
   }
 
   public get destroyed(): boolean {
-    if (this.bodyParts !== null) return this.bodyParts.destroyed;
+    if (this.bodyParts !== null) return this.isLeaving || this.bodyParts.destroyed;
 
     return this.isClosed || (this.sentResponse === null && this.req.webRequest.signal.aborted);
   }
@@ -457,8 +458,8 @@ export abstract class ResponseStream extends WatchedEmitter {
     });
 
     parts.on(close, () => {
-      // Bun cuts no client that has stopped reading, so the idle limit has to
-      if (!parts.writableFinished) this.req.settle();
+      // Bun cuts no client that has stopped reading, so a time limit has to
+      if (!parts.writableFinished) this.req.endSoon();
 
       this.close();
     });

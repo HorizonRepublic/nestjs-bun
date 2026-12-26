@@ -907,6 +907,13 @@ describe('BunHttpResponse as a stream', () => {
       ['through the request', (_response, incoming): unknown => incoming.destroy()],
       ['through the socket', ({ socket }): unknown => socket.destroy()],
       [
+        'after other work',
+        (response): void => {
+          Bun.sleepSync(20);
+          response.destroy();
+        },
+      ],
+      [
         'soon after',
         (response): void => {
           process.nextTick(() => response.destroy());
@@ -942,6 +949,37 @@ describe('BunHttpResponse as a stream', () => {
       // Then
       expect(await sut.text()).toBe(`${'a'.repeat(1000)}bEND`);
     });
+
+    it('lets no client hold the connection of an answer that was destroyed', async () => {
+      // Given
+      app = await NestFactory.create<NestBunApplication>(
+        RepliesModule,
+        new BunAdapter({ idleTimeout: 0 }),
+        { logger: false },
+      );
+
+      await answerWith((response) => {
+        response.write(Buffer.alloc(2 ** 25));
+        response.end('END');
+        response.destroy();
+      });
+
+      const client = connect(readPort(), Loopback.host).pause();
+      let closedAt = Infinity;
+
+      client.on('error', () => undefined).write('GET /stream HTTP/1.1\r\nHost: x\r\n\r\n');
+
+      // When: Bun looks for such connections every few seconds
+      await Bun.sleep(9000);
+
+      const startedAt = performance.now();
+
+      client.on('close', () => (closedAt = performance.now())).resume();
+      await Bun.sleep(500);
+
+      // Then
+      expect(closedAt - startedAt).toBeLessThan(500);
+    }, 15_000);
 
     it.each<[string, ((response: BunHttpResponse) => void) | undefined]>([
       ['by its time limit', undefined],
