@@ -1,4 +1,6 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { once } from 'node:events';
+import { mkdtemp, readdir, readlink, rm } from 'node:fs/promises';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -26,6 +28,25 @@ const largeSize = 2 ** 25;
 
 // The file of a download is closed: by the client that leaves, or once Bun has opened it itself
 let closed = Promise.withResolvers<void>();
+
+// Bun opens the file of a stream itself on Linux, where the process can tell
+const isOpen = async (key: string): Promise<boolean> => {
+  if (process.platform !== 'linux') return false;
+
+  const folder = '/proc/self/fd';
+  const names = await readdir(folder);
+
+  const paths = await Promise.all(
+    names.map((name) => readlink(join(folder, name)).catch(() => '')),
+  );
+
+  return paths.some((path) => path.endsWith(key));
+};
+
+const waitUntilClosed = async (key: string): Promise<void> => {
+  // oxlint-disable-next-line no-await-in-loop -- looks again after a pause; the timeout of the test ends it
+  while (await isOpen(key)) await Bun.sleep(1);
+};
 
 @Controller('files')
 class FilesController {
@@ -150,16 +171,20 @@ describe.each(TestApp.adapters)('@nestjs/storage on %s', (name, createAdapter) =
   });
 
   it('lets go of the file when the client leaves', async () => {
-    // Given
-    const client = new AbortController();
-    const response = await fetch(`${url}/${largeKey}`, { signal: client.signal });
+    // Given: one that reads no more, as fetch() would take the whole file by itself
+    const { hostname, port, pathname } = new URL(`${url}/${largeKey}`);
+    const client = connect(Number(port), hostname);
 
-    await response.body?.getReader().read();
+    client.write(`GET ${pathname} HTTP/1.1\r\nHost: ${hostname}\r\n\r\n`);
+    await once(client, 'readable');
 
     // When
-    client.abort();
+    client.destroy();
 
-    // Then
-    await expect(closed.promise).resolves.toBeUndefined();
+    // Then: neither comes while the client stays
+    await closed.promise;
+    await waitUntilClosed(largeKey);
+
+    expect(await isOpen(largeKey)).toBeFalse();
   });
 });
