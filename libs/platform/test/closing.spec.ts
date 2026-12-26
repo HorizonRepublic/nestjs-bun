@@ -301,6 +301,45 @@ describe('A BunAdapter application that closes', () => {
     });
   });
 
+  it('keeps the context of its first requests when it listens again', async () => {
+    // Given
+    const context = new AsyncLocalStorage<string>();
+    const arrival = Promise.withResolvers<void>();
+    const left = Promise.withResolvers<unknown>();
+
+    const sut = await NestFactory.create<NestBunApplication>(
+      SlowModule,
+      new BunAdapter({ shutdownTimeout: 100 }),
+      { logger: false },
+    );
+
+    sut.use('/hangs', (_request: BunHttpRequest, response: BunHttpResponse) => {
+      response.on('close', () => {
+        left.resolve(context.getStore());
+      });
+
+      arrival.resolve();
+    });
+
+    await context.run('the first', () => sut.listen(0, Loopback.host));
+
+    const server = sut.getHttpServer();
+    const client = connect(Loopback.readPort(server), Loopback.host);
+
+    client.on('error', () => undefined).write('GET /hangs HTTP/1.1\r\nHost: x\r\n\r\n');
+    await arrival.promise;
+
+    // When
+    server.close();
+    context.run('the second', () => server.listen(0, Loopback.host));
+
+    // Then
+    expect(await left.promise).toBe('the first');
+    gates.shutdown = Promise.withResolvers<void>();
+    gates.shutdown.resolve();
+    await sut.close();
+  });
+
   it('closes before it listened', async () => {
     // Given
     gates.shutdown = Promise.withResolvers<void>();
