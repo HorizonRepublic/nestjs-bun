@@ -186,6 +186,22 @@ describe('app.useStaticAssets()', () => {
     expect(actual).toEqual(await ask(node, path, init));
   });
 
+  it.each([null, 0, ''])('takes %p for "fallthrough" and "redirect" as not set', async (unset) => {
+    // Given
+    Reflect.apply(bun.useStaticAssets.bind(bun), undefined, [
+      folder,
+      { fallthrough: unset, redirect: unset },
+    ]);
+
+    await bun.init();
+
+    // When
+    const [route, inner] = await Promise.all([bun.inject('/api'), bun.inject('/docs')]);
+
+    // Then
+    expect([route.body, inner.statusCode]).toEqual(['route', 301]);
+  });
+
   it.each<[string, string, BunStaticAssetsOptions]>([
     ['/app.js', 'app.js', { prefix: '/app.js' }],
     ['/app.js?v=1', 'app.js', { prefix: '/app.js', fallthrough: false }],

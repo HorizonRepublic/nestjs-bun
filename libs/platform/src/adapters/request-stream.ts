@@ -199,6 +199,15 @@ export abstract class RequestStream extends LazyReadable {
   }
 
   /**
+   * Whether the body ends where its Content-Length says, as Bun.serve sees to.
+   *
+   * @internal
+   */
+  public get isMeasured(): boolean {
+    return this.bunServer.whenRead === undefined;
+  }
+
+  /**
    * Whether somebody waits for the body, so that a parser has to share it.
    *
    * @internal

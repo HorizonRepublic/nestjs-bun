@@ -223,7 +223,9 @@ export class RequestRun implements MiddlewareExits {
       return;
     }
 
-    const body = RequestRun.readBody(middleware, request);
+    // For a URL that cannot be read that is what the client has to hear, not what its body is like
+    const body =
+      this.current.skipsMiddleware === true ? null : RequestRun.readBody(middleware, request);
 
     if (body === null) this.callRoute();
     else void this.callWithBody(body);

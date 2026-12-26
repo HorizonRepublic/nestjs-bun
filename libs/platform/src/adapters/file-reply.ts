@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Readable } from 'node:stream';
 import { Transform } from 'node:stream';
 
@@ -29,13 +30,12 @@ export class FileReply {
     const { source, response } = this;
 
     if (this.isTooLate()) {
-      source.on('error', () => undefined).destroy();
+      this.release();
 
       return;
     }
 
-    // Here an exception filter can still answer
-    response.assertStatus();
+    this.assertStatus();
 
     // One that failed before emits nothing more
     if (source.destroyed && !source.readableEnded) {
@@ -63,6 +63,21 @@ export class FileReply {
     else if (this.isBuffered()) response.end(source.read());
     else if (isFile) void this.sendFile(source);
     else this.sendParts();
+  }
+
+  // Here an exception filter can still answer, but nobody would close the source
+  private assertStatus(): void {
+    try {
+      this.response.assertStatus();
+    } catch (error) {
+      this.release();
+
+      throw error;
+    }
+  }
+
+  private release(): void {
+    this.source.on('error', () => undefined).destroy();
   }
 
   // The client has left, or has its answer from elsewhere, such as middleware with a time limit:
@@ -115,9 +130,12 @@ export class FileReply {
       }
     });
 
+    // Bun tells that a client has left in no context, but the source may clean up by its store
+    const runInScope = AsyncLocalStorage.snapshot();
+
     // pipe() leaves the source open when the client leaves
     response.once('close', () => {
-      if (!source.readableEnded) source.destroy();
+      if (!source.readableEnded) runInScope(() => source.destroy());
     });
   }
 

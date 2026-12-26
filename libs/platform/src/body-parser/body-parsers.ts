@@ -134,7 +134,8 @@ export class BodyParsers {
       match.charset === Charset.utf8 &&
       !match.parser.keepsRawBody &&
       !request.wasShown &&
-      !request.isShared;
+      !request.isShared &&
+      request.isMeasured;
 
     if (isUtf8Text && length !== null) {
       return BodyParsers.parse(
@@ -181,7 +182,10 @@ export class BodyParsers {
       return request.limitWhole(() => BodyParsers.readShared(request, length, limit));
     }
 
-    const bytes = BodyReader.read(request.webRequest, length, limit);
+    // Bun.serve reads no more than the header says, others may
+    if (length !== null && !request.isMeasured) BodyReader.assertLength(length, limit);
+
+    const bytes = BodyReader.read(request.webRequest, request.isMeasured ? length : null, limit);
 
     request.lend(bytes);
 
