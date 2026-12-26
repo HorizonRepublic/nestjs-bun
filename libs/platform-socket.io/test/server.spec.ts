@@ -680,7 +680,7 @@ describe('Servers of BunIoAdapter', () => {
   });
 
   describe('for a handler that sends the next message on "drain"', () => {
-    const outcome = { sent: 0, turns: 0, isWritable: true, isConnected: false };
+    const outcome = { isDoubled: false, sent: 0, turns: 0, isWritable: true, isConnected: false };
     const context = new AsyncLocalStorage<string>();
     const stores = new Set<unknown>();
 
@@ -749,6 +749,9 @@ describe('Servers of BunIoAdapter', () => {
         outcome.sent = 0;
         outcome.turns = 0;
         stores.clear();
+
+        let isLoading = false;
+
         await Bun.sleep(5);
 
         const next = (): void => {
@@ -758,7 +761,11 @@ describe('Servers of BunIoAdapter', () => {
           client.conn.once('drain', next);
 
           // As from a database: "drain" of earlier writes must not start a second one meanwhile
+          outcome.isDoubled ||= isLoading;
+          isLoading = true;
+
           setTimeout(() => {
+            isLoading = false;
             context.run('the handler', () => client.emit('data', ++outcome.sent));
           }, 5);
         };
@@ -908,6 +915,7 @@ describe('Servers of BunIoAdapter', () => {
 
       // Then
       expect(received).toEqual([1, 2, 3, 4, 5]);
+      expect(outcome.isDoubled).toBe(false);
       expect([...stores]).toEqual(['the handler']);
     });
 

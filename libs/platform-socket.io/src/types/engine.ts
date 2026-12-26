@@ -46,12 +46,6 @@ export interface EngineClient extends VolatileClient {
   emitReserved(event: string, ...values: unknown[]): unknown;
 }
 
-/** The part of a transport of the engine that ends its connection; polling has no socket. */
-export interface ClosingTransport {
-  readonly socket?: Pick<Bun.ServerWebSocket, 'close' | 'getBufferedAmount' | 'readyState'>;
-  doClose(): void;
-}
-
 /** What the engine hands over with a request that becomes a WebSocket. */
 export interface UpgradeOptions {
   readonly headers: Headers;
