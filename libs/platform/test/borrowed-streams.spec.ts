@@ -211,6 +211,24 @@ describe('A stream of the application that is an answer', () => {
     expect(sut).toBe(what === 'a listener' ? text : 'masked');
   });
 
+  it('goes out in the encoding that is set right after send()', async () => {
+    // Given
+    const url = await answerWith((response) => {
+      const source = createReadStream(import.meta.path);
+
+      response.send(source);
+      source.setEncoding('hex');
+    });
+
+    // When
+    const sut = await fetch(url);
+
+    // Then
+    const bytes = await Bun.file(import.meta.path).bytes();
+
+    expect(await sut.text()).toBe(bytes.toHex());
+  });
+
   it('goes out from the position it was moved to', async () => {
     // Given
     const url = await answerWith((response) => {
