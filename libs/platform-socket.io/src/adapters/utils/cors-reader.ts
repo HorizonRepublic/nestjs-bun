@@ -117,7 +117,9 @@ export abstract class CorsReader {
       ...(methods === undefined ? {} : { methods }),
       ...(allowedHeaders === undefined ? {} : { allowedHeaders }),
       ...(exposedHeaders === undefined ? {} : { exposedHeaders }),
-      ...(credentials === undefined ? {} : { credentials }),
+
+      // As the "cors" package: the text "false" of an environment must not turn them on
+      ...(credentials === true ? { credentials } : {}),
       ...(maxAge === undefined ? {} : { maxAge }),
     };
 

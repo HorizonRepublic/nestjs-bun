@@ -91,7 +91,7 @@ export class BunWsAdapter extends AbstractWsAdapter {
   public override create(port: number, options: BunGatewayOptions = {}): BunWsServer {
     const server = this.createWithoutListener(options);
 
-    if (port === BunWsAdapter.sharedPort) this.share(server);
+    if (port === BunWsAdapter.sharedPort) this.share(server, options);
     else this.serveOwnPort(port, server, options.host);
 
     return server;
@@ -131,13 +131,13 @@ export class BunWsAdapter extends AbstractWsAdapter {
     }
   }
 
-  private share(server: BunWsServer): void {
+  private share(server: BunWsServer, { maxPayload }: BunGatewayOptions): void {
     const router = this.shareRouter();
 
     // Bun takes the limit once, when the application begins to listen
     const taken = BunServerGuard.accepts(this.httpServer) ? this.httpServer.gatewayLimits : null;
 
-    if (taken && server.maxPayload > taken.maxPayload) {
+    if (taken && maxPayload !== undefined && maxPayload > taken.maxPayload) {
       throw new GatewayConflictError(
         'Declare the gateway with the largest "maxPayload" before the application listens.',
       );

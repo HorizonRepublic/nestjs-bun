@@ -64,7 +64,10 @@ describe('Gateways of an application that listens already', () => {
     await app.listen(0, host);
 
     // Then
-    expect(() => adapter.create(0, { path: '/late', maxPayload: 5e6 })).toThrow('maxPayload');
+    expect(() => adapter.create(0, { path: '/late', maxPayload: 5e6 })).toThrow(
+      expect.objectContaining({ name: 'GatewayConflictError' }),
+    );
+
     expect(() => adapter.create(0, { path: '/late' })).not.toThrow();
     await app.close();
   });

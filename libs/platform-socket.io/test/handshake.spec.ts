@@ -279,6 +279,18 @@ describe('Handshake of BunIoAdapter', () => {
       log.mockRestore();
     });
 
+    it('allows credentials for true alone, not for a text', async () => {
+      // Given
+      await start({ cors: { origin: app, ...Object({ credentials: 'false' }) } });
+
+      // When
+      const { headers } = await poll({ origin: app });
+
+      // Then
+      expect(headers.get('access-control-allow-origin')).toBe(app);
+      expect(headers.get('access-control-allow-credentials')).toBeNull();
+    });
+
     it('names no page when a function lets every one in with "*"', async () => {
       // Given: the next page is let in by its name
       await start({
