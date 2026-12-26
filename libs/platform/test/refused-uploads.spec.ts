@@ -3,13 +3,13 @@ import { connect } from 'node:net';
 import type { Socket } from 'node:net';
 import { Readable } from 'node:stream';
 
-import type { INestApplication } from '@nestjs/common';
+import type { ArgumentsHost, INestApplication } from '@nestjs/common';
 import { Body, Controller, HttpStatus, Module, Post } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
 import { BodyReader } from '../src/body-parser/body-reader.ts';
 import { BunAdapter } from '../src/index.ts';
-import type { BunHttpRequest } from '../src/index.ts';
+import type { BunHttpRequest, BunHttpResponse } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 import { RawHttp } from '../src/testing/raw-http.ts';
 
@@ -64,9 +64,9 @@ describe('A client that closes the connection and reads only once it has sent a 
   });
 
   // Paused, as such a client does not look at what comes
-  const begin = (headers: readonly string[]): Socket => {
+  const begin = (headers: readonly string[], path = '/'): Socket => {
     const client = connect(port, Loopback.host).pause();
-    const lines = ['POST / HTTP/1.1', 'Host: h.test', 'Connection: close', ...headers];
+    const lines = [`POST ${path} HTTP/1.1`, 'Host: h.test', 'Connection: close', ...headers];
 
     client.write(`${lines.join('\r\n')}\r\n\r\n`);
 
@@ -76,6 +76,7 @@ describe('A client that closes the connection and reads only once it has sent a 
   const length = `Content-Length: ${part.length * partCount}`;
   const json = 'Content-Type: application/json';
   const listens = 'X-Listens: yes';
+  const unreadable = 'its URL';
 
   it.each([
     ['its length', [json, length], HttpStatus.PAYLOAD_TOO_LARGE],
@@ -93,10 +94,11 @@ describe('A client that closes the connection and reads only once it has sent a 
       [json, length, 'Content-Encoding: x', listens],
       HttpStatus.UNSUPPORTED_MEDIA_TYPE,
     ],
-  ])('gets the answer when it is refused for %s', async (_reason, headers, status) => {
+    [unreadable, [json, length], HttpStatus.BAD_REQUEST],
+  ])('gets the answer when it is refused for %s', async (reason, headers, status) => {
     // Given
     const isChunked = headers.includes('Transfer-Encoding: chunked');
-    const client = begin(headers);
+    const client = begin(headers, reason === unreadable ? '/%zz' : '/');
 
     for (let count = 0; count < partCount; count++) {
       if (isChunked) client.write(`${part.length.toString(16)}\r\n`);
@@ -136,6 +138,42 @@ const buildEndless = (
     headers: { connection: 'close' },
     body: new ReadableStream<Uint8Array>({ pull }, { highWaterMark: 0 }),
   });
+
+describe('A body that a server in front has set', () => {
+  it('stays when the URL cannot be read and the rest of it is dropped', async () => {
+    // Given
+    const app = await NestFactory.create(NotesModule, new BunAdapter(), { logger: false });
+    const seen = Promise.withResolvers<unknown>();
+
+    app.useGlobalFilters({
+      catch: (_error: unknown, host: ArgumentsHost): void => {
+        const http = host.switchToHttp();
+
+        seen.resolve(http.getRequest<BunHttpRequest>().body);
+        http.getResponse<BunHttpResponse>().status(HttpStatus.BAD_REQUEST).end();
+      },
+    });
+
+    app
+      .getHttpAdapter()
+      .getHttpServer()
+      .on('request', (request: BunHttpRequest) => {
+        request.body = { of: 'the front' };
+      });
+
+    await app.listen(0, Loopback.host);
+
+    // When
+    await RawHttp.send(
+      Loopback.readPort(app.getHttpServer()),
+      `POST /%zz HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}`,
+    );
+
+    // Then
+    expect(await seen.promise).toEqual({ of: 'the front' });
+    await app.close();
+  });
+});
 
 describe('The rest of a refused body', () => {
   const partOfRest = new Uint8Array(2 ** 20);

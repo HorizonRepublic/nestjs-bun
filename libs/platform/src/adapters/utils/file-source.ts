@@ -16,16 +16,31 @@ export abstract class FileSource {
 
   private static readonly fileSystemSymbol = 'kFs';
 
+  /** Whoever listens to one of these reads the stream, and gets nothing when Bun sends the file. */
+  public static readonly readingEvents: ReadonlySet<string | symbol> = new Set([
+    'data',
+    'readable',
+    'end',
+  ]);
+
   /** Whether the bytes of a stream are those of a file, and nobody waits for them. */
   public static isUntouched(source: Readable): source is FileStream {
     return (
       source instanceof ReadStream &&
       FileSource.ownsDescriptor(source) &&
+      source.readableFlowing === null &&
+      !FileSource.hasListeners(source) &&
+      FileSource.givesFile(source)
+    );
+  }
+
+  /** Whether a stream that nobody has begun to read would give the bytes of its file. */
+  public static givesFile(source: ReadStream): boolean {
+    return (
       source.bytesRead === 0 &&
       source.readableLength === 0 &&
-      source.readableFlowing === null &&
       source.readableEncoding === null &&
-      !FileSource.hasListeners(source) &&
+      Reflect.get(source, 'pos') === Reflect.get(source, 'start') &&
       FileSource.readsPlainly(source)
     );
   }
@@ -37,7 +52,7 @@ export abstract class FileSource {
 
   // Its events would not come, or too early
   private static hasListeners(source: Readable): boolean {
-    return ['data', 'readable', 'end', 'close'].some((event) => source.listenerCount(event) > 0);
+    return [...FileSource.readingEvents, 'close'].some((event) => source.listenerCount(event) > 0);
   }
 
   // A class or a file system of its own may decrypt the bytes or hide some
@@ -52,7 +67,15 @@ export abstract class FileSource {
       typeof fileSystem === 'object' &&
       fileSystem !== null &&
       Reflect.get(fileSystem, 'read') === read &&
-      Object.getPrototypeOf(source) === ReadStream.prototype
+      Object.getPrototypeOf(source) === ReadStream.prototype &&
+      !FileSource.hasOwnMethods(source)
+    );
+  }
+
+  // Replaced on the stream itself, any of them may change what is read
+  private static hasOwnMethods(source: ReadStream): boolean {
+    return Object.getOwnPropertyNames(source).some(
+      (name) => typeof Reflect.get(source, name) === 'function',
     );
   }
 

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Readable } from 'node:stream';
 import { Transform } from 'node:stream';
 
@@ -29,29 +30,12 @@ export class FileReply {
     const { source, response } = this;
 
     if (this.isTooLate()) {
-      source.on('error', () => undefined).destroy();
+      this.release();
 
       return;
     }
 
-    // Here an exception filter can still answer
-    response.assertStatus();
-
-    // One that failed before emits nothing more
-    if (source.destroyed && !source.readableEnded) {
-      this.fail(source.errored ?? new StreamClosedError());
-
-      return;
-    }
-
-    if (response.forbidsBody()) {
-      response.end();
-      source.destroy();
-
-      return;
-    }
-
-    this.setHeaders();
+    if (!this.begin()) return;
 
     // Asked first: following the source adds listeners
     const isFile = FileSource.isUntouched(source);
@@ -63,6 +47,42 @@ export class FileReply {
     else if (this.isBuffered()) response.end(source.read());
     else if (isFile) void this.sendFile(source);
     else this.sendParts();
+  }
+
+  // False when nothing of the source is sent. Here an exception filter can still answer an error,
+  // but nobody would close the source
+  private begin(): boolean {
+    const { source, response } = this;
+
+    try {
+      response.assertStatus();
+
+      // One that failed before emits nothing more
+      if (source.destroyed && !source.readableEnded) {
+        this.fail(source.errored ?? new StreamClosedError());
+
+        return false;
+      }
+
+      if (response.forbidsBody()) {
+        response.end();
+        source.destroy();
+
+        return false;
+      }
+
+      this.setHeaders();
+
+      return true;
+    } catch (error) {
+      this.release();
+
+      throw error;
+    }
+  }
+
+  private release(): void {
+    this.source.on('error', () => undefined).destroy();
   }
 
   // The client has left, or has its answer from elsewhere, such as middleware with a time limit:
@@ -115,24 +135,67 @@ export class FileReply {
       }
     });
 
+    // Bun tells that a client has left in no context, but the source may clean up by its store
+    const runInScope = AsyncLocalStorage.snapshot();
+
     // pipe() leaves the source open when the client leaves
     response.once('close', () => {
-      if (!source.readableEnded) source.destroy();
+      if (!source.readableEnded) runInScope(() => source.destroy());
     });
   }
 
   private async sendFile(source: FileStream): Promise<void> {
+    const guard = this.guard(source);
     const file = await FileSource.open(source);
 
-    // It failed or its client left while we looked
-    if (source.destroyed) return;
+    guard.release();
 
-    try {
-      if (file === null || this.response.headersSent || this.isUnsplit()) this.sendParts();
+    // It failed or its client left while we looked
+    if (guard.isRead() || source.destroyed) return;
+
+    this.attempt(() => {
+      const isOwn = file === null || !FileSource.givesFile(source);
+
+      if (isOwn || this.response.headersSent || this.isUnsplit()) this.sendParts();
       else this.response.sendBlob(file);
+    });
+  }
+
+  private attempt(send: () => void): void {
+    try {
+      send();
     } catch (failure) {
       this.giveUp(failure);
     }
+  }
+
+  // Somebody else may begin to read it while its file is looked for. Then the client gets its parts,
+  // from before the first one flows, as Bun would find the file where they have got to
+  private guard(source: Readable): { isRead(): boolean; release(): void } {
+    let isRead = false;
+
+    const release = (): void => {
+      source.off('newListener', notice).off('resume', share);
+    };
+
+    const share = (): void => {
+      if (isRead) return;
+
+      isRead = true;
+      release();
+
+      this.attempt(() => {
+        this.sendParts();
+      });
+    };
+
+    const notice = (event: string | symbol): void => {
+      if (FileSource.readingEvents.has(event)) share();
+    };
+
+    source.on('newListener', notice).on('resume', share);
+
+    return { isRead: () => isRead, release };
   }
 
   // Bun answers a Range by itself, also one that the application does not want

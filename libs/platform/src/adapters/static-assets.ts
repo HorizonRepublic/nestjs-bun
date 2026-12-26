@@ -41,13 +41,7 @@ export class StaticAssets {
   private readonly logger = new Logger(StaticAssets.name);
 
   public constructor(folder: string, options: BunStaticAssetsOptions) {
-    const {
-      prefix: _prefix,
-      fallthrough = true,
-      redirect = true,
-      setHeaders: hook,
-      ...fileOptions
-    } = options;
+    const { prefix: _prefix, fallthrough, redirect, setHeaders: hook, ...fileOptions } = options;
 
     if (typeof folder !== 'string' || folder === '') {
       throw new InvalidAdapterOptionError('path', folder, 'the folder of the static assets');
@@ -58,8 +52,10 @@ export class StaticAssets {
     }
 
     this.settings = FileOptions.read({ ...fileOptions, root: folder });
-    this.fallsThrough = fallthrough;
-    this.redirects = redirect;
+
+    // Whatever else configuration gives leaves them on, as in serve-static
+    this.fallsThrough = fallthrough !== false;
+    this.redirects = redirect !== false;
     this.setHeaders = hook;
   }
 

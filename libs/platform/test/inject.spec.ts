@@ -514,6 +514,47 @@ describe('app.inject()', () => {
     await rm(folder, { recursive: true });
   });
 
+  it.each(['text/plain', 'application/json'])(
+    'counts the bytes of %s that come, not those of the header',
+    async (type) => {
+      // Given
+      const app = await NestFactory.create<NestBunApplication>(InjectModule, new BunAdapter(), {
+        logger: false,
+      });
+
+      app.useBodyParser('text');
+      await app.init();
+
+      // When
+      const answer = await app.inject({
+        method: 'POST',
+        url: '/upload',
+        headers: { 'content-type': type, 'content-length': '3' },
+        payload: `"${'x'.repeat(300_000)}"`,
+      });
+
+      // Then
+      expect(answer.statusCode).toBe(413);
+      await app.close();
+    },
+  );
+
+  it('tells of a URL that cannot be read before it looks at the body', async () => {
+    // When
+    const answer = await sut.inject({
+      method: 'POST',
+      url: '/%zz',
+      headers: { 'content-type': 'application/json' },
+      payload: '{',
+    });
+
+    // Then
+    expect(answer.json()).toMatchObject({
+      statusCode: 400,
+      message: 'URI error',
+    });
+  });
+
   it('gives an answer whose parts can be taken out and copied, as on Node', async () => {
     // When
     const actual = await takeApart(sut);

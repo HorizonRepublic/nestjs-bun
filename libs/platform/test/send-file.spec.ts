@@ -121,6 +121,21 @@ describe('response.sendFile() on BunAdapter', () => {
     });
   });
 
+  it('takes null for an option that is not set', async () => {
+    // Given
+    const unset = { root: null, start: null, end: null, maxAge: null };
+
+    await start((response, home) => {
+      Reflect.apply(response.sendFile.bind(response), undefined, [join(home, 'digits.txt'), unset]);
+    });
+
+    // When
+    const response = await ask();
+
+    // Then
+    expect([response.status, await response.text()]).toEqual([200, '0123456789']);
+  });
+
   it('tells about it on HEAD', async () => {
     // Given
     await start(sendDigits());

@@ -126,7 +126,8 @@ export abstract class BodyReader {
     return request.text();
   }
 
-  private static assertLength(length: string, limit: number): void {
+  /** Throws for a header that tells of too much, before anything is read. */
+  public static assertLength(length: string, limit: number): void {
     const size = Number(length);
 
     // Bun lets a repeated length through as "7, 7"

@@ -55,7 +55,7 @@ export abstract class FileOptions {
     }
 
     return {
-      root: root === undefined || root === '' ? null : resolve(root),
+      root: root === undefined || FileOptions.isUnset(root) ? null : resolve(root),
       dotfiles,
       headers: FileOptions.copyHeaders(headers),
       cacheControl: options.cacheControl === false ? null : FileOptions.describeCache(options),
@@ -77,7 +77,9 @@ export abstract class FileOptions {
     throw new InvalidSendFileError('option "extensions"', 'a list of names, or false');
   }
 
-  private static readPart({ start = 0, end = Infinity }: BunSendFileOptions): ByteRange {
+  private static readPart(options: BunSendFileOptions): ByteRange {
+    const start = options.start ?? 0;
+    const end = options.end ?? Infinity;
     const isStart = Number.isSafeInteger(start) && start >= 0;
     const isEnd = end === Infinity || Number.isSafeInteger(end);
 
