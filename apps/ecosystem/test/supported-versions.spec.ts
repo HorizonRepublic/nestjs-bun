@@ -8,17 +8,18 @@ interface PackageFile {
 
 const root = join(import.meta.dir, '..');
 
-const acceptedPeers: ReadonlySet<string> = new Set([
+// By the range that refuses it, so that the next one is looked at again
+const acceptedPeers: Readonly<Record<string, string>> = {
   // It asks for the one patch it was built with, which no caret range keeps
-  'nestjs-trpc rxjs',
+  'nestjs-trpc rxjs': '7.8.1',
 
   // It works with Nest 12 but does not say so yet
-  'nestjs-zod @nestjs/common',
-  'nestjs-zod @nestjs/swagger',
+  'nestjs-zod @nestjs/common': '^10.0.0 || ^11.0.0',
+  'nestjs-zod @nestjs/swagger': '^7.4.2 || ^8.0.0 || ^11.0.0',
 
   // It refuses only the lowest version that our packages allow
-  '@nestjs/cache-manager rxjs',
-]);
+  '@nestjs/cache-manager rxjs': '^7.8.1',
+};
 
 const readPackage = async (folder: string): Promise<PackageFile | null> => {
   const manifest = Bun.file(join(folder, 'package.json'));
@@ -48,7 +49,7 @@ describe('The installed versions', () => {
     const refused = names.flatMap((name) =>
       Object.entries(installed.get(name)?.peerDependencies ?? {}).flatMap(([peer, range]) => {
         const version = installed.get(peer)?.version;
-        const isAccepted = acceptedPeers.has(`${name} ${peer}`);
+        const isAccepted = acceptedPeers[`${name} ${peer}`] === range;
 
         return version === undefined || isAccepted || Bun.semver.satisfies(version, range)
           ? []
