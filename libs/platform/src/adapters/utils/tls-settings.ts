@@ -27,6 +27,7 @@ export abstract class TlsSettings {
   private static readonly cipherOrder = 'honorCipherOrder';
   private static readonly required = ['key', 'cert'] as const;
   private static readonly switches = ['requestCert', 'rejectUnauthorized', 'honorCipherOrder'];
+  private static readonly notEmpty = ['ca', 'crl', 'minVersion', 'maxVersion'] as const;
   private static readonly certificates = ['key', 'cert', 'ca', 'crl'] as const;
 
   // Bun always offers these for TLS 1.3, whatever "ciphers" says of them
@@ -92,6 +93,11 @@ export abstract class TlsSettings {
       if (options[name] !== undefined && typeof options[name] !== 'boolean') {
         throw new InvalidTlsOptionError(name, 'true or false');
       }
+    }
+
+    // Bun would not name it, and without "ca" it would trust other authorities
+    for (const name of TlsSettings.notEmpty) {
+      if (options[name] === '') throw new InvalidTlsOptionError(name, 'a value, or left out');
     }
 
     const { ciphers, secureOptions } = options;

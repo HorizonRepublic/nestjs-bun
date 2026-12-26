@@ -20,6 +20,9 @@ import type { RequestServer } from '../types/request.ts';
  * Why: the adapter then runs the same code as for a real one.
  */
 export abstract class InjectedRequest {
+  // Of payloads, by their stream
+  private static readonly failures = new WeakMap<object, Error>();
+
   private static readonly defaultMethod = 'GET';
   private static readonly defaultOrigin = 'http://localhost';
   private static readonly https = 'https:';
@@ -58,16 +61,28 @@ export abstract class InjectedRequest {
     const method = (options.method ?? InjectedRequest.defaultMethod).toUpperCase();
     const headers = InjectedRequest.buildHeaders(options, url);
 
+    const payload = options.payload ?? options.body;
+
+    // One that is not sent may fail too, which nobody else would hear
+    if (Reply.isPipe(payload)) payload.on('error', () => undefined);
+
     // As with Bun.serve, a GET has no body; asked first, or a stream would stay open
     const body = BodyReader.isForbidden(method)
       ? null
-      : InjectedRequest.buildBody(options.payload ?? options.body, headers);
+      : InjectedRequest.buildBody(payload, headers);
 
     return new Request(url.href, {
       method,
       headers,
       ...(body === null ? {} : { body }),
     });
+  }
+
+  /** The error of a payload that has failed by itself, such as a file that is missing. */
+  public static findFailure({ payload, body }: InjectOptions): Error | undefined {
+    const source = payload ?? body;
+
+    return Reply.isPipe(source) ? InjectedRequest.failures.get(source) : undefined;
   }
 
   /** The side of Bun.serve that a request asks about its client. */
@@ -243,6 +258,16 @@ export abstract class InjectedRequest {
   // Text becomes bytes on the way, and the "form-data" package gives no Readable
   private static toWebStream(source: NodeJS.ReadableStream): Bun.BodyInit {
     const bytes = new PassThrough();
+
+    // One that has failed before, as by a signal, tells it no more
+    const earlier: unknown = Reflect.get(source, 'errored');
+
+    if (earlier instanceof Error) InjectedRequest.failures.set(source, earlier);
+
+    source.once('error', (error: Error) => {
+      // Else it was stopped, as the application has refused the body
+      if (!bytes.destroyed) InjectedRequest.failures.set(source, error);
+    });
 
     // An error of the source ends the body with it
     pipeline(source, bytes, () => undefined);
