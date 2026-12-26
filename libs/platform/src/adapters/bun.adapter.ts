@@ -488,13 +488,20 @@ export class BunAdapter extends AbstractHttpAdapter<
     response.appendHeader(name, value);
   }
 
-  /** Runs functions before the routes, also when none matches; below one path or a list of them. */
+  /**
+   * Runs functions before the routes, also when none matches; below one path or a list of them. An
+   * empty list names no path, so nothing runs.
+   */
   public override use(...args: readonly unknown[]): void {
     const [first, ...handlers] = args;
     const paths = [first].flat(Infinity);
 
-    // An empty list names no path, so its middleware runs for all of them
-    if (paths.length > 0 && paths.every((path) => typeof path === 'string')) {
+    // As on NodeAdapter: running for all paths could let in who has no right to
+    const isEmptyList = Array.isArray(first) && first.length === 0;
+
+    if (isEmptyList) {
+      this.router.use(handlers.flat(), new PathMatcher([], true));
+    } else if (paths.length > 0 && paths.every((path) => typeof path === 'string')) {
       const isRoot = first === '' || first === BunAdapter.rootPath;
 
       this.router.use(handlers.flat(), isRoot ? null : new PathMatcher(paths, true));
