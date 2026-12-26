@@ -48,9 +48,6 @@ export abstract class RequestStream extends LazyReadable {
   private parsing: Promise<Uint8Array> | null = null;
   private isFollowed = false;
 
-  // It has ended with the answer, though nobody has read it
-  private isDumped = false;
-
   // Then the time limit is that of the client, whatever the answer does
   protected awaitsPart = false;
   private isLimitedWhole = false;
@@ -187,8 +184,6 @@ export abstract class RequestStream extends LazyReadable {
   /** Whether the whole body is in. */
   public get complete(): boolean {
     const { webRequest } = this;
-
-    if (this.isDumped) return false;
 
     return this.isStreamed
       ? this.readableEnded
@@ -452,11 +447,19 @@ export abstract class RequestStream extends LazyReadable {
     }
 
     // Bun drops what is left of a body with the answer: whoever waits for the end must learn of it
-    const isFailure = this.isCutShort() || !(this.res.writableFinished || this.isParsed);
-
-    if (isFailure) this.destroy(new RequestAbortedError());
+    if (this.isCutShort()) this.loseBody();
+    else if (!this.res.writableFinished && !this.isParsed) this.destroy(new RequestAbortedError());
     else if (this.isParsed || this.isStreamed) this.destroy();
     else this.dump();
+  }
+
+  private loseBody(): void {
+    // Who reads already is told by the part that does not come
+    if (this.res.writableFinished && !this.isStreamed) {
+      RequestStream.logger.warn(RequestStream.lostBody);
+    }
+
+    this.destroy(new RequestAbortedError());
   }
 
   private isCutShort(): boolean {
@@ -465,7 +468,7 @@ export abstract class RequestStream extends LazyReadable {
 
   // The first part is asked for only a tick after somebody has begun to listen
   private isAwaited(): boolean {
-    if (!this.expectsBody || this.isParsed) return false;
+    if (!this.expectsBody || this.isParsed || this.webRequest.bodyUsed) return false;
 
     return this.listenerCount('data') > 0 || this.listenerCount('readable') > 0;
   }
@@ -492,7 +495,6 @@ export abstract class RequestStream extends LazyReadable {
 
   // As Node does with a body that nobody has read: it ends with the answer
   private dump(): void {
-    this.isDumped = this.expectsBody;
     this.closeAtEnd();
     this.push(null);
     this.resume();

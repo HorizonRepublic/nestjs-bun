@@ -1393,6 +1393,7 @@ describe('BunHttpRequest as a stream', () => {
     'never ends a body as if it were empty for who listens %s a late reply to "%s"',
     async (order, event) => {
       // Given
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
       const outcome = Promise.withResolvers<string>();
 
       const port = await answerWith(async (incoming, response) => {
@@ -1421,16 +1422,18 @@ describe('BunHttpRequest as a stream', () => {
       // Then
       expect(await sut.text()).toBe('done');
       expect(await outcome.promise).toBe('RequestAbortedError');
+      expect(warn).toHaveBeenCalledTimes(1);
+      warn.mockRestore();
     },
   );
 
-  it('is not complete when nobody has read its body, also after the answer', async () => {
-    // Given
-    const seen = Promise.withResolvers<boolean>();
+  it('ends for who waits for that alone, also after the answer', async () => {
+    // Given: as on-finished does for a parser that comes too late
+    const ended = Promise.withResolvers<boolean>();
 
     const port = await answerWith((incoming, response) => {
-      incoming.on('close', () => {
-        seen.resolve(incoming.complete);
+      incoming.on('end', () => {
+        ended.resolve(incoming.complete);
       });
 
       response.send('done');
@@ -1440,7 +1443,7 @@ describe('BunHttpRequest as a stream', () => {
     await fetch(`http://${Loopback.host}:${port}/stream`, { method: 'POST', body: 'x' });
 
     // Then
-    expect(await seen.promise).toBeFalse();
+    expect(await ended.promise).toBeTrue();
   });
 
   it('says nothing of a reply once the client has left', async () => {

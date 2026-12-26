@@ -496,7 +496,7 @@ export class BunHttpRequest extends RequestStream {
     this.replaceMember('rawTrailers', value);
   }
 
-  /** False, as those that become a WebSocket go to a gateway. */
+  /** Whether the client asks for another protocol, such as WebSocket, and a gateway takes it. */
   public get upgrade(): boolean {
     return false;
   }

@@ -171,9 +171,15 @@ describe('app.inject()', () => {
     'an encoded path': { url: '/seen/a%20b%2Fc?x=1' },
     'a path of dot segments': { url: '/seen/../text' },
     'an empty segment': { url: '/seen//1' },
+    'an empty payload next to a body': {
+      method: 'POST',
+      url: '/seen/1',
+      payload: '',
+      body: { a: 1 },
+    },
     'an empty payload': {
       method: 'POST',
-      url: '/upload',
+      url: '/seen/1',
       headers: { 'content-type': 'application/json' },
       payload: '',
     },

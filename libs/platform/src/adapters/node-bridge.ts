@@ -60,14 +60,11 @@ export abstract class NodeBridge {
     '_maxListeners',
     '_readableState',
     'aborted',
-    'client',
     'httpVersionMajor',
     'httpVersionMinor',
     'joinDuplicateHeaders',
-    'rawTrailers',
     'statusCode',
     'statusMessage',
-    'upgrade',
   ]);
 
   public static createListener(dispatch: NodeDispatch): NodeListener {

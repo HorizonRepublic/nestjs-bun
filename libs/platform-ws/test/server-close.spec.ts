@@ -103,7 +103,7 @@ describe('server.close() of a gateway', () => {
 
       // Then
       expect(seen).toEqual(['client left']);
-      expect([last?.destroyed, last?.aborted]).toEqual([false, false]);
+      expect([last?.destroyed, last?.aborted, last?.upgrade]).toEqual([false, false, true]);
     },
   );
 
