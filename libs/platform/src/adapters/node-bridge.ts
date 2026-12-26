@@ -256,6 +256,20 @@ export abstract class NodeBridge {
     };
   }
 
+  // Wrappers for serverless platforms give the response a plain object for its request. The pipeline takes
+  // its listeners off it at the end, where an error would end the process
+  private static completeRequest(outgoing: NodeOutgoing): void {
+    const request: unknown = Reflect.get(outgoing, 'req');
+
+    if (typeof request !== 'object' || request === null) return;
+    if (typeof Reflect.get(request, 'removeListener') === 'function') return;
+
+    Reflect.defineProperty(request, 'removeListener', {
+      value: () => request,
+      configurable: true,
+    });
+  }
+
   // An error here would end the process
   private static flush(outgoing: NodeOutgoing): void {
     try {
@@ -296,6 +310,8 @@ export abstract class NodeBridge {
       const flushing = setImmediate(() => {
         NodeBridge.flush(outgoing);
       });
+
+      NodeBridge.completeRequest(outgoing);
 
       try {
         await pipeline(response.body, outgoing);

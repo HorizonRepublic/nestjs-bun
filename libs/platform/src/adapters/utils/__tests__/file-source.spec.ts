@@ -1,5 +1,5 @@
 import { createReadStream, unlinkSync } from 'node:fs';
-import { open, rm } from 'node:fs/promises';
+import { mkdtemp, open, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -51,7 +51,8 @@ describe('FileSource', () => {
     'sends a file that the application has opened, %s, from there and on Linux with its length',
     async (_how, part, size) => {
       // Given: as the local disk of "@nestjs/storage"
-      const path = join(tmpdir(), `opened-${Bun.randomUUIDv7()}`);
+      const folder = await mkdtemp(join(tmpdir(), 'opened-'));
+      const path = join(folder, 'file.txt');
       const bytes = crypto.getRandomValues(new Uint8Array(50_000)).toHex();
 
       await Bun.write(path, bytes);
@@ -90,20 +91,21 @@ describe('FileSource', () => {
       await closed.promise;
 
       await adapter.close();
-      await rm(path);
+      await rm(folder, { recursive: true });
     },
   );
 
   it('sends a file whole that is deleted once its stream has closed', async () => {
     // Given
     const adapter = new BunAdapter();
+    const folder = await mkdtemp(join(tmpdir(), 'exports-'));
     const size = 5_000_000;
     let deletions = 0;
 
     adapter.initHttpServer({});
 
     adapter.get('/', async (_request, response) => {
-      const path = join(tmpdir(), `export-${Bun.randomUUIDv7()}`);
+      const path = join(folder, Bun.randomUUIDv7());
 
       await Bun.write(path, new Uint8Array(size).fill(7));
 
@@ -133,6 +135,7 @@ describe('FileSource', () => {
     expect(sut).toEqual(sut.map(() => [String(size), size, 7]));
     expect(deletions).toBe(20);
     await adapter.close();
+    await rm(folder, { recursive: true });
   });
 
   it('leaves an opened file to its stream when nobody knows how far it was read', async () => {
