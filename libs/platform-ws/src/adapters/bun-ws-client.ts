@@ -196,7 +196,10 @@ export class BunWsClient extends EventEmitter {
     return data instanceof ArrayBuffer ? data : undefined;
   }
 
-  /** Reads no more from the client until `resume()`. */
+  /**
+   * Reads no more from the client until `resume()`, or until a graceful shutdown says goodbye to it:
+   * what it sends from there on is lost.
+   */
   public pause(): void {
     // Or its answer to the ping before a goodbye would not be read
     if (this.isOpen) this.queue.hold();

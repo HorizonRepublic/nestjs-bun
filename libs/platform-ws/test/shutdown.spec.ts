@@ -316,6 +316,61 @@ describe('app.close() with BunWsAdapter', () => {
     expect(performance.now() - startedAt).toBeLessThan(1000);
   });
 
+  it('with gracefulShutdown neither handles nor sends anything after a handler closes its client', async () => {
+    // Given
+    const handled: string[] = [];
+    const isAsked = Promise.withResolvers<void>();
+    const mayAnswer = Promise.withResolvers<void>();
+
+    @WebSocketGateway()
+    class StrictGateway {
+      @WebSocketServer()
+      private readonly server!: BunWsServer;
+
+      @SubscribeMessage('kick')
+      public async kick(kicked: BunWsClient): Promise<object> {
+        handled.push('kick');
+        isAsked.resolve();
+        await mayAnswer.promise;
+        kicked.close(4001, 'banned');
+        this.server.broadcast('to all');
+
+        return { event: 'answer' };
+      }
+
+      @SubscribeMessage('pay')
+      public pay(): object {
+        handled.push('pay');
+
+        return { event: 'paid' };
+      }
+    }
+
+    const strict = await TestingGateways.start(
+      { providers: [StrictGateway] },
+      { gracefulShutdown: true, maxConcurrentMessages: 1 },
+    );
+
+    const kicked = await TestingClient.open(strict.buildUrl());
+
+    kicked.send('kick');
+    kicked.send('pay');
+    await isAsked.promise;
+    await Bun.sleep(20);
+
+    // When
+    const isClosed = strict.app.close();
+
+    await Bun.sleep(20);
+    mayAnswer.resolve();
+    await isClosed;
+
+    // Then
+    expect(await kicked.closed).toEqual({ code: 4001, reason: 'banned' });
+    expect(kicked.count).toBe(0);
+    expect(handled).toEqual(['kick']);
+  });
+
   it('with gracefulShutdown lets all idle clients go before one hears of another', async () => {
     // Given
     const sent: number[] = [];
