@@ -993,9 +993,12 @@ describe('BunHttpResponse as a stream', () => {
       // When
       client.write('GET /stream HTTP/1.1\r\nHost: x\r\n\r\n');
 
-      // Then
-      expect(await Promise.race([isClosed.promise, wait(2000, 'never')])).toBeUndefined();
+      const outcome = await Promise.race([isClosed.promise, wait(2000, 'never')]);
+
       client.destroy();
+
+      // Then
+      expect(outcome).toBeUndefined();
     });
 
     it('keeps the connection of a HEAD request whose answer was destroyed', async () => {

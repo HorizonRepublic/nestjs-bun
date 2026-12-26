@@ -178,32 +178,53 @@ describe('The rest of a refused body', () => {
     await expect(BodyReader.drop(sut)).resolves.toBeUndefined();
   });
 
-  it('may fail to stop', async () => {
+  it.each<[string, Record<string, string>, number]>([
+    ['at once', {}, Infinity],
+    ['after 100 MB', { connection: 'close' }, Infinity],
+    ['after 10 seconds', { connection: 'close' }, 1],
+  ])('may fail to stop %s', async (_when, headers, partsLeft) => {
     // Given
-    const failed = jest.fn();
+    jest.useFakeTimers();
 
-    const source = new ReadableStream<Uint8Array>({
-      pull: (controller): void => {
-        controller.enqueue(partOfRest);
+    const failed = jest.fn();
+    const isPending = Promise.withResolvers<void>();
+    let pulled = 0;
+
+    const source = new ReadableStream<Uint8Array>(
+      {
+        pull: (controller): void => {
+          if (pulled++ < partsLeft) controller.enqueue(partOfRest);
+          else isPending.resolve();
+        },
+        cancel: async (): Promise<void> => {
+          isPending.resolve();
+
+          throw new RangeError('of the source');
+        },
       },
-      cancel: async (): Promise<void> => {
-        throw new RangeError('of the source');
-      },
-    });
+      { highWaterMark: 0 },
+    );
 
     process.on('unhandledRejection', failed);
 
     // When
     const reading = BodyReader.read(
-      new Request('http://h.test', { method: 'POST', body: source }),
+      new Request('http://h.test', { method: 'POST', headers, body: source }),
       null,
       1,
     );
 
-    // Then
-    await expect(reading).rejects.toThrow('request entity too large');
+    const outcome = reading.catch((error: unknown) => error);
+
+    await isPending.promise;
+    jest.advanceTimersByTime(10_000);
+    jest.useRealTimers();
+    await outcome;
     await Bun.sleep(5);
     process.off('unhandledRejection', failed);
+
+    // Then
+    expect(await outcome).toHaveProperty('message', 'request entity too large');
     expect(failed).not.toHaveBeenCalled();
   });
 
