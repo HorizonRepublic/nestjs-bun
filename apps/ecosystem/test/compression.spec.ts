@@ -22,6 +22,7 @@ interface FlushableResponse {
 }
 
 const text = 'some text '.repeat(500);
+const refused = jest.fn();
 
 // Ends the answer only when the test has read the first part
 let finish = Promise.withResolvers<void>();
@@ -50,8 +51,8 @@ class TextController {
 
     try {
       response.status(200).json({ second: true });
-    } catch {
-      // Refused, as the first one is over
+    } catch (error) {
+      refused(error);
     }
   }
 
@@ -168,6 +169,17 @@ describe.each(TestApp.adapters)('compression on %s', (_name, createAdapter) => {
     expect(response.status).toBe(status);
     expect(response.headers.get('content-encoding')).toBe('gzip');
     expect(await response.json()).toEqual({ text });
+  });
+
+  it('refuses a second answer after end()', async () => {
+    // Given
+    refused.mockReset();
+
+    // When
+    await (await ask('/ended')).text();
+
+    // Then
+    expect(refused).toHaveBeenCalledTimes(1);
   });
 
   it('compresses nothing for a client that cannot read it', async () => {

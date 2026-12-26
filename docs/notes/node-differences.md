@@ -31,7 +31,7 @@ What an application that moves from `@nestjs/platform-node` may notice in its re
 - **`getHeader()`** gives text, also for a number, and one text for a list, except for `Set-Cookie`. The length of a whole answer is not among the headers.
 - **`end()` without a type** sends a text as `text/plain` and bytes as `application/octet-stream`, where Node sends no type and a browser guesses one. Set the type for HTML and images.
 - **`response.destroy()` on an answer that has ended** does nothing to one sent whole, as by `send()` or `end(body)`. One sent in parts gets 10 ms to go out. A client that does not read keeps its connection a few seconds longer, though the answer is `closed`.
-- **A `statusCode` of 400 or more set after `writeHead()`** still counts until the first part of the body goes out or the answer is ended, so an error after it is not sent as a success.
+- **A `statusCode` of 400 or more set after `writeHead()`** still counts until the first part of the body goes out or `send()`, `json()` or `redirect()` has ended the answer, so an error after it is not sent as a success. Behind `compression` one set right after `response.end(text)` counts as well: return after you have answered.
 - **A HEAD request whose answer is destroyed** gets an empty 500, and its connection stays open.
 - **`redirect()` in middleware on a path** puts `/.` before a URL that begins with `//` when the request has two slashes behind that path, so that `redirect(req.url)` stays on the site. A `location` you set yourself goes out as it is, as on Node.
 - **`flushHeaders()` on a HEAD request** sends nothing until the answer ends.
