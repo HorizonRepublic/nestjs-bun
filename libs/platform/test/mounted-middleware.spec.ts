@@ -73,7 +73,6 @@ describe('Mounted middleware on BunAdapter', () => {
     ['/users', '/users//evil.example', ['/users', '//evil.example']],
     ['/users', '/users/7//evil.example', ['/users', '/7//evil.example']],
     ['/', '/users/7', ['', '/users/7']],
-    [[], '/users/7', ['', '/users/7']],
     ['//', '/users/7', ['', '/users/7']],
     [['', '/cats'], '/users/7', ['', '/users/7']],
     [[['/cats', '/users']], '/users/7', ['/users', '/7']],
@@ -89,6 +88,51 @@ describe('Mounted middleware on BunAdapter', () => {
 
     // When / Then
     expect(await visit(url)).toEqual([[...expected, url]]);
+  });
+
+  it.each([
+    ['one function', save],
+    ['a list of functions', [save]],
+  ])('runs %s for no request below an empty list of paths', async (_what, handlers) => {
+    // Given
+    await start();
+    app.use([], handlers);
+
+    // When / Then
+    expect(await visit('/users/7')).toEqual([]);
+    expect(handled).toHaveBeenCalledTimes(1);
+    expect(await visit('/')).toEqual([]);
+  });
+
+  it.each([
+    { what: 'alone', paths: [[]] },
+    { what: 'before a path', paths: [[], '/admin'] },
+    { what: 'deeper', paths: ['/admin', ['/users', []]] },
+    { what: 'with a hole', paths: Object.assign([], { length: 1 }) },
+  ])('refuses an empty list $what, which could mean all paths or none', async ({ paths }) => {
+    // Given
+    await start();
+
+    const adapter: BunAdapter = app.getHttpAdapter().getInstance();
+
+    // Then
+    expect(() => {
+      adapter.use(paths, save);
+    }).toThrow('an empty list among its paths');
+  });
+
+  it('runs a list of functions, also one with a hole', async () => {
+    // Given
+    await start();
+
+    const functions = Array.from<unknown>({ length: 2 });
+
+    functions[1] = save;
+    Reflect.deleteProperty(functions, 0);
+    app.use(functions);
+
+    // When / Then
+    expect(await visit('/users/7')).toHaveLength(1);
   });
 
   it('hides no part of the path from a check, however it is spelled', async () => {

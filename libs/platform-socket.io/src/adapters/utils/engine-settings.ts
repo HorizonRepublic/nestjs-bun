@@ -107,7 +107,9 @@ export class EngineSettings {
   }
 
   private static readPath({ path, addTrailingSlash }: Partial<IoServerOptions>): string {
-    const bare = (path ?? EngineSettings.defaultPath).replace(/^\/?/, '/').replace(/\/$/, '');
+    // An empty one, as of a configuration, would take the requests of the application
+    const given = [path, EngineSettings.defaultPath].find(Boolean) ?? '';
+    const bare = given.replace(/^\/?/, '/').replace(/\/$/, '');
 
     return addTrailingSlash === false && bare !== '' ? bare : `${bare}/`;
   }

@@ -293,6 +293,30 @@ describe('Handshake of BunIoAdapter', () => {
       expect([status, headers.get('access-control-allow-origin')]).toEqual([200, app]);
     });
 
+    it.each<[unknown, string]>([
+      [['x-token'], 'x-token'],
+      [[], ''],
+      [new Set(['x-token']), ''],
+    ])('keeps to the older name of allowedHeaders: %p', async (headers, expected) => {
+      // Given
+      const older: object = { origin: app, headers };
+
+      await start({ cors: older });
+
+      // When
+      const preflight = await sut.ask('transport=polling', {
+        method: 'OPTIONS',
+        headers: {
+          origin: app,
+          'access-control-request-method': 'POST',
+          'access-control-request-headers': 'x-other',
+        },
+      });
+
+      // Then
+      expect(preflight.headers.get('access-control-allow-headers') ?? '').toBe(expected);
+    });
+
     it('tells the browser what the page may do', async () => {
       // Given
       await start({ cors: { origin: app, credentials: true, allowedHeaders: ['x-token'] } });
@@ -723,6 +747,17 @@ describe('Handshake of BunIoAdapter', () => {
 
     // Then
     expect(events).toEqual([]);
+  });
+
+  it('serves its usual path for an empty one, and leaves "/" to the application', async () => {
+    // Given
+    await start({ path: '' });
+
+    // When
+    const [polled, root] = [await poll(), await fetch(`http://127.0.0.1:${sut.port}/`)];
+
+    // Then
+    expect([polled.status, root.status]).toEqual([200, 404]);
   });
 
   it('gives the address behind a trusted proxy', async () => {
