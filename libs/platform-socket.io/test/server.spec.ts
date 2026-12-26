@@ -26,6 +26,7 @@ const openSlow = async (port: number): Promise<Bun.Socket> => {
   const { promise: isJoined, resolve } = Promise.withResolvers<void>();
 
   let received = '';
+  let isPaused = false;
 
   const slow = await Bun.connect({
     hostname: '127.0.0.1',
@@ -41,7 +42,9 @@ const openSlow = async (port: number): Promise<Bun.Socket> => {
           socket.write(Loopback.maskText('420["slow"]'));
         }
 
-        if (received.includes('430[1]')) {
+        // Once, as a test may let it read on
+        if (!isPaused && received.includes('430[1]')) {
+          isPaused = true;
           socket.pause();
           resolve();
         }
@@ -674,6 +677,89 @@ describe('Servers of BunIoAdapter', () => {
     slow.end();
     await sut.close();
     expect(stores[0]).toBe('none');
+  });
+
+  describe('for a handler that sends the next message on "drain"', () => {
+    const outcome = { sent: 0, isWritable: true, isConnected: false };
+
+    @WebSocketGateway()
+    class PacedGateway {
+      @SubscribeMessage('slow')
+      public join(client: Socket): number {
+        this.feed(client, 40, 'a'.repeat(2e5));
+
+        return 1;
+      }
+
+      @SubscribeMessage('many')
+      public sendMany(client: Socket): void {
+        this.feed(client, 20_000, 'x');
+      }
+
+      private feed(client: Socket, count: number, text: string): void {
+        outcome.sent = 0;
+
+        const next = (): void => {
+          outcome.isConnected = client.connected;
+
+          if (outcome.sent === count) return;
+
+          outcome.sent++;
+          client.conn.once('drain', next);
+          client.emit('data', text);
+          outcome.isWritable = Reflect.get(client.conn.transport, 'writable');
+        };
+
+        setImmediate(next);
+      }
+    }
+
+    let sut: TestingSockets;
+
+    beforeEach(async () => {
+      sut = await TestingSockets.start(
+        { providers: [PacedGateway] },
+        { maxSendBufferSize: 2e6, stalledBufferSize: 1e6 },
+      );
+    });
+
+    afterEach(async () => {
+      await sut.close();
+    });
+
+    it('waits for a client that reads slowly', async () => {
+      // Given
+      const slow = await openSlow(sut.port);
+
+      await Bun.sleep(100);
+
+      const before = { ...outcome };
+
+      // When
+      slow.resume();
+      await TestingSockets.until(() => outcome.sent === 40);
+
+      // Then
+      expect(before.sent).toBeLessThan(40);
+      expect(before.isWritable).toBe(false);
+      expect(outcome.isConnected).toBe(true);
+      slow.end();
+    });
+
+    it('sends any number to one that reads', async () => {
+      // Given
+      const client = await sut.open('/', { transports: ['websocket'] });
+      let received = 0;
+
+      client.on('data', () => received++);
+
+      // When
+      client.emit('many');
+      await TestingSockets.until(() => received === 20_000);
+
+      // Then
+      expect(client.connected).toBe(true);
+    });
   });
 
   it('drops a client that does not read, and only that one', async () => {

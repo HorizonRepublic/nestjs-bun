@@ -16,6 +16,15 @@ export interface SocketData extends WebSocketData {
 
   /** It has asked whether it may take over from polling. */
   isProbed: boolean;
+
+  /** Something waits until the client reads. */
+  isBehind: boolean;
+
+  /** The engine hands over what is to be sent. */
+  isFlushing: boolean;
+
+  /** Tells the application, once nothing waits any more. */
+  whenDrained: (() => void) | null;
 }
 
 /** What "socket.io" says with each write: the same object for all parts of one message. */
@@ -23,10 +32,20 @@ export interface WriteOptions {
   readonly volatile?: boolean;
 }
 
-/** The part of the engine's client that messages go through. */
-export interface EngineClient {
+/** What volatile messages need of the engine's client. */
+export interface VolatileClient {
   readonly transport: { readonly socket?: Pick<Bun.ServerWebSocket, 'getBufferedAmount'> };
   write(data: unknown, options?: WriteOptions): unknown;
+}
+
+/** The part of the engine's client that messages go through. */
+export interface EngineClient extends VolatileClient {
+  readonly transport: {
+    readonly socket?: Pick<Bun.ServerWebSocket<SocketData>, 'data' | 'getBufferedAmount'>;
+  };
+  readonly writeBuffer: readonly unknown[];
+  flush(): void;
+  emitReserved(event: string, ...values: unknown[]): unknown;
 }
 
 /** What the engine hands over with a request that becomes a WebSocket. */
