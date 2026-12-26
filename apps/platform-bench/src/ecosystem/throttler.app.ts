@@ -5,8 +5,18 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { BenchModule } from '../bench.module.ts';
 import type { BenchApp } from './types/bench-app.ts';
 
+// The load comes from one address, whose hits the package would go over on each request
+const clients = 10_000;
+let requests = 0;
+
 @Module({
-  imports: [BenchModule, ThrottlerModule.forRoot([{ ttl: 1000, limit: Number.MAX_SAFE_INTEGER }])],
+  imports: [
+    BenchModule,
+    ThrottlerModule.forRoot({
+      throttlers: [{ ttl: 1000, limit: clients }],
+      getTracker: (): string => String(requests++ % clients),
+    }),
+  ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 class LimitedModule {}
