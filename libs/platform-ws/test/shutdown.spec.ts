@@ -185,7 +185,7 @@ describe('app.close() with BunWsAdapter', () => {
     stalled.destroy();
   });
 
-  it.each<[string, (slow: BunWsClient, text: string) => void]>([
+  it.each<[string, (slow: BunWsClient, text: string) => void, number?]>([
     [
       'before',
       (slow, text): void => {
@@ -209,15 +209,29 @@ describe('app.close() with BunWsAdapter', () => {
         }, 100);
       },
     ],
+    [
+      'and then closed by a handler',
+      (slow, text): void => {
+        setTimeout(() => {
+          slow.send(text);
+          slow.close(4000, 'done');
+          slow.send('too late');
+        }, 5);
+      },
+      4000,
+    ],
   ])(
     'with gracefulShutdown gives all to a slow client that goes on sending: what was sent %s',
-    async (_when, send) => {
+    async (_when, send, code = 1001) => {
       // Given
       await start({ gracefulShutdown: true });
 
       const size = 1e6;
       const received = readSlowly(await TestingClient.openStalled(sut.port));
       const [, slow] = sut.app.get(SlowGateway).server.clients;
+
+      client.send('slow');
+      setTimeout(SlowGateway.release.resolve, 200);
 
       if (slow !== undefined) send(slow, 'x'.repeat(size));
 
@@ -232,7 +246,8 @@ describe('app.close() with BunWsAdapter', () => {
         size,
       );
 
-      expect(goodbye.readUInt16BE(2)).toBe(1001);
+      expect(goodbye.readUInt16BE(2)).toBe(code);
+      expect(bytes.toString('latin1')).not.toContain('too late');
     },
   );
 

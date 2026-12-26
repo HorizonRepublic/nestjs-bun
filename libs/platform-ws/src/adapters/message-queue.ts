@@ -82,6 +82,11 @@ export class MessageQueue {
     return this.active === 0 && !this.hasWaiting() && this.outbox.size === 0;
   }
 
+  /** The server closes, or the client has left. */
+  public get isEnding(): boolean {
+    return this.isStopped;
+  }
+
   /** By the application, not because the client is behind. */
   public get isOnHold(): boolean {
     return this.isHeld;

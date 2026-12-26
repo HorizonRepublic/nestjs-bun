@@ -10,7 +10,7 @@ import type {
   ProbeArguments,
   ProbeData,
 } from '../types/message.ts';
-import type { BunSocket, CodeRange } from '../types/socket.ts';
+import type { BunSocket, CodeRange, Goodbye } from '../types/socket.ts';
 import type { MessageQueue } from './message-queue.ts';
 import type { Outbox } from './outbox.ts';
 import { Payload } from './utils/payload.ts';
@@ -52,6 +52,9 @@ export class BunWsClient extends EventEmitter {
    */
   public static readonly goingAway = 1001;
 
+  // Of the application, while the server lets its clients read all first
+  private goodbye: Goodbye | null = null;
+
   /** For the application, such as the user the handshake found. */
   public readonly data: Record<string, unknown> = {};
 
@@ -70,13 +73,15 @@ export class BunWsClient extends EventEmitter {
     super();
   }
 
-  /** 1 while it is open, 3 after that, as Bun has nothing in between. */
+  /** 1 while it is open, 3 after that, as Bun has nothing in between; 2 only while the server closes. */
   public get readyState(): number {
-    return this.socket.readyState;
+    const { readyState } = this.socket;
+
+    return this.goodbye !== null && readyState === this.OPEN ? this.CLOSING : readyState;
   }
 
   public get isOpen(): boolean {
-    return this.socket.readyState === this.OPEN;
+    return this.readyState === this.OPEN;
   }
 
   /** Bytes that wait until the client reads. */
@@ -205,6 +210,13 @@ export class BunWsClient extends EventEmitter {
       throw new InvalidCloseReasonError(BunWsClient.maxReasonLength);
     }
 
+    // Closing the server right after it would cut what the client has not read
+    if (this.queue.isEnding) {
+      this.goodbye = { code, reason };
+
+      return;
+    }
+
     // Bun sends what waits before the goodbye, but no longer tells how much of it is left
     this.outbox.release();
     this.socket.close(code, reason);
@@ -216,7 +228,9 @@ export class BunWsClient extends EventEmitter {
    * @internal
    */
   public dismiss(): void {
-    this.socket.close(BunWsClient.goingAway, 'Going Away');
+    const { code, reason } = this.goodbye ?? { code: BunWsClient.goingAway, reason: 'Going Away' };
+
+    this.socket.close(code, reason);
   }
 
   private static isCloseCode(code: number): boolean {
