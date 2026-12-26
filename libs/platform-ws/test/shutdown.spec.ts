@@ -102,6 +102,26 @@ describe('app.close() with BunWsAdapter', () => {
     expect(SlowGateway.calls).toBe(1);
   });
 
+  it('with gracefulShutdown lets a client go at once that waits for nothing', async () => {
+    // Given
+    await start({ gracefulShutdown: true });
+
+    const idle = await TestingClient.open(sut.buildUrl());
+
+    client.send('slow');
+    await Bun.sleep(5);
+
+    // When
+    const isClosed = sut.app.close();
+
+    // Then
+    expect(await idle.closed).toMatchObject({ code: 1001 });
+    expect(SlowGateway.left).toBe(1);
+    SlowGateway.release.resolve();
+    await isClosed;
+    expect(SlowGateway.left).toBe(2);
+  });
+
   it('with gracefulShutdown gives a slow client the time to read its answers', async () => {
     // Given
     await start({ gracefulShutdown: true });

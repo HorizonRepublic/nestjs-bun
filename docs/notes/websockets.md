@@ -64,7 +64,7 @@ Each client may hold a little more than `maxSendBufferSize` in memory until it i
 
 The log names a client that is dropped for `maxSendBufferSize`, but not one that `broadcast()` or `publish()` was too much for.
 
-`app.close()` closes clients with the code 1001. With `gracefulShutdown`, running handlers may finish first, for up to `gracePeriod` milliseconds.
+`app.close()` closes clients with the code 1001. With `gracefulShutdown`, running handlers may finish first, for up to `gracePeriod` milliseconds; a client that waits for none is closed at once.
 
 ## Coming from `WsAdapter`
 
@@ -76,6 +76,6 @@ The log names a client that is dropped for `maxSendBufferSize`, but not one that
 - `client.readyState` goes from 1 to 3 at once, and `close()` without a code tells the client 1000, not 1005.
 - The callback of `client.send()` runs without an error when you close the client right after it: Bun then sends what waits, but does not tell when the client has it.
 - `client.send()` knows no `fin`: each call is a whole message. It refuses a `Blob`: send the bytes that `await blob.bytes()` gives.
-- The client has `on()` and `once()`, but not `addEventListener()`, `binaryType` or `extensions`.
+- The client has `on()` and `once()`, but not `addEventListener()`, `binaryType`, `extensions`, `url` or `_socket`: `handleConnection(client, request)` has the address in `request.ip`.
 - `perMessageDeflate` is set for the whole adapter, and only messages sent with `{ compress: true }` are compressed.
 - A gateway with a port of its own shares it only with gateways of the same `host`.

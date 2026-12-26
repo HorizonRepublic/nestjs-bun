@@ -236,10 +236,22 @@ export class BunWsAdapter extends AbstractWsAdapter {
 
     for (const { queue } of clients) queue.stop();
 
-    while (performance.now() < deadline && clients.values().some(({ queue }) => !queue.isIdle)) {
+    while (performance.now() < deadline && BunWsAdapter.dismissIdle(clients)) {
       // oxlint-disable-next-line no-await-in-loop -- looks again after a pause
       await Bun.sleep(BunWsAdapter.drainCheckMs);
     }
+  }
+
+  // Each as soon as it can go: what it sends is not handled any more, but another instance would
+  private static dismissIdle(clients: ReadonlySet<BunWsClient>): boolean {
+    let isBusy = false;
+
+    for (const client of clients) {
+      if (client.queue.isIdle) client.dismiss();
+      else isBusy = true;
+    }
+
+    return isBusy;
   }
 
   public override async dispose(): Promise<void> {
