@@ -7,6 +7,7 @@ import { RequestAbortedError } from '../errors/request-aborted.error.ts';
 import { RequestBodyError } from '../errors/request-body.error.ts';
 import type { BodyErrorDetails } from '../types/body-error.ts';
 import type { SharedBody } from '../types/body-parser.ts';
+import { DropLimit } from './drop-limit.ts';
 
 /**
  * Reads a whole request body, up to a limit in bytes.
@@ -41,14 +42,31 @@ export abstract class BodyReader {
   public static async drop({ body, bodyUsed }: Request): Promise<void> {
     if (body === null || bodyUsed) return;
 
-    const parts = body[Symbol.asyncIterator]();
+    const dropped = new DropLimit();
 
     try {
-      // oxlint-disable-next-line no-await-in-loop -- one after the other, none is kept
-      while ((await parts.next()).done !== true);
+      for await (const part of body) {
+        if (dropped.isReachedBy(part)) break;
+      }
     } catch {
       // The client has left
     }
+  }
+
+  /** Waits as long for a body that somebody else reads. */
+  public static async outlast(source: Readable): Promise<void> {
+    if (source.destroyed || source.readableEnded) return;
+
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const timer = setTimeout(resolve, DropLimit.longest);
+
+    // Its "close" comes after an error too
+    source.once('end', resolve);
+    source.once('close', resolve);
+    source.resume();
+
+    await promise;
+    clearTimeout(timer);
   }
 
   /** The same by the headers alone, for a method that may have a body. */
@@ -175,21 +193,27 @@ export abstract class BodyReader {
   private static async readStream(request: Request, limit: number): Promise<Uint8Array> {
     const sink = BodyReader.openSink();
     let size = 0;
-    let refusal: RequestBodyError | null = null;
+    let dropped: DropLimit | null = null;
 
     for await (const chunk of request.body ?? []) {
       size += chunk.length;
 
       if (size <= limit) {
         sink.write(chunk);
-      } else {
-        refusal ??= BodyReader.buildTooLargeError({ limit, received: size });
-
-        if (!BodyReader.losesEarlyAnswer(request)) break;
+        continue;
       }
+
+      if (!BodyReader.losesEarlyAnswer(request)) break;
+
+      // What it holds is of no use any more
+      if (dropped === null) sink.end();
+
+      dropped ??= new DropLimit();
+
+      if (dropped.isReachedBy(chunk)) break;
     }
 
-    if (refusal !== null) throw refusal;
+    if (size > limit) throw BodyReader.buildTooLargeError({ limit, received: size });
 
     return new Uint8Array(sink.end());
   }

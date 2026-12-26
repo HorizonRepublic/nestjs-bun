@@ -26,6 +26,9 @@ export abstract class ResponseStream extends WatchedEmitter {
     timeout: 'timeout',
   } as const;
 
+  // What an end gets to leave when the answer is destroyed right after it
+  private static readonly lastPartMs = 10;
+
   private static readonly smallPiece = 2 ** 16;
 
   // Without a time limit, which may still come: smaller ones cost a tenth more
@@ -39,6 +42,7 @@ export abstract class ResponseStream extends WatchedEmitter {
   private isFollowed = false;
   private isFinished = false;
   private isClosed = false;
+  private endedAt = -Infinity;
   private isTimed = false;
   private hasFile = false;
 
@@ -168,6 +172,7 @@ export abstract class ResponseStream extends WatchedEmitter {
     this.req.settle(this.bodyParts.isLarge);
     this.bodyParts.keepScope();
     this.bodyParts.end();
+    this.endedAt = performance.now();
   }
 
   protected callOnFinish(callback: EndCallback): void {
@@ -180,16 +185,22 @@ export abstract class ResponseStream extends WatchedEmitter {
     if (this.sentResponse === null) this.openParts();
   }
 
-  /** Cuts the connection, so that nobody takes half an answer for a whole one; not one that was ended. */
+  /**
+   * Cuts the connection, so that nobody takes half an answer for a whole one. One that was ended just
+   * before gets a moment to leave: on Node it is with the system by then.
+   */
   public destroy(error?: Error): this {
-    const { bodyParts: parts, req } = this;
+    const isJustEnded = performance.now() - this.endedAt < ResponseStream.lastPartMs;
 
-    // As on Node, where the end is with the system by then
-    if (parts?.writableEnded === true && !parts.destroyed && !req.webRequest.signal.aborted) {
-      parts.rush();
-    } else {
+    if (!isJustEnded || this.req.webRequest.signal.aborted) {
       this.cutOff(error);
+
+      return this;
     }
+
+    setTimeout(() => {
+      if (!this.writableFinished) this.cutOff(error);
+    }, ResponseStream.lastPartMs);
 
     return this;
   }
@@ -260,7 +271,12 @@ export abstract class ResponseStream extends WatchedEmitter {
       if (socket instanceof ClientConnection) socket.announceTimeout();
     } finally {
       // What the callback has sent goes out whole
-      if (!isHeard && (wasEnded || !response.writableEnded)) response.cutOff();
+      if (!isHeard && (wasEnded || !response.writableEnded)) {
+        // With the prototype of Express there is only the other
+        if (Object.prototype.isPrototypeOf.call(ResponseStream.prototype, response)) {
+          response.cutOff();
+        } else response.destroy();
+      }
     }
   }
 

@@ -943,7 +943,10 @@ describe('BunHttpResponse as a stream', () => {
       expect(await sut.text()).toBe(`${'a'.repeat(1000)}bEND`);
     });
 
-    it('still cuts by its time limit an ended answer whose client reads nothing', async () => {
+    it.each<[string, ((response: BunHttpResponse) => void) | undefined]>([
+      ['by its time limit', undefined],
+      ['by the callback of its time limit', (response): void => void response.destroy()],
+    ])('still cuts %s an ended answer whose client reads nothing', async (_how, cut) => {
       // Given
       const isClosed = Promise.withResolvers<boolean>();
 
@@ -952,7 +955,14 @@ describe('BunHttpResponse as a stream', () => {
           isClosed.resolve(response.writableFinished);
         });
 
-        response.setTimeout(100);
+        response.setTimeout(
+          100,
+          cut &&
+            ((): void => {
+              cut(response);
+            }),
+        );
+
         response.write(Buffer.alloc(2 ** 25));
         response.end('END');
       });

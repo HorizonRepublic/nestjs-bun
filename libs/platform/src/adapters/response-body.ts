@@ -24,7 +24,6 @@ export class ResponseBody extends Writable {
   private controller: ReadableStreamDefaultController<Uint8Array> | null = null;
   private takeNext: ((error?: Error) => void) | null = null;
   private size = 0;
-  private isRushed = false;
 
   // Of the last write() or end(): Bun asks for more in the context that opened the stream
   private runInScope: (act: () => void) => void = ResponseBody.runHere;
@@ -48,15 +47,6 @@ export class ResponseBody extends Writable {
     return scope;
   }
 
-  /** Hands over all that waits, however slowly the client reads: whoever ended it wants to be done. */
-  public rush(): void {
-    this.isRushed = true;
-
-    this.runInScope(() => {
-      this.releaseNext();
-    });
-  }
-
   public override _write(
     part: Uint8Array,
     _encoding: string,
@@ -68,7 +58,7 @@ export class ResponseBody extends Writable {
     this.size += part.byteLength;
 
     // A client that reads slowly holds back the source, not our memory
-    if (controller !== null && !this.isRushed && (controller.desiredSize ?? 0) <= 0) {
+    if (controller !== null && (controller.desiredSize ?? 0) <= 0) {
       this.takeNext = callback;
     } else {
       callback();

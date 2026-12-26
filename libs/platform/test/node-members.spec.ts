@@ -506,19 +506,18 @@ describe('What code for Node reads from a request and a response', () => {
     expect([sut.status, sut.headers.get('location')]).toEqual([HttpStatus.FOUND, '/login']);
   });
 
-  it('keeps the status of writeHead(), whatever is set after it', async () => {
+  it('tells of an error also when writeHead() came before it', async () => {
     // Given
     const url = await start((_request, response) => {
-      response.writeHead(HttpStatus.CREATED, { 'x-a': '1' });
-      response.statusCode = HttpStatus.NO_CONTENT;
-      response.end('body');
+      response.writeHead(HttpStatus.OK);
+      response.status(HttpStatus.INTERNAL_SERVER_ERROR).end('failed');
     });
 
     // When
     const sut = await fetch(url);
 
     // Then
-    expect([sut.status, await sut.text()]).toEqual([HttpStatus.CREATED, 'body']);
+    expect([sut.status, await sut.text()]).toEqual([HttpStatus.INTERNAL_SERVER_ERROR, 'failed']);
   });
 
   it('has the address of the server on the socket', async () => {

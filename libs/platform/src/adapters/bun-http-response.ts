@@ -64,9 +64,6 @@ export class BunHttpResponse extends ResponseStream {
   /** Public because Nest and middleware assign it directly. */
   public statusCode: number = HttpStatus.OK;
 
-  // Of writeHead(), which nothing set later changes
-  private headStatus: number = HttpStatus.OK;
-
   // Those of this answer alone, once it needs them
   private ownHeaders: Headers | null = null;
   private commonHeaders: HeaderSet = HeaderSet.empty;
@@ -555,7 +552,10 @@ export class BunHttpResponse extends ResponseStream {
     );
   }
 
-  /** Fixes the status and headers; they leave with the first part of the body. */
+  /**
+   * Fixes the headers; they leave with the first part of the body. A status set until then still
+   * counts, so that an error does not go out as a success.
+   */
   public writeHead(
     statusCode: number,
     reasonOrHeaders?: string | HeaderList | null,
@@ -564,7 +564,6 @@ export class BunHttpResponse extends ResponseStream {
     if (this.headersSent) throw new ResponseAlreadySentError();
 
     this.statusCode = statusCode;
-    this.headStatus = statusCode;
 
     // Bun has no reason phrase of our choice; a caller may pass on one that was never set
     const only = typeof reasonOrHeaders === 'string' ? null : reasonOrHeaders;
@@ -798,17 +797,13 @@ export class BunHttpResponse extends ResponseStream {
 
   /** @internal */
   public override forbidsBody(): boolean {
-    return BunHttpResponse.bodilessStatuses.has(this.fixedStatus);
-  }
-
-  private get fixedStatus(): number {
-    return this.isHeadWritten ? this.headStatus : this.statusCode;
+    return BunHttpResponse.bodilessStatuses.has(this.statusCode);
   }
 
   private buildInit(): ResponseInit {
-    if (!this.isHeadWritten) this.assertStatus();
+    this.assertStatus();
 
-    const { ownHeaders, fixedStatus: status } = this;
+    const { ownHeaders, statusCode: status } = this;
 
     return ownHeaders === null
       ? this.commonHeaders.getHead(status)

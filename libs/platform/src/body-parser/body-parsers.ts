@@ -97,13 +97,14 @@ export class BodyParsers {
     }
   }
 
-  // What somebody else reads comes to its end by itself
   private static holdsAnswer(request: BunHttpRequest): boolean {
-    return !request.isShared && BodyReader.losesEarlyAnswer(request.webRequest);
+    return BodyReader.losesEarlyAnswer(request.webRequest);
   }
 
   private static async refuseAtEnd(error: unknown, request: BunHttpRequest): Promise<never> {
-    await BodyReader.drop(request.webRequest);
+    if (request.isShared) await BodyReader.outlast(request);
+    else await BodyReader.drop(request.webRequest);
+
     request.liftLimit();
 
     throw error;
@@ -177,7 +178,7 @@ export class BodyParsers {
     limit: number,
   ): Promise<Uint8Array> {
     if (request.isShared) {
-      return request.limitWhole(() => BodyReader.readShared(request, length, limit));
+      return request.limitWhole(() => BodyParsers.readShared(request, length, limit));
     }
 
     const bytes = BodyReader.read(request.webRequest, length, limit);
@@ -185,6 +186,20 @@ export class BodyParsers {
     request.lend(bytes);
 
     return bytes;
+  }
+
+  private static async readShared(
+    request: BunHttpRequest,
+    length: string | null,
+    limit: number,
+  ): Promise<Uint8Array> {
+    try {
+      return await BodyReader.readShared(request, length, limit);
+    } catch (error) {
+      if (BodyParsers.holdsAnswer(request)) await BodyReader.outlast(request);
+
+      throw error;
+    }
   }
 
   private static buildAbortedError(cause?: unknown): RequestBodyError {
