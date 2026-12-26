@@ -13,6 +13,7 @@ The packages replace official ones: `NodeAdapter` (`@nestjs/platform-node`), `Ws
 5. Read the callers and the code that supplies their inputs, unchanged code too. A changed helper may break a caller that is not in the diff. Check what was removed as well as what was added.
 6. After the contract, make a separate pass for shared state, failures and the life of resources. Neither a first finding nor a green test is a reason to stop.
 7. Try to refute each finding. Keep it only with an input, the way through the code, and a wrong result.
+8. Ask who meets it, as below. Drop what nobody does: a review that lists what cannot happen costs more than it finds.
 
 Depth before breadth: one finding in the ordinary use of a feature is worth more than five in uses nobody has.
 
@@ -25,14 +26,32 @@ Depth before breadth: one finding in the ordinary use of a feature is worth more
 - a dead process, an unhandled rejection, a leak that grows with requests;
 - data of one request or client in another;
 - a way past middleware, a guard, an origin check or a limit;
-- a difference from the reference on valid input that `docs/` does not list;
+- a difference from the reference that an application meets and `docs/` does not list;
 - a page of the docs that leads a reader to broken or unsafe code.
 
 Of these, **critical** is what lets somebody past a check, gives data of one client to another, loses data, or lets one client stop or block the whole process. The others are major.
 
-How rare it is does not make it minor when the process dies or hangs, or a check is skipped. A call that ends in endless recursion or a blocked event loop is important, whatever value sets it off: every other client waits too.
+### Who meets it
 
-**Minor at most:**
+What can go wrong and what will go wrong are two things. For each finding, name the application or the client that meets it, and say how you know: the docs of Nest, Node or a package, the code of a package in wide use or of a public application, the way a browser, a proxy or an HTTP library behaves. Idioms of every day count too: `isProduction && check`, an option left `null`, a number from the environment as text. "An application could" is no answer.
+
+| Who meets it             | How to tell                                                                                                                          | What it is                                                      |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| **Anybody who wants to** | A client can cause it from outside: it gets data of another, gets past a check, stops the process or keeps others from their answers | Critical or major, however rare: somebody will do it on purpose |
+| **Usual**                | Code as the docs of Nest or of a package in wide use show it, with the clients, proxies and values of every day                      | Critical or major, by its harm                                  |
+| **Unusual**              | Valid, and you can name a package or a documented pattern that does it, but few do                                                   | Minor; major only when data is lost without a word              |
+| **Nobody you can name**  | It takes several rare things at once, code that nobody writes, or a moment that nobody hits                                          | Not reported                                                    |
+
+- Missing tests, texts and speed are judged by their own sections below, not by this table.
+- **Count the conditions.** Write down all that has to come together: this option, that order of middleware, this kind of body, a client that leaves at that moment. When all are usual, so is the finding. One that is not makes it unusual, two or more make it nobody's, unless you can name somebody who has them together.
+- **Against an attacker** only what the application has to set up counts, and one that you can name is enough. What the client has to do does not count, however odd: it does that on purpose. So does a request that anybody can leave hanging again and again.
+- **Look before you guess.** Search `node_modules`, the docs and public code for the pattern. Found nobody? Then it is nobody's; say where you have looked.
+- **Can it happen at all?** Follow the input from where it really comes from. When an earlier check, the types, Nest or Bun keeps it away, there is no finding.
+- Where the reference does worse than we do, there is no finding.
+- **A test that shows it proves that it is possible, not that anybody meets it.**
+- **A fix is not chased for ever.** From the second review of the same change on, report what a usual application or an attacker meets, and what the fix itself has broken for them. The rest of the rare cases is one line under "Check by hand".
+
+**Minor at most, whoever meets it:**
 
 - what needs an application to replace methods of the adapter, of Nest or of a prototype after the start, unless libraries in wide use do so;
 - what needs a custom subclass, or an internal class used directly;
@@ -244,6 +263,7 @@ Covers every text that users read, wherever it lives: `docs/`, the folder of the
 
 - One finding for one cause, with the other places it shows up in.
 - The input, the way through the code with `file:line`, and what comes out against what should. Say whether it was run or only read.
+- Who meets it, by the table above, with the package, page or client that shows it, and what has to come together.
 - A claim about Node, Nest, "ws", engine.io or Bun names its source, with the package and its version: a file, a page, or a run. A package with a similar name or an earlier review is no source. Tell what the reference does apart from what we intend.
 - Say whether the change brings the mistake, makes it reachable, or has only met it. Old ones without a link to the change stay apart.
 - Unsure, but it would be serious? It is no finding yet: put it under "Check by hand", with the assumption that is open and what would settle it.
