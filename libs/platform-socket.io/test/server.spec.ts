@@ -744,6 +744,28 @@ describe('Servers of BunIoAdapter', () => {
         }
       }
 
+      @SubscribeMessage('load')
+      public async sendLoaded(client: Socket): Promise<void> {
+        outcome.sent = 0;
+        outcome.turns = 0;
+        stores.clear();
+        await Bun.sleep(5);
+
+        const next = (): void => {
+          stores.add(context.getStore());
+          if (++outcome.turns > 5) return;
+
+          client.conn.once('drain', next);
+
+          // As from a database: "drain" of earlier writes must not start a second one meanwhile
+          setTimeout(() => {
+            context.run('the handler', () => client.emit('data', ++outcome.sent));
+          }, 5);
+        };
+
+        context.run('the handler', next);
+      }
+
       @SubscribeMessage('crowd')
       public sendInCrowd(client: Socket): void {
         const text = 'a'.repeat(1e5);
@@ -870,6 +892,24 @@ describe('Servers of BunIoAdapter', () => {
         expect(outcome.isWritable).toBe(true);
       },
     );
+
+    it('comes only for what is sent after somebody has begun to listen', async () => {
+      // Given
+      const client = await sut.open('/', { transports: ['websocket'] });
+      const received: unknown[] = [];
+
+      client.on('data', (data) => received.push(data));
+      outcome.turns = 0;
+
+      // When
+      client.emit('load');
+      await TestingSockets.until(() => outcome.turns > 5);
+      await Bun.sleep(20);
+
+      // Then
+      expect(received).toEqual([1, 2, 3, 4, 5]);
+      expect([...stores]).toEqual(['the handler']);
+    });
 
     it('goes on when others have sent to the client meanwhile', async () => {
       // Given

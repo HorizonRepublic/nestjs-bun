@@ -241,6 +241,7 @@ export class BunIoAdapter extends IoAdapter {
 
     attachment?.engine.stop();
     await super.close(server);
+    await attachment?.engine.engine.lastWrites.finish();
 
     // Only now: until then a new server on the path would get its clients
     attachment?.router.remove(attachment.engine);

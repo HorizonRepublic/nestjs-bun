@@ -27,8 +27,12 @@ export class SocketFlow {
   private joined = 0;
   private lastSize = 0;
 
-  // Whether anything was written since the application was told
-  private isUntold = false;
+  // One for all clients: a timer for each write would cost more than the write
+  private static turn = 0;
+  private static isCounting = false;
+
+  // The turn of the last write that the application was not told of
+  private untoldIn: number | null = null;
 
   // The same, with somebody who listens: a loop that asks "writable" ends, as with engine.io
   private isAwaited = false;
@@ -95,12 +99,30 @@ export class SocketFlow {
 
   /** Something was written; whoever listens is told once the client has read it. */
   public noteWrite(isHeard: boolean, tell: () => void): void {
-    this.isUntold = true;
+    this.untoldIn = SocketFlow.countTurn();
     this.isAwaited = isHeard;
     if (isHeard) this.promise(tell);
   }
 
-  /** For somebody who begins to listen after a write. */
+  private static countTurn(): number {
+    if (!SocketFlow.isCounting) {
+      SocketFlow.isCounting = true;
+
+      setImmediate(() => {
+        SocketFlow.isCounting = false;
+        SocketFlow.turn++;
+      });
+    }
+
+    return SocketFlow.turn;
+  }
+
+  // What was read long ago is no news for somebody who begins to listen now
+  private get isUntold(): boolean {
+    return this.isBehind || this.untoldIn === SocketFlow.turn;
+  }
+
+  /** For somebody who listens, also when they have begun only after the write. */
   public promise(tell: () => void): void {
     if (this.tell !== null || !this.isUntold) return;
 
@@ -133,8 +155,7 @@ export class SocketFlow {
     this.tell = null;
     this.isAwaited = false;
 
-    // While others write it is told now and then, and once more when nothing waits any more
-    this.isUntold = this.isBehind;
+    this.untoldIn = null;
 
     // One of the application that fails must not end the process
     try {
