@@ -10,8 +10,10 @@ import { Loopback } from '../../../testing/loopback.ts';
 import { BunAdapter } from '../../bun.adapter.ts';
 import { FileSource } from '../file-source.ts';
 
+const isLinux = process.platform === 'linux';
+
 // It says that it is empty; others than Linux have none
-const systemFile = process.platform === 'linux' ? '/proc/version' : import.meta.path;
+const systemFile = isLinux ? '/proc/version' : import.meta.path;
 
 @Controller()
 class SystemController {
@@ -46,7 +48,7 @@ describe('FileSource', () => {
     ['as a whole', {}, 100_000],
     ['from a place in it', { start: 10, end: 80_009 }, 80_000],
   ])(
-    'sends a file that the application has opened, %s, with its length',
+    'sends a file that the application has opened, %s, from there and on Linux with its length',
     async (_how, part, size) => {
       // Given: as the local disk of "@nestjs/storage"
       const path = join(tmpdir(), `opened-${Bun.randomUUIDv7()}`);
@@ -63,6 +65,9 @@ describe('FileSource', () => {
       adapter.get('/', async (_request, response) => {
         const handle = await open(path);
 
+        // As one that looks at the type of the file first
+        await handle.read(new Uint8Array(100), 0, 100, null);
+
         const source = createReadStream('', { fd: handle, start: 0, autoClose: true, ...part });
 
         source.once('close', closed.resolve);
@@ -78,7 +83,7 @@ describe('FileSource', () => {
       // Then
       const { start = 0 }: { start?: number } = part;
 
-      expect(sut.headers.get('content-length')).toBe(String(size));
+      expect(sut.headers.get('content-length')).toBe(isLinux ? String(size) : null);
       expect(text === bytes.slice(start, start + size)).toBeTrue();
 
       // The descriptor is given back, or the test never ends

@@ -107,8 +107,21 @@ export class MiddlewareStack {
     return handler;
   }
 
-  private static isExpressApplication(handler: RouteHandler): boolean {
-    return typeof Reflect.get(handler, 'handle') === 'function' && Reflect.has(handler, 'settings');
+  // Also one within a router, as dashboards give it
+  private static isExpressApplication(handler: object): boolean {
+    if (typeof Reflect.get(handler, 'handle') !== 'function') return false;
+    if (Reflect.has(handler, 'settings')) return true;
+
+    const layers: unknown = Reflect.get(handler, 'stack');
+
+    return (
+      Array.isArray(layers) &&
+      layers.some((layer) => {
+        const inner: unknown = Reflect.get(Object(layer), 'handle');
+
+        return typeof inner === 'function' && MiddlewareStack.isExpressApplication(inner);
+      })
+    );
   }
 
   private static isErrorHandler(handler: RouteHandler | ErrorHandler): handler is ErrorHandler {

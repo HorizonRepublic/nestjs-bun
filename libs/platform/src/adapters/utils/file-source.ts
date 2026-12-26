@@ -51,10 +51,12 @@ export abstract class FileSource {
   }
 
   // One the application has opened may be in the middle of its file, unless it says where to begin, and
-  // is not ours to close, unless the stream does so
+  // is not ours to close, unless the stream does so. Only Linux opens it anew: elsewhere Bun would go on
+  // where the application has stopped to read
   private static ownsDescriptor(source: ReadStream): boolean {
     const isPlaced =
-      typeof source.path === 'string' || typeof Reflect.get(source, 'start') === 'number';
+      typeof source.path === 'string' ||
+      (FileSource.isLinux && typeof Reflect.get(source, 'start') === 'number');
 
     return isPlaced && Reflect.get(source, 'autoClose') === true;
   }
