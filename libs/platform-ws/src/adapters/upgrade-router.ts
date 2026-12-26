@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { EventEmitter } from 'node:events';
 
 import { HttpStatus, Logger } from '@nestjs/common';
@@ -31,6 +32,10 @@ export class UpgradeRouter implements GatewayHandler {
 
   private readonly stalled: StalledClients<BunSocket>;
   private readonly watch = new BacklogWatch();
+
+  // Bun tells of a close within the call that closes, which may be that of another client's handler
+  private readonly runOutside: ReturnType<typeof AsyncLocalStorage.snapshot> =
+    AsyncLocalStorage.snapshot();
   private upgrades: EventEmitter | null = null;
 
   public constructor(
@@ -82,19 +87,10 @@ export class UpgradeRouter implements GatewayHandler {
         data.client?.queue.catchUp();
       },
       close: (socket, code, reason): void => {
-        const { server, client } = socket.data;
-
         this.stalled.remove(socket);
 
-        if (client === null) return;
-
-        server.disconnect(client);
-        client.queue.abandon();
-        client.settle(new SocketClosedError());
-
-        // Later, as with "ws": whoever closes a client may wait for its "close" only after that
-        process.nextTick(() => {
-          this.announceClose(client, code, reason);
+        this.runOutside(() => {
+          this.forget(socket.data, code, reason);
         });
       },
       ping: ({ data }, payload): void => {
@@ -221,6 +217,19 @@ export class UpgradeRouter implements GatewayHandler {
       this.logger.error(error);
       client.terminate();
     }
+  }
+
+  private forget({ server, client }: SocketData, code: number, reason: string): void {
+    if (client === null) return;
+
+    server.disconnect(client);
+    client.queue.abandon();
+    client.settle(new SocketClosedError());
+
+    // Later, as with "ws": whoever closes a client may wait for its "close" only after that
+    process.nextTick(() => {
+      this.announceClose(client, code, reason);
+    });
   }
 
   // An error in a listener of the application must not end the process

@@ -11,6 +11,8 @@ import {
 } from '@nestjs/websockets';
 import type { OnGatewayConnection, OnGatewayDisconnect } from '@nestjs/websockets';
 
+import { Observable } from 'rxjs';
+
 import type { BunHttpRequest } from '@nestjs-bun/platform';
 
 import type { BunWsAdapterOptions, BunWsClient, BunWsServer } from '../src/index.ts';
@@ -908,6 +910,65 @@ describe('BunWsServer and its clients', () => {
     expect(waiting.filter((bytes) => bytes > 0).length).toBeGreaterThan(count / 2);
     expect([...contexts]).toEqual(['handler']);
     slow.destroy();
+  });
+
+  it.each<[string, (client: BunWsClient) => void]>([
+    [
+      'close()',
+      (client): void => {
+        client.close(4000, 'kicked');
+      },
+    ],
+    [
+      'terminate()',
+      (client): void => {
+        client.terminate();
+      },
+    ],
+  ])('tells of a client closed by %s outside of the context of who did it', async (_how, kick) => {
+    // Given
+    const context = new AsyncLocalStorage<string>();
+    const seen: Record<string, unknown> = {};
+    const isTold = Promise.withResolvers<void>();
+
+    @WebSocketGateway()
+    class KickedGateway implements OnGatewayConnection, OnGatewayDisconnect {
+      public handleConnection(client: BunWsClient): void {
+        RoomGateway.last = client;
+      }
+
+      public handleDisconnect(): void {
+        seen['disconnect'] = context.getStore() ?? 'none';
+        isTold.resolve();
+      }
+
+      @SubscribeMessage('feed')
+      public feed(): Observable<unknown> {
+        return new Observable((subscriber) => {
+          subscriber.next({ event: 'feed' });
+
+          return () => {
+            seen['teardown'] = context.getStore() ?? 'none';
+          };
+        });
+      }
+    }
+
+    sut = await TestingGateways.start({ providers: [KickedGateway] });
+
+    const client = await open();
+
+    client.send('feed');
+    await client.take(1);
+
+    // When
+    context.run('another client', () => {
+      if (RoomGateway.last !== undefined) kick(RoomGateway.last);
+    });
+
+    // Then
+    await isTold.promise;
+    expect(seen).toEqual({ teardown: 'none', disconnect: 'none' });
   });
 
   it('calls back in the context of the handler, and never within a send()', async () => {
