@@ -156,7 +156,7 @@ export class WsLimits {
 
   // Without a limit for idle clients: on Linux nothing else tells of one that has left
   private static fallBack(stalledTimeout: number): number {
-    return stalledTimeout === 0 ? 0 : WsLimits.defaultIdle / Time.second;
+    return stalledTimeout === 0 ? 0 : Math.max(WsLimits.defaultIdle, stalledTimeout) / Time.second;
   }
 
   private static readIdle(milliseconds: unknown): number {

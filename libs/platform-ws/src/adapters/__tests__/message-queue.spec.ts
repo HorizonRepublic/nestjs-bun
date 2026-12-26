@@ -219,6 +219,21 @@ describe('MessageQueue', () => {
       expect(socket.terminate).toHaveBeenCalled();
     });
 
+    it('gives one as long as stalledTimeout when that is more', () => {
+      // Given
+      sut.abandon();
+      sut = create({ idleTimeout: 0, stalledTimeout: 300_000 });
+      sut.hold();
+
+      // When
+      jest.advanceTimersByTime(299_000);
+
+      // Then
+      expect(socket.terminate).not.toHaveBeenCalled();
+      jest.advanceTimersByTime(10_000);
+      expect(socket.terminate).toHaveBeenCalled();
+    });
+
     it('drops nobody without both limits', () => {
       // Given
       sut.abandon();
