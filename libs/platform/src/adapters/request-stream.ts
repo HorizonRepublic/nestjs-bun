@@ -42,7 +42,7 @@ export abstract class RequestStream extends LazyReadable {
   private bodyParts: AsyncIterator<Uint8Array> | null = null;
   private isParsed = false;
 
-  // By a parser, whose error still has to go out as the answer
+  // Refused by a parser: the client may still send the rest, and its error has to go out as the answer
   private isDropped = false;
 
   // What a parser reads by itself right now: one who listens late gets it as well
@@ -284,6 +284,10 @@ export abstract class RequestStream extends LazyReadable {
     }
   }
 
+  private get hasReader(): boolean {
+    return this.listenerCount('data') > 0 || this.listenerCount('readable') > 0;
+  }
+
   private endLimit(): void {
     this.isLimitedWhole = false;
 
@@ -417,7 +421,7 @@ export abstract class RequestStream extends LazyReadable {
     const hasLeft = this.isParsed && this.webRequest.signal.aborted;
     const isOver = this.readableEnded && !hasLeft;
 
-    this.isCut = !isOver && !this.res.writableFinished;
+    this.isCut = !isOver && !this.isDropped && !this.res.writableFinished;
 
     if (this.isCut) {
       this.emit(RequestStream.abortedEvent);
@@ -593,8 +597,12 @@ export abstract class RequestStream extends LazyReadable {
     try {
       return await parts.next();
     } catch (error) {
-      // Refused by the parser: as on Node the request ends, and only its answer tells of the error
-      if (RequestBodyError.isOne(error)) return { done: true, value: undefined };
+      const isRefused = RequestBodyError.isOne(error);
+
+      // As on Node the request ends for who only waits for that; a reader has to hear of the loss
+      if (isRefused && !this.hasReader) return { done: true, value: undefined };
+
+      this.isDropped = isRefused;
 
       this.destroy(new RequestAbortedError());
 

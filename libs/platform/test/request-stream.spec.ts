@@ -883,6 +883,40 @@ describe('BunHttpRequest as a stream', () => {
       },
     );
 
+    it('tells a late reader of a refused body in chunks that it has lost it', async () => {
+      // Given
+      await app.close();
+
+      const parsing = await NestFactory.create<NestBunApplication>(
+        UploadsModule,
+        new BunAdapter(),
+        { logger: false },
+      );
+
+      const outcome = Promise.withResolvers<unknown>();
+
+      app = parsing;
+
+      app.use((incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+        next();
+        incoming.toArray().then(outcome.resolve, outcome.resolve);
+      });
+
+      parsing.useBodyParser('json');
+      await app.listen(0, Loopback.host);
+
+      // When
+      const sut = await fetch(`${await app.getUrl()}/unread`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: new Response(sendInParts('x'.repeat(200_000))).body,
+      });
+
+      // Then
+      expect(sut.status).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
+      expect(await outcome.promise).toMatchObject({ message: 'aborted' });
+    });
+
     it.each([undefined, 'gzip'])(
       'answers 413 for a body in chunks to one who waits for its end first: encoding %p',
       async (encoding) => {
