@@ -1,5 +1,4 @@
 import { createReadStream, unlinkSync } from 'node:fs';
-import type { ReadStream } from 'node:fs';
 import { open, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -59,12 +58,14 @@ describe('FileSource', () => {
 
       adapter.initHttpServer({});
 
-      let source: ReadStream | null = null;
+      const closed = Promise.withResolvers<void>();
 
       adapter.get('/', async (_request, response) => {
         const handle = await open(path);
 
-        source = createReadStream('', { fd: handle, start: 0, autoClose: true, ...part });
+        const source = createReadStream('', { fd: handle, start: 0, autoClose: true, ...part });
+
+        source.once('close', closed.resolve);
         response.send(source);
       });
 
@@ -80,8 +81,8 @@ describe('FileSource', () => {
       expect(sut.headers.get('content-length')).toBe(String(size));
       expect(text === bytes.slice(start, start + size)).toBeTrue();
 
-      await Bun.sleep(20);
-      expect(source).toMatchObject({ destroyed: true });
+      // The descriptor is given back, or the test never ends
+      await closed.promise;
 
       await adapter.close();
       await rm(path);
