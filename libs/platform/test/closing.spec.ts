@@ -257,7 +257,7 @@ describe('A BunAdapter application that closes', () => {
     expect(text.match(/HTTP\/1.1 \d+/g)).toEqual(['HTTP/1.1 200', 'HTTP/1.1 503']);
   });
 
-  it('tells the requests it cuts outside of the context of who closes it', async () => {
+  it('tells the requests it cuts in the context of listen(), not of who closes it', async () => {
     // Given
     const context = new AsyncLocalStorage<string>();
     const arrival = Promise.withResolvers<void>();
@@ -286,15 +286,18 @@ describe('A BunAdapter application that closes', () => {
     client.on('error', () => undefined).write('GET /hangs HTTP/1.1\r\nHost: x\r\n\r\n');
     await arrival.promise;
 
+    // Or it would be cut before its handler has returned
+    await Bun.sleep(5);
+
     // When
     await context.run('an admin', () => sut.close());
 
     // Then
     expect(stores).toStrictEqual({
       handler: 'the start',
-      request: undefined,
-      response: undefined,
-      socket: undefined,
+      request: 'the start',
+      response: 'the start',
+      socket: 'the start',
     });
   });
 
