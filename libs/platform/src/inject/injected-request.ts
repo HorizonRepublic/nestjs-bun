@@ -61,7 +61,7 @@ export abstract class InjectedRequest {
     const method = (options.method ?? InjectedRequest.defaultMethod).toUpperCase();
     const headers = InjectedRequest.buildHeaders(options, url);
 
-    const payload = options.payload ?? options.body;
+    const payload = InjectedRequest.pickPayload(options);
 
     // One that is not sent may fail too, which nobody else would hear
     if (Reply.isPipe(payload)) payload.on('error', () => undefined);
@@ -78,9 +78,14 @@ export abstract class InjectedRequest {
     });
   }
 
+  // An empty text is none, as for light-my-request
+  private static pickPayload({ payload, body }: InjectOptions): unknown {
+    return payload === '' ? body : (payload ?? body);
+  }
+
   /** The error of a payload that has failed by itself, such as a file that is missing. */
-  public static findFailure({ payload, body }: InjectOptions): Error | undefined {
-    const source = payload ?? body;
+  public static findFailure(options: InjectOptions): Error | undefined {
+    const source = InjectedRequest.pickPayload(options);
 
     return Reply.isPipe(source) ? InjectedRequest.failures.get(source) : undefined;
   }
@@ -207,7 +212,7 @@ export abstract class InjectedRequest {
   }
 
   private static buildBody(payload: unknown, headers: Headers): Bun.BodyInit | null {
-    if (payload === undefined || payload === null) return null;
+    if (payload === undefined || payload === null || payload === '') return null;
 
     if (typeof payload === 'string') return InjectedRequest.measure(payload, headers);
 

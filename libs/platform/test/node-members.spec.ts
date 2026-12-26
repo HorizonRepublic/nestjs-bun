@@ -546,6 +546,23 @@ describe('What code for Node reads from a request and a response', () => {
     expect(sut.getHeader('location')).toBe('http://h.test/a%20b');
   });
 
+  it('has what every request of Node has, though Bun tells nothing of it', () => {
+    // Given
+    const { req: sut } = TestingRequest.create().res;
+
+    // Then
+    expect(sut.client).toBe(sut.socket);
+    expect([sut.rawTrailers, sut.upgrade]).toEqual([[], false]);
+
+    // When
+    const changed = { rawTrailers: ['a', 'b'], upgrade: true, client: null };
+
+    Object.assign(sut, changed);
+
+    // Then
+    expect<object>(sut).toMatchObject(changed);
+  });
+
   it.each(['writeContinue', 'writeProcessing'] as const)(
     'calls back from %s(), which Bun sends by itself or not at all',
     async (name) => {

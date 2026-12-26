@@ -47,6 +47,8 @@ export abstract class RequestStream extends LazyReadable {
   // What a parser reads by itself right now: one who listens late gets it as well
   private parsing: Promise<Uint8Array> | null = null;
   private isFollowed = false;
+  private isLostWithAnswer = false;
+  private isLossTold = false;
 
   // Then the time limit is that of the client, whatever the answer does
   protected awaitsPart = false;
@@ -184,6 +186,9 @@ export abstract class RequestStream extends LazyReadable {
   /** Whether the whole body is in. */
   public get complete(): boolean {
     const { webRequest } = this;
+
+    // Lost with its answer, which the error has told: on-finished would wait for more for ever
+    if (this.isLostWithAnswer) return true;
 
     return this.isStreamed
       ? this.readableEnded
@@ -446,14 +451,41 @@ export abstract class RequestStream extends LazyReadable {
       return;
     }
 
-    const isLost = this.isStreamed && !this.readableEnded;
-
     // Bun drops what is left of a body with the answer: whoever waits for the end must learn of it
-    const isFailure = isLost || !(this.res.writableFinished || this.isParsed);
-
-    if (isFailure) this.destroy(new RequestAbortedError());
+    if (this.isCutShort()) this.loseBody();
+    else if (!this.res.writableFinished && !this.isParsed) this.destroy(new RequestAbortedError());
     else if (this.isParsed || this.isStreamed) this.destroy();
     else this.dump();
+  }
+
+  private loseBody(): void {
+    this.isLostWithAnswer = this.res.writableFinished;
+
+    // Whoever has left it early wants none of it
+    if (this.destroyed) return;
+
+    if (this.res.writableFinished) this.tellLoss();
+
+    this.destroy(new RequestAbortedError());
+  }
+
+  // Once, whether the answer or a part that does not come tells first
+  private tellLoss(): void {
+    if (this.isLossTold || this.isDetached || this.webRequest.signal.aborted) return;
+
+    this.isLossTold = true;
+    RequestStream.logger.warn(RequestStream.lostBody);
+  }
+
+  private isCutShort(): boolean {
+    return (this.isStreamed || this.isAwaited()) && !this.readableEnded;
+  }
+
+  // The first part is asked for only a tick after somebody has begun to listen
+  private isAwaited(): boolean {
+    if (!this.expectsBody || this.isParsed || this.webRequest.bodyUsed) return false;
+
+    return this.listenerCount('data') > 0 || this.listenerCount('readable') > 0;
   }
 
   // Whoever only waits for the end starts nothing
@@ -522,10 +554,8 @@ export abstract class RequestStream extends LazyReadable {
 
       return part;
     } catch {
-      // Bun drops the rest of a body once its request is answered; one left early wants none of it
-      if (this.res.writableEnded && !this.isDetached && !this.webRequest.signal.aborted) {
-        RequestStream.logger.warn(RequestStream.lostBody);
-      }
+      // Bun drops the rest of a body once its request is answered
+      if (this.res.writableEnded) this.tellLoss();
 
       this.destroy(new RequestAbortedError());
 
