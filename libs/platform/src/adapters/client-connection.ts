@@ -185,7 +185,8 @@ export class ClientConnection extends WatchedEmitter {
    * @internal
    */
   public runOutside(act: () => void): void {
-    if (this.#server === null) act();
+    if (this.bunServer.runAsArrived !== undefined) this.bunServer.runAsArrived(act);
+    else if (this.#server === null) act();
     else this.#server.runOutside(this.bunServer, act);
   }
 

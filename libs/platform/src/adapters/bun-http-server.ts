@@ -238,7 +238,6 @@ export class BunHttpServer extends EventEmitter {
 
   /**
    * Runs it in the context the server of a request was started in, not in that of who cuts the request.
-   * A request that came another way has no such context.
    *
    * @internal
    */
