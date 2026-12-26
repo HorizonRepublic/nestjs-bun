@@ -41,7 +41,7 @@ export abstract class RoutePath {
 
   /**
    * The same for middleware. Without a slash before it a wildcard takes the first one too, so what
-   * is "*path" alone, also as "{/:lang}*path" without its group, stands for "/" as well.
+   * is "*path" alone, also as "{cats/}*path" without its group, stands for "/" as well.
    */
   public static expandMount(path: string): MountPath[] {
     const byShape = new Map<string, MountPath>();
