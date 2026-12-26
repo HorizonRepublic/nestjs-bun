@@ -1,0 +1,108 @@
+import { Controller, Get, HttpCode, Module } from '@nestjs/common';
+import type { INestApplication } from '@nestjs/common';
+
+import compression from 'compression';
+
+import { BunAdapter } from '@nestjs-bun/platform';
+
+import { TestApp } from './testing/test-app.ts';
+
+interface WrappedResponse {
+  end(this: void, ...values: readonly unknown[]): unknown;
+  writeHead(this: void, ...values: readonly unknown[]): unknown;
+}
+
+type Middleware = (request: unknown, response: WrappedResponse, next: () => void) => void;
+
+const text = 'some text '.repeat(500);
+
+@Controller()
+class TextController {
+  @Get('text')
+  public text(): string {
+    return text;
+  }
+
+  @Get('invalid')
+  @HttpCode(999)
+  public invalid(): string {
+    return text;
+  }
+}
+
+@Module({ controllers: [TextController] })
+class TextModule {}
+
+// As session libraries do it
+const endOnce: Middleware = (_request, response, next) => {
+  const { end } = response;
+  let isEnded = false;
+
+  response.end = (...values): unknown => {
+    if (isEnded) return false;
+
+    isEnded = true;
+
+    return Reflect.apply(end, response, values);
+  };
+
+  next();
+};
+
+const failAtHead: Middleware = (_request, response, next) => {
+  const { writeHead } = response;
+  let isDone = false;
+
+  response.writeHead = (...values): unknown => {
+    if (isDone) return Reflect.apply(writeHead, response, values);
+
+    isDone = true;
+
+    throw new TypeError('a listener of the headers failed');
+  };
+
+  next();
+};
+
+describe('An error of an answer that compression has begun', () => {
+  let app: INestApplication;
+
+  const ask = async (
+    adapter: Parameters<typeof TestApp.start>[1],
+    path: string,
+    middleware: readonly unknown[],
+  ): Promise<unknown[]> => {
+    app = await TestApp.start(TextModule, adapter, (created) => {
+      created.use(...middleware);
+    });
+
+    const response = await fetch(`${await app.getUrl()}/${path}`, {
+      headers: { 'accept-encoding': 'gzip' },
+    });
+
+    return [response.status, await response.json()];
+  };
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  const failure = [500, { statusCode: 500, message: 'Internal server error' }];
+
+  it.each<[string, readonly unknown[]]>([
+    ['alone', [compression()]],
+    ['before an end() that works once', [compression(), endOnce]],
+    ['after an end() that works once', [endOnce, compression()]],
+  ])('can be read for a status that Bun does not send, %s', async (_order, middleware) => {
+    // When / Then
+    expect(await ask(new BunAdapter(), 'invalid', middleware)).toEqual(failure);
+  });
+
+  it('can be read when a listener of the headers fails, whose body NodeAdapter cuts', async () => {
+    // When
+    const answer = await ask(new BunAdapter(), 'text', [failAtHead, compression(), endOnce]);
+
+    // Then
+    expect(answer).toEqual(failure);
+  });
+});

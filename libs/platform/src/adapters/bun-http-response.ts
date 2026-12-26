@@ -776,13 +776,27 @@ export class BunHttpResponse extends ResponseStream {
 
   // One of a session library works once: without this the client of a failed answer waits for ever
   private callReplacedEnd(body?: string | BinaryBody): unknown {
-    const outcome: unknown = this.end(body);
+    const outcome = this.tryReplacedEnd(body);
+    const isIgnored = outcome === false && !this.isHeadWritten && this.sentResponse === null;
 
-    if (!this.hasHeadFailed || this.sentResponse !== null) return outcome;
+    if (!this.hasHeadFailed || !isIgnored) return outcome;
 
+    // Of a library that would have compressed it
+    this.removeHeader(HttpHeader.contentEncoding);
     this.sendLast(body ?? null, undefined);
 
     return this;
+  }
+
+  // Such libraries give false for a call they ignore; one that works later gives anything else
+  private tryReplacedEnd(body?: string | BinaryBody): unknown {
+    try {
+      return this.end(body);
+    } catch (error) {
+      this.hasHeadFailed = true;
+
+      throw error;
+    }
   }
 
   private dropContentType(): void {

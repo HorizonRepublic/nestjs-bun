@@ -31,6 +31,9 @@ export class UrlencodedBodyParser extends BodyParser {
   private static readonly defaultType = 'application/x-www-form-urlencoded';
   private static readonly defaultParameterLimit = 1000;
   private static readonly separator = '&';
+
+  // As of JSON.parse(), "strictDepth" and decodeURIComponent()
+  private static readonly inputErrors = [SyntaxError, RangeError, URIError];
   private static readonly refusal = 'The body is not a valid form';
   private static readonly latin1Escape = /%(?:([89a-f][\da-f])|(?![\da-f]{2}))/gi;
 
@@ -117,8 +120,8 @@ export class UrlencodedBodyParser extends BodyParser {
       // With the text as it came, not as it was made ready for the parser
       if (error instanceof InvalidBodyError) throw new InvalidBodyError(error.message, text);
 
-      // Of "strictDepth" and the like; any other is a mistake in code, which has to be logged
-      const isOfInput = error instanceof SyntaxError || error instanceof RangeError;
+      // Any other is a mistake in code, which has to be logged
+      const isOfInput = UrlencodedBodyParser.inputErrors.some((type) => error instanceof type);
 
       throw isOfInput ? new InvalidBodyError(UrlencodedBodyParser.refusal, text, error) : error;
     }
