@@ -95,6 +95,7 @@ describe('What a handler returns when something else has answered', () => {
   const start = async (
     fastRoutes: boolean,
     act: (request: BunHttpRequest, response: BunHttpResponse) => void,
+    listens = true,
   ): Promise<string> => {
     app = await NestFactory.create(QuietModule, new BunAdapter({ fastRoutes }), { logger: false });
 
@@ -102,6 +103,12 @@ describe('What a handler returns when something else has answered', () => {
       act(request, response);
       next();
     });
+
+    if (!listens) {
+      await app.init();
+
+      return '';
+    }
 
     await app.listen(0, Loopback.host);
 
@@ -153,15 +160,16 @@ describe('What a handler returns when something else has answered', () => {
     // Given
     const order: string[] = [];
 
-    const origin = await start(true, (_request, response) => {
-      setTimeout(() => response.status(503).send('too slow'), 20);
-    });
+    const origin = await start(
+      true,
+      (_request, response) => {
+        setTimeout(() => response.status(503).send('too slow'), 20);
+      },
+      way === 'fetch',
+    );
 
     Reflect.set(IdleConnections, 'idleMs', idle);
     void released.promise.then(() => order.push('released'));
-
-    // For inject() nobody listens
-    if (way === 'inject') app.getHttpServer().close();
 
     await (way === 'inject' ? app.inject('/observable') : fetch(`${origin}/observable`));
     await wait(50);
