@@ -167,7 +167,75 @@ describe('BunAdapter lifecycle', () => {
     expect(answer).toBe(expected);
   });
 
-  it('counts no time of a body that a parser reads for setTimeout() of the server', async () => {
+  it('cuts a client that stops in the middle of a body that a parser reads', async () => {
+    // Given
+    sut.initHttpServer({});
+    sut.registerParserMiddleware('', false);
+
+    sut.post('/', (request, response) => {
+      response.send(request.body);
+    });
+
+    await Loopback.listen(sut.getHttpServer());
+
+    const seen: string[] = [];
+
+    sut.getHttpServer().setTimeout(50, (socket) => {
+      seen.push('late');
+      socket.write('HTTP/1.1 408 Request Timeout\r\n\r\n');
+    });
+
+    // When
+    const { closed } = await connect(
+      Loopback.readPort(sut.getHttpServer()),
+      'POST / HTTP/1.1\r\nHost: h.test\r\n' +
+        'Content-Type: application/json\r\nContent-Length: 7\r\n\r\n{"a',
+    );
+
+    // Then
+    expect(await closed).toBe('');
+    expect(seen).toEqual(['late']);
+  });
+
+  it('tells listeners of "timeout" on the server of a limit that only the request has', async () => {
+    // Given
+    const origin = await listen((_request, response) => {
+      response.setTimeout(20);
+    });
+
+    const seen: unknown[] = [];
+
+    sut.getHttpServer().on('timeout', (socket: ClientConnection) => {
+      seen.push(socket);
+      socket.end();
+    });
+
+    // When
+    const answer = await fetch(origin).catch(() => 'cut');
+
+    // Then
+    expect(answer).toBe('cut');
+    expect(seen).toEqual([expect.any(ClientConnection)]);
+  });
+
+  it('ends a socket only once the answer is out', async () => {
+    // Given
+    const origin = await listen((request, response) => {
+      for (let count = 0; count < 64; count++) response.write('a'.repeat(2 ** 16));
+      response.end();
+      request.socket.end();
+    });
+
+    // When
+    const answer = await fetch(origin);
+
+    await Bun.sleep(100);
+
+    // Then
+    expect((await answer.text()).length).toBe(2 ** 22);
+  });
+
+  it('counts each part of a body that a parser reads for setTimeout() of the server', async () => {
     // Given
     sut.initHttpServer({});
     sut.registerParserMiddleware('', false);

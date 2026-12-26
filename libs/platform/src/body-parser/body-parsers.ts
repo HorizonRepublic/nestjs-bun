@@ -75,11 +75,7 @@ export class BodyParsers {
     // Only now, as the body may be one that is worked out when it is asked for
     if (BodyParsers.isDone(request)) return null;
 
-    const body = this.readTyped(contentType, request, length);
-
-    if (body !== null) request.res.waitForBody(body);
-
-    return body;
+    return this.readTyped(contentType, request, length);
   }
 
   private readTyped(
@@ -136,6 +132,10 @@ export class BodyParsers {
     );
   }
 
+  private static isUnwatched({ wasShown, isShared, isMeasured, res }: BunHttpRequest): boolean {
+    return !wasShown && !isShared && isMeasured && !res.isLimited;
+  }
+
   private static readMatch(
     match: BodyMatch,
     request: BunHttpRequest,
@@ -149,14 +149,12 @@ export class BodyParsers {
     const decompress = BodyInflater.find(encoding, inflates);
 
     // Bun decodes UTF-8 itself, faster than we can from the bytes. Not for middleware, which may
-    // still ask for the bytes as they were sent
+    // still ask for the bytes as they were sent, nor with a limit, which has to hear of each part
     const isUtf8Text =
       decompress === null &&
       match.charset === Charset.utf8 &&
       !match.parser.keepsRawBody &&
-      !request.wasShown &&
-      !request.isShared &&
-      request.isMeasured;
+      BodyParsers.isUnwatched(request);
 
     if (isUtf8Text && length !== null) {
       return BodyParsers.parse(
@@ -206,9 +204,17 @@ export class BodyParsers {
     // Bun.serve reads no more than the header says, others may
     if (length !== null && !request.isMeasured) BodyReader.assertLength(length, limit);
 
+    const { res, webRequest } = request;
+
+    const onPart = res.isLimited
+      ? (): void => {
+          res.refreshTimeout();
+        }
+      : undefined;
+
     const bytes = request.isMeasured
-      ? BodyReader.read(request.webRequest, length, limit)
-      : BodyReader.readUnmeasured(request.webRequest, length, limit);
+      ? BodyReader.read(webRequest, length, limit, onPart)
+      : BodyReader.readUnmeasured(webRequest, length, limit, onPart);
 
     request.lend(bytes);
 

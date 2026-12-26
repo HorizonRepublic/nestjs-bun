@@ -51,7 +51,6 @@ export abstract class ResponseStream extends WatchedEmitter {
   private isTimed = false;
   private isLimitSpent = false;
   private hasFile = false;
-  private isReceiving = false;
 
   /**
    * What the server does after that time without a part; tells whether anybody has heard it.
@@ -313,12 +312,6 @@ export abstract class ResponseStream extends WatchedEmitter {
 
   // Not methods: Express replaces the prototype of the response, and that of the request
   private static expire(response: ResponseStream): void {
-    if (response.isReceiving) {
-      response.limitTimer?.refresh();
-
-      return;
-    }
-
     const { writableEnded: wasEnded } = response;
 
     response.isLimitSpent = true;
@@ -399,21 +392,12 @@ export abstract class ResponseStream extends WatchedEmitter {
   }
 
   /**
-   * A parser does not tell of the parts of a body, which has a limit of its own meanwhile.
+   * Whether parts have to be told of, as they come or go.
    *
    * @internal
    */
-  public waitForBody(body: Promise<unknown>): void {
-    if (this.limitTimer === null) return;
-
-    this.isReceiving = true;
-
-    const goOn = (): void => {
-      this.isReceiving = false;
-      this.refreshTimeout();
-    };
-
-    body.then(goOn, goOn);
+  public get isLimited(): boolean {
+    return this.limitTimer !== null;
   }
 
   /** The connection of the client, as on the request. */

@@ -106,7 +106,8 @@ export class BunHttpServer extends EventEmitter {
       if (event === BunHttpServer.upgrade) this.listenForUpgrades();
       else BunHttpServer.assertEmitted(event);
 
-      this.hasWatcher ||= event === BunHttpServer.events.request;
+      this.hasWatcher ||=
+        event === BunHttpServer.events.request || event === BunHttpServer.events.timeout;
     });
   }
 
@@ -243,13 +244,14 @@ export class BunHttpServer extends EventEmitter {
   }
 
   private limitAnswer(response: BunHttpResponse): void {
-    if (this.answerLimit === 0) return;
+    // A handler may set a limit of its own, which the listeners hear of too
+    if (this.answerLimit === 0 && this.listenerCount(BunHttpServer.events.timeout) === 0) return;
 
     // Now, as Express replaces the prototype of the response
     const { socket } = response;
 
     response.onSilence = (): boolean => this.emit(BunHttpServer.events.timeout, socket);
-    response.setTimeout(this.answerLimit);
+    if (this.answerLimit > 0) response.setTimeout(this.answerLimit);
   }
 
   /**

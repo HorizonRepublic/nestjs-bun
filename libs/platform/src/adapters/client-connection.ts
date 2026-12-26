@@ -28,6 +28,7 @@ interface ConnectionOwner {
 export class ClientConnection extends WatchedEmitter implements IdleConnection {
   private static readonly closeEvent = 'close';
   private static readonly timeoutEvent = 'timeout';
+  private static readonly finishEvent = 'finish';
   private static readonly lastPartMs = 10;
 
   // Never comes, but libraries listen for it next to "close"
@@ -171,11 +172,26 @@ export class ClientConnection extends WatchedEmitter implements IdleConnection {
   }
 
   /**
-   * Cuts the connection as `destroy()` does. An answer that is written here by hand is lost: send it
-   * with the response.
+   * Cuts the connection, once an answer that has ended is out. What is written here by hand is lost:
+   * send it with the response.
    */
   public end(_last?: unknown): this {
-    return this.destroy();
+    const { writableEnded, writableFinished } = this.#owner;
+
+    if (!writableEnded || writableFinished) return this.destroy();
+
+    this.#owner.once(ClientConnection.finishEvent, () => {
+      this.destroy();
+    });
+
+    return this;
+  }
+
+  /** Cuts the connection, as half an answer by hand would look whole; use the response. */
+  public write(_part?: unknown): boolean {
+    this.destroy();
+
+    return false;
   }
 
   private cutAnswer(error?: Error): void {
