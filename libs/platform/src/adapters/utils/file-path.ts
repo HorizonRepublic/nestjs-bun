@@ -51,7 +51,19 @@ export abstract class FilePath {
     }
 
     // Not resolve() for a root: the slash at the end asks for the index
-    return root === null ? FilePath.keepSlash(resolve(path), path) : normalize(join(root, inside));
+    if (root === null) return FilePath.keepSlash(resolve(path), path);
+
+    // The root itself, which may be a file
+    return normalize(path === '' ? root : join(root, inside));
+  }
+
+  /** The same with an extension, which the root itself takes when the path is empty. */
+  public static extend(path: string, extension: string, settings: SendFileSettings): string {
+    const { root } = settings;
+
+    return path === '' && root !== null
+      ? `${resolve(root)}.${extension}`
+      : FilePath.resolve(`${path}.${extension}`, settings);
   }
 
   private static keepSlash(resolved: string, path: string): string {

@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { once } from 'node:events';
 
 import { Logger } from '@nestjs/common';
+import type { BeforeApplicationShutdown } from '@nestjs/common';
 import {
   ConnectedSocket,
   MessageBody,
@@ -10,6 +11,8 @@ import {
   WebSocketServer,
 } from '@nestjs/websockets';
 import type { OnGatewayConnection, OnGatewayDisconnect } from '@nestjs/websockets';
+
+import { Observable } from 'rxjs';
 
 import type { BunHttpRequest } from '@nestjs-bun/platform';
 
@@ -908,6 +911,144 @@ describe('BunWsServer and its clients', () => {
     expect(waiting.filter((bytes) => bytes > 0).length).toBeGreaterThan(count / 2);
     expect([...contexts]).toEqual(['handler']);
     slow.destroy();
+  });
+
+  it.each<[string, (client: BunWsClient) => void]>([
+    [
+      'close()',
+      (client): void => {
+        client.close(4000, 'kicked');
+      },
+    ],
+    [
+      'terminate()',
+      (client): void => {
+        client.terminate();
+      },
+    ],
+  ])('tells of a client closed by %s outside of the context of who did it', async (_how, kick) => {
+    // Given
+    const context = new AsyncLocalStorage<string>();
+    const seen: Record<string, unknown> = {};
+    const isTold = Promise.withResolvers<void>();
+
+    @WebSocketGateway()
+    class KickedGateway implements OnGatewayConnection, OnGatewayDisconnect {
+      public handleConnection(client: BunWsClient): void {
+        RoomGateway.last = client;
+      }
+
+      public handleDisconnect(): void {
+        seen['disconnect'] = context.getStore() ?? 'none';
+        isTold.resolve();
+      }
+
+      @SubscribeMessage('feed')
+      public feed(): Observable<unknown> {
+        return new Observable((subscriber) => {
+          subscriber.next({ event: 'feed' });
+
+          return () => {
+            seen['teardown'] = context.getStore() ?? 'none';
+          };
+        });
+      }
+    }
+
+    sut = await TestingGateways.start({ providers: [KickedGateway] });
+
+    const client = await open();
+
+    client.send('feed');
+    await client.take(1);
+
+    // When
+    context.run('another client', () => {
+      if (RoomGateway.last !== undefined) kick(RoomGateway.last);
+    });
+
+    // Then
+    await isTold.promise;
+    expect(seen).toEqual({ teardown: 'none', disconnect: 'none' });
+  });
+
+  it('tells the log of a dropped client without the context of the first one', async () => {
+    // Given
+    const context = new AsyncLocalStorage<string>();
+    const isDropped = Promise.withResolvers<unknown>();
+
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {
+      isDropped.resolve(context.getStore() ?? 'none');
+    });
+
+    @WebSocketGateway({
+      handleProtocols: () => {
+        context.enterWith('a client');
+
+        return 'a';
+      },
+    })
+    class FloodGateway {
+      @WebSocketServer()
+      public server!: BunWsServer;
+    }
+
+    sut = await TestingGateways.start(
+      { providers: [FloodGateway] },
+      { stalledBufferSize: 1e5, stalledTimeout: 1000 },
+    );
+
+    await TestingClient.open(sut.buildUrl(), { protocols: ['a'] });
+
+    const stalled = await TestingClient.openStalled(sut.port);
+
+    // When
+    sut.app.get(FloodGateway).server.broadcast('x'.repeat(2 ** 24));
+
+    // Then
+    expect(await isDropped.promise).toBe('none');
+    warn.mockRestore();
+    stalled.destroy();
+  });
+
+  it('hands over messages without the context of who closes the application', async () => {
+    // Given
+    const context = new AsyncLocalStorage<string>();
+    const isLeaving = Promise.withResolvers<void>();
+    const mayLeave = Promise.withResolvers<void>();
+
+    @WebSocketGateway()
+    class AskedGateway implements BeforeApplicationShutdown {
+      public async beforeApplicationShutdown(): Promise<void> {
+        isLeaving.resolve();
+        await mayLeave.promise;
+      }
+
+      @SubscribeMessage('ask')
+      public answer(): object {
+        return { event: 'store', data: context.getStore() ?? 'none' };
+      }
+    }
+
+    sut = await context.run('the start', () =>
+      TestingGateways.start({ providers: [AskedGateway] }, {}, { return503OnClosing: true }),
+    );
+
+    const client = await open();
+
+    // When
+    const closed = context.run('an admin', () => sut.app.close());
+
+    await isLeaving.promise;
+    client.send('ask');
+
+    const answers = await client.take(1);
+
+    mayLeave.resolve();
+    await closed;
+
+    // Then
+    expect(answers).toEqual([{ event: 'store', data: 'the start' }]);
   });
 
   it('calls back in the context of the handler, and never within a send()', async () => {

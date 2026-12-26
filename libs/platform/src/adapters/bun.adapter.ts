@@ -436,8 +436,10 @@ export class BunAdapter extends AbstractHttpAdapter<
     return BunAdapter.replyObject(response, body, statusCode);
   }
 
-  private static replyObject(response: BunHttpResponse, body: object, statusCode = 0): unknown {
+  private static replyObject(response: BunHttpResponse, value: object, statusCode = 0): unknown {
     const isFailed = response.statusCode >= HttpErrors.lowest;
+    const isError = isFailed && value instanceof Error;
+    const body = isError ? Reply.describeStatus(response.statusCode) : value;
     const contentType = response.getHeader(HttpHeader.contentType);
 
     // The handler may have set text/html before it failed, and errors often quote the request
@@ -449,9 +451,7 @@ export class BunAdapter extends AbstractHttpAdapter<
       response.removeHeader(HttpHeader.contentType);
     }
 
-    return response.json(
-      isFailed && body instanceof Error ? Reply.describeStatus(response.statusCode) : body,
-    );
+    return response.json(body);
   }
 
   public override end(response: BunHttpResponse, message?: string): void {
@@ -517,9 +517,22 @@ export class BunAdapter extends AbstractHttpAdapter<
     };
   }
 
-  /** Runs before everything else, also for a request no route takes. */
+  /** Runs before everything else, also for a request no route takes; several run in their order. */
   public override registerSecurityHook(hook: SecurityRequestHook<BunHttpRequest>): void {
-    this.securityHook = hook;
+    const { securityHook: earlier } = this;
+
+    // Nest registers one of its own, which must not take the place of that of the application
+    this.securityHook =
+      earlier === null
+        ? hook
+        : (request, response): Error | undefined => {
+            const rejection = earlier(request, response);
+
+            // Not for undefined alone: false lets a request in too, and must not skip the next one
+            if (rejection) return rejection;
+
+            return hook(request, response);
+          };
   }
 
   /** Runs before everything else; the request goes on once it calls its last argument. */
@@ -560,7 +573,7 @@ export class BunAdapter extends AbstractHttpAdapter<
     });
   }
 
-  /** Serves the files of a folder: `app.useStaticAssets('public', { prefix: '/assets' })`. */
+  /** Serves the files of a folder, or one file: `app.useStaticAssets('public', { prefix: '/assets' })`. */
   public override useStaticAssets(folder: string, options: BunStaticAssetsOptions = {}): this {
     const assets = new StaticAssets(folder, options);
 
@@ -844,7 +857,8 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     const rejection = this.securityHook(request, response);
 
-    if (rejection !== undefined) throw rejection;
+    // Any falsy value lets it in, as on Node
+    if (rejection) throw rejection;
   }
 
   private async handleNotFound(request: BunHttpRequest, response: BunHttpResponse): Promise<void> {

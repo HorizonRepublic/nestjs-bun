@@ -85,6 +85,7 @@ describe('app.useStaticAssets()', () => {
       Bun.write(join(root, 'secret.txt'), 'secret'),
       Bun.write(join(folder, 'app.js'), 'let a = 1;'),
       Bun.write(join(folder, 'about.html'), '<p>about</p>'),
+      Bun.write(join(folder, 'page.v2.html'), '<p>page</p>'),
       Bun.write(join(folder, 'a b.txt'), 'space'),
       Bun.write(join(folder, 'docs', 'index.html'), '<p>docs</p>'),
       Bun.write(join(folder, '.env'), 'KEY=1'),
@@ -125,11 +126,11 @@ describe('app.useStaticAssets()', () => {
     await Promise.all([bun.close(), node.close()]);
   });
 
-  const listen = async (options: BunStaticAssetsOptions): Promise<void> => {
-    bun.useStaticAssets(folder, options);
+  const listen = async (options: BunStaticAssetsOptions, path = folder): Promise<void> => {
+    bun.useStaticAssets(path, options);
 
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the same options by another type
-    node.useStaticAssets(folder, options as Parameters<typeof node.useStaticAssets>[1]);
+    node.useStaticAssets(path, options as Parameters<typeof node.useStaticAssets>[1]);
     await Promise.all([bun.listen(0, Loopback.host), node.listen(0, Loopback.host)]);
   };
 
@@ -183,6 +184,27 @@ describe('app.useStaticAssets()', () => {
 
     // Then
     expect(actual).toEqual(await ask(node, path, init));
+  });
+
+  it.each<[string, string, BunStaticAssetsOptions]>([
+    ['/app.js', 'app.js', { prefix: '/app.js' }],
+    ['/app.js?v=1', 'app.js', { prefix: '/app.js', fallthrough: false }],
+    ['/app.js/', 'app.js', { prefix: '/app.js' }],
+    ['/start', 'link.js', { prefix: '/start' }],
+    ['/hidden', '.env', { prefix: '/hidden' }],
+    ['/about', 'about', { prefix: '/about', extensions: ['htm', 'html'] }],
+    ['/docs', 'docs/', { prefix: '/docs', extensions: ['html'], redirect: false }],
+    ['/page', 'page.v2', { prefix: '/page', extensions: ['html'] }],
+    ['/none', 'none/', { prefix: '/none', extensions: ['html'] }],
+  ])('answers %s with the file %s and %j as serve-static does', async (path, name, options) => {
+    // Given
+    await listen(options, join(folder, name));
+
+    // When
+    const actual = await ask(bun, path, {});
+
+    // Then
+    expect(actual).toEqual(await ask(node, path, {}));
   });
 
   it.each<[string, BunStaticAssetsOptions, RequestInit, number]>([

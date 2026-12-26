@@ -657,6 +657,15 @@ export class BunHttpRequest extends RequestStream {
   }
 
   /**
+   * For an answer that was cut: its client may hold the connection, also without an idle limit.
+   *
+   * @internal
+   */
+  public endSoon(): void {
+    this.bunServer.timeout(this.webRequest, TimeLimits.shortest);
+  }
+
+  /**
    * Runs right before the answer leaves; the handler may still want the headers after it.
    *
    * @internal

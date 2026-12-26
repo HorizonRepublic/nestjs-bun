@@ -3,6 +3,7 @@ import type { Readable } from 'node:stream';
 import { HttpStatus, RequestMethod } from '@nestjs/common';
 
 import { HttpHeader } from '../adapters/utils/http-header.ts';
+import { Time } from '../adapters/utils/time.ts';
 import { RequestAbortedError } from '../errors/request-aborted.error.ts';
 import { RequestBodyError } from '../errors/request-body.error.ts';
 import type { BodyErrorDetails } from '../types/body-error.ts';
@@ -20,12 +21,79 @@ export abstract class BodyReader {
     RequestMethod[RequestMethod.HEAD],
   ]);
 
+  private static readonly longestDrop: number = Time.toMs({ seconds: 10 });
+
+  // Below the 128 MB of Bun, which answers by itself
+  private static readonly largestDrop = 100 * 2 ** 20;
+
   private static readonly emptyLength = '0';
+  private static readonly closing = /(?:^|,)\s*close\s*(?:,|$)/i;
 
   /** Whether the client has a body to send, which may still be on its way. */
   public static isExpected(request: Request): boolean {
     // Not the headers of a GET: Bun builds them once they are asked for
     return !BodyReader.isForbidden(request.method) && BodyReader.isAnnounced(request.headers);
+  }
+
+  /**
+   * Whether an answer before the end of a large body gets lost: with "Connection: close" Bun stops
+   * reading then, and a client that reads only once it has sent everything waits until it is cut.
+   */
+  public static losesEarlyAnswer({ headers }: Request): boolean {
+    return BodyReader.closing.test(headers.get(HttpHeader.connection) ?? '');
+  }
+
+  /** Reads what is left of a refused body and keeps none of it, as Node's parsers do. */
+  public static async drop({ body, bodyUsed }: Request): Promise<void> {
+    if (body !== null && !bodyUsed && !body.locked) await BodyReader.dropRest(body);
+  }
+
+  private static async dropRest(body: ReadableStream<Uint8Array>): Promise<void> {
+    const reader = body.getReader();
+    let size = 0;
+
+    // A client that reads while it sends gets its answer then, and so does one that has stopped
+    const timer = setTimeout(() => {
+      BodyReader.ignore(reader.cancel());
+    }, BodyReader.longestDrop);
+
+    try {
+      while (size <= BodyReader.largestDrop) {
+        // oxlint-disable-next-line no-await-in-loop -- one part after the other
+        const { done, value } = await reader.read();
+
+        if (done) return;
+
+        size += value.length;
+      }
+
+      BodyReader.ignore(reader.cancel());
+    } catch {
+      // The client has left
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // The refusal is what counts, not a source that fails to stop
+  private static ignore(cancelled: Promise<void>): void {
+    cancelled.catch(() => undefined);
+  }
+
+  /** Waits as long for a body that somebody else reads. */
+  public static async outlast(source: Readable): Promise<void> {
+    if (source.destroyed || source.readableEnded) return;
+
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const timer = setTimeout(resolve, BodyReader.longestDrop);
+
+    // Its "close" comes after an error too
+    source.once('end', resolve);
+    source.once('close', resolve);
+    source.resume();
+
+    await promise;
+    clearTimeout(timer);
   }
 
   /** The same by the headers alone, for a method that may have a body. */
@@ -150,18 +218,26 @@ export abstract class BodyReader {
   }
 
   private static async readStream(request: Request, limit: number): Promise<Uint8Array> {
+    const { body } = request;
     const sink = BodyReader.openSink();
     let size = 0;
 
-    for await (const chunk of request.body ?? []) {
+    for await (const chunk of body?.values({ preventCancel: true }) ?? []) {
       size += chunk.length;
 
-      if (size > limit) throw BodyReader.buildTooLargeError({ limit, received: size });
+      if (size > limit) break;
 
       sink.write(chunk);
     }
 
-    return new Uint8Array(sink.end());
+    const bytes = new Uint8Array(sink.end());
+
+    if (size <= limit || body === null) return bytes;
+
+    if (BodyReader.losesEarlyAnswer(request)) await BodyReader.dropRest(body);
+    else BodyReader.ignore(body.cancel());
+
+    throw BodyReader.buildTooLargeError({ limit, received: size });
   }
 
   public static buildTooLargeError(details: BodyErrorDetails): RequestBodyError {

@@ -24,12 +24,12 @@ export abstract class FileFinder {
       return await FileFinder.findExact(path, settings);
     } catch (error) {
       const isMissing = error instanceof SendFileError && error.code === FileFinder.missingCode;
-      const isNamed = extname(path) === '' && !FileFinder.isFolder(path);
+      const isNamed = extname(path || (settings.root ?? '')) === '' && !FileFinder.isFolder(path);
 
       if (!isMissing || !isNamed || settings.extensions.length === 0) throw error;
 
       return FileFinder.findFirst(
-        settings.extensions.map((extension) => FilePath.resolve(`${path}.${extension}`, settings)),
+        settings.extensions.map((extension) => FilePath.extend(path, extension, settings)),
       );
     }
   }

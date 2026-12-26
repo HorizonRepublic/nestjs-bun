@@ -1,8 +1,10 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { Logger } from '@nestjs/common';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { WebSocketGateway, WebSocketServer, SubscribeMessage } from '@nestjs/websockets';
-import type { OnGatewayConnection, OnGatewayDisconnect } from '@nestjs/websockets';
+import type { OnGatewayConnection, OnGatewayDisconnect, OnGatewayInit } from '@nestjs/websockets';
 
 import type { Server, Socket } from 'socket.io';
 import { io as connect } from 'socket.io-client';
@@ -620,6 +622,58 @@ describe('Servers of BunIoAdapter', () => {
     warn.mockRestore();
     slow.end();
     await sut.close();
+  });
+
+  it('tells of a dropped client without the context of the one that came first', async () => {
+    // Given
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const context = new AsyncLocalStorage<string>();
+    const stores: unknown[] = [];
+
+    @WebSocketGateway()
+    class StoreGateway implements OnGatewayInit<Server>, OnGatewayDisconnect {
+      @WebSocketServer()
+      private readonly server!: Server;
+
+      public afterInit(server: Server): void {
+        server.engine.use((_request: unknown, _response: unknown, next: () => void) => {
+          context.enterWith('a client');
+          next();
+        });
+      }
+
+      public handleDisconnect(): void {
+        stores.push(context.getStore() ?? 'none');
+      }
+
+      @SubscribeMessage('slow')
+      public join(): number {
+        return 1;
+      }
+
+      public tell(): void {
+        for (let sent = 0; sent < 60; sent += 1) this.server.emit('data', 'a'.repeat(1e5));
+      }
+    }
+
+    const sut = await TestingSockets.start(
+      { providers: [StoreGateway] },
+      { stalledBufferSize: 1e5, stalledTimeout: 1000 },
+    );
+
+    await sut.open('/', { transports: ['websocket'] });
+
+    const slow = await openSlow(sut.port);
+
+    // When
+    sut.app.get(StoreGateway).tell();
+    await TestingSockets.until(() => stores.length > 0);
+
+    // Then
+    warn.mockRestore();
+    slow.end();
+    await sut.close();
+    expect(stores[0]).toBe('none');
   });
 
   it('drops a client that does not read, and only that one', async () => {
