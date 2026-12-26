@@ -69,6 +69,9 @@ export class BunHttpServer extends EventEmitter {
   private runAsStarted: ReturnType<typeof AsyncLocalStorage.snapshot> =
     AsyncLocalStorage.snapshot();
 
+  // By server, as it may listen again before the last one is done
+  private readonly contexts = new WeakMap<object, typeof this.runAsStarted>();
+
   private readonly logger = new Logger(BunHttpServer.name);
   private server: BunServer | null = null;
   private gatewayHandler: GatewayHandler | null = null;
@@ -193,6 +196,7 @@ export class BunHttpServer extends EventEmitter {
 
     try {
       this.server = this.serve(ListenAddress.read(target, hostname));
+      this.contexts.set(this.server, this.runAsStarted);
     } catch (error) {
       // net.Server reports bind errors asynchronously; Nest's listen() waits for that
       queueMicrotask(() => this.emit(BunHttpServer.events.error, error));
@@ -233,12 +237,16 @@ export class BunHttpServer extends EventEmitter {
   }
 
   /**
-   * Runs it as Bun runs what nobody has caused: not in the context of who cuts the request of another.
+   * Runs it in the context the server of a request was started in, not in that of who cuts the request.
+   * A request that came another way has no such context.
    *
    * @internal
    */
-  public runOutside(act: () => void): void {
-    this.runAsStarted(act);
+  public runOutside(server: object, act: () => void): void {
+    const run = this.contexts.get(server);
+
+    if (run === undefined) act();
+    else run(act);
   }
 
   /**

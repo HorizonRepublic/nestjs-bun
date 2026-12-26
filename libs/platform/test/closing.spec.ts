@@ -301,44 +301,54 @@ describe('A BunAdapter application that closes', () => {
     });
   });
 
-  it('keeps the context of its first requests when it listens again', async () => {
-    // Given
-    const context = new AsyncLocalStorage<string>();
-    const arrival = Promise.withResolvers<void>();
-    const left = Promise.withResolvers<unknown>();
+  it.each([
+    ['cuts them', false],
+    ['is not done and one is destroyed', true],
+  ])(
+    'keeps the context of its first requests when it listens again and %s',
+    async (_what, isDestroyed) => {
+      // Given
+      const context = new AsyncLocalStorage<string>();
+      const arrival = Promise.withResolvers<BunHttpResponse>();
+      const left = Promise.withResolvers<unknown>();
 
-    const sut = await NestFactory.create<NestBunApplication>(
-      SlowModule,
-      new BunAdapter({ shutdownTimeout: 100 }),
-      { logger: false },
-    );
+      const sut = await NestFactory.create<NestBunApplication>(
+        SlowModule,
+        new BunAdapter({ shutdownTimeout: 100 }),
+        { logger: false },
+      );
 
-    sut.use('/hangs', (_request: BunHttpRequest, response: BunHttpResponse) => {
-      response.on('close', () => {
-        left.resolve(context.getStore());
+      sut.use('/hangs', (_request: BunHttpRequest, response: BunHttpResponse) => {
+        response.on('close', () => {
+          left.resolve(context.getStore());
+        });
+
+        arrival.resolve(response);
       });
 
-      arrival.resolve();
-    });
+      await context.run('the first', () => sut.listen(0, Loopback.host));
 
-    await context.run('the first', () => sut.listen(0, Loopback.host));
+      const server = sut.getHttpServer();
+      const client = connect(Loopback.readPort(server), Loopback.host);
 
-    const server = sut.getHttpServer();
-    const client = connect(Loopback.readPort(server), Loopback.host);
+      client.on('error', () => undefined).write('GET /hangs HTTP/1.1\r\nHost: x\r\n\r\n');
 
-    client.on('error', () => undefined).write('GET /hangs HTTP/1.1\r\nHost: x\r\n\r\n');
-    await arrival.promise;
+      const response = await arrival.promise;
 
-    // When
-    server.close();
-    context.run('the second', () => server.listen(0, Loopback.host));
+      await Bun.sleep(5);
 
-    // Then
-    expect(await left.promise).toBe('the first');
-    gates.shutdown = Promise.withResolvers<void>();
-    gates.shutdown.resolve();
-    await sut.close();
-  });
+      // When
+      server.close();
+      context.run('the second', () => server.listen(0, Loopback.host));
+      if (isDestroyed) response.destroy();
+
+      // Then
+      expect(await left.promise).toBe('the first');
+      gates.shutdown = Promise.withResolvers<void>();
+      gates.shutdown.resolve();
+      await sut.close();
+    },
+  );
 
   it('closes before it listened', async () => {
     // Given
