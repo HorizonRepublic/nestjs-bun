@@ -21,7 +21,7 @@ With Socket.IO and `ioredis`, wait until both clients are ready before `app.list
 
 - **It reads `.env` files itself**, before Nest does: `.env`, `.env.local` and that of `NODE_ENV`. `@nestjs/config` takes their values for those of the shell, so `envFilePath` loses against them, and `PASSWORD=pa$word` becomes `pa`, as Bun fills in `$word`. Start with `bun --no-env-file src/main.ts`, or write `env = false` in `bunfig.toml`.
 - **It looks for `tsconfig.json` in the folder where it starts**, not beside the file. From elsewhere, as in a monorepo or a service of systemd, the start fails with `undefined is not an object (evaluating 'descriptor.value')`. Use `bun --cwd=apps/api src/main.ts`.
-- **Files are ES modules.** Two entities that name each other fail with `Cannot access 'User' before initialization` in a project that was compiled to CommonJS. Write `author: Relation<User>` with TypeORM, `Rel<User>` with MikroORM.
+- **Files are ES modules.** Two entities that name each other fail with `Cannot access 'User' before initialization` in a project that was compiled to CommonJS. Write `author: Relation<User>` with TypeORM, `Rel<User>` with MikroORM, and `import type` for both.
 - **Enums stay texts in parameters.** `@Query('level') level: Level` gives `'2'` for a numeric enum, as Bun does not tell Nest that it is a number. Write `@Query('level', ParseIntPipe)`, and `@Type(() => Number)` in a DTO.
 
 ## 2. Change the start
@@ -146,7 +146,7 @@ A package that asks Nest for the name of the platform is told `node`. For one th
 
 ## 8. Tests
 
-`supertest` with `app.getHttpServer()` works. `app.inject()` answers without a port: [Testing without a server](../notes/testing.md). Jest runs on Node.js, where the adapter cannot start, so run the tests with `bun test`, which knows `describe`, `it`, `expect` and `jest.fn()`. Vitest runs on Bun with `bunx --bun vitest run`.
+`supertest` with `app.getHttpServer()` works. `app.inject()` answers without a port: [Testing without a server](../notes/testing.md). The adapter starts on Bun alone, so run Jest with `bunx --bun jest` and Vitest with `bunx --bun vitest run`, or move from Jest to `bun test`, which is faster and knows `describe`, `it`, `expect` and `jest.fn()`.
 
 **`bun test` does not find Nest's `*.e2e-spec.ts`**, and says nothing about it: it looks for `.spec`, `_spec`, `.test` and `_test` before the extension. Name the files, or rename them to `*.e2e.spec.ts`, and check that as many tests run as before:
 
