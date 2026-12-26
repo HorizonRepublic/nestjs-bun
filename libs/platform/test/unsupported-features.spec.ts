@@ -45,20 +45,18 @@ describe('Unsupported features on BunAdapter, at startup', () => {
     expect(() => new BunAdapter({ ...unset })).not.toThrow();
   });
 
-  it.each(['upgrade', 'checkContinue', 'clientError'])(
-    'refuses a listener of the server for "%s", which it never emits',
-    async (event) => {
-      const app = await createApp();
+  it.each([
+    ['upgrade', 'app.useWebSocketAdapter()'],
+    ['checkContinue', 'is not supported'],
+    ['clientError', 'is not supported'],
+  ])('refuses a listener of the server for "%s", which it never emits', async (event, message) => {
+    const app = await createApp();
 
-      expect(() => app.getHttpServer().on(event, () => undefined)).toThrow(UnsupportedFeatureError);
+    expect(() => app.getHttpServer().on(event, () => undefined)).toThrow(message);
+    expect(() => app.getHttpServer().once(event, () => undefined)).toThrow(message);
 
-      expect(() => app.getHttpServer().once(event, () => undefined)).toThrow(
-        UnsupportedFeatureError,
-      );
-
-      await app.close();
-    },
-  );
+    await app.close();
+  });
 
   it.each([
     ['application', { settings: {} }],

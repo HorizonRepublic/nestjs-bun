@@ -338,6 +338,8 @@ export class BunHttpRequest extends RequestStream {
   }
 
   /** One header, in any letter case; "referrer" finds "referer" too, as in Express. */
+  public get(name: 'set-cookie' | 'Set-Cookie'): string[] | undefined;
+  public get(name: string): string | undefined;
   public get(name: string): string | string[] | undefined {
     const lowerCaseName = name.toLowerCase();
     const isReferer = lowerCaseName === HttpHeader.referer || lowerCaseName === HttpHeader.referrer;
@@ -352,6 +354,8 @@ export class BunHttpRequest extends RequestStream {
   }
 
   /** Same as `get()`. */
+  public header(name: 'set-cookie' | 'Set-Cookie'): string[] | undefined;
+  public header(name: string): string | undefined;
   public header(name: string): string | string[] | undefined {
     return this.get(name);
   }
