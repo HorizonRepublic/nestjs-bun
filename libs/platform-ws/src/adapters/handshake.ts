@@ -64,7 +64,7 @@ export class Handshake {
       return null;
     }
 
-    if (this.options.handleProtocols === undefined) return offered[0] ?? Handshake.noProtocol;
+    if (!this.options.handleProtocols) return offered[0] ?? Handshake.noProtocol;
 
     return this.options.handleProtocols(unique, request) || Handshake.noProtocol;
   }
@@ -79,7 +79,8 @@ export class Handshake {
   private async verify(request: BunHttpRequest): Promise<Verdict> {
     const { verifyClient } = this.options;
 
-    if (verifyClient === undefined) return Handshake.decide(null);
+    // Off by "isProduction && check" too; what is on but no function lets nobody in
+    if (!verifyClient) return Handshake.decide(null);
 
     const info: HandshakeInfo = {
       origin: request.headers['origin'],
