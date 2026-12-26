@@ -78,6 +78,13 @@ MicroBench.add('new response + empty', () => {
   MicroBench.keep(response);
 });
 
+MicroBench.add('new response + JSON + getHeaders(), as loggers do', () => {
+  const response = new BunHttpResponse(request);
+
+  response.json(json);
+  MicroBench.keep(response.getHeaders());
+});
+
 // A stream listens to its request, so each of these rows builds a request too
 MicroBench.add('new request and response + two parts at once', async () => {
   const { res: response } = TestingRequest.create();
