@@ -36,8 +36,69 @@ describe('BunHttpServer', () => {
     expect(sut.requestTimeout).toBe(0);
 
     expect(() => {
-      sut.keepAliveTimeout = 256_000;
+      sut.keepAliveTimeout = -1;
     }).toThrow('keepAliveTimeout');
+  });
+
+  it.each<[string, (sut: BunHttpServer) => void, [idle: number, body: number]]>([
+    [
+      'a time that Bun cannot count, for connections and for bodies',
+      (sut): void => {
+        Object.assign(sut, { keepAliveTimeout: 620_000, requestTimeout: 300_000 });
+      },
+      [0, 255_000],
+    ],
+    [
+      'setTimeout() for both',
+      (sut): void => {
+        sut.setTimeout(60_000);
+      },
+      [60_000, 60_000],
+    ],
+    [
+      'a timeout of 0 for none',
+      (sut): void => {
+        sut.timeout = 0;
+      },
+      [0, 0],
+    ],
+    [
+      'a longer headersTimeout',
+      (sut): void => {
+        Object.assign(sut, { keepAliveTimeout: 61_000, headersTimeout: 65_000 });
+      },
+      [65_000, 60_000],
+    ],
+    [
+      'a shorter headersTimeout, which counts for less',
+      (sut): void => {
+        Object.assign(sut, { keepAliveTimeout: 61_000, headersTimeout: 5000 });
+      },
+      [61_000, 60_000],
+    ],
+  ])('takes %s', (_what, act, expected) => {
+    // Given
+    const sut = new BunHttpServer({ ...handlers, limits: new TimeLimits() });
+
+    // When
+    act(sut);
+
+    // Then
+    expect([sut.keepAliveTimeout, sut.requestTimeout]).toEqual(expected);
+    expect([sut.timeout, sut.headersTimeout]).toEqual([sut.keepAliveTimeout, sut.keepAliveTimeout]);
+  });
+
+  it('refuses limits that Bun does not have, but for none', () => {
+    // Given
+    const sut = new BunHttpServer(handlers);
+
+    // Then
+    expect(() => Object.assign(sut, { maxConnections: 100 })).toThrow('maxConnections');
+    expect(() => Object.assign(sut, { maxRequestsPerSocket: 10 })).toThrow('maxRequestsPerSocket');
+    expect(() => sut.setTimeout(1000, () => undefined)).toThrow('callback');
+
+    Object.assign(sut, { maxConnections: Infinity, maxRequestsPerSocket: 0 });
+    expect([sut.maxConnections, sut.maxRequestsPerSocket]).toEqual([undefined, 0]);
   });
 
   it('serves requests and reports its address once listening', async () => {

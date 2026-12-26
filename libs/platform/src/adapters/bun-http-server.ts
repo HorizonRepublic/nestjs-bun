@@ -139,6 +139,64 @@ export class BunHttpServer extends EventEmitter {
     this.handlers.limits.setBody(milliseconds);
   }
 
+  /** Bun has one limit for headers that do not end and for silent connections: the longer counts. */
+  public get headersTimeout(): number {
+    return this.keepAliveTimeout;
+  }
+
+  public set headersTimeout(milliseconds: number) {
+    this.handlers.limits.raiseIdle(milliseconds);
+  }
+
+  /** As `setTimeout()`. */
+  public get timeout(): number {
+    return this.keepAliveTimeout;
+  }
+
+  public set timeout(milliseconds: number) {
+    this.setTimeout(milliseconds);
+  }
+
+  /**
+   * Sets `keepAliveTimeout` and `requestTimeout` at once. Unlike on Node it never cuts a handler that
+   * works for longer: `request.setTimeout()` does.
+   */
+  public setTimeout(milliseconds: number, callback?: () => void): this {
+    if (callback !== undefined) {
+      throw new UnsupportedFeatureError('A callback of setTimeout() of the HTTP server');
+    }
+
+    this.handlers.limits.setIdle(milliseconds);
+    this.handlers.limits.setBody(milliseconds);
+
+    return this;
+  }
+
+  /** Bun counts no connections, so setting a limit throws: let the proxy or the system hold it. */
+  public get maxConnections(): number | undefined {
+    return undefined;
+  }
+
+  public set maxConnections(count: number | undefined) {
+    BunHttpServer.refuseLimit('maxConnections', count);
+  }
+
+  /** As `maxConnections`; 0 is no limit. */
+  public get maxRequestsPerSocket(): number {
+    return 0;
+  }
+
+  public set maxRequestsPerSocket(count: number) {
+    BunHttpServer.refuseLimit('maxRequestsPerSocket', count);
+  }
+
+  // One that did nothing would leave the application without the protection it counts on
+  private static refuseLimit(name: string, count: unknown): void {
+    const isNone = count === undefined || count === null || count === 0 || count === Infinity;
+
+    if (!isNone) throw new UnsupportedFeatureError(`"${name}" of the HTTP server`);
+  }
+
   /** @internal */
   public get gateways(): GatewayHandler | null {
     return this.gatewayHandler;
