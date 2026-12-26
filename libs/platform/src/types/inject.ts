@@ -131,8 +131,8 @@ export interface InjectResponse {
   readonly cookies: InjectedCookie[];
 
   // oxlint-disable-next-line typescript/no-explicit-any, typescript/no-unnecessary-type-parameters -- as light-my-request types it
-  json<T = any>(): T;
-  stream(): Readable;
+  json<T = any>(this: void): T;
+  stream(this: void): Readable;
 }
 
 /** Hands an injected request to the adapter. */

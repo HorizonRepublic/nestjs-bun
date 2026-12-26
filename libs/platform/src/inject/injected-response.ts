@@ -12,6 +12,13 @@ export class InjectedResponse implements InjectResponse {
   public readonly statusCode: number;
   public readonly statusMessage: string;
 
+  // Fields and closures, not getters and methods: tests take them out of the answer, or copy it
+  public readonly body: string;
+  public readonly payload: string;
+  public readonly cookies: InjectedCookie[];
+  public readonly json: InjectResponse['json'];
+  public readonly stream: InjectResponse['stream'];
+
   private constructor(
     { status }: Response,
     public readonly headers: BunHttpHeaders,
@@ -19,6 +26,16 @@ export class InjectedResponse implements InjectResponse {
   ) {
     this.statusCode = status;
     this.statusMessage = Reply.nameStatus(status);
+    this.body = rawPayload.toString();
+    this.payload = this.body;
+
+    this.cookies = (headers[HttpHeader.setCookie] ?? []).map((line) =>
+      InjectedResponse.parseCookie(line),
+    );
+
+    // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- as light-my-request types it
+    this.json = <Body>(): Body => JSON.parse(this.body);
+    this.stream = (): Readable => Readable.from([rawPayload]);
   }
 
   /** Reads the body to its end; rejects when it fails on the way. */
@@ -49,29 +66,6 @@ export class InjectedResponse implements InjectResponse {
     } catch (error) {
       throw new InjectFailedError(error);
     }
-  }
-
-  public get body(): string {
-    return this.rawPayload.toString();
-  }
-
-  public get payload(): string {
-    return this.body;
-  }
-
-  public get cookies(): InjectedCookie[] {
-    return (this.headers[HttpHeader.setCookie] ?? []).map((line) =>
-      InjectedResponse.parseCookie(line),
-    );
-  }
-
-  // oxlint-disable-next-line typescript/no-explicit-any, typescript/no-unnecessary-type-parameters -- as light-my-request types it
-  public json<T = any>(): T {
-    return JSON.parse(this.body);
-  }
-
-  public stream(): Readable {
-    return Readable.from([this.rawPayload]);
   }
 
   // Not Bun.Cookie, which adds attributes that were not sent
