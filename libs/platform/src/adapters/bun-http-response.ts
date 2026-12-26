@@ -780,7 +780,9 @@ export class BunHttpResponse extends ResponseStream {
 
     if (!this.hasHeadFailed || this.sentResponse !== null) return outcome;
 
-    return BunHttpResponse.prototype.end.call(this, body);
+    this.sendLast(body ?? null, undefined);
+
+    return this;
   }
 
   private dropContentType(): void {
