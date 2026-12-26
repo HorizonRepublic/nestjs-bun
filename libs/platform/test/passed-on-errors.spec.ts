@@ -16,7 +16,7 @@ import { NestFactory } from '@nestjs/core';
 import { NodeAdapter } from '@nestjs/platform-node';
 
 import { BunAdapter } from '../src/index.ts';
-import type { BunHttpResponse } from '../src/index.ts';
+import type { BunHttpResponse, NestBunApplication } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 
 type Next = (error?: unknown) => void;
@@ -197,7 +197,9 @@ describe('An error that the last exception filter passes on', () => {
 
   it('is answered also behind an end() that works only once', async () => {
     // Given
-    const app = await NestFactory.create(FailingModule, new BunAdapter(), { logger: false });
+    const app = await NestFactory.create<NestBunApplication>(FailingModule, new BunAdapter(), {
+      logger: false,
+    });
 
     app.useGlobalFilters(new PassingFilter((error) => error));
 
@@ -225,6 +227,7 @@ describe('An error that the last exception filter passes on', () => {
 
     // Then
     expect([response.status, await response.text()]).toEqual([500, 'Internal Server Error']);
+    expect((await app.inject('/unsendable')).headers['content-length']).toBe('21');
     await app.close();
   });
 

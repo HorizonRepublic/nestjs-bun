@@ -58,6 +58,9 @@ export abstract class FinalAnswer {
     // Not status(), which middleware may have replaced
     response.statusCode = status;
 
+    // Of the answer that failed
+    response.removeHeader(HttpHeader.contentLength);
+
     // Not in a chain, as middleware may have replaced one of them
     response.setHeader(HttpHeader.contentType, MediaType.plainText);
     response.setHeader(HttpHeader.contentSecurityPolicy, "default-src 'none'");
