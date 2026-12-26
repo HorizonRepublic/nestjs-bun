@@ -376,6 +376,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   public override mapException(error: unknown): unknown {
     const isBadRequest =
       error instanceof MalformedPathError ||
+      HttpErrors.isMalformedInput(error) ||
       (RequestBodyError.isOne(error) && error.statusCode === HttpStatus.BAD_REQUEST);
 
     if (isBadRequest) return new BadRequestException(error.message, { cause: error });
@@ -432,6 +433,9 @@ export class BunAdapter extends AbstractHttpAdapter<
     }
 
     if (body === null || body === undefined) return response.replyEmpty();
+
+    response.isReturned = true;
+
     if (Reply.isBinary(body)) return response.send(body);
     if (Reply.isScalar(body)) return response.send(String(body));
 

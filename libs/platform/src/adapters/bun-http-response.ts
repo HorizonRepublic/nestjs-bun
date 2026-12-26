@@ -71,6 +71,13 @@ export class BunHttpResponse extends ResponseStream {
   private isHeadWritten = false;
   private ownMessage: string | undefined = undefined;
 
+  /**
+   * Whether it answers with a value that a handler has returned.
+   *
+   * @internal
+   */
+  public isReturned = false;
+
   // Of an answer that has a type without a header of its own
   private sentHead: Response | null = null;
   private hasJsonPassedSend = false;
@@ -455,7 +462,7 @@ export class BunHttpResponse extends ResponseStream {
     const isUnsent = this.sentResponse === null;
 
     if (isUnsent && this.isSendReplaced()) return this.send();
-    if (isUnsent && this.isWrapped()) this.prepareReplacedEnd();
+    if (isUnsent && this.isWrapped()) this.assertSendable();
 
     return this.end();
   }
@@ -763,17 +770,19 @@ export class BunHttpResponse extends ResponseStream {
       this.setHeader(HttpHeader.contentLength, Buffer.byteLength(body));
     }
 
-    this.prepareReplacedEnd();
+    // Now, as a replaced end() may do nothing when it is called again, for the answer of the error
+    this.assertSendable();
+    if (this.writesHeadFirst()) this.writeReplacedHead();
 
     // Libraries take a view of larger items for a list of numbers
     this.end(Reply.isBinary(body) ? Reply.viewBytes(body) : body);
   }
 
-  // What fails has to do so now, as on Node: a replaced end() may do nothing when it is called again,
-  // for the answer of the error
-  private prepareReplacedEnd(): void {
-    this.assertSendable();
-    this.writeReplacedHead();
+  // As on NodeAdapter, where any other answer leaves the headers open for middleware that adds its own
+  private writesHeadFirst(): boolean {
+    const isJsonReplaced = this.json !== BunHttpResponse.prototype.json;
+
+    return this.isReturned && !isJsonReplaced && !this.isSendReplaced();
   }
 
   private dropContentType(): void {

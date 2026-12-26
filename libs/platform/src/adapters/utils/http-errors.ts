@@ -17,6 +17,13 @@ export abstract class HttpErrors {
     );
   }
 
+  /** One of a parser or a decoder, such as express.json(): without the status it is a mistake in code. */
+  public static isMalformedInput(error: unknown): error is Error {
+    const isOfInput = error instanceof SyntaxError || error instanceof URIError;
+
+    return isOfInput && Reflect.get(error, 'status') === HttpStatus.BAD_REQUEST;
+  }
+
   /** A 5xx one is a server fault: it stays as it is, so Nest logs it. */
   public static isClientError(error: unknown): error is HttpError {
     return (

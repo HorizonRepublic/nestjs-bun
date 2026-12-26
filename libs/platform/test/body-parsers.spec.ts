@@ -198,6 +198,29 @@ describe('Body parsers of an application', () => {
     expect([status, body]).toEqual([HttpStatus.CREATED, {}]);
   });
 
+  it('leaves a body in a charset that one parser does not know to the next', async () => {
+    // Given
+    await create({ bodyParser: false });
+    app.useBodyParser('json');
+
+    app.use((_error: Error, _request: unknown, _response: unknown, next: () => void) => {
+      next();
+    });
+
+    app.useBodyParser('text', { type: '*/*' });
+    await app.listen(0, '127.0.0.1');
+
+    // When
+    const response = await fetch(`${await app.getUrl()}/wrapped`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json; charset=iso-8859-1' },
+      body: '["a"]',
+    });
+
+    // Then
+    expect(await response.json()).toEqual({ text: '["a"]' });
+  });
+
   it('gives the handler the bytes with rawBody', async () => {
     // Given
     await create({ rawBody: true });

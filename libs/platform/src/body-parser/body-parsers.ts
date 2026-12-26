@@ -86,14 +86,27 @@ export class BodyParsers {
     try {
       const match = this.find(contentType, request);
 
-      return match === null ? null : BodyParsers.readMatch(match, request, length);
+      return match === null ? null : BodyParsers.readOnce(match, request, length);
     } catch (error) {
-      request.isBodyRefused = true;
-
       // Refused before anything was read of it, such as for its length
       if (BodyParsers.holdsAnswer(request)) return BodyParsers.refuseAtEnd(error, request);
 
       request.liftLimit();
+
+      throw error;
+    }
+  }
+
+  // Not of a charset that this parser does not know: another one may take it
+  private static readOnce(
+    match: BodyMatch,
+    request: BunHttpRequest,
+    length: string | null,
+  ): Promise<unknown> {
+    try {
+      return BodyParsers.readMatch(match, request, length);
+    } catch (error) {
+      request.isBodyRefused = true;
 
       throw error;
     }

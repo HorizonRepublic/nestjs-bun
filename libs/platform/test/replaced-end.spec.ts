@@ -1,13 +1,16 @@
-import { Controller, Get, HttpCode, HttpException, Module } from '@nestjs/common';
+import { Controller, Get, HttpCode, HttpException, Module, Redirect, Res } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { NodeAdapter } from '@nestjs/platform-node';
 
 import { BunAdapter } from '../src/index.ts';
+import type { BunHttpResponse } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 
 interface Replaced {
   statusCode: number;
   statusMessage?: string;
+  readonly headersSent: boolean;
+  setHeader(name: string, value: string): unknown;
   end(this: void, ...values: readonly unknown[]): unknown;
   writeHead(this: void, ...values: readonly unknown[]): unknown;
 }
@@ -35,6 +38,17 @@ class AnswersController {
 
   @Get('nothing')
   public giveNothing(): void {
+    // Only the head goes out
+  }
+
+  @Get('sent')
+  public send(@Res() response: BunHttpResponse): void {
+    response.send('sent');
+  }
+
+  @Get('redirect')
+  @Redirect('/text')
+  public redirect(): void {
     // Only the head goes out
   }
 
@@ -79,6 +93,26 @@ const endOnce: Middleware = (_request, response, next) => {
   next();
 };
 
+const passHead: Middleware = (_request, response, next) => {
+  const { writeHead } = response;
+
+  response.writeHead = (...values): unknown => Reflect.apply(writeHead, response, values);
+  next();
+};
+
+// Tells what it has found, as it can only throw afterwards
+const addHeader: Middleware = (_request, response, next) => {
+  const { end } = response;
+
+  response.end = (...values): unknown => {
+    if (!response.headersSent) response.setHeader('x-open', 'yes');
+
+    return Reflect.apply(end, response, values);
+  };
+
+  next();
+};
+
 // As on-headers does it: the listener runs once
 const failAtHead: Middleware = (_request, response, next) => {
   const { writeHead } = response;
@@ -101,7 +135,7 @@ const ask = async (
   adapter: BunAdapter | NodeAdapter,
   path: string,
   middleware: readonly Middleware[],
-): Promise<[status: number, body: string]> => {
+): Promise<[status: number, body: string, open: string | null]> => {
   const app = await NestFactory.create(AnswersModule, adapter, { logger: false });
 
   for (const one of middleware) app.use(one);
@@ -109,9 +143,9 @@ const ask = async (
   await app.listen(0, Loopback.host);
 
   try {
-    const response = await fetch(`${await app.getUrl()}/${path}`);
+    const response = await fetch(`${await app.getUrl()}/${path}`, { redirect: 'manual' });
 
-    return [response.status, await response.text()];
+    return [response.status, await response.text(), response.headers.get('x-open')];
   } finally {
     await app.close();
   }
@@ -133,13 +167,19 @@ describe('An answer of a handler, when middleware has replaced end()', () => {
     },
   );
 
-  it('is that of the exception filter for a handler that returns nothing, which hangs on Node', async () => {
-    // When
-    const [status] = await ask(new BunAdapter(), 'nothing', [failAtHead, endOnce]);
+  it.each(['nothing', 'sent', 'redirect', 'object'])(
+    'leaves the headers open for middleware as NodeAdapter does: %s',
+    async (path) => {
+      // When
+      const answers = await Promise.all([
+        ask(new BunAdapter(), path, [passHead, addHeader]),
+        ask(new NodeAdapter(), path, [passHead, addHeader]),
+      ]);
 
-    // Then
-    expect(status).toBe(500);
-  });
+      // Then
+      expect(answers[0]).toEqual(answers[1]);
+    },
+  );
 
   it.each(['invalid', 'passed-on', 'zero'])(
     'is a 500 with a status that Bun does not send: %s',
