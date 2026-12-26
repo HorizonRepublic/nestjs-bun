@@ -40,6 +40,9 @@ import { StaticPathFilter } from './static-path-filter.ts';
 export class RouteTable {
   // Each segment is a text, a param or a wildcard: "/a{/:id}", but not "/:name{.:ext}"
   private static readonly plainPath = /^(?:\/(?:[^/:*]*|[:*]\w+))+$/;
+
+  // Without groups also "/:name.:ext" and "/user-:id", which the tree of find-my-way can hold
+  private static readonly mixedPath = /^(?:\/[^/:*{}]*(?::\w+(?:[-.][^/:*{}]*)?)*(?:\*\w+)?)+$/;
   private static readonly braces = /[{}]/g;
 
   /** What lookup() returns when only a too long param kept a route from matching. */
@@ -269,7 +272,7 @@ export class RouteTable {
     const canShare = sharing.length > 1 && this.sharesNames(sharing, entry);
     let previous = canShare ? this.readSharedPath(entry.route) : null;
 
-    for (const { route } of sharing) {
+    for (const { route, allowsEmpty } of sharing) {
       if (passed.has(route)) continue;
 
       passed.add(route);
@@ -281,7 +284,10 @@ export class RouteTable {
       previous = shared;
 
       for (const match of this.matchSolo(route, foundMethod, path)) {
-        yield keepsParams ? { ...match, keepsParams } : match;
+        // One left empty ("/.env" for "/:name.:ext") is not of the tree there either
+        const isFilled = !allowsEmpty || !Object.values(match.params).includes('');
+
+        yield keepsParams && isFilled ? { ...match, keepsParams } : match;
       }
     }
 
@@ -309,15 +315,19 @@ export class RouteTable {
     return isShared;
   }
 
-  // Null where each handler reads its own: a path that ends with "/" or begins with a wildcard, as on
-  // NodeAdapter, and here one with text next to a param
+  // Null where each handler reads its own, as on NodeAdapter: a path that ends with "/", begins with
+  // a wildcard, or that find-my-way cannot hold
   private readSharedPath(route: Route): string | null {
     const known = this.sharedPaths.get(route);
 
     if (known !== undefined) return known;
 
     const path = RouteTable.readPath(route);
-    const isPlain = RouteTable.plainPath.test(path.replaceAll(RouteTable.braces, ''));
+
+    const isPlain =
+      RouteTable.mixedPath.test(path) ||
+      RouteTable.plainPath.test(path.replaceAll(RouteTable.braces, ''));
+
     const canShare = isPlain && path.startsWith(RouteTable.separator);
     const shared = canShare && !RouteTable.hasFinalSlash(route) ? path : null;
 
@@ -327,7 +337,9 @@ export class RouteTable {
   }
 
   private static hasFinalSlash(route: Route): boolean {
-    return RouteTable.readPath(route).endsWith(RouteTable.separator);
+    const path = RouteTable.readPath(route);
+
+    return path !== RouteTable.separator && path.endsWith(RouteTable.separator);
   }
 
   private static readPath({ variants }: Route): string {
