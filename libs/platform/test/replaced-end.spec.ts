@@ -178,6 +178,21 @@ const correct: Middleware = (_request, response, next) => {
   next();
 };
 
+const endOnceSilently: Middleware = (_request, response, next) => {
+  const { end } = response;
+  let isEnded = false;
+
+  response.end = (...values): unknown => {
+    if (isEnded) return undefined;
+
+    isEnded = true;
+
+    return Reflect.apply(end, response, values);
+  };
+
+  next();
+};
+
 const endTwice: Middleware = (_request, response, next) => {
   const { end } = response;
 
@@ -335,6 +350,7 @@ describe('An answer of a handler, when middleware has replaced end()', () => {
         [path, [endOnce]],
         [path, [passHead, endOnce]],
         [path, [endOnceWithHead]],
+        [path, [endOnceSilently]],
         [path, [endTwice]],
       ],
     ),

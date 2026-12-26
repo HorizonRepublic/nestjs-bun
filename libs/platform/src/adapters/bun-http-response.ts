@@ -777,18 +777,21 @@ export class BunHttpResponse extends ResponseStream {
   // One of a session library works once: without this the client of a failed answer waits for ever
   private callReplacedEnd(body?: string | BinaryBody): unknown {
     const outcome = this.tryReplacedEnd(body);
-    const isIgnored = outcome === false && !this.isHeadWritten && this.sentResponse === null;
+    const isIgnored = outcome === false || outcome === undefined;
+    const isUnanswered = isIgnored && !this.isHeadWritten && this.sentResponse === null;
 
-    if (!this.hasHeadFailed || !isIgnored) return outcome;
+    if (!this.hasHeadFailed || !isUnanswered) return outcome;
+
+    this.writeReplacedHead();
 
     // Of a library that would have compressed it
-    this.removeHeader(HttpHeader.contentEncoding);
+    this.takeHeaders().delete(HttpHeader.contentEncoding);
     this.sendLast(body ?? null, undefined);
 
     return this;
   }
 
-  // Such libraries give false for a call they ignore; one that works later gives anything else
+  // Such libraries give false for a call they ignore, and others nothing
   private tryReplacedEnd(body?: string | BinaryBody): unknown {
     try {
       return this.end(body);
@@ -817,11 +820,15 @@ export class BunHttpResponse extends ResponseStream {
 
   // Libraries add their headers in a writeHead() of their own
   protected override prepareHead(): ResponseInit {
-    if (!this.isHeadWritten && this.writeHead !== BunHttpResponse.prototype.writeHead) {
-      this.callWriteHead();
-    }
+    this.writeReplacedHead();
 
     return this.buildInit();
+  }
+
+  private writeReplacedHead(): void {
+    const isReplaced = this.writeHead !== BunHttpResponse.prototype.writeHead;
+
+    if (isReplaced && !this.isHeadWritten) this.callWriteHead();
   }
 
   private callWriteHead(): void {

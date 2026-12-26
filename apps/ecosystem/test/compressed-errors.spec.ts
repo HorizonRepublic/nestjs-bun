@@ -1,9 +1,10 @@
-import { Controller, Get, HttpCode, Module } from '@nestjs/common';
-import type { INestApplication } from '@nestjs/common';
+import { Catch, Controller, Get, HttpCode, Module, UseFilters } from '@nestjs/common';
+import type { ArgumentsHost, ExceptionFilter, INestApplication } from '@nestjs/common';
 
 import compression from 'compression';
 
 import { BunAdapter } from '@nestjs-bun/platform';
+import type { BunHttpResponse } from '@nestjs-bun/platform';
 
 import { TestApp } from './testing/test-app.ts';
 
@@ -16,10 +17,23 @@ type Middleware = (request: unknown, response: WrappedResponse, next: () => void
 
 const text = 'some text '.repeat(500);
 
+@Catch()
+class LargeFilter implements ExceptionFilter {
+  public catch(_error: unknown, host: ArgumentsHost): void {
+    host.switchToHttp().getResponse<BunHttpResponse>().status(500).json({ text });
+  }
+}
+
 @Controller()
 class TextController {
   @Get('text')
   public text(): string {
+    return text;
+  }
+
+  @Get('filtered')
+  @UseFilters(LargeFilter)
+  public filtered(): string {
     return text;
   }
 
@@ -96,6 +110,17 @@ describe('An error of an answer that compression has begun', () => {
   ])('can be read for a status that Bun does not send, %s', async (_order, middleware) => {
     // When / Then
     expect(await ask(new BunAdapter(), 'invalid', middleware)).toEqual(failure);
+  });
+
+  it('can be read when a filter sends more, and the listener that fails comes last', async () => {
+    // Given
+    const middleware = [compression(), failAtHead, endOnce];
+
+    // When
+    const answer = await ask(new BunAdapter(), 'filtered', middleware);
+
+    // Then
+    expect(answer).toEqual([500, { text }]);
   });
 
   it('can be read when a listener of the headers fails, whose body NodeAdapter cuts', async () => {
