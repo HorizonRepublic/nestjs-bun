@@ -61,7 +61,12 @@ describe('Handshake of BunIoAdapter', () => {
       }
     }
 
-    sut = await TestingSockets.start({ providers: [SecretGateway] }, {}, http);
+    // Upgrades by fetch() answer no ping, for which closing would wait
+    sut = await TestingSockets.start(
+      { providers: [SecretGateway] },
+      {},
+      { shutdownTimeout: 50, ...http },
+    );
   };
 
   const poll = (headers: Record<string, string> = {}): Promise<Response> =>
