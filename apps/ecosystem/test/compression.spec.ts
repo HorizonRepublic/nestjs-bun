@@ -1,11 +1,16 @@
-import { Controller, Get, Module, Res, Sse, StreamableFile } from '@nestjs/common';
-import type { INestApplication, MessageEvent } from '@nestjs/common';
+import { Controller, Get, Module, Res, Sse, StreamableFile, UseGuards } from '@nestjs/common';
+import type { CanActivate, ExecutionContext, INestApplication, MessageEvent } from '@nestjs/common';
 
 import compression from 'compression';
 import type { Observable } from 'rxjs';
 import { from } from 'rxjs';
 
 import { TestApp } from './testing/test-app.ts';
+
+interface JsonResponse {
+  status(code: number): JsonResponse;
+  json(body: object): unknown;
+}
 
 interface FlushableResponse {
   setHeader(name: string, value: string): unknown;
@@ -19,8 +24,29 @@ const text = 'some text '.repeat(500);
 // Ends the answer only when the test has read the first part
 let finish = Promise.withResolvers<void>();
 
+// Answers by itself, and still lets the request go on
+class AnsweringGuard implements CanActivate {
+  public canActivate(context: ExecutionContext): boolean {
+    context.switchToHttp().getResponse<JsonResponse>().status(403).json({ text });
+
+    return true;
+  }
+}
+
 @Controller()
 class TextController {
+  @Get('refused')
+  @UseGuards(AnsweringGuard)
+  public refuse(@Res() _response: JsonResponse): void {
+    // The guard has answered
+  }
+
+  @Get('changed')
+  public change(@Res() response: JsonResponse): void {
+    response.status(202).json({ text });
+    response.status(204);
+  }
+
   @Get('text')
   public text(): string {
     return text;
@@ -114,6 +140,19 @@ describe.each(TestApp.adapters)('compression on %s', (_name, createAdapter) => {
     // Then
     expect(response.headers.get('content-encoding')).toBeNull();
     expect((await response.text()).trimStart()).toBe(body);
+  });
+
+  it.each([
+    ['/refused', 403],
+    ['/changed', 202],
+  ])('keeps the status of an answer that is over: %s', async (path, status) => {
+    // When
+    const response = await ask(path);
+
+    // Then
+    expect(response.status).toBe(status);
+    expect(response.headers.get('content-encoding')).toBe('gzip');
+    expect(await response.json()).toEqual({ text });
   });
 
   it('compresses nothing for a client that cannot read it', async () => {

@@ -1,6 +1,7 @@
 import type { ArgumentsHost, MiddlewareConsumer, NestModule } from '@nestjs/common';
 import { Controller, Get, Module, RequestMethod } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { NodeAdapter } from '@nestjs/platform-node';
 
 import request from 'supertest';
 
@@ -11,6 +12,9 @@ import type { NextFunction } from '../src/types/route.ts';
 
 const handled = jest.fn();
 
+@Module({})
+class EmptyModule {}
+
 @Controller()
 class UsersController {
   @Get('users/:id')
@@ -20,6 +24,27 @@ class UsersController {
     return 'found';
   }
 }
+
+const readParams = async (
+  adapter: BunAdapter | NodeAdapter,
+  path: string,
+  url: string,
+): Promise<unknown> => {
+  const app = await NestFactory.create(EmptyModule, adapter, { logger: false });
+
+  app.use(path, ({ params }: BunHttpRequest, response: BunHttpResponse) => {
+    response.end(JSON.stringify(params));
+  });
+
+  await app.listen(0, Loopback.host);
+
+  const response = await fetch(`${await app.getUrl()}${url}`);
+  const seen = await response.text();
+
+  await app.close();
+
+  return seen;
+};
 
 describe('Mounted middleware on BunAdapter', () => {
   let app: NestBunApplication;
@@ -61,6 +86,21 @@ describe('Mounted middleware on BunAdapter', () => {
     await app.close();
   });
 
+  it.each(['*rest', '{*rest}', '*rest/', '/*rest', '/{*rest}'])(
+    'gives middleware on "%s" the params of NodeAdapter',
+    async (path) => {
+      await start();
+
+      for (const url of ['/', '/a', '/a/b', '/a/b/']) {
+        // oxlint-disable-next-line no-await-in-loop -- one after another, as each starts two applications
+        expect(await readParams(new BunAdapter(), path, url)).toBe(
+          // oxlint-disable-next-line no-await-in-loop -- as above
+          await readParams(new NodeAdapter(), path, url),
+        );
+      }
+    },
+  );
+
   it.each([
     ['/users', '/users/7?a=/b', ['/users', '/7?a=/b']],
     ['/users', '/users?a=1', ['/users', '/?a=1']],
@@ -80,6 +120,10 @@ describe('Mounted middleware on BunAdapter', () => {
     ['/{index.html}', '/', ['', '/']],
     ['/{index.html}', '/index.html', ['/index.html', '/']],
     ['/{*rest}', '/users/7', ['/users/7', '/']],
+    ['*rest', '/users/7', ['/users/7', '/']],
+    ['*rest', '/', ['', '/']],
+    ['*rest/', '/', ['', '/']],
+    [['*rest', '/cats'], '/?a=1', ['', '/?a=1']],
     ['{/:tenant}', '/users/7', ['/users', '/7']],
   ])('mounts on %j for %s', async (path, url, expected) => {
     // Given

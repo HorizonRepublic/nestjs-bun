@@ -5,6 +5,7 @@ import type { PathMatch, PathWay, Route } from '../types/router.ts';
 import { LoosePattern } from './loose-pattern.ts';
 import { RoutePath } from './route-path.ts';
 import { RoutePattern } from './route-pattern.ts';
+import { SlashedWay } from './slashed-way.ts';
 import { TrieWay } from './trie-way.ts';
 
 /**
@@ -27,8 +28,17 @@ export class PathMatcher {
   private readonly patterns: readonly RoutePattern[] | null;
 
   public constructor(paths: readonly string[], coversSubPaths: boolean) {
-    this.ways = paths.flatMap((path) => PathMatcher.buildWays(path, coversSubPaths));
-    this.patterns = PathMatcher.compile(paths, coversSubPaths);
+    const full = paths.map((path) => PathMatcher.openWildcard(path));
+
+    this.ways = full.flatMap((path) => PathMatcher.buildWays(path, coversSubPaths));
+    this.patterns = PathMatcher.compile(full, coversSubPaths);
+  }
+
+  // Without a slash before it a wildcard takes the first one too, so "*path" is also "/"
+  private static openWildcard(path: string): string {
+    const own = RoutePath.cutFinalSlashes(path);
+
+    return own.startsWith('*') && RoutePath.findBareWildcard(own) !== null ? `{${own}}` : path;
   }
 
   /** What the first matching path took of a request path, or null when none matches. */
@@ -47,11 +57,15 @@ export class PathMatcher {
     const loose = variants.find((variant) => LoosePattern.isNeeded(variant));
 
     // The whole path at once: the groups of such a path are left to path-to-regexp too
-    return loose === undefined
-      ? variants.map(
-          (variant) => new TrieWay(variant, coversSubPaths && !PathMatcher.isRoot(variant, path)),
-        )
-      : [new LoosePattern(loose, coversSubPaths)];
+    if (loose !== undefined) return [new LoosePattern(loose, coversSubPaths)];
+
+    const ways = variants.map(
+      (variant) => new TrieWay(variant, coversSubPaths && !PathMatcher.isRoot(variant, path)),
+    );
+
+    const wildcard = RoutePath.findBareWildcard(path);
+
+    return wildcard === null ? ways : ways.map((way) => new SlashedWay(way, wildcard));
   }
 
   // Then it is only itself, as on NodeAdapter: "/" in a list, and what "/{index.html}" leaves

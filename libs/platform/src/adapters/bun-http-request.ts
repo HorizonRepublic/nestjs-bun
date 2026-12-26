@@ -1,3 +1,4 @@
+import { BodyReader } from '../body-parser/body-reader.ts';
 import { PathDecoder } from '../router/path-decoder.ts';
 import { RequestTarget } from '../router/request-target.ts';
 import type {
@@ -327,9 +328,21 @@ export class BunHttpRequest extends RequestStream {
 
   /** Header names in lower case. */
   public get headers(): BunHttpHeaders {
-    this.cachedHeaders ??= this.readHeaders().toJSON();
+    this.cachedHeaders ??= this.collectHeaders();
 
     return this.cachedHeaders;
+  }
+
+  // Bun.serve hands over no body of a GET, and code for Node would wait for one that is announced
+  private collectHeaders(): BunHttpHeaders {
+    const headers = this.readHeaders().toJSON();
+
+    if (BodyReader.isForbidden(this.webRequest.method)) {
+      if (HttpHeader.contentLength in headers) delete headers[HttpHeader.contentLength];
+      if (HttpHeader.transferEncoding in headers) delete headers[HttpHeader.transferEncoding];
+    }
+
+    return headers;
   }
 
   /** Middleware may replace them; the body parsers go by those that were sent. */
@@ -405,8 +418,9 @@ export class BunHttpRequest extends RequestStream {
   public is(...types: readonly (string | readonly string[])[]): string | false | null {
     // One of no bytes counts too, as in Express
     const hasBody =
-      this.readHeader(HttpHeader.transferEncoding) !== undefined ||
-      this.readHeader(HttpHeader.contentLength) !== undefined;
+      !BodyReader.isForbidden(this.webRequest.method) &&
+      (this.readHeader(HttpHeader.transferEncoding) !== undefined ||
+        this.readHeader(HttpHeader.contentLength) !== undefined);
 
     if (!hasBody) return null;
 

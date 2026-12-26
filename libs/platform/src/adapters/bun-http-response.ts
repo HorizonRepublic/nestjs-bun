@@ -67,6 +67,9 @@ export class BunHttpResponse extends ResponseStream {
   private commonHeaders: HeaderSet = HeaderSet.empty;
   private cachedLocals: Record<string, unknown> | undefined = undefined;
   private isHeadWritten = false;
+
+  // Of an answer that is over for the application, while a library still sends it
+  private endedStatus: number | null = null;
   private ownMessage: string | undefined = undefined;
 
   // A replaced end() was called for it, and may ignore the call for the answer of the error
@@ -757,7 +760,9 @@ export class BunHttpResponse extends ResponseStream {
   }
 
   private endWrapped(body?: string | BinaryBody): void {
-    if (this.sentResponse !== null && !this.isCut) throw new ResponseAlreadySentError();
+    const isSent = this.sentResponse !== null && !this.isCut;
+
+    if (isSent || this.endedStatus !== null) throw new ResponseAlreadySentError();
 
     // Compression chooses by the size, and Bun adds it only at the end
     if (body !== undefined && !this.isHeadWritten) {
@@ -766,6 +771,9 @@ export class BunHttpResponse extends ResponseStream {
 
     // Libraries take a view of larger items for a list of numbers
     this.callReplacedEnd(Reply.isBinary(body) ? Reply.viewBytes(body) : body);
+
+    // Compression sends it only later, and code that goes on after the answer must not change it
+    if (this.isHeadWritten) this.endedStatus = this.statusCode;
   }
 
   /**
@@ -863,13 +871,14 @@ export class BunHttpResponse extends ResponseStream {
 
   /** @internal */
   public override forbidsBody(): boolean {
-    return BunHttpResponse.bodilessStatuses.has(this.statusCode);
+    return BunHttpResponse.bodilessStatuses.has(this.endedStatus ?? this.statusCode);
   }
 
   private buildInit(): ResponseInit {
-    this.assertStatus();
+    if (this.endedStatus === null) this.assertStatus();
 
-    const { ownHeaders, statusCode: status } = this;
+    const { ownHeaders } = this;
+    const status = this.endedStatus ?? this.statusCode;
 
     return ownHeaders === null
       ? this.commonHeaders.getHead(status)

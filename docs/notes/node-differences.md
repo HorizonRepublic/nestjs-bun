@@ -12,7 +12,7 @@ What an application that moves from `@nestjs/platform-node` may notice in its re
 - **`socket.address()`** gives the address the server listens on, as `::` for all of them, not that of this connection; behind a server of `node:http` it is empty.
 - **`complete`** is false for a body that nobody has read, also when all of it has come; for a request used as a stream, until the answer is out.
 - **A URL with a host**, as clients send it to a proxy (`GET http://host/path`), has lost the host in `url` and `originalUrl`.
-- **A GET or HEAD has no body**, whatever the client sends.
+- **A GET or HEAD has no body**, whatever the client sends, and its `headers` do not name a length.
 - **Reading a body after the reply** fails, as Bun drops the rest of it with the answer: read it to its end first.
 - **Paths whose text after a param begins with neither `-` nor `.`**, as in `/:user@:host`, do not always win or lose against the same paths as on Node when a request matches several. `/user-:id@:host/edit` wins against `/user-:id/edit` here, `/user-:id/:tab` against `/u:id@:host/:tab`, and `/user-:id{@:host}` against `/us:name`; on Node it is the other way round, as it also looks at how the whole path ends and at the other forms of the route. Where the order matters, give such a param a segment of its own.
 - **Several handlers of `/:name{.:ext}`**, or of another path with a group within a segment, read `params` of their own: Node passes on what the first has changed there.

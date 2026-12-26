@@ -240,6 +240,14 @@ describe('The rest of the request and response API', () => {
   });
 });
 
+const buildPost = (type: string): BunHttpRequest =>
+  TestingRequest.wrap(
+    new Request('http://h.test/', {
+      method: 'POST',
+      headers: { 'content-type': type, 'content-length': '2' },
+    }),
+  );
+
 describe('request.is()', () => {
   it.each<[string, string[], string | false]>([
     ['application/json; charset=utf-8', ['json'], 'json'],
@@ -258,10 +266,7 @@ describe('request.is()', () => {
     ['a/b', ['a/b/c', 'a'], false],
   ])('compares %s with %j', (contentType, types, expected) => {
     // Given
-    const sut = TestingRequest.create(undefined, {
-      'content-type': contentType,
-      'content-length': '2',
-    });
+    const sut = buildPost(contentType);
 
     // Then
     expect(sut.is(...types)).toBe(expected);
@@ -270,7 +275,7 @@ describe('request.is()', () => {
 
   it('takes a missing type for one that does not fit', () => {
     // Given
-    const sut = TestingRequest.create(undefined, { 'content-type': 'a/b', 'content-length': '2' });
+    const sut = buildPost('a/b');
     const missing: string[] = JSON.parse('[null]');
 
     // Then

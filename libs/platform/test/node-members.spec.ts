@@ -3,7 +3,7 @@ import { connect } from 'node:net';
 import { HttpStatus, Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
-import { BunAdapter } from '../src/index.ts';
+import { BunAdapter, ResponseAlreadySentError } from '../src/index.ts';
 import type { BunHttpRequest, BunHttpResponse, NestBunApplication } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 import { TestingRequest } from '../src/testing/testing-request.ts';
@@ -44,6 +44,80 @@ describe('What code for Node reads from a request and a response', () => {
     expect(sut.headersDistinct).toEqual({ accept: ['a/b'], 'x-one': ['1'] });
     expect(sut.trailers).toEqual({});
     expect(sut.trailersDistinct).toEqual({});
+  });
+
+  it.each(['GET', 'HEAD'])(
+    'announces no body of a %s, as there is none to read',
+    async (method) => {
+      // Given
+      const seen = Promise.withResolvers<unknown[]>();
+
+      const url = await start((request, response) => {
+        const names = ['content-length', 'transfer-encoding'];
+        const early = request.is('json');
+
+        seen.resolve([
+          early,
+          request.is('json'),
+          ...names.map((name) => request.headers[name]),
+          request.rawHeaders.includes('content-length'),
+          request.headers['content-type'],
+        ]);
+
+        response.end();
+      });
+
+      // When
+      const { port } = new URL(url);
+      const head = `${method} /act HTTP/1.1\r\nHost: x\r\nContent-Type: application/json`;
+      const client = connect(Number(port), Loopback.host);
+
+      client.write(`${head}\r\nContent-Length: 2\r\n\r\n{}`);
+
+      // Then
+      expect(await seen.promise).toEqual([
+        null,
+        null,
+        undefined,
+        undefined,
+        false,
+        'application/json',
+      ]);
+
+      client.destroy();
+    },
+  );
+
+  it('takes no second answer while a library still sends the first', async () => {
+    // Given: compression writes the head within end(), and the body later
+    let failure: unknown;
+
+    const url = await start((_request, response) => {
+      const end = response.end.bind(response);
+
+      response.end = (body?: unknown): typeof response => {
+        response.writeHead(response.statusCode);
+        setTimeout(() => end(String(body)), 5);
+
+        return response;
+      };
+
+      response.status(403).json({ a: 1 });
+      response.statusCode = 200;
+
+      try {
+        response.json({ b: 1 });
+      } catch (error) {
+        failure = error;
+      }
+    });
+
+    // When
+    const sut = await fetch(url);
+
+    // Then
+    expect([sut.status, await sut.json()]).toEqual([403, { a: 1 }]);
+    expect(failure).toBeInstanceOf(ResponseAlreadySentError);
   });
 
   it('has a signal that tells when the client has left', async () => {
