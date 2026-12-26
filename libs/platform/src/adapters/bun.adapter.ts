@@ -525,8 +525,14 @@ export class BunAdapter extends AbstractHttpAdapter<
     this.securityHook =
       earlier === null
         ? hook
-        : (request, response): Error | undefined =>
-            earlier(request, response) ?? hook(request, response);
+        : (request, response): Error | undefined => {
+            const rejection = earlier(request, response);
+
+            // Not for undefined alone: false lets a request in too, and must not skip the next one
+            if (rejection) return rejection;
+
+            return hook(request, response);
+          };
   }
 
   /** Runs before everything else; the request goes on once it calls its last argument. */

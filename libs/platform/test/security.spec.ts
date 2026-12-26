@@ -125,6 +125,28 @@ describe('Security features of Nest on BunAdapter', () => {
     },
   );
 
+  it.each([undefined, null, false, 0, ''])(
+    'asks the next security hook after one that returns %p',
+    async (passed) => {
+      // Given
+      // Against its type, as JavaScript may do
+      Reflect.apply(adapter.registerSecurityHook.bind(adapter), undefined, [(): unknown => passed]);
+      app.enableCsrfProtection();
+      await app.init();
+
+      // When
+      const forged = await request(app.getHttpServer())
+        .post('/orders')
+        .set('sec-fetch-site', 'cross-site');
+
+      const own = await request(app.getHttpServer()).get('/orders');
+
+      // Then
+      expect([forged.status, own.status]).toEqual([HttpStatus.FORBIDDEN, HttpStatus.OK]);
+      expect(handled).not.toHaveBeenCalled();
+    },
+  );
+
   it('keeps the headers of a refusal when middleware changes the method', async () => {
     // Given
     app.use(turnIntoPost);
