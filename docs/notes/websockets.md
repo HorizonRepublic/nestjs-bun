@@ -60,7 +60,7 @@ A client over `maxConcurrentMessages` is not read from, so its close may be noti
 
 Bun looks for idle clients every few seconds, so a short `idleTimeout` may take about ten seconds longer.
 
-Each client may hold a little more than `maxSendBufferSize` in memory until it is dropped, so a server with many of them and large messages needs lower limits. A client that reads, but no faster than you send to it, does not catch up either, and is dropped above `stalledBufferSize` too: send it less, or raise that.
+Each client may hold a little more than `maxSendBufferSize` in memory until it is dropped, so a server with many of them and large messages needs lower limits. A client that reads, but no faster than you send to it, does not catch up either, and is dropped above `stalledBufferSize` too: send it less, or raise that. On Linux what waits falls in steps of about 1.5 MB, so while more than `stalledBufferSize` waits a client has to read as much within `stalledTimeout`, about 150 KB a second by default, also when you send nothing more. Raise `stalledTimeout` when you send that much at once to slower clients.
 
 The log names a client that is dropped for `maxSendBufferSize`, but not one that `broadcast()` or `publish()` was too much for.
 
