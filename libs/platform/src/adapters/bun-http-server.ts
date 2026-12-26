@@ -302,10 +302,13 @@ export class BunHttpServer extends EventEmitter {
   }
 
   private async stop(server: BunServer): Promise<void> {
+    // It may listen again before the old server is done
+    const { runAsStarted } = this;
+
     if (this.handlers.shutdownTimeout > 0) await this.drain(server);
 
     // It tells the requests it cuts within the call
-    await this.runAsStarted(() => server.stop(true));
+    await runAsStarted(() => server.stop(true));
 
     // Clients of WebSocket hear of it in the next tick, and close() must not be over before that
     await new Promise<void>((resolve) => {
