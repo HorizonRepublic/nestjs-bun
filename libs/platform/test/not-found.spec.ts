@@ -335,6 +335,19 @@ describe('An answer that was begun by who passed the request on', () => {
     await app.close();
   });
 
+  it('is left to the time limit that the application has set', async () => {
+    // When
+    const outcome = await begin((response, next) => {
+      response.setTimeout(10_000);
+      response.write('a');
+      next();
+      setTimeout(() => response.end('b'), 600);
+    });
+
+    // Then
+    expect(outcome).toBe('ab');
+  });
+
   it('goes out whole as long as parts come', async () => {
     // When
     const outcome = await begin((response, next) => {

@@ -30,7 +30,6 @@ export abstract class ResponseStream extends WatchedEmitter {
   // What an end gets to leave when the answer is destroyed
   private static readonly lastPartMs = 10;
 
-  // As long as Nest waits on Node for an answer that a library still holds
   private static readonly silentMs: number = Time.toMs({ seconds: 5 });
   private static readonly looks = 5;
 
@@ -44,7 +43,7 @@ export abstract class ResponseStream extends WatchedEmitter {
   private bodyParts: ResponseBody | null = null;
   private limitTimer: NodeJS.Timeout | null = null;
   private isExpected = false;
-  private partCount = 0;
+  private moveCount = 0;
   private isWatched = false;
   private isFollowed = false;
   private isFinished = false;
@@ -97,8 +96,6 @@ export abstract class ResponseStream extends WatchedEmitter {
     Reply.assertChunk(part);
 
     const parts = this.bodyParts ?? this.openParts();
-
-    this.partCount++;
 
     return typeof encoding === 'function'
       ? this.writePart(parts, part, undefined, encoding)
@@ -303,7 +300,7 @@ export abstract class ResponseStream extends WatchedEmitter {
 
   /**
    * Whoever has begun the answer has passed the request on, and nobody has taken it. Node cuts it at
-   * once; here it may still be ended, as long as parts come.
+   * once; here it may still be ended, as long as parts come or are taken.
    *
    * @internal
    */
@@ -312,14 +309,17 @@ export abstract class ResponseStream extends WatchedEmitter {
 
     this.isExpected = true;
 
-    let state = this.readProgress();
+    let moves = this.moveCount;
+    let waiting = this.writableLength;
     let since = performance.now();
 
     const timer = setInterval(() => {
-      const { parts, waiting } = this.readProgress();
+      const hasMoved = moves !== this.moveCount || waiting !== this.writableLength;
 
-      if (parts !== state.parts || waiting !== state.waiting) {
-        state = { parts, waiting };
+      // An application with a limit of its own has chosen how long it may take
+      if (hasMoved || this.limitTimer !== null) {
+        moves = this.moveCount;
+        waiting = this.writableLength;
         since = performance.now();
       } else if (performance.now() - since >= ResponseStream.readPatience(waiting)) {
         clearInterval(timer);
@@ -330,10 +330,6 @@ export abstract class ResponseStream extends WatchedEmitter {
     this.once(ResponseStream.events.close, () => {
       clearInterval(timer);
     });
-  }
-
-  private readProgress(): { parts: number; waiting: number } {
-    return { parts: this.partCount, waiting: this.writableLength };
   }
 
   // What waits is up to the client, of which Linux tells only every megabyte or two
@@ -347,6 +343,7 @@ export abstract class ResponseStream extends WatchedEmitter {
    * @internal
    */
   public refreshTimeout(): void {
+    this.moveCount++;
     this.limitTimer?.refresh();
   }
 

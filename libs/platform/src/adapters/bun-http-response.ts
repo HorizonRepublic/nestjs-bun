@@ -649,7 +649,7 @@ export class BunHttpResponse extends ResponseStream {
     this.status(statusCode);
 
     // Before the headers, which must not stay for the answer of the error
-    if (!this.isWrapped()) this.assertStatus();
+    this.assertStatus();
 
     this.setHeader(HttpHeader.location, location);
 
