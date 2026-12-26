@@ -384,7 +384,10 @@ export class RequestRun implements MiddlewareExits {
     const { turn } = this;
 
     try {
-      this.request.body = await body;
+      const value = await body;
+
+      // Else it was only dropped, and a server in front may have set one
+      if (this.current.skipsMiddleware !== true) this.request.body = value;
     } catch (error) {
       this.raise(error);
 
