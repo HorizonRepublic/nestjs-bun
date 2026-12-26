@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { EventEmitter } from 'node:events';
 
 import { HttpStatus, Logger } from '@nestjs/common';
@@ -62,6 +63,11 @@ export class BunHttpServer extends EventEmitter {
   // A field, as every request asks for it; stays true after the last listener has left
   private hasWatcher = false;
   private refusesRequests = false;
+
+  // Bun calls a handler in the context it was given in: that of listen(), as on Node, and never that
+  // of who closes the application
+  private runAsStarted: ReturnType<typeof AsyncLocalStorage.snapshot> =
+    AsyncLocalStorage.snapshot();
 
   private readonly logger = new Logger(BunHttpServer.name);
   private server: BunServer | null = null;
@@ -183,6 +189,8 @@ export class BunHttpServer extends EventEmitter {
     const hostname = options.find((option) => typeof option === 'string');
     const onListening = options.find((option) => typeof option === 'function');
 
+    this.runAsStarted = AsyncLocalStorage.snapshot();
+
     try {
       this.server = this.serve(ListenAddress.read(target, hostname));
     } catch (error) {
@@ -232,11 +240,13 @@ export class BunHttpServer extends EventEmitter {
   public refuseRequests(): void {
     this.refusesRequests = true;
 
-    this.server?.reload({
-      websocket: this.gatewayHandler?.websocket ?? {},
-      routes: {},
-      fetch: () => BunHttpServer.buildUnavailable(),
-    });
+    this.runAsStarted(() =>
+      this.server?.reload({
+        websocket: this.gatewayHandler?.websocket ?? {},
+        routes: {},
+        fetch: () => BunHttpServer.buildUnavailable(),
+      }),
+    );
   }
 
   /**
@@ -292,9 +302,13 @@ export class BunHttpServer extends EventEmitter {
   }
 
   private async stop(server: BunServer): Promise<void> {
+    // It may listen again before the old server is done
+    const { runAsStarted } = this;
+
     if (this.handlers.shutdownTimeout > 0) await this.drain(server);
 
-    await server.stop(true);
+    // It tells the requests it cuts within the call
+    await runAsStarted(() => server.stop(true));
 
     // Clients of WebSocket hear of it in the next tick, and close() must not be over before that
     await new Promise<void>((resolve) => {

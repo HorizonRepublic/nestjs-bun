@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { HttpStatus, Logger } from '@nestjs/common';
 
 import type { BunHttpRequest } from '@nestjs-bun/platform';
@@ -37,6 +39,8 @@ export class EngineRouter implements GatewayHandler {
   }
 
   public get websocket(): Bun.WebSocketHandler<SocketData> {
+    const runAsStarted = AsyncLocalStorage.snapshot();
+
     return {
       maxPayloadLength: this.maxPayload,
 
@@ -50,7 +54,11 @@ export class EngineRouter implements GatewayHandler {
       perMessageDeflate: this.engines.values().some(({ compression }) => compression !== null),
 
       open: (socket): void => {
-        this.stalled.add(socket);
+        // It may start a timer for all clients, and middleware may have entered a context
+        runAsStarted(() => {
+          this.stalled.add(socket);
+        });
+
         socket.data.engine.open(socket);
       },
       message: (socket, message): void => {

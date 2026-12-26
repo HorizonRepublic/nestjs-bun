@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { once } from 'node:events';
 import { createReadStream } from 'node:fs';
 import { connect } from 'node:net';
@@ -10,7 +11,7 @@ import type { BeforeApplicationShutdown } from '@nestjs/common';
 import { Controller, Get, HttpStatus, Module, StreamableFile } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
-import type { NestBunApplication } from '../src/index.ts';
+import type { BunHttpRequest, BunHttpResponse, NestBunApplication } from '../src/index.ts';
 import { BunAdapter } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 
@@ -254,6 +255,89 @@ describe('A BunAdapter application that closes', () => {
 
     // Then
     expect(text.match(/HTTP\/1.1 \d+/g)).toEqual(['HTTP/1.1 200', 'HTTP/1.1 503']);
+  });
+
+  it('tells the requests it cuts in the context of listen(), not of who closes it', async () => {
+    // Given
+    const context = new AsyncLocalStorage<string>();
+    const arrival = Promise.withResolvers<void>();
+    const stores: Record<string, unknown> = {};
+
+    const sut = await NestFactory.create<NestBunApplication>(
+      SlowModule,
+      new BunAdapter({ shutdownTimeout: 0 }),
+      { logger: false },
+    );
+
+    sut.use('/hangs', (request: BunHttpRequest, response: BunHttpResponse) => {
+      stores['handler'] = context.getStore();
+      request.on('close', () => (stores['request'] = context.getStore()));
+      response.on('close', () => (stores['response'] = context.getStore()));
+      request.socket.on('close', () => (stores['socket'] = context.getStore()));
+      arrival.resolve();
+    });
+
+    gates.shutdown = Promise.withResolvers<void>();
+    gates.shutdown.resolve();
+    await context.run('the start', () => sut.listen(0, Loopback.host));
+
+    const client = connect(Loopback.readPort(sut.getHttpServer()), Loopback.host);
+
+    client.on('error', () => undefined).write('GET /hangs HTTP/1.1\r\nHost: x\r\n\r\n');
+    await arrival.promise;
+
+    // Or it would be cut before its handler has returned
+    await Bun.sleep(5);
+
+    // When
+    await context.run('an admin', () => sut.close());
+
+    // Then
+    expect(stores).toStrictEqual({
+      handler: 'the start',
+      request: 'the start',
+      response: 'the start',
+      socket: 'the start',
+    });
+  });
+
+  it('keeps the context of its first requests when it listens again', async () => {
+    // Given
+    const context = new AsyncLocalStorage<string>();
+    const arrival = Promise.withResolvers<void>();
+    const left = Promise.withResolvers<unknown>();
+
+    const sut = await NestFactory.create<NestBunApplication>(
+      SlowModule,
+      new BunAdapter({ shutdownTimeout: 100 }),
+      { logger: false },
+    );
+
+    sut.use('/hangs', (_request: BunHttpRequest, response: BunHttpResponse) => {
+      response.on('close', () => {
+        left.resolve(context.getStore());
+      });
+
+      arrival.resolve();
+    });
+
+    await context.run('the first', () => sut.listen(0, Loopback.host));
+
+    const server = sut.getHttpServer();
+    const client = connect(Loopback.readPort(server), Loopback.host);
+
+    client.on('error', () => undefined).write('GET /hangs HTTP/1.1\r\nHost: x\r\n\r\n');
+    await arrival.promise;
+
+    // When
+    server.close();
+    context.run('the second', () => server.listen(0, Loopback.host));
+
+    // Then
+    expect(await left.promise).toBe('the first');
+    gates.shutdown = Promise.withResolvers<void>();
+    gates.shutdown.resolve();
+    await sut.close();
   });
 
   it('closes before it listened', async () => {

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { EventEmitter } from 'node:events';
 
 import { HttpStatus, Logger } from '@nestjs/common';
@@ -62,6 +63,8 @@ export class UpgradeRouter implements GatewayHandler {
   }
 
   public get websocket(): Bun.WebSocketHandler<SocketData> {
+    const runAsStarted = AsyncLocalStorage.snapshot();
+
     return {
       maxPayloadLength: this.maxPayload,
       idleTimeout: this.limits.idleSeconds,
@@ -72,6 +75,11 @@ export class UpgradeRouter implements GatewayHandler {
       closeOnBackpressureLimit: true,
 
       open: (socket): void => {
+        // It may start a timer for all clients
+        runAsStarted(() => {
+          this.stalled.add(socket);
+        });
+
         this.open(socket);
       },
       message: (socket, message): void => {
@@ -82,19 +90,11 @@ export class UpgradeRouter implements GatewayHandler {
         data.client?.queue.catchUp();
       },
       close: (socket, code, reason): void => {
-        const { server, client } = socket.data;
-
         this.stalled.remove(socket);
 
-        if (client === null) return;
-
-        server.disconnect(client);
-        client.queue.abandon();
-        client.settle(new SocketClosedError());
-
-        // Later, as with "ws": whoever closes a client may wait for its "close" only after that
-        process.nextTick(() => {
-          this.announceClose(client, code, reason);
+        // Within the call that closes, which may be that of another client's handler
+        runAsStarted(() => {
+          this.forget(socket.data, code, reason);
         });
       },
       ping: ({ data }, payload): void => {
@@ -212,7 +212,6 @@ export class UpgradeRouter implements GatewayHandler {
     const client = new BunWsClient(socket, server.topicPrefix, outbox, queue, protocol);
 
     data.client = client;
-    this.stalled.add(socket);
     socket.subscribe(server.everyoneTopic);
 
     try {
@@ -221,6 +220,19 @@ export class UpgradeRouter implements GatewayHandler {
       this.logger.error(error);
       client.terminate();
     }
+  }
+
+  private forget({ server, client }: SocketData, code: number, reason: string): void {
+    if (client === null) return;
+
+    server.disconnect(client);
+    client.queue.abandon();
+    client.settle(new SocketClosedError());
+
+    // Later, as with "ws": whoever closes a client may wait for its "close" only after that
+    process.nextTick(() => {
+      this.announceClose(client, code, reason);
+    });
   }
 
   // An error in a listener of the application must not end the process
