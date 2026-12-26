@@ -1,3 +1,4 @@
+import type { Stats } from 'node:fs';
 import { read, ReadStream } from 'node:fs';
 import type { Readable } from 'node:stream';
 
@@ -18,6 +19,7 @@ export abstract class FileSource {
     : '/dev/fd/';
 
   private static readonly fileSystemSymbol = 'kFs';
+  private static readonly largestPage = 2 ** 16;
 
   /** Whoever listens to one of these reads the stream, and gets nothing when Bun sends the file. */
   public static readonly readingEvents: ReadonlySet<string | symbol> = new Set([
@@ -94,8 +96,7 @@ export abstract class FileSource {
       // Not by path: on macOS two calls at once for one path of /dev/fd can fail
       const status = await Bun.file(descriptor).stat();
 
-      // Files of the system, as in /proc, say that they are empty, and only reading tells
-      if (!status.isFile() || status.size === 0) return null;
+      if (!status.isFile() || FileSource.isUnsure(status)) return null;
 
       // Bun opens it again, for which the process may have lost the permission
       await FileAccess.assertReadable(path, status);
@@ -111,6 +112,12 @@ export abstract class FileSource {
       // The stream itself reports what is wrong with the file
       return null;
     }
+  }
+
+  // Files of the system say that they are empty, as in /proc, or tell the size of a page without any
+  // blocks, as in /sys: only reading tells
+  private static isUnsure({ size, blocks }: Stats): boolean {
+    return size === 0 || (blocks === 0 && size <= FileSource.largestPage);
   }
 
   private static waitForDescriptor(source: FileStream): Promise<number> {

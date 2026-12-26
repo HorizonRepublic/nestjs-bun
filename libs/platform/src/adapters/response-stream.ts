@@ -59,6 +59,13 @@ export abstract class ResponseStream extends WatchedEmitter {
    */
   public isLeaving = false;
 
+  /**
+   * That of a handshake or a poll: its client stays when it is out.
+   *
+   * @internal
+   */
+  public isForGateway = false;
+
   // Destroyed before anything was sent: as in Node, what comes later is no error, and lost
   protected isCut = false;
 

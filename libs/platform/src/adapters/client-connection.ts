@@ -1,13 +1,17 @@
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import type { BunHttpServerAddress } from '../types/http-server.ts';
+import type { IdleConnection } from '../types/idle-connection.ts';
 import type { RequestServer } from '../types/request.ts';
 import type { BunHttpServer } from './bun-http-server.ts';
+import { IdleConnections } from './utils/idle-connections.ts';
 import { WatchedEmitter } from './utils/watched-emitter.ts';
 
 /** The answer that a connection carries now. */
 interface ConnectionOwner {
   readonly destroyed: boolean;
   readonly isLeaving: boolean;
+  readonly closed: boolean;
+  readonly isForGateway: boolean;
   readonly writableEnded: boolean;
   readonly writableFinished: boolean;
   once(event: string, listener: () => void): unknown;
@@ -21,7 +25,7 @@ interface ConnectionOwner {
  *
  * @publicApi
  */
-export class ClientConnection extends WatchedEmitter {
+export class ClientConnection extends WatchedEmitter implements IdleConnection {
   private static readonly closeEvent = 'close';
   private static readonly timeoutEvent = 'timeout';
   private static readonly lastPartMs = 10;
@@ -42,6 +46,8 @@ export class ClientConnection extends WatchedEmitter {
   private isFollowed = false;
   private isCut = false;
   private isAnnounced = false;
+  private isIdle = false;
+  private isWaiting = false;
 
   // Out of sight of JSON and logs, which would print the whole application with a request
   readonly #server: BunHttpServer | null;
@@ -105,7 +111,7 @@ export class ClientConnection extends WatchedEmitter {
   }
 
   public get destroyed(): boolean {
-    return this.isCut || this.request.signal.aborted || this.hasLostAnswer;
+    return this.isCut || this.isIdle || this.request.signal.aborted || this.hasLostAnswer;
   }
 
   /**
@@ -206,6 +212,40 @@ export class ClientConnection extends WatchedEmitter {
     return !this.destroyed;
   }
 
+  /** @internal */
+  public get hasServerStopped(): boolean {
+    return this.#server?.hasStopped ?? false;
+  }
+
+  /** @internal */
+  public get isAwaited(): boolean {
+    return this.listenerCount(ClientConnection.closeEvent) > 0;
+  }
+
+  // Bun forgets a request that it has answered, so whoever still listens would never hear of an end
+  private waitIdle(): void {
+    const { writableFinished, isForGateway } = this.#owner;
+
+    if (!writableFinished || isForGateway || this.isWaiting) return;
+
+    this.isWaiting = true;
+    IdleConnections.add(this);
+  }
+
+  /** @internal */
+  public leaveIdle(): void {
+    this.isWaiting = false;
+  }
+
+  /** @internal */
+  public endIdle(): void {
+    this.isIdle = true;
+
+    this.runOutside(() => {
+      this.announceClose();
+    });
+  }
+
   protected override watch(event: string | symbol): void {
     if (event === ClientConnection.errorEvent || event === ClientConnection.timeoutEvent) return;
 
@@ -213,12 +253,16 @@ export class ClientConnection extends WatchedEmitter {
       throw new UnsupportedFeatureError(`The "${String(event)}" event of request.socket`);
     }
 
+    // Each time: an earlier listener may be gone by now
+    if (this.#owner.closed) this.waitIdle();
+
     if (this.isFollowed) return;
 
     this.isFollowed = true;
 
     this.#owner.once(ClientConnection.closeEvent, () => {
       if (this.hasLostAnswer) this.announceClose();
+      else if (this.isAwaited) this.waitIdle();
     });
 
     this.request.signal.addEventListener(

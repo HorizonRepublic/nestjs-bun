@@ -410,6 +410,48 @@ describe('app.useStaticAssets()', () => {
     expect((await bun.inject('/about')).body).toBe('<p>about</p>');
   });
 
+  it('does not take a file that cannot be read for a missing one, as serve-static', async () => {
+    // Given
+    await listen({ extensions: ['txt', 'html'] });
+
+    // When
+    const [actual, expected] = await Promise.all(
+      [bun, node].map((app) => fetch(`${Loopback.buildOrigin(app.getHttpServer())}/locked`)),
+    );
+
+    // Then
+    expect(actual?.status).toBe(expected?.status);
+    expect(actual?.status).not.toBe(404);
+  });
+
+  it('goes on after a link that leads nowhere, as serve-static', async () => {
+    // Given
+    await symlink('circle.txt', join(folder, 'circle.txt'));
+    await Bun.write(join(folder, 'circle.html'), 'circle');
+    await utimes(join(folder, 'circle.html'), 1_700_000_000, 1_700_000_000);
+    await listen({ extensions: ['txt', 'html'] });
+
+    // When
+    const [actual, expected] = await Promise.all([bun, node].map((app) => ask(app, '/circle')));
+
+    // Then
+    expect(actual).toEqual(expected ?? {});
+    expect(actual).toHaveProperty('status', 200);
+  });
+
+  it('does not redirect when only a longer name is that of a folder, as serve-static', async () => {
+    // Given
+    await mkdir(join(folder, 'api.html'));
+    await listen({ extensions: ['html'] });
+
+    // When
+    const [actual, expected] = await Promise.all([bun, node].map((app) => ask(app, '/api')));
+
+    // Then
+    expect(actual).toEqual(expected ?? {});
+    expect(actual).toHaveProperty('text', 'route');
+  });
+
   it('tries the extensions in turn', async () => {
     // Given
     bun.useStaticAssets(folder, { extensions: ['htm', 'html'] });

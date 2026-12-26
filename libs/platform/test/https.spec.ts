@@ -143,6 +143,31 @@ describe('HTTPS on BunAdapter', () => {
     expect(shown.filter((text) => text.includes('PRIVATE KEY'))).toEqual([]);
   });
 
+  it('ends the connections that somebody still watches when the application closes', async () => {
+    // Given
+    const note = jest.fn();
+    const { key, cert } = certificates.server;
+
+    const sut = await NestFactory.create<NestBunApplication>(SeenModule, new BunAdapter(), {
+      httpsOptions: { key, cert },
+      logger: false,
+    });
+
+    sut.use((incoming: BunHttpRequest, _response: unknown, next: () => void) => {
+      incoming.socket.on('close', note);
+      next();
+    });
+
+    await sut.listen(0, '127.0.0.1');
+    await (await fetch(await sut.getUrl(), { tls: { ca: certificates.ca } })).text();
+
+    // When
+    await sut.close();
+
+    // Then
+    expect(note).toHaveBeenCalledTimes(1);
+  });
+
   // Without the wait of the server the end is lost now and then only, and on Linux: a failure here
   // is real, though a run that passes proves little
   it('sends a large answer to its end to a slow client while the application closes', async () => {

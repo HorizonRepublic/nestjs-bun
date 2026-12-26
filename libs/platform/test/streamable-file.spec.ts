@@ -11,7 +11,7 @@ import fileSystem, {
 } from 'node:fs';
 import { mkdtemp, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { setTimeout as wait } from 'node:timers/promises';
 
@@ -241,6 +241,13 @@ class FilesController {
     response.on('finish', () => void unlink(path));
 
     return new StreamableFile(createReadStream(path));
+  }
+
+  @Get('system')
+  public sendSystem(): StreamableFile {
+    const path = process.platform === 'linux' ? '/sys/class/net/lo/mtu' : 'server-name.txt';
+
+    return new StreamableFile(createReadStream(resolve(folder, path)));
   }
 
   @Get('deleted')
@@ -565,6 +572,14 @@ describe('StreamableFile on BunAdapter', () => {
     expect(await sut.text()).toBe('temporary');
     await wait(20);
     expect(existsSync(findPath('temporary.txt'))).toBe(false);
+  });
+
+  it('sends a file of the system, which tells a wrong size on Linux', async () => {
+    // When
+    const sut = await fetch(`${origin}/system`);
+
+    // Then
+    expect(await sut.text()).toMatch(/^\d+\n?$/);
   });
 
   it('sends a file that was deleted once its stream was open', async () => {
