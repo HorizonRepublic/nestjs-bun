@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { connect } from 'node:net';
 import { finished, pipeline, Readable, Stream } from 'node:stream';
 import { setTimeout as wait } from 'node:timers/promises';
+import { createGzip } from 'node:zlib';
 
 import type { ArgumentsHost } from '@nestjs/common';
 import { Controller, Get, HttpStatus, Logger, Module, Res } from '@nestjs/common';
@@ -682,6 +683,54 @@ describe('BunHttpResponse as a stream', () => {
       expect(sut.headers.get('content-length')).toBe('10');
       expect(sut.headers.get('content-type')).toBe('text/plain');
       expect(await sut.text()).toBe('first last');
+    });
+
+    it('tells the length of a small body that goes through a transform', async () => {
+      // Given
+      const text = 'some text';
+
+      await answerWith((response) => {
+        response.setHeader('content-type', 'text/plain');
+        response.setHeader('content-encoding', 'gzip');
+        Readable.from([text]).pipe(createGzip()).pipe(response);
+      });
+
+      // When
+      const sut = await fetch(`${origin}/stream`, { decompress: false });
+      const bytes = Buffer.from(await sut.arrayBuffer());
+
+      // Then
+      expect(sut.headers.get('content-length')).toBe(String(bytes.length));
+      expect(new TextDecoder().decode(Bun.gunzipSync(bytes))).toBe(text);
+    });
+
+    it.each([
+      ['json()', (response: BunHttpResponse): unknown => response.json({ late: true })],
+      ['send()', (response: BunHttpResponse): unknown => response.status(204).send('late')],
+    ])('keeps the headers it has begun with when %s comes too late', async (_name, answer) => {
+      // Given
+      const refused = jest.fn();
+
+      await answerWith((response) => {
+        response.setHeader('content-type', 'text/html');
+        response.write('<p>');
+
+        try {
+          answer(response);
+        } catch (error) {
+          refused(Object(error).code);
+        }
+
+        response.end('</p>');
+      });
+
+      // When
+      const sut = await fetch(`${origin}/stream`);
+
+      // Then
+      expect(refused).toHaveBeenCalledWith('ERR_HTTP_HEADERS_SENT');
+      expect([sut.status, sut.headers.get('content-type')]).toEqual([HttpStatus.OK, 'text/html']);
+      expect(await sut.text()).toBe('<p></p>');
     });
 
     it('gives parts without a type none', async () => {

@@ -868,7 +868,7 @@ export class BunHttpResponse extends ResponseStream {
   }
 
   private dropContentType(): void {
-    if (this.headStatus !== null || !this.forbidsBody()) return;
+    if (this.headersSent || !this.forbidsBody()) return;
     if (this.ownHeaders === null && !this.commonHeaders.hasType) return;
 
     this.takeHeaders().delete(HttpHeader.contentType);
@@ -907,6 +907,9 @@ export class BunHttpResponse extends ResponseStream {
   }
 
   private setDefaultType(body: string | BinaryBody, defaultType: string): void {
+    // The first parts may still wait for the rest, with the headers they began with
+    if (this.headersSent) return;
+
     const headers = this.takeHeaders();
     const contentType = headers.get(HttpHeader.contentType);
 
