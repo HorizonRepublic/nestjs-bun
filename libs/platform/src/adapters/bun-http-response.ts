@@ -71,8 +71,8 @@ export class BunHttpResponse extends ResponseStream {
   private isHeadWritten = false;
   private ownMessage: string | undefined = undefined;
 
-  // Then a head that a library writes goes out before end(), as on NodeAdapter
-  private isReturned = false;
+  // A replaced end() was called for it, and may ignore the call for the answer of the error
+  private hasHeadFailed = false;
 
   // Of an answer that has a type without a header of its own
   private sentHead: Response | null = null;
@@ -81,16 +81,6 @@ export class BunHttpResponse extends ResponseStream {
   /** True after writeHead() too, as in Node: the headers can no longer change. */
   public get headersSent(): boolean {
     return (this.sentResponse !== null && !this.isCut) || this.isHeadWritten;
-  }
-
-  /**
-   * Whether it sends what a handler has returned; not when middleware sends it in a way of its own.
-   *
-   * @internal
-   */
-  public markReturned(isReturned: boolean): void {
-    this.isReturned =
-      isReturned && !this.isSendReplaced() && this.json === BunHttpResponse.prototype.json;
   }
 
   /** The standard text of the status once the answer is out, for access logs: Bun sends no other. */
@@ -419,7 +409,7 @@ export class BunHttpResponse extends ResponseStream {
     } else if (this.isSendReplaced() && !this.hasJsonPassedSend && !this.forbidsBody()) {
       this.jsonThroughSend(value);
     } else {
-      this.assertSendable();
+      if (!this.isWrapped()) this.assertStatus();
 
       // Made first: a value that cannot be sent must not leave its type to the error
       this.sendBody(JSON.stringify(JsonDates.write(value)), MediaType.jsonUtf8);
@@ -467,7 +457,9 @@ export class BunHttpResponse extends ResponseStream {
   public replyEmpty(): unknown {
     const isUnsent = this.sentResponse === null;
 
-    return isUnsent && this.isSendReplaced() ? this.send() : this.end();
+    if (isUnsent && this.isSendReplaced()) return this.send();
+
+    return isUnsent && this.isWrapped() ? this.callReplacedEnd() : this.end();
   }
 
   // Middleware replaces it to log or change every body, as Express passes them all through it
@@ -528,24 +520,9 @@ export class BunHttpResponse extends ResponseStream {
     if (last !== null) Reply.assertChunk(last);
 
     if (this.isStreaming) this.endParts(last, lastEncoding);
-    else if (this.end === BunHttpResponse.prototype.end) this.sendLast(last, lastEncoding);
-    else this.sendLastOfReplaced(last, lastEncoding);
+    else this.sendLast(last, lastEncoding);
 
     return this;
-  }
-
-  // The filter that gets the error may not be able to answer: a replaced end() often works only once
-  private sendLastOfReplaced(body: string | BinaryBody | null, encoding: string | undefined): void {
-    try {
-      this.sendLast(body, encoding);
-    } catch (error) {
-      if (error instanceof InvalidStatusCodeError && this.sentResponse === null) {
-        this.statusCode = HttpStatus.INTERNAL_SERVER_ERROR;
-        this.answerWith(new Response(null, { status: this.statusCode }));
-      }
-
-      throw error;
-    }
   }
 
   // As in Node, 0 and false are nothing to send
@@ -649,7 +626,7 @@ export class BunHttpResponse extends ResponseStream {
 
   /** @internal */
   public _implicitHeader(): void {
-    this.writeHead(this.statusCode);
+    this.callWriteHead();
   }
 
   /** Redirects with a 302 unless a status comes first. */
@@ -689,7 +666,7 @@ export class BunHttpResponse extends ResponseStream {
   // A method, as an object whose prototype a library replaced has to fail here, not end silently
   private sendServerError(): void {
     this.statusCode = HttpStatus.INTERNAL_SERVER_ERROR;
-    this.end();
+    this.callReplacedEnd();
   }
 
   /**
@@ -747,7 +724,10 @@ export class BunHttpResponse extends ResponseStream {
 
   // Libraries such as compression replace these to change or delay the answer
   private isWrapped(): boolean {
-    return this.end !== BunHttpResponse.prototype.end || this.hasOwnWriteHead();
+    return (
+      this.end !== BunHttpResponse.prototype.end ||
+      this.writeHead !== BunHttpResponse.prototype.writeHead
+    );
   }
 
   private sendEmpty(): void {
@@ -772,11 +752,13 @@ export class BunHttpResponse extends ResponseStream {
       return;
     }
 
+    const isWrapped = this.isWrapped();
+
     // Before the type, which must not stay for the answer of the error
-    this.assertSendable();
+    if (!isWrapped) this.assertStatus();
     if (!this.isHeadWritten) this.setDefaultType(body, defaultType);
 
-    if (this.isWrapped()) this.endWrapped(body);
+    if (isWrapped) this.endWrapped(body);
     else this.finishWith(body);
   }
 
@@ -788,11 +770,17 @@ export class BunHttpResponse extends ResponseStream {
       this.setHeader(HttpHeader.contentLength, Buffer.byteLength(body));
     }
 
-    // Now, as a replaced end() may do nothing when it is called again, for the answer of the error
-    if (body !== undefined && this.isReturned) this.writeReplacedHead();
-
     // Libraries take a view of larger items for a list of numbers
-    this.end(Reply.isBinary(body) ? Reply.viewBytes(body) : body);
+    this.callReplacedEnd(Reply.isBinary(body) ? Reply.viewBytes(body) : body);
+  }
+
+  // One of a session library works once: without this the client of a failed answer waits for ever
+  private callReplacedEnd(body?: string | BinaryBody): unknown {
+    const outcome: unknown = this.end(body);
+
+    if (!this.hasHeadFailed || this.sentResponse !== null) return outcome;
+
+    return BunHttpResponse.prototype.end.call(this, body);
   }
 
   private dropContentType(): void {
@@ -811,26 +799,23 @@ export class BunHttpResponse extends ResponseStream {
     this.answerWith(new Response(isBodiless ? null : body, head), TimeLimits.isLarge(body));
   }
 
+  // Libraries add their headers in a writeHead() of their own
   protected override prepareHead(): ResponseInit {
-    this.writeReplacedHead();
+    if (!this.isHeadWritten && this.writeHead !== BunHttpResponse.prototype.writeHead) {
+      this.callWriteHead();
+    }
 
     return this.buildInit();
   }
 
-  // Libraries add their headers in a writeHead() of their own
-  private writeReplacedHead(): void {
-    if (!this.isHeadWritten && this.hasOwnWriteHead()) this.writeHead(this.statusCode);
-  }
+  private callWriteHead(): void {
+    try {
+      this.writeHead(this.statusCode);
+    } catch (error) {
+      this.hasHeadFailed = true;
 
-  private hasOwnWriteHead(): boolean {
-    return this.writeHead !== BunHttpResponse.prototype.writeHead;
-  }
-
-  // What a library has replaced may still change the status
-  private assertSendable(): void {
-    const isFinal = !this.isWrapped() || this.isReturned;
-
-    if (isFinal && !this.hasOwnWriteHead()) this.assertStatus();
+      throw error;
+    }
   }
 
   private setDefaultType(body: string | BinaryBody, defaultType: string): void {
@@ -868,6 +853,8 @@ export class BunHttpResponse extends ResponseStream {
     const { lowestStatus, highestStatus } = BunHttpResponse;
 
     if (!(this.statusCode >= lowestStatus && this.statusCode <= highestStatus)) {
+      this.hasHeadFailed = true;
+
       throw new InvalidStatusCodeError(this.statusCode, lowestStatus, highestStatus);
     }
   }

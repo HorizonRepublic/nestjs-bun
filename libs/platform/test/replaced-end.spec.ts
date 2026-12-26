@@ -31,6 +31,7 @@ interface Replaced {
   statusMessage?: string;
   readonly headersSent: boolean;
   setHeader(name: string, value: string): unknown;
+  _implicitHeader(): void;
   send(this: void, body: unknown): unknown;
   end(this: void, ...values: readonly unknown[]): unknown;
   writeHead(this: void, ...values: readonly unknown[]): unknown;
@@ -177,6 +178,31 @@ const correct: Middleware = (_request, response, next) => {
   next();
 };
 
+const endTwice: Middleware = (_request, response, next) => {
+  const { end } = response;
+
+  response.end = (...values): unknown => Reflect.apply(end, response, values);
+  next();
+};
+
+// Writes the head by itself first, as express-session does before it saves
+const endOnceWithHead: Middleware = (_request, response, next) => {
+  const { end } = response;
+  let isEnded = false;
+
+  response.end = (...values): unknown => {
+    if (isEnded) return false;
+
+    isEnded = true;
+    // oxlint-disable-next-line no-underscore-dangle -- the name Node gives it
+    response._implicitHeader();
+
+    return Reflect.apply(end, response, values);
+  };
+
+  next();
+};
+
 const passHead: Middleware = (_request, response, next) => {
   const { writeHead } = response;
 
@@ -286,7 +312,6 @@ describe('An answer of a handler, when middleware has replaced end()', () => {
     ['nothing', []],
     ['sent', []],
     ['redirect', []],
-    ['object', []],
     ['no-content', []],
     ['typed-nothing', []],
     ['unsendable', []],
@@ -309,14 +334,18 @@ describe('An answer of a handler, when middleware has replaced end()', () => {
       (path): [string, readonly Middleware[]][] => [
         [path, [endOnce]],
         [path, [passHead, endOnce]],
+        [path, [endOnceWithHead]],
+        [path, [endTwice]],
       ],
     ),
   )('is a 500 with a status that Bun does not send: %s', async (path, middleware) => {
     // When
-    const [status] = await ask(new BunAdapter(), path, middleware);
+    const [status, body, , type] = await ask(new BunAdapter(), path, middleware);
 
-    // Then
+    // Then: as the exception filter answers
     expect(status).toBe(500);
+    expect(body).toContain('"statusCode":');
+    expect(type).toContain('application/json');
   });
 
   it.each(['object', 'text', 'bytes', 'nothing', 'error'])(

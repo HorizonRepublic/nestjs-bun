@@ -433,22 +433,10 @@ export class BunAdapter extends AbstractHttpAdapter<
     }
 
     if (body === null || body === undefined) return response.replyEmpty();
-
-    response.markReturned(true);
-
-    try {
-      return BunAdapter.sendValue(response, body, statusCode);
-    } finally {
-      // A filter may answer in its place
-      response.markReturned(false);
-    }
-  }
-
-  private static sendValue(response: BunHttpResponse, body: unknown, statusCode?: number): unknown {
     if (Reply.isBinary(body)) return response.send(body);
     if (Reply.isScalar(body)) return response.send(String(body));
 
-    return BunAdapter.replyObject(response, Object(body), statusCode);
+    return BunAdapter.replyObject(response, body, statusCode);
   }
 
   private static replyObject(response: BunHttpResponse, value: object, statusCode = 0): unknown {
@@ -629,20 +617,10 @@ export class BunAdapter extends AbstractHttpAdapter<
       response.setHeader(HttpHeader.contentType, MediaType.html);
     }
 
-    const sending: unknown = BunAdapter.sendView(response, html);
+    const sending: unknown = response.send(html);
 
     // Of middleware that has made it async, and may fail
     if (sending !== response) await sending;
-  }
-
-  private static sendView(response: BunHttpResponse, html: string): unknown {
-    response.markReturned(true);
-
-    try {
-      return response.send(html);
-    } finally {
-      response.markReturned(false);
-    }
   }
 
   public override applyVersionFilter(
