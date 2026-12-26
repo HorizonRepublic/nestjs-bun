@@ -5,7 +5,7 @@ import { IoAdapter } from '@nestjs/platform-socket.io';
 import { BunAdapter, BunHttpServer, GatewayPortError } from '@nestjs-bun/platform';
 import type { BunTrustProxy } from '@nestjs-bun/platform';
 import { OptionNames, ProxyTrust, Time } from '@nestjs-bun/platform/internal';
-import type { SocketSettings } from '@nestjs-bun/platform/internal';
+import type { GatewayLimits } from '@nestjs-bun/platform/internal';
 
 import { GatewayConflictError } from '../errors/gateway-conflict.error.ts';
 import { MissingBunServerError } from '../errors/missing-bun-server.error.ts';
@@ -146,7 +146,7 @@ export class BunIoAdapter extends IoAdapter {
       this.#sharedRouter = router;
     }
 
-    const taken = this.#application.socketSettings ?? null;
+    const taken = this.#application.gatewayLimits ?? null;
 
     this.#sharedRouter.assertFree(engine);
     BunIoAdapter.#assertFits(engine, taken, 'before the application listens');
@@ -156,16 +156,19 @@ export class BunIoAdapter extends IoAdapter {
   }
 
   // A server that listens already keeps what the gateways before have asked for
-  static #assertFits(engine: SocketEngine, taken: SocketSettings | null, when: string): void {
-    if (taken === null || !engine.usesWebSocket) return;
+  static #assertFits(engine: SocketEngine, taken: GatewayLimits | null, when: string): void {
+    if (taken === null) return;
 
-    if (engine.maxPayload > taken.maxPayload) {
+    // One that polls gets its messages as bodies
+    const most = engine.usesWebSocket ? taken.maxPayload : taken.maxBody;
+
+    if (engine.maxPayload > most) {
       throw new GatewayConflictError(
         `Declare the gateway with the largest "maxHttpBufferSize" ${when}.`,
       );
     }
 
-    if (engine.compression !== null && !taken.compresses) {
+    if (engine.usesWebSocket && engine.compression !== null && !taken.compresses) {
       throw new GatewayConflictError(`Declare the gateway with "perMessageDeflate" ${when}.`);
     }
   }
@@ -178,7 +181,7 @@ export class BunIoAdapter extends IoAdapter {
     const { router, http } = known;
 
     router.assertFree(engine);
-    BunIoAdapter.#assertFits(engine, http.getHttpServer().socketSettings, `on port ${port} first`);
+    BunIoAdapter.#assertFits(engine, http.getHttpServer().gatewayLimits, `on port ${port} first`);
     router.add(engine);
 
     return router;

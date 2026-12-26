@@ -58,8 +58,9 @@ export interface WatchedSocket {
   getBufferedAmount(): number;
 }
 
-/** What Bun has taken for all WebSockets of a server. */
-export interface SocketSettings {
+/** What Bun has taken for all gateways of a server; sizes in bytes. */
+export interface GatewayLimits {
+  readonly maxBody: number;
   readonly maxPayload: number;
   readonly compresses: boolean;
 }

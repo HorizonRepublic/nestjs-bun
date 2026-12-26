@@ -410,6 +410,10 @@ describe('Servers of BunIoAdapter', () => {
       expect(() => create({ path: '/a', maxHttpBufferSize: 5e6, transports })).not.toThrow();
       expect(() => create({ path: '/b', maxHttpBufferSize: 5e6 })).toThrow(GatewayConflictError);
 
+      expect(() => create({ path: '/c', maxHttpBufferSize: 2e8, transports })).toThrow(
+        GatewayConflictError,
+      );
+
       await http.close();
     });
 
