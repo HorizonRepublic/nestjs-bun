@@ -168,7 +168,7 @@ export class UpgradeRouter implements GatewayHandler {
 
     if (server === null) return Handshake.answer({ status: HttpStatus.NOT_FOUND });
 
-    const refusal = await server.handshake.refuse(request, this.origins);
+    const { refusal, runInScope } = await server.handshake.judge(request, this.origins);
 
     if (refusal !== null) return Handshake.answer(refusal);
 
@@ -183,10 +183,10 @@ export class UpgradeRouter implements GatewayHandler {
 
     server.attach(bunServer);
 
-    const isUpgraded = bunServer.upgrade(webRequest, {
-      data,
-      headers: server.buildHeaders(request, { [UpgradeRouter.protocolHeader]: protocol }),
-    });
+    const headers = server.buildHeaders(request, { [UpgradeRouter.protocolHeader]: protocol });
+
+    // Bun opens the client within the call
+    const isUpgraded = runInScope(() => bunServer.upgrade(webRequest, { data, headers }));
 
     return isUpgraded ? undefined : Handshake.answer({ status: HttpStatus.BAD_REQUEST });
   }
