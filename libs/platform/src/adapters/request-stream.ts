@@ -460,8 +460,8 @@ export abstract class RequestStream extends LazyReadable {
   private loseBody(): void {
     this.isLostWithAnswer = this.res.writableFinished;
 
-    // Who waits for a part is told by the one that does not come
-    if (this.res.writableFinished && !this.awaitsPart) {
+    // Who waits for a part is told by the one that does not come, and who has left wants none
+    if (this.res.writableFinished && !this.awaitsPart && !this.destroyed && !this.isDetached) {
       RequestStream.logger.warn(RequestStream.lostBody);
     }
 

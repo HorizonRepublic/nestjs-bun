@@ -231,6 +231,15 @@ describe('BunHttpRequest as a stream', () => {
         },
       ],
       [
+        'a loop that is left early, and a wait',
+        async (incoming, response): Promise<void> => {
+          for await (const part of incoming) if (part.length > 0) break;
+
+          await wait(20);
+          response.status(HttpStatus.PAYLOAD_TOO_LARGE).send(true);
+        },
+      ],
+      [
         'a pipeline that fails',
         (incoming, response): void => {
           const refuse = new Writable({
@@ -1426,6 +1435,30 @@ describe('BunHttpRequest as a stream', () => {
       warn.mockRestore();
     },
   );
+
+  it('warns once of a body whose reader has paused, and is lost with the answer', async () => {
+    // Given
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const failed = Promise.withResolvers<Error>();
+
+    const port = await answerWith((incoming, response) => {
+      incoming.on('error', failed.resolve).once('data', () => {
+        incoming.pause();
+        setTimeout(() => response.send('done'), 20);
+      });
+    });
+
+    // When
+    await fetch(`http://${Loopback.host}:${port}/stream`, {
+      method: 'POST',
+      body: 'x'.repeat(3_000_000),
+    });
+
+    // Then
+    expect(await failed.promise).toHaveProperty('name', 'RequestAbortedError');
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
 
   it('is complete once its body is lost, or on-finished would wait for more for ever', async () => {
     // Given
