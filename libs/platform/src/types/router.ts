@@ -87,6 +87,14 @@ export interface PathWay {
   match(path: string): PathMatch | null;
 }
 
+/** One of the paths that the path of a middleware stands for. */
+export interface MountPath {
+  readonly variant: TokenData;
+
+  /** The name of a wildcard that is all of it, and so takes the first "/" as an empty item. */
+  readonly wildcard: string | null;
+}
+
 /** What a middleware path took of a request path. */
 export interface PathMatch {
   readonly params: RouteParams;

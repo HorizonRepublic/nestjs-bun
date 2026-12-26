@@ -67,6 +67,10 @@ export class BunHttpResponse extends ResponseStream {
   private commonHeaders: HeaderSet = HeaderSet.empty;
   private cachedLocals: Record<string, unknown> | undefined = undefined;
   private isHeadWritten = false;
+
+  // Of the head, once written; and of an answer that is over, while a library still sends it
+  private headStatus: number | null = null;
+  private endedStatus: number | null = null;
   private ownMessage: string | undefined = undefined;
 
   // A replaced end() was called for it, and may ignore the call for the answer of the error
@@ -84,7 +88,7 @@ export class BunHttpResponse extends ResponseStream {
 
   /** The standard text of the status once the answer is out, for access logs: Bun sends no other. */
   public get statusMessage(): string | undefined {
-    return this.ownMessage ?? (this.headersSent ? Reply.nameStatus(this.statusCode) : undefined);
+    return this.ownMessage ?? (this.headersSent ? Reply.nameStatus(this.finalStatus) : undefined);
   }
 
   public set statusMessage(message: string | undefined) {
@@ -567,8 +571,8 @@ export class BunHttpResponse extends ResponseStream {
   }
 
   /**
-   * Fixes the headers; they leave with the first part of the body. A status set until then still
-   * counts, so that an error does not go out as a success.
+   * Fixes the headers; they leave with the first part of the body. The status of an error set until
+   * then still counts, so that it does not go out as a success.
    */
   public writeHead(
     statusCode: number,
@@ -585,6 +589,7 @@ export class BunHttpResponse extends ResponseStream {
     this.writeHeaders(headers ?? only);
     this.assertStatus();
     this.isHeadWritten = true;
+    this.headStatus = statusCode;
 
     return this;
   }
@@ -757,7 +762,9 @@ export class BunHttpResponse extends ResponseStream {
   }
 
   private endWrapped(body?: string | BinaryBody): void {
-    if (this.sentResponse !== null && !this.isCut) throw new ResponseAlreadySentError();
+    const isSent = this.sentResponse !== null && !this.isCut;
+
+    if (isSent || this.endedStatus !== null) throw new ResponseAlreadySentError();
 
     // Compression chooses by the size, and Bun adds it only at the end
     if (body !== undefined && !this.isHeadWritten) {
@@ -765,7 +772,26 @@ export class BunHttpResponse extends ResponseStream {
     }
 
     // Libraries take a view of larger items for a list of numbers
-    this.callReplacedEnd(Reply.isBinary(body) ? Reply.viewBytes(body) : body);
+    const hadHead = this.isHeadWritten;
+    const outcome = this.callReplacedEnd(Reply.isBinary(body) ? Reply.viewBytes(body) : body);
+
+    // Such libraries give false for a call after the end
+    if (hadHead && outcome === false) {
+      this.endedStatus = this.headStatus;
+
+      throw new ResponseAlreadySentError();
+    }
+
+    // Compression sends it only later, and code that goes on after the answer must not change it
+    if (this.isHeadWritten) this.endedStatus = this.finalStatus;
+  }
+
+  // Once the head is written only an error counts, as it must not go out as a success
+  private get finalStatus(): number {
+    const { endedStatus, headStatus, statusCode } = this;
+    const isError = statusCode >= HttpErrors.lowest && statusCode <= BunHttpResponse.highestStatus;
+
+    return endedStatus ?? (isError ? statusCode : (headStatus ?? statusCode));
   }
 
   /**
@@ -863,13 +889,13 @@ export class BunHttpResponse extends ResponseStream {
 
   /** @internal */
   public override forbidsBody(): boolean {
-    return BunHttpResponse.bodilessStatuses.has(this.statusCode);
+    return BunHttpResponse.bodilessStatuses.has(this.finalStatus);
   }
 
   private buildInit(): ResponseInit {
-    this.assertStatus();
+    if (this.headStatus === null) this.assertStatus();
 
-    const { ownHeaders, statusCode: status } = this;
+    const { ownHeaders, finalStatus: status } = this;
 
     return ownHeaders === null
       ? this.commonHeaders.getHead(status)

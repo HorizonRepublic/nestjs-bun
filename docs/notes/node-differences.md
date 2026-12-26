@@ -12,11 +12,12 @@ What an application that moves from `@nestjs/platform-node` may notice in its re
 - **`socket.address()`** gives the address the server listens on, as `::` for all of them, not that of this connection; behind a server of `node:http` it is empty.
 - **`complete`** is false for a body that nobody has read, also when all of it has come; for a request used as a stream, until the answer is out.
 - **A URL with a host**, as clients send it to a proxy (`GET http://host/path`), has lost the host in `url` and `originalUrl`.
-- **A GET or HEAD has no body**, whatever the client sends.
+- **A GET or HEAD has no body**, whatever the client sends, and its `headers` name neither `content-length` nor `transfer-encoding`; `is()` gives null.
 - **Reading a body after the reply** fails, as Bun drops the rest of it with the answer: read it to its end first.
 - **Paths whose text after a param begins with neither `-` nor `.`**, as in `/:user@:host`, do not always win or lose against the same paths as on Node when a request matches several. `/user-:id@:host/edit` wins against `/user-:id/edit` here, `/user-:id/:tab` against `/u:id@:host/:tab`, and `/user-:id{@:host}` against `/us:name`; on Node it is the other way round, as it also looks at how the whole path ends and at the other forms of the route. Where the order matters, give such a param a segment of its own.
 - **Several handlers of `/:name{.:ext}`**, or of another path with a group within a segment, read `params` of their own: Node passes on what the first has changed there.
 - **`app.use()` refuses an empty list among other paths**, as in `app.use([config.paths, '/internal'], check)`: Node takes it for all paths, Express for none. Leave it out when it is empty: `[...config.paths, '/internal']`.
+- **A middleware path without a `/` at its start gets one**, so `app.use('admin', check)` runs for `/admin`, and `'{cats/}*path'` reads `/cats/a` as its first form; on Node such forms never match. Do not rely on it: a path that begins with a group and has a wildcard is not always read so. Write the slash.
 - **Middleware without a path has no `params`**, also after middleware that has some: Node leaves those of the last path on the request.
 - **A path below a global prefix that no route has** reaches exception filters with the whole `url`; on Node the prefix is in `baseUrl` instead.
 - **An answer that middleware has begun, and that no route takes after `next()`**, may still be ended: it is cut once nothing has been written or taken for 5 seconds, or for 2 minutes while the client has parts to take; `response.setTimeout()` sets another limit, and 0 none. Compression holds small parts back: flush it. Node cuts such an answer at once.
@@ -31,7 +32,7 @@ What an application that moves from `@nestjs/platform-node` may notice in its re
 - **`getHeader()`** gives text, also for a number, and one text for a list, except for `Set-Cookie`. The length of a whole answer is not among the headers.
 - **`end()` without a type** sends a text as `text/plain` and bytes as `application/octet-stream`, where Node sends no type and a browser guesses one. Set the type for HTML and images.
 - **`response.destroy()` on an answer that has ended** does nothing to one sent whole, as by `send()` or `end(body)`. One sent in parts gets 10 ms to go out. A client that does not read keeps its connection a few seconds longer, though the answer is `closed`.
-- **A `statusCode` set after `writeHead()`** still counts until the first part of the body goes out, so an error after it is not sent as a success.
+- **A `statusCode` of 400 or more set after `writeHead()`** still counts until the first part of the body goes out or `send()`, `json()` or `redirect()` has ended the answer, so an error after it is not sent as a success. Behind `compression` one set right after `response.end(text)` counts as well: return after you have answered.
 - **A HEAD request whose answer is destroyed** gets an empty 500, and its connection stays open.
 - **`redirect()` in middleware on a path** puts `/.` before a URL that begins with `//` when the request has two slashes behind that path, so that `redirect(req.url)` stays on the site. A `location` you set yourself goes out as it is, as on Node.
 - **`flushHeaders()` on a HEAD request** sends nothing until the answer ends.

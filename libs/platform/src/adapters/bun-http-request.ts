@@ -1,3 +1,4 @@
+import { BodyReader } from '../body-parser/body-reader.ts';
 import { PathDecoder } from '../router/path-decoder.ts';
 import { RequestTarget } from '../router/request-target.ts';
 import type {
@@ -327,9 +328,21 @@ export class BunHttpRequest extends RequestStream {
 
   /** Header names in lower case. */
   public get headers(): BunHttpHeaders {
-    this.cachedHeaders ??= this.readHeaders().toJSON();
+    this.cachedHeaders ??= this.collectHeaders();
 
     return this.cachedHeaders;
+  }
+
+  // Bun.serve hands over no body of a GET, and code for Node would wait for one that is announced
+  private collectHeaders(): BunHttpHeaders {
+    const headers = this.readHeaders().toJSON();
+
+    if (BodyReader.isForbidden(this.webRequest.method)) {
+      if (HttpHeader.contentLength in headers) delete headers[HttpHeader.contentLength];
+      if (HttpHeader.transferEncoding in headers) delete headers[HttpHeader.transferEncoding];
+    }
+
+    return headers;
   }
 
   /** Middleware may replace them; the body parsers go by those that were sent. */
@@ -386,9 +399,13 @@ export class BunHttpRequest extends RequestStream {
    * @internal
    */
   public readRawHeader(name: string): unknown {
-    return this.cachedHeaders === undefined
-      ? (this.readHeaders().get(name) ?? undefined)
-      : this.cachedHeaders[name];
+    if (this.cachedHeaders !== undefined) return this.cachedHeaders[name];
+
+    const isOfBody = name === HttpHeader.contentLength || name === HttpHeader.transferEncoding;
+
+    if (isOfBody && BodyReader.isForbidden(this.webRequest.method)) return undefined;
+
+    return this.readHeaders().get(name) ?? undefined;
   }
 
   // Null unless it came from a trusted proxy

@@ -3,7 +3,7 @@ import { connect } from 'node:net';
 import { HttpStatus, Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
-import { BunAdapter } from '../src/index.ts';
+import { BunAdapter, ResponseAlreadySentError } from '../src/index.ts';
 import type { BunHttpRequest, BunHttpResponse, NestBunApplication } from '../src/index.ts';
 import { Loopback } from '../src/testing/loopback.ts';
 import { TestingRequest } from '../src/testing/testing-request.ts';
@@ -44,6 +44,86 @@ describe('What code for Node reads from a request and a response', () => {
     expect(sut.headersDistinct).toEqual({ accept: ['a/b'], 'x-one': ['1'] });
     expect(sut.trailers).toEqual({});
     expect(sut.trailersDistinct).toEqual({});
+  });
+
+  it.each([
+    ['GET', 'Content-Length: 2\r\n\r\n{}'],
+    ['HEAD', 'Content-Length: 2\r\n\r\n{}'],
+    ['GET', 'Transfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n'],
+  ])('announces no body of a %s, as there is none to read: %j', async (method, body) => {
+    // Given
+    const names = ['content-length', 'transfer-encoding'];
+    const seen = Promise.withResolvers<unknown[]>();
+
+    const url = await start((request, response) => {
+      // Before and after the object of all headers is built
+      const early = [request.is('json'), ...names.map((name) => request.readHeader(name))];
+      const listed = names.map((name) => request.headers[name]);
+
+      seen.resolve([...early, ...listed, request.is('json'), request.rawHeaders.length]);
+      response.end();
+    });
+
+    // When
+    const { port } = new URL(url);
+    const client = connect(Number(port), Loopback.host);
+
+    client.write(`${method} /act HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n${body}`);
+
+    // Then
+    expect(await seen.promise).toEqual([null, ...Array(4).fill(undefined), null, 4]);
+    client.destroy();
+  });
+
+  it.each(['GET', 'HEAD'])(
+    'answers %s with the status of the head when a later one is none',
+    async (method) => {
+      // Given
+      const url = await start((_request, response) => {
+        response.writeHead(201, { 'x-a': '1' });
+        response.statusCode = 700;
+        response.write('x');
+        response.end();
+      });
+
+      // When
+      const sut = await fetch(url, { method });
+
+      // Then
+      expect([sut.status, sut.headers.get('x-a')]).toEqual([201, '1']);
+    },
+  );
+
+  it('takes no second answer while a library still sends the first', async () => {
+    // Given: compression writes the head within end(), and the body later
+    let failure: unknown;
+
+    const url = await start((_request, response) => {
+      const end = response.end.bind(response);
+
+      response.end = (body?: unknown): typeof response => {
+        response.writeHead(response.statusCode);
+        setTimeout(() => end(String(body)), 5);
+
+        return response;
+      };
+
+      response.status(403).json({ a: 1 });
+      response.statusCode = 200;
+
+      try {
+        response.json({ b: 1 });
+      } catch (error) {
+        failure = error;
+      }
+    });
+
+    // When
+    const sut = await fetch(url);
+
+    // Then
+    expect([sut.status, await sut.json()]).toEqual([403, { a: 1 }]);
+    expect(failure).toBeInstanceOf(ResponseAlreadySentError);
   });
 
   it('has a signal that tells when the client has left', async () => {

@@ -1,10 +1,11 @@
 import type { TokenData } from 'path-to-regexp';
 
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
-import type { PathMatch, PathWay, Route } from '../types/router.ts';
+import type { MountPath, PathMatch, PathWay, Route } from '../types/router.ts';
 import { LoosePattern } from './loose-pattern.ts';
 import { RoutePath } from './route-path.ts';
 import { RoutePattern } from './route-pattern.ts';
+import { SlashedWay } from './slashed-way.ts';
 import { TrieWay } from './trie-way.ts';
 
 /**
@@ -27,8 +28,11 @@ export class PathMatcher {
   private readonly patterns: readonly RoutePattern[] | null;
 
   public constructor(paths: readonly string[], coversSubPaths: boolean) {
-    this.ways = paths.flatMap((path) => PathMatcher.buildWays(path, coversSubPaths));
-    this.patterns = PathMatcher.compile(paths, coversSubPaths);
+    // Without it they would match nothing, and silently protect nothing
+    const full = paths.map((path) => (RoutePath.lacksSlash(path) ? `/${path}` : path));
+
+    this.ways = full.flatMap((path) => PathMatcher.buildWays(path, coversSubPaths));
+    this.patterns = PathMatcher.compile(full, coversSubPaths);
   }
 
   /** What the first matching path took of a request path, or null when none matches. */
@@ -43,15 +47,17 @@ export class PathMatcher {
   }
 
   private static buildWays(path: string, coversSubPaths: boolean): PathWay[] {
-    const variants = PathMatcher.expand(path);
-    const loose = variants.find((variant) => LoosePattern.isNeeded(variant));
+    const mounts = PathMatcher.expand(path);
+    const loose = mounts.find(({ variant }) => LoosePattern.isNeeded(variant))?.variant;
 
     // The whole path at once: the groups of such a path are left to path-to-regexp too
-    return loose === undefined
-      ? variants.map(
-          (variant) => new TrieWay(variant, coversSubPaths && !PathMatcher.isRoot(variant, path)),
-        )
-      : [new LoosePattern(loose, coversSubPaths)];
+    if (loose !== undefined) return [new LoosePattern(loose, coversSubPaths)];
+
+    return mounts.map(({ variant, wildcard }) => {
+      const way = new TrieWay(variant, coversSubPaths && !PathMatcher.isRoot(variant, path));
+
+      return wildcard === null ? way : new SlashedWay(way, wildcard);
+    });
   }
 
   // Then it is only itself, as on NodeAdapter: "/" in a list, and what "/{index.html}" leaves
@@ -67,32 +73,32 @@ export class PathMatcher {
     return isAlone && others.length === 0 && token?.type === 'text' && token.value === '/';
   }
 
-  private static expand(givenPath: string): TokenData[] {
+  private static expand(givenPath: string): MountPath[] {
     // The route of "/admin/" also answers "/admin", so its middleware must run there
     const path = RoutePath.cutFinalSlashes(givenPath);
-    const variants = PathMatcher.expandEnds(path, givenPath !== path && path !== '');
+    const mounts = PathMatcher.expandEnds(path, givenPath !== path && path !== '');
 
-    if (variants.length === 0 || variants.some((variant) => PathMatcher.hasEscape(variant))) {
+    if (mounts.length === 0 || mounts.some(({ variant }) => PathMatcher.hasEscape(variant))) {
       throw new UnsupportedFeatureError(`Middleware path "${path}"`);
     }
 
-    return variants;
+    return mounts;
   }
 
   // With a "/" of its own at the end, a request may add one more
-  private static expandEnds(path: string, hasSlash: boolean): TokenData[] {
+  private static expandEnds(path: string, hasSlash: boolean): MountPath[] {
     if (!RoutePath.canExpand(path)) return [];
 
-    const variants = RoutePath.expand(path);
+    const mounts = RoutePath.expandMount(path);
 
-    if (!hasSlash) return variants;
+    if (!hasSlash) return mounts;
 
     // A wildcard at the end takes that "/" itself; with one after it, it would no longer be at the end
     const slashed = RoutePath.expand(`${path}/`).filter(
       (variant) => !LoosePattern.isNeeded(variant),
     );
 
-    return [...variants, ...slashed];
+    return [...mounts, ...slashed.map((variant) => ({ variant, wildcard: null }))];
   }
 
   private static hasEscape({ tokens }: TokenData): boolean {
@@ -114,7 +120,7 @@ export class PathMatcher {
 
   private static compile(paths: readonly string[], coversSubPaths: boolean): RoutePattern[] | null {
     const variants = paths.flatMap((path) => {
-      const own = PathMatcher.expand(path);
+      const own = PathMatcher.expand(path).map(({ variant }) => variant);
 
       if (!coversSubPaths) return own;
 
