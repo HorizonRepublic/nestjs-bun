@@ -972,6 +972,45 @@ describe('BunWsServer and its clients', () => {
     expect(seen).toEqual({ teardown: 'none', disconnect: 'none' });
   });
 
+  it('tells the log of a dropped client without the context of the first one', async () => {
+    // Given
+    const context = new AsyncLocalStorage<string>();
+    const isDropped = Promise.withResolvers<unknown>();
+
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {
+      isDropped.resolve(context.getStore() ?? 'none');
+    });
+
+    @WebSocketGateway({
+      handleProtocols: () => {
+        context.enterWith('a client');
+
+        return 'a';
+      },
+    })
+    class FloodGateway {
+      @WebSocketServer()
+      public server!: BunWsServer;
+    }
+
+    sut = await TestingGateways.start(
+      { providers: [FloodGateway] },
+      { stalledBufferSize: 1e5, stalledTimeout: 1000 },
+    );
+
+    await TestingClient.open(sut.buildUrl(), { protocols: ['a'] });
+
+    const stalled = await TestingClient.openStalled(sut.port);
+
+    // When
+    sut.app.get(FloodGateway).server.broadcast('x'.repeat(2 ** 24));
+
+    // Then
+    expect(await isDropped.promise).toBe('none');
+    warn.mockRestore();
+    stalled.destroy();
+  });
+
   it('hands over messages without the context of who closes the application', async () => {
     // Given
     const context = new AsyncLocalStorage<string>();
