@@ -1,8 +1,11 @@
 import type { Type } from '@nestjs/common';
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
 import { ConnectedSocket, SubscribeMessage, WebSocketGateway } from '@nestjs/websockets';
 import type { OnGatewayConnection } from '@nestjs/websockets';
 
 import type { BunHttpRequest } from '@nestjs-bun/platform';
+import { BunAdapter } from '@nestjs-bun/platform';
 
 import { BunWsAdapter, GatewayPortError } from '../src/index.ts';
 import type { BunGatewayOptions, BunWsAdapterOptions, BunWsClient } from '../src/index.ts';
@@ -47,6 +50,43 @@ const buildGateway = (port: number, options: BunGatewayOptions, name: string): T
 
   return PortGateway;
 };
+
+describe('Gateways of an application that listens already', () => {
+  @Module({})
+  class EmptyModule {}
+
+  it.each<[string, BunWsAdapterOptions, BunGatewayOptions | null, BunGatewayOptions, boolean]>([
+    ['as the first, with the default', {}, null, { maxPayload: 2 ** 20 }, true],
+    ['as the first, with more', {}, null, { maxPayload: 2 ** 20 + 1 }, false],
+    ['with a larger maxPayload', {}, { maxPayload: 100 }, { maxPayload: 101 }, false],
+    ['with a larger one of the adapter', { maxPayload: 5e6 }, { maxPayload: 100 }, {}, false],
+    ['with an equal one', {}, { maxPayload: 100 }, { maxPayload: 100 }, true],
+    ['without one', {}, { maxPayload: 100 }, {}, true],
+    ['with as much as there is', { maxPayload: Infinity }, {}, {}, true],
+  ])('open unless Bun was told of less: %s', async (_name, options, first, late, isOpen) => {
+    // Given
+    const app = await NestFactory.create(EmptyModule, new BunAdapter(), { logger: false });
+    const adapter = new BunWsAdapter(app, options);
+
+    app.useWebSocketAdapter(adapter);
+    if (first !== null) adapter.create(0, { path: '/first', ...first });
+    await app.listen(0, host);
+
+    // When
+    const outcome = ((): unknown => {
+      try {
+        return adapter.create(0, { path: '/late', ...late });
+      } catch (error) {
+        return error;
+      }
+    })();
+
+    await app.close();
+
+    // Then
+    expect(outcome).toMatchObject(isOpen ? { path: '/late' } : { name: 'GatewayConflictError' });
+  });
+});
 
 describe('Gateways on a port of their own', () => {
   let sut: TestingGateways | undefined;
