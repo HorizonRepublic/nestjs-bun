@@ -268,7 +268,9 @@ export abstract class ResponseStream extends WatchedEmitter {
 
     clearTimeout(this.limitTimer ?? undefined);
     this.limitTimer = null;
-    this.isLimitSpent = false;
+
+    // 0 is a choice, no number or one below is none
+    this.isLimitSpent = !(milliseconds >= 0);
 
     if (milliseconds > 0 && !this.isClosed && !this.hasFile) {
       this.limitTimer = setTimeout(

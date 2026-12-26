@@ -262,9 +262,14 @@ const begin = async (
 
 describe('An answer that was begun by who passed the request on', () => {
   const wait = Number(Reflect.get(ResponseStream, 'silentMs'));
+  const longest = TimeLimits.longestTakeMs;
 
   beforeAll(() => {
     Reflect.set(ResponseStream, 'silentMs', 250);
+  });
+
+  afterEach(() => {
+    Reflect.set(TimeLimits, 'longestTakeMs', longest);
   });
 
   afterAll(() => {
@@ -303,7 +308,6 @@ describe('An answer that was begun by who passed the request on', () => {
 
   it('is cut in the end for a client that takes nothing', async () => {
     // Given
-    const longest = TimeLimits.longestTakeMs;
     const isClosed = Promise.withResolvers<boolean>();
     const app = await NestFactory.create(PagesModule, new BunAdapter(), { logger: false });
 
@@ -327,7 +331,6 @@ describe('An answer that was begun by who passed the request on', () => {
 
     // Then
     expect(await isClosed.promise).toBeFalse();
-    Reflect.set(TimeLimits, 'longestTakeMs', longest);
     client.destroy();
     await app.close();
   });
@@ -378,6 +381,42 @@ describe('An answer that was begun by who passed the request on', () => {
 
     // Then
     expect(outcome).toBe('ab');
+  });
+
+  it.each([Number.NaN, -1])(
+    'is cut when the time limit of the application is %p',
+    async (limit) => {
+      // When
+      const outcome = await begin((response, next) => {
+        response.setTimeout(limit);
+        response.write('a');
+        next();
+      });
+
+      // Then
+      expect(outcome).toBe('cut');
+    },
+  );
+
+  it('is left to a time limit that starts again with a part', async () => {
+    // Given
+    let count = 0;
+
+    // When
+    const outcome = await begin((response, next) => {
+      response.setTimeout(400, () => {
+        count++;
+
+        if (count === 1) response.write('b');
+        else response.end('c');
+      });
+
+      response.write('a');
+      next();
+    });
+
+    // Then
+    expect(outcome).toBe('abc');
   });
 
   it('is cut once the time limit of the application has passed without an end', async () => {

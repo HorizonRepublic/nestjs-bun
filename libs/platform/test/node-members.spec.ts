@@ -550,6 +550,24 @@ describe('What code for Node reads from a request and a response', () => {
     },
   );
 
+  it('lets who wraps the answer put the status of a redirect right', () => {
+    // Given
+    const { res: sut } = TestingRequest.create();
+    const end = sut.end.bind(sut);
+
+    sut.end = (): typeof sut => {
+      sut.statusCode = 302;
+
+      return end();
+    };
+
+    // When
+    sut.redirect(999, '/a');
+
+    // Then
+    expect([sut.statusCode, sut.getHeader('location')]).toEqual([302, '/a']);
+  });
+
   it('takes a URL for a redirect, and has the older name of the socket', () => {
     // Given
     const { res: sut } = TestingRequest.create();
