@@ -263,17 +263,15 @@ export abstract class InjectedRequest {
 
   // Such as of the "readable-stream" package, which may also close without an end
   private static pipeForeign(source: NodeJS.ReadableStream, bytes: PassThrough): void {
-    let hasEnded = false;
+    const stop = (): void => {
+      if (!bytes.writableEnded) bytes.destroy(new StreamClosedError());
+    };
 
-    source
-      .once('end', () => {
-        hasEnded = true;
-      })
-      .once('close', () => {
-        if (!hasEnded) bytes.destroy(new StreamClosedError());
-      });
-
+    source.once('close', stop);
     source.pipe(bytes);
+
+    // One that was closed before tells it no more
+    if (Reflect.get(source, 'destroyed') === true) stop();
   }
 
   // Text becomes bytes on the way, and the "form-data" package gives no Readable

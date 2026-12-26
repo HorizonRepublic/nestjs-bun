@@ -344,6 +344,28 @@ describe('BunHttpResponse as a stream', () => {
       await expect(sut).rejects.toThrow('closed');
     });
 
+    it('refuses a stream once the status forbids a body', async () => {
+      // Given
+      const seen: unknown[] = [];
+
+      await answerWith((response) => {
+        response.type('text/csv').write('a');
+
+        try {
+          response.status(204).send(Readable.from(['b']));
+        } catch (error) {
+          seen.push(Reflect.get(Object(error), 'code'));
+          response.end();
+        }
+      });
+
+      // When
+      await (await fetch(`${origin}/stream`)).text();
+
+      // Then
+      expect(seen).toEqual(['ERR_HTTP_HEADERS_SENT']);
+    });
+
     it.each(['before', 'after'])(
       'releases a stream when the client leaves %s it is sent',
       async (when) => {

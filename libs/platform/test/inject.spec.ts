@@ -252,18 +252,22 @@ describe('app.inject()', () => {
     expect(response.json()).toMatchObject({ text: 'whole' });
   });
 
-  it('fails when a foreign stream closes before its end', async () => {
-    // Given: as one of the "readable-stream" package that was destroyed
-    const source = new Stream();
-    const payload: unknown = source;
+  it.each([false, true])(
+    'fails when a foreign stream closes before its end, before the call: %p',
+    async (isEarly) => {
+      // Given: as one of the "readable-stream" package that was destroyed
+      const source = new Stream();
+      const payload: unknown = source;
 
-    setTimeout(() => source.emit('close'), 5);
+      if (isEarly) Object.assign(source, { destroyed: true });
+      else setTimeout(() => source.emit('close'), 5);
 
-    // Then
-    await expect(
-      Promise.resolve(sut.inject({ method: 'POST', url: '/upload', payload })),
-    ).rejects.toMatchObject({ name: 'InjectFailedError' });
-  });
+      // Then
+      await expect(
+        Promise.resolve(sut.inject({ method: 'POST', url: '/upload', payload })),
+      ).rejects.toMatchObject({ name: 'InjectFailedError' });
+    },
+  );
 
   it('fails with the error of a form', async () => {
     // Given

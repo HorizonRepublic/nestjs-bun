@@ -388,7 +388,9 @@ export class BunHttpResponse extends ResponseStream {
     const isOpen = !this.writableEnded && this.endedStatus === null;
 
     // Behind compression only the head tells that it has begun
-    return isOpen && this.headersSent && this.hasHeader(HttpHeader.contentType);
+    return (
+      isOpen && this.headersSent && this.hasHeader(HttpHeader.contentType) && !this.forbidsBody()
+    );
   }
 
   // The message may name a path on the server
