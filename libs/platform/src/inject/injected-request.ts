@@ -1,4 +1,3 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { PassThrough, pipeline, Readable } from 'node:stream';
 
 import { HttpHeader } from '../adapters/utils/http-header.ts';
@@ -81,7 +80,6 @@ export abstract class InjectedRequest {
       timeout: () => undefined,
       protocol: 'http',
       whenRead,
-      runAsArrived: AsyncLocalStorage.snapshot(),
     };
   }
 

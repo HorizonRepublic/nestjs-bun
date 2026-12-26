@@ -1052,7 +1052,7 @@ describe('BunHttpResponse as a stream', () => {
         });
 
         response.write('part');
-        response.destroy();
+        context.run('its own', () => response.destroy());
       });
 
       await app.init();
@@ -1060,8 +1060,8 @@ describe('BunHttpResponse as a stream', () => {
       // When
       await context.run('the second', async () => app.inject('/stream').catch(() => undefined));
 
-      // Then
-      expect(await isClosed.promise).toBe('the second');
+      // Then: as with inject() of NodeAdapter
+      expect(await isClosed.promise).toBe('its own');
     });
 
     it('closes the socket as well when both are destroyed after the end', async () => {
