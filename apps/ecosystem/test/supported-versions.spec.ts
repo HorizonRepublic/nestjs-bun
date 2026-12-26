@@ -8,8 +8,17 @@ interface PackageFile {
 
 const root = join(import.meta.dir, '..');
 
-// It asks for the one patch it was built with, which no caret range keeps
-const pinnedPeers: ReadonlySet<string> = new Set(['nestjs-trpc rxjs']);
+const acceptedPeers: ReadonlySet<string> = new Set([
+  // It asks for the one patch it was built with, which no caret range keeps
+  'nestjs-trpc rxjs',
+
+  // It works with Nest 12 but does not say so yet
+  'nestjs-zod @nestjs/common',
+  'nestjs-zod @nestjs/swagger',
+
+  // It refuses only the lowest version that our packages allow
+  '@nestjs/cache-manager rxjs',
+]);
 
 const readPackage = async (folder: string): Promise<PackageFile | null> => {
   const manifest = Bun.file(join(folder, 'package.json'));
@@ -39,9 +48,9 @@ describe('The installed versions', () => {
     const refused = names.flatMap((name) =>
       Object.entries(installed.get(name)?.peerDependencies ?? {}).flatMap(([peer, range]) => {
         const version = installed.get(peer)?.version;
-        const isPinned = pinnedPeers.has(`${name} ${peer}`);
+        const isAccepted = acceptedPeers.has(`${name} ${peer}`);
 
-        return version === undefined || isPinned || Bun.semver.satisfies(version, range)
+        return version === undefined || isAccepted || Bun.semver.satisfies(version, range)
           ? []
           : [`${name} needs ${peer} ${range}, not ${version}`];
       }),

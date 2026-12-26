@@ -1,4 +1,4 @@
-import type { INestApplication, Type } from '@nestjs/common';
+import type { INestApplication, NestApplicationOptions, Type } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { AbstractHttpAdapter } from '@nestjs/core';
 import { NodeAdapter } from '@nestjs/platform-node';
@@ -23,17 +23,30 @@ export abstract class TestApp {
     return create();
   }
 
-  public static async start(
+  public static async start<App extends INestApplication = INestApplication>(
     module: Type,
     adapter: AbstractHttpAdapter,
-    configure?: (app: INestApplication) => void,
-  ): Promise<INestApplication> {
-    const app = await NestFactory.create(module, adapter, { logger: false, abortOnError: false });
+    configure?: (app: App) => void | Promise<void>,
+    options: NestApplicationOptions = {},
+  ): Promise<App> {
+    const app = await NestFactory.create<App>(module, adapter, {
+      logger: false,
+      abortOnError: false,
+      ...options,
+    });
 
-    configure?.(app);
+    await configure?.(app);
     await app.listen(0, TestApp.host);
 
     return app;
+  }
+
+  public static async get(
+    app: INestApplication,
+    path: string,
+    headers: Record<string, string> = {},
+  ): Promise<Response> {
+    return fetch(`${await app.getUrl()}${path}`, { headers });
   }
 
   public static async post(
