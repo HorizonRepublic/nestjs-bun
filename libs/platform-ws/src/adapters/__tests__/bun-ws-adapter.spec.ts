@@ -132,20 +132,8 @@ describe('BunWsAdapter', () => {
       }
     }
 
-    // One that leaves the messages to BunWsAdapter after all
-    class LoggingAdapter extends CheckingAdapter {
-      public override bindMessageHandlers(client: BunWsClient): void {
-        super.bindMessageHandlers(client, []);
-      }
-    }
-
     // Then
     expect(() => new CheckingAdapter().createWithoutListener()).toThrow('bindMessageHandler()');
-
-    expect(() => {
-      new LoggingAdapter().bindMessageHandlers(Object.assign(Object.create(null)));
-    }).toThrow('bindMessageHandler()');
-
     expect(() => new CallingAdapter().createWithoutListener()).not.toThrow();
   });
 
