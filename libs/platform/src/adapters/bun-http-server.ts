@@ -251,7 +251,11 @@ export class BunHttpServer extends EventEmitter {
     const { socket } = response;
 
     response.onSilence = (): boolean => this.emit(BunHttpServer.events.timeout, socket);
-    if (this.answerLimit > 0) response.setTimeout(this.answerLimit);
+
+    if (this.answerLimit > 0) {
+      response.setTimeout(this.answerLimit);
+      response.hasCommonLimit = true;
+    }
   }
 
   /**

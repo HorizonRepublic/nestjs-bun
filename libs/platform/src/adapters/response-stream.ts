@@ -49,6 +49,14 @@ export abstract class ResponseStream extends WatchedEmitter {
   private isFinished = false;
   private isClosed = false;
   private isTimed = false;
+
+  /**
+   * Set by the server, which knows nothing of this answer.
+   *
+   * @internal
+   */
+  public hasCommonLimit = false;
+
   private isLimitSpent = false;
   private hasFile = false;
 
@@ -272,6 +280,8 @@ export abstract class ResponseStream extends WatchedEmitter {
 
     if (callback !== undefined) this.on(timeout, callback);
 
+    this.hasCommonLimit = false;
+
     if (!this.isTimed) {
       this.isTimed = true;
 
@@ -358,7 +368,9 @@ export abstract class ResponseStream extends WatchedEmitter {
       const hasMoved = moves !== this.moveCount || waiting !== this.writableLength;
 
       // An application with a limit of its own, or with none by 0, has chosen how long it may take
-      if (hasMoved || (this.isTimed && !this.isLimitSpent)) {
+      const isChosen = this.isTimed && !this.hasCommonLimit && !this.isLimitSpent;
+
+      if (hasMoved || isChosen) {
         moves = this.moveCount;
         waiting = this.writableLength;
         since = performance.now();

@@ -25,7 +25,7 @@ The limits of Node's server work by their names, on `app.getHttpServer()`:
 | `setTimeout()`, `timeout`                | `response.setTimeout()` for each request; files, large answers sent whole and silent connections have the limits above |
 | `maxConnections`, `maxRequestsPerSocket` | throw: set them in the proxy                                                                                           |
 
-A callback of `setTimeout()` answers with the response: text written to the socket is lost, as `socket.write()` and `socket.end()` only close the connection. On Linux Bun tells of what a client has taken every megabyte or two, so give slow clients time for 3 MB.
+`setTimeout()` counts behind a server of `node:http` too. Its callback answers with the response: text written to the socket is lost, as `socket.write()` and `socket.end()` only close the connection. On Linux Bun tells of what a client has taken every megabyte or two, so give slow clients time for 3 MB.
 
 JSON of more than 5000 levels is refused, as Bun needs seconds to write it again, which many handlers and exception filters do, and no other client is answered meanwhile. A WebSocket gateway ignores such a message, as it does one that is no JSON, unless a `messageParser` of your own reads it, which then has to look at the levels itself; Socket.IO closes the connection of the client, with all its namespaces.
 
