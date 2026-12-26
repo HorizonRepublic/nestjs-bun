@@ -351,8 +351,10 @@ export abstract class ResponseStream extends WatchedEmitter {
    */
   public refreshTimeout(): void {
     this.moveCount++;
+    if (this.limitTimer === null) return;
+
     this.isLimitSpent = false;
-    this.limitTimer?.refresh();
+    this.limitTimer.refresh();
   }
 
   /** The connection of the client, as on the request. */
