@@ -100,7 +100,24 @@ describe('Mounted middleware on BunAdapter', () => {
 
     // When / Then
     expect(await visit('/users/7')).toEqual([]);
-    expect(await visit('/')).toEqual([]);
+    expect(handled).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { what: 'alone', paths: [[]] },
+    { what: 'before a path', paths: [[], '/admin'] },
+    { what: 'deeper', paths: ['/admin', ['/users', []]] },
+    { what: 'with a hole', paths: Array.from({ length: 1 }) },
+  ])('refuses an empty list $what, which could mean all paths or none', async ({ paths }) => {
+    // Given
+    await start();
+
+    const adapter: BunAdapter = app.getHttpAdapter().getInstance();
+
+    // Then
+    expect(() => {
+      adapter.use(paths, save);
+    }).toThrow('an empty list among its paths');
   });
 
   it('hides no part of the path from a check, however it is spelled', async () => {

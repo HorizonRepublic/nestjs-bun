@@ -501,6 +501,9 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     if (isEmptyList) {
       this.router.use(handlers.flat(), new PathMatcher([], true));
+    } else if (Array.isArray(first) && BunAdapter.hasEmptyList(first)) {
+      // All paths on NodeAdapter and none on Express, so nobody can mean it
+      throw new UnsupportedFeatureError('app.use() with an empty list among its paths');
     } else if (paths.length > 0 && paths.every((path) => typeof path === 'string')) {
       const isRoot = first === '' || first === BunAdapter.rootPath;
 
@@ -508,6 +511,13 @@ export class BunAdapter extends AbstractHttpAdapter<
     } else {
       this.router.use(args.flat());
     }
+  }
+
+  private static hasEmptyList(value: unknown): boolean {
+    if (!Array.isArray(value)) return value === undefined;
+
+    // Not some() alone, which leaves out holes
+    return value.length === 0 || Array.from(value).some((one) => BunAdapter.hasEmptyList(one));
   }
 
   /** What `consumer.apply(...).forRoutes(...)` registers each of its paths with. */
