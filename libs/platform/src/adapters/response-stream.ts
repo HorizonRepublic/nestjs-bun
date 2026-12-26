@@ -195,9 +195,9 @@ export abstract class ResponseStream extends WatchedEmitter {
    * gets a moment to leave first: on Node it is with the system by then.
    */
   public destroy(error?: Error): this {
-    const isEnded = this.bodyParts?.writableEnded === true;
+    const isGoingOut = this.bodyParts?.writableEnded === true && !this.bodyParts.destroyed;
 
-    if (!isEnded || this.req.webRequest.signal.aborted) {
+    if (!isGoingOut || this.req.webRequest.signal.aborted) {
       this.cutOff(error);
 
       return this;
@@ -219,6 +219,8 @@ export abstract class ResponseStream extends WatchedEmitter {
    * @internal
    */
   public cutOff(error?: Error): void {
+    this.isLeaving = false;
+
     if (this.bodyParts !== null) this.bodyParts.destroy(error);
     else if (this.sentResponse === null) this.cut(error);
   }

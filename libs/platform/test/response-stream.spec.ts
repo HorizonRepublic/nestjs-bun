@@ -974,6 +974,30 @@ describe('BunHttpResponse as a stream', () => {
       expect(states).toEqual([true, false, true]);
     });
 
+    it('closes the socket when the limit cuts an answer that a listener destroys as well', async () => {
+      // Given
+      const isClosed = Promise.withResolvers<void>();
+
+      await answerWith((response, request) => {
+        response.on('close', () => response.destroy());
+        request.socket.on('close', isClosed.resolve);
+        response.setTimeout(100);
+        response.write(Buffer.alloc(2 ** 25));
+        response.end('END');
+      });
+
+      const client = connect(readPort(), Loopback.host).pause();
+
+      client.on('error', () => undefined);
+
+      // When
+      client.write('GET /stream HTTP/1.1\r\nHost: x\r\n\r\n');
+
+      // Then
+      expect(await Promise.race([isClosed.promise, wait(2000, 'never')])).toBeUndefined();
+      client.destroy();
+    });
+
     it('keeps the connection of a HEAD request whose answer was destroyed', async () => {
       // Given
       await answerWith((response) => {
@@ -990,11 +1014,20 @@ describe('BunHttpResponse as a stream', () => {
       // When: longer than the limit of a connection that was cut
       await Bun.sleep(6000);
       client.write('HEAD /stream HTTP/1.1\r\nHost: x\r\n\r\n');
-      await Bun.sleep(100);
+
+      const deadline = performance.now() + 3000;
+
+      while (!client.closed && received.split('HTTP/1.1 500').length < 3) {
+        if (performance.now() > deadline) break;
+
+        // oxlint-disable-next-line no-await-in-loop -- looks again after a pause
+        await Bun.sleep(5);
+      }
+
+      client.destroy();
 
       // Then
       expect(received.match(/HTTP\/1.1 500/g)).toHaveLength(2);
-      client.destroy();
     }, 15_000);
 
     it('lets no client hold the connection of an answer that was destroyed', async () => {
