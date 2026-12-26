@@ -166,6 +166,34 @@ describe('A client of BunWsAdapter', () => {
     expect(await answer).toEqual([{ event: 'echo', data: 1 }]);
   });
 
+  it('does not wait at the end for an answer that a replaced send() has refused', async () => {
+    // Given
+    prepare = (client): void => {
+      client.send = (): never => {
+        throw new TypeError('refused');
+      };
+    };
+
+    const closing = await TestingGateways.start(
+      { providers: [StateGateway] },
+      { gracefulShutdown: true, gracePeriod: 3000 },
+    );
+
+    const client = await TestingClient.open(closing.buildUrl());
+
+    client.send('echo', 1);
+    await Bun.sleep(20);
+
+    // When
+    const begun = performance.now();
+
+    await closing.app.close();
+
+    // Then
+    expect(performance.now() - begun).toBeLessThan(1500);
+    client.socket.close();
+  });
+
   it('works for an application that keeps it in a proxy', async () => {
     // Given
     const seen: unknown[] = [];
