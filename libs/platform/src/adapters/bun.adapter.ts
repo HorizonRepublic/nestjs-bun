@@ -501,10 +501,12 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     if (isEmptyList) {
       this.router.use(handlers.flat(), new PathMatcher([], true));
-    } else if (Array.isArray(first) && BunAdapter.hasEmptyList(first)) {
+    } else if (paths.every((path) => typeof path === 'string')) {
       // All paths on NodeAdapter and none on Express, so nobody can mean it
-      throw new UnsupportedFeatureError('app.use() with an empty list among its paths');
-    } else if (paths.length > 0 && paths.every((path) => typeof path === 'string')) {
+      if (Array.isArray(first) && BunAdapter.hasEmptyList(first)) {
+        throw new UnsupportedFeatureError('app.use() with an empty list among its paths');
+      }
+
       const isRoot = first === '' || first === BunAdapter.rootPath;
 
       this.router.use(handlers.flat(), isRoot ? null : new PathMatcher(paths, true));

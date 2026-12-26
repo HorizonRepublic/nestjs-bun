@@ -293,10 +293,11 @@ describe('Handshake of BunIoAdapter', () => {
       expect([status, headers.get('access-control-allow-origin')]).toEqual([200, app]);
     });
 
-    it.each<[string[], string]>([
+    it.each<[unknown, string]>([
       [['x-token'], 'x-token'],
       [[], ''],
-    ])('keeps to the older name of allowedHeaders: %j', async (headers, expected) => {
+      [new Set(['x-token']), ''],
+    ])('keeps to the older name of allowedHeaders: %p', async (headers, expected) => {
       // Given
       const older: object = { origin: app, headers };
 

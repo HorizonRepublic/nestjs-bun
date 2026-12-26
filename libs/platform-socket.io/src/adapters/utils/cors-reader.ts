@@ -127,9 +127,11 @@ export abstract class CorsReader {
     ...others
   }: CorsOptions): CorsOptions['allowedHeaders'] {
     const older: unknown = Reflect.get(others, 'headers');
-    const isUsable = typeof older === 'string' || Array.isArray(older);
 
-    return allowedHeaders || !isUsable ? allowedHeaders : older;
+    if (allowedHeaders || !older) return allowedHeaders;
+
+    // Anything else allows none
+    return typeof older === 'string' || Array.isArray(older) ? older : [];
   }
 
   // Not a default: one that is there but undefined, as of a lookup that found nothing, lets nobody in
