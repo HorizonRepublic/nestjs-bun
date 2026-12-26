@@ -15,6 +15,7 @@ import type {
   UpgradeOptions,
 } from '../types/engine.ts';
 import { ClosingEngine } from './closing-engine.ts';
+import { SocketFlow } from './socket-flow.ts';
 import { CorsHeaders } from './utils/cors-headers.ts';
 import type { EngineSettings } from './utils/engine-settings.ts';
 import { VolatileWrites } from './utils/volatile-writes.ts';
@@ -86,7 +87,10 @@ export class SocketEngine {
       });
 
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- its types hide the transport
-      VolatileWrites.dropFor(socket as unknown as EngineClient);
+      const client = socket as unknown as EngineClient;
+
+      VolatileWrites.dropFor(client);
+      SocketFlow.guide(client);
     });
   }
 
@@ -108,7 +112,8 @@ export class SocketEngine {
     let isDropped = false;
 
     socket.send = (data): number => {
-      const status = send(data, this.isCompressed(data));
+      const isCompressed = this.isCompressed(data);
+      const status = socket.data.flow?.send(send, data, isCompressed) ?? send(data, isCompressed);
 
       if (status === 0 && !isDropped && SocketEngine.measure(data) > 0) {
         isDropped = true;
@@ -119,6 +124,7 @@ export class SocketEngine {
     };
 
     this.engine.onWebSocketOpen(socket);
+    SocketFlow.watch(socket);
   }
 
   private isCompressed(data: string | Bun.BufferSource | Blob): boolean {
@@ -357,7 +363,12 @@ export class SocketEngine {
     // All the engine takes of Bun's server
     const server = {
       upgrade: (upgraded: Request, { headers, data }: UpgradeOptions): boolean => {
-        const socketData: SocketData = { ...data, engine: this, isProbed: false };
+        const socketData: SocketData = {
+          ...data,
+          engine: this,
+          isProbed: false,
+          flow: null,
+        };
 
         this.engine.announceHeaders(headers, request, isInitial);
 

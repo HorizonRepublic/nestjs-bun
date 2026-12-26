@@ -1,10 +1,10 @@
-import type { EngineClient } from '../../../types/engine.ts';
+import type { VolatileClient } from '../../../types/engine.ts';
 import { VolatileWrites } from '../volatile-writes.ts';
 
 describe('VolatileWrites', () => {
   const written: unknown[] = [];
   let buffered = 0;
-  let sut: EngineClient;
+  let sut: VolatileClient;
 
   beforeEach(() => {
     written.length = 0;

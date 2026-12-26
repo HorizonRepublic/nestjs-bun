@@ -64,6 +64,9 @@ export class EngineRouter implements GatewayHandler {
       message: (socket, message): void => {
         EngineRouter.receive(socket, message);
       },
+      drain: (socket): void => {
+        socket.data.flow?.settle();
+      },
       close: (socket, code, reason): void => {
         this.stalled.remove(socket);
         socket.data.engine.engine.onWebSocketClose(socket, code, reason);
