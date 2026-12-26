@@ -32,6 +32,7 @@ export abstract class FileSource {
       source.readableLength === 0 &&
       source.readableFlowing === null &&
       source.readableEncoding === null &&
+      Reflect.get(source, 'pos') === Reflect.get(source, 'start') &&
       !FileSource.hasListeners(source) &&
       FileSource.readsPlainly(source)
     );
@@ -65,7 +66,7 @@ export abstract class FileSource {
   }
 
   // Replaced on the stream itself, any of them may change what is read
-  private static hasOwnMethods(source: ReadStream): boolean {
+  public static hasOwnMethods(source: ReadStream): boolean {
     return Object.getOwnPropertyNames(source).some(
       (name) => typeof Reflect.get(source, name) === 'function',
     );

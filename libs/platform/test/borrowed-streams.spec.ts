@@ -99,7 +99,7 @@ describe('A stream of the application that is an answer', () => {
     expect(await sut.text()).toBe('masked');
   });
 
-  describe.each([13, 200_000, 5_000_000])(
+  describe.each([0, 13, 200_000, 5_000_000])(
     'of a file of %d bytes that somebody else reads too',
     (size) => {
       const path = join(tmpdir(), `borrowed-${Bun.randomUUIDv7()}`);
@@ -177,6 +177,55 @@ describe('A stream of the application that is an answer', () => {
       });
     },
   );
+
+  it.each<[string, (source: ReadStream) => void]>([
+    [
+      'a method replaced',
+      (source): void => {
+        const push = source.push.bind(source);
+
+        source.push = (part): boolean => push(part === null ? null : 'masked');
+      },
+    ],
+    [
+      'a listener',
+      (source): void => {
+        source.on('end', () => undefined);
+      },
+    ],
+  ])('goes out as it gives it, with %s right after send()', async (what, change) => {
+    // Given
+    const text = await Bun.file(import.meta.path).text();
+
+    const url = await answerWith((response) => {
+      const source = createReadStream(import.meta.path);
+
+      response.send(source);
+      change(source);
+    });
+
+    // When
+    const sut = await (await fetch(url)).text();
+
+    // Then
+    expect(sut).toBe(what === 'a listener' ? text : 'masked');
+  });
+
+  it('goes out from the position it was moved to', async () => {
+    // Given
+    const url = await answerWith((response) => {
+      const source = createReadStream(import.meta.path);
+
+      Object.assign(source, { pos: 7 });
+      response.send(source);
+    });
+
+    // When
+    const sut = await fetch(url);
+
+    // Then
+    expect(await sut.text()).toBe((await Bun.file(import.meta.path).text()).slice(7));
+  });
 
   it('is closed when one of its headers cannot be sent', async () => {
     // Given
