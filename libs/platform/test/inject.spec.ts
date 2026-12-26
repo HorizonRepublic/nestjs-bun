@@ -556,7 +556,9 @@ describe('app.inject()', () => {
 
   it('gives the refusal of a large stream also when a filter takes its time', async () => {
     // Given
-    const app = await createApp<NestBunApplication>(new BunAdapter());
+    const app = await NestFactory.create<NestBunApplication>(InjectModule, new BunAdapter(), {
+      logger: false,
+    });
 
     app.useGlobalFilters({
       catch: async (error: { getStatus?(): number }, host: ArgumentsHost): Promise<void> => {
@@ -569,6 +571,8 @@ describe('app.inject()', () => {
           .end();
       },
     });
+
+    await app.init();
 
     // When
     const answer = await app.inject({
