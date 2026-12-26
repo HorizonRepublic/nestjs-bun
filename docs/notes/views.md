@@ -23,4 +23,6 @@ Do not return a whole query or body from a `@Render()` handler. The adapter keep
 
 ejs adds the path and lines of the view to the message of an error, so do not send `exception.message` from a filter of your own.
 
+A function that calls back, or a `compile()` template, has to give a text or bytes. A number, a boolean, a list or a plain object is sent as a text, such as `[object Object]`, where `NodeAdapter` answers 500.
+
 A view name never leads out of the folders of the views, except through a link you put there.

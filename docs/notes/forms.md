@@ -15,7 +15,7 @@ import * as qs from 'qs';
 app.useBodyParser('urlencoded', { parser: (text) => qs.parse(text) });
 ```
 
-- This replaces `{ extended: true }` of the other adapters, which throws here.
+- This replaces `{ extended: true }` of the other adapters, which throws here. Express goes deeper than `qs` by itself: `qs.parse(text, { depth: 32, arrayLimit: 100 })` comes near it.
 - The function gets the body as text, and its result becomes `req.body`.
 - `limit` and `parameterLimit` (1000 fields) are checked before it runs. The limits on depth and array size, and the handling of `__proto__` keys, are then those of the parser you pass; check its defaults.
 - A `RangeError`, `SyntaxError` or `URIError` that the function throws is a 400, such as that of `strictDepth`, but not the rejection of an async one. Any other error goes to the exception filters as it is.
