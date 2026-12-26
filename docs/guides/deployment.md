@@ -33,7 +33,41 @@ app.enableShutdownHooks();
 
 Without this line a container that is stopped drops the requests that run. With it, SIGTERM calls `app.close()`: no new connections, up to `shutdownTimeout` (10 seconds) for running requests, then the `onApplicationShutdown()` hooks. Give the container longer than that; Kubernetes waits 30 seconds by default.
 
-A load balancer may send requests for a few more seconds. Wait for it in `beforeApplicationShutdown()`, while the application still answers and its health check already fails. Answers then tell their clients to close the connection, so that the next request goes to another instance. Not so with a `Connection` header of your own, to a client that still sends a large body, and for requests that already run with `return503OnClosing`. `onModuleDestroy()` runs before that, so close what requests need, such as the database, in `onApplicationShutdown()`. `return503OnClosing: true` in the options of `NestFactory.create()` answers what comes in that time with a 503; without the wait it helps little, as the server then stops at once. See [HTTPS and closing](../notes/https.md#closing).
+An open `@Sse()` stream counts as a running request, so `app.close()` waits the whole `shutdownTimeout` for it.
+
+A load balancer may send requests for a few more seconds. Wait for it in `beforeApplicationShutdown()`, while the application still answers and its health check already fails:
+
+```ts
+@Injectable()
+export class Shutdown implements BeforeApplicationShutdown {
+  private isStopping = false;
+
+  assertRunning(): void {
+    if (this.isStopping) throw new ServiceUnavailableException();
+  }
+
+  async beforeApplicationShutdown(signal?: string): Promise<void> {
+    this.isStopping = true;
+
+    // Not for app.close() in a test; longer than the load balancer takes to notice
+    if (signal !== undefined) await new Promise((resolve) => setTimeout(resolve, 5000));
+  }
+}
+
+@Controller('health')
+export class HealthController {
+  constructor(private readonly shutdown: Shutdown) {}
+
+  @Get()
+  check(): object {
+    this.shutdown.assertRunning();
+
+    return { status: 'ok' };
+  }
+}
+```
+
+List `Shutdown` in the `providers` of the module. Answers then tell their clients to close the connection, so that the next request goes to another instance. Not so with a `Connection` header of your own, to a client that still sends a large body, and for requests that already run with `return503OnClosing`. `onModuleDestroy()` runs before that, so close what requests need, such as the database, in `onApplicationShutdown()`. `return503OnClosing: true` in the options of `NestFactory.create()` answers what comes in that time with a 503; without the wait it helps little, as the server then stops at once. See [HTTPS and closing](../notes/https.md#closing).
 
 ## Behind a proxy
 
