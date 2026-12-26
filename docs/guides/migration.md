@@ -15,6 +15,8 @@ Move to NestJS 12.7 or newer first, on the platform you have, and let the tests 
 +import type { Request } from 'express';
 ```
 
+With Socket.IO and `ioredis`, wait until both clients are ready before `app.listen()`, or messages between processes get lost without an error: see [the example](../notes/socket-io.md#your-own-adapter).
+
 ## 2. Change the start
 
 ```sh
@@ -55,7 +57,7 @@ Options of `NestFactory.create()` such as `cors`, `bodyParser`, `rawBody` and `l
 | `Request` of Express, `FastifyRequest`             | `BunHttpRequest`     |
 | `Response` of Express, `FastifyReply`              | `BunHttpResponse`    |
 
-The last two are classes, so Nest's metadata can name them, with `import` as with `import type`.
+The last two are classes, so Nest's metadata can name them, with `import` as with `import type`. `NextFunction` comes from `@nestjs-bun/platform` too, and `request.body` is `unknown`, not `any`: say what it is, or let `@Body()` do it.
 
 Change all types first: `tsc --noEmit` then lists every method of Express that is missing. Your own fields on the request, declared for Express before, are declared like this:
 
@@ -105,6 +107,7 @@ Functions `(req, res, next)` run as before, with `app.use()` and `consumer.apply
 
 - **CORS**: use `app.enableCors()`, not the `cors` package. Its types take fewer mistakes: a list of origins has to be a plain array, not `readonly`.
 - **Bodies**: `app.useBodyParser('json', { limit: '1mb' })` instead of `express.json()`.
+- **Compression** hides files from Bun, so they go out without a `Content-Length`, and a `StreamableFile` answers no ranges. Leave out the routes with files: `consumer.apply(compression()).exclude('files/*path').forRoutes('*path')`.
 - **Uploads**: `FileInterceptor` and the others of `@nestjs/platform-express` work, so keep that package and `multer` for them.
 
 ## 6. What Nest packages need
@@ -129,11 +132,11 @@ A package that asks Nest for the name of the platform is told `node`. For one th
 - **Bodies after the answer.** Bun drops what has not been read, so read a body to its end before you reply.
 - **Gateways refuse pages of other hosts.** Add your frontend to `allowedOrigins`, or to `cors` for Socket.IO.
 - **JSON.** A `toJSON()` that changes other fields of the same object comes too late: they have been read by then.
-- **Files.** `StreamableFile` of `createReadStream()` answers ranges by itself. See [Files](../notes/files.md).
+- **Files.** `StreamableFile` of `createReadStream()` answers ranges by itself, but not behind `compression`. See [Files](../notes/files.md).
 
 ## 8. Tests
 
-`supertest` with `app.getHttpServer()` works. `app.inject()` answers without a port: [Testing without a server](../notes/testing.md). Jest runs on Node.js, where the adapter cannot start, so run the tests with `bun test`, which knows `describe`, `it`, `expect` and `jest.fn()`.
+`supertest` with `app.getHttpServer()` works. `app.inject()` answers without a port: [Testing without a server](../notes/testing.md). Jest runs on Node.js, where the adapter cannot start, so run the tests with `bun test`, which knows `describe`, `it`, `expect` and `jest.fn()`. Vitest runs on Bun with `bunx --bun vitest run`.
 
 **`bun test` does not find Nest's `*.e2e-spec.ts`**, and says nothing about it: it looks for `.spec`, `_spec`, `.test` and `_test` before the extension. Name the files, or rename them to `*.e2e.spec.ts`, and check that as many tests run as before:
 
