@@ -77,6 +77,7 @@ describe('A client of BunWsAdapter', () => {
     'settle',
     'transmit',
     'dismiss',
+    'isOpen',
     'user',
   ])('may carry a field "%s" of the application, as with WsAdapter', async (name) => {
     // Given
@@ -173,7 +174,7 @@ describe('A client of BunWsAdapter', () => {
       // oxlint-disable-next-line no-restricted-globals -- what an application may do
       const proxy = new Proxy(client, {});
 
-      seen.push(proxy.readyState, proxy.isOpen, proxy.bufferedAmount, proxy.subscribe('a'));
+      seen.push(proxy.readyState, proxy.bufferedAmount, proxy.subscribe('a'));
       proxy.ping();
       proxy.send(JSON.stringify({ event: 'proxied' }));
     };
@@ -183,7 +184,7 @@ describe('A client of BunWsAdapter', () => {
 
     // Then
     expect(await client.take(1)).toEqual([{ event: 'proxied' }]);
-    expect(seen).toEqual([1, true, 0, true]);
+    expect(seen).toEqual([1, 0, true]);
     client.socket.close();
   });
 

@@ -41,14 +41,17 @@ export class Farewell {
   private letGo(): boolean {
     // All at once, or those who hear that one has left would tell all others, who leave next
     for (const client of this.clients) {
-      if (client.isOpen && BunWsClient.readQueue(client).isIdle) BunWsClient.sendAway(client);
+      if (BunWsClient.isOpen(client) && BunWsClient.readQueue(client).isIdle) {
+        BunWsClient.sendAway(client);
+      }
     }
 
     let isAnyLeft = false;
 
     for (const client of this.clients) {
-      if (client.isOpen || !BunWsClient.readQueue(client).checkRead()) isAnyLeft = true;
-      else this.dismiss(client);
+      if (BunWsClient.isOpen(client) || !BunWsClient.readQueue(client).checkRead()) {
+        isAnyLeft = true;
+      } else this.dismiss(client);
     }
 
     return isAnyLeft;

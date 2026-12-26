@@ -77,6 +77,10 @@ export class BunWsClient extends EventEmitter {
     reason: 'Going Away',
   };
 
+  // Before anybody can replace it
+  // oxlint-disable-next-line typescript/unbound-method -- only compared
+  private static readonly plainSend = BunWsClient.prototype.send;
+
   /** For the application, such as the user the handshake found. */
   public readonly data: Record<string, unknown> = {};
 
@@ -96,7 +100,7 @@ export class BunWsClient extends EventEmitter {
     this[ClientKey.outbox] = outbox;
     this[ClientKey.queue] = queue;
 
-    queue.answerThrough(this);
+    queue.answerThrough(this, BunWsClient.plainSend);
   }
 
   /** @internal */
@@ -111,8 +115,13 @@ export class BunWsClient extends EventEmitter {
     return this[ClientKey.goodbye] !== null && readyState === this.OPEN ? this.CLOSING : readyState;
   }
 
-  public get isOpen(): boolean {
-    return this.readyState === this.OPEN;
+  /**
+   * Not a getter, as an application may keep a field of that name.
+   *
+   * @internal
+   */
+  public static isOpen(client: BunWsClient): boolean {
+    return client.readyState === client.OPEN;
   }
 
   /** Bytes that wait until the client reads. */
@@ -136,7 +145,7 @@ export class BunWsClient extends EventEmitter {
     const [settings, done] =
       typeof options === 'function' ? [{}, options] : [options ?? {}, callback];
 
-    if (!this.isOpen) {
+    if (!BunWsClient.isOpen(this)) {
       if (done !== undefined) this[ClientKey.outbox].callSoon(done, new SocketClosedError());
 
       return;
@@ -212,7 +221,7 @@ export class BunWsClient extends EventEmitter {
   ): void {
     const [data] = given;
     const done = given.find((value) => typeof value === 'function');
-    const { isOpen } = client;
+    const isOpen = BunWsClient.isOpen(client);
 
     if (isOpen) send(BunWsClient.readProbeData(data));
 
@@ -237,7 +246,7 @@ export class BunWsClient extends EventEmitter {
    */
   public pause(): void {
     // Or its answer to the ping before a goodbye would not be read
-    if (this.isOpen) this[ClientKey.queue].hold();
+    if (BunWsClient.isOpen(this)) this[ClientKey.queue].hold();
   }
 
   public resume(): void {
@@ -245,7 +254,7 @@ export class BunWsClient extends EventEmitter {
   }
 
   public close(code?: number, reason?: string): void {
-    if (!this.isOpen) return;
+    if (!BunWsClient.isOpen(this)) return;
 
     if (code !== undefined && !BunWsClient.isCloseCode(code)) throw new InvalidCloseCodeError(code);
 
@@ -324,7 +333,10 @@ export class BunWsClient extends EventEmitter {
 
   /** Joins a topic of its gateway: `server.publish()` reaches every client of one at once. */
   public subscribe(topic: string): boolean {
-    return this.isOpen && this[ClientKey.socket].subscribe(this[ClientKey.topicPrefix] + topic);
+    return (
+      BunWsClient.isOpen(this) &&
+      this[ClientKey.socket].subscribe(this[ClientKey.topicPrefix] + topic)
+    );
   }
 
   public unsubscribe(topic: string): boolean {

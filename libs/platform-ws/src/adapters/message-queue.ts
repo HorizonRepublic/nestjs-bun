@@ -90,10 +90,9 @@ export class MessageQueue {
   }
 
   /** An application may replace send() of its client, which then has to see the answers too. */
-  public answerThrough(client: AnsweringClient): void {
+  public answerThrough(client: AnsweringClient, plainSend: AnsweringClient['send']): void {
     this.client = client;
-    // oxlint-disable-next-line typescript/unbound-method -- only compared
-    this.plainSend = client.send;
+    this.plainSend = plainSend;
   }
 
   /** No handler runs or waits. */

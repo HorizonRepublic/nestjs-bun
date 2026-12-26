@@ -386,7 +386,7 @@ describe('app.close() with BunWsAdapter', () => {
       private readonly server!: BunWsServer;
 
       public handleDisconnect(): void {
-        for (const { isOpen } of this.server.clients) if (isOpen) sent.push(1);
+        for (const { readyState } of this.server.clients) if (readyState === 1) sent.push(1);
       }
     }
 

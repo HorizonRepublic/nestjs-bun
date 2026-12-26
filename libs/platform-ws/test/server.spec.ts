@@ -734,7 +734,7 @@ describe('BunWsServer and its clients', () => {
 
     // Then: 62 letters of two bytes each
     expect(() => RoomGateway.last?.close(1000, 'ї'.repeat(62))).toThrow('123 bytes');
-    expect(RoomGateway.last?.isOpen).toBe(true);
+    expect(RoomGateway.last?.readyState).toBe(1);
   });
 
   it('tells the callback of a send that Bun has dropped the message', async () => {
@@ -1207,7 +1207,7 @@ describe('BunWsServer and its clients', () => {
     await waitUntil(() => RoomGateway.last?.isPaused === true);
     stalled.resume();
     await waitUntil(() => RoomGateway.last?.isPaused === false);
-    expect(RoomGateway.last?.isOpen).toBe(true);
+    expect(RoomGateway.last?.readyState).toBe(1);
     stalled.destroy();
   });
 
@@ -1249,7 +1249,7 @@ describe('BunWsServer and its clients', () => {
 
     // Then
     await waitUntil(() => RoomGateway.left.length > 0);
-    expect(RoomGateway.last?.isOpen).toBe(false);
+    expect(RoomGateway.last?.readyState).not.toBe(1);
   }, 20_000);
 
   it('stops reading while the application asks it to', async () => {
