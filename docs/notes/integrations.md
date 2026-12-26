@@ -1,6 +1,6 @@
 # Integrations
 
-Most packages of the Nest ecosystem need nothing special: GraphQL with Apollo, Passport, the throttler, Terminus, Swagger, `@nestjs/serve-static`, `@nestjs/storage` and the validation pipes work as they are. GraphQL subscriptions need one more step, see below. Two things to know:
+Most packages of the Nest ecosystem need nothing special; [Packages of the ecosystem](ecosystem.md) lists those we have tried. Two things to know:
 
 - Some packages ask `getType()` of the adapter for the platform. It answers "node", as requests and responses follow Nest's Node adapter. A package that refuses "node", or knows only Express, may work with `new BunAdapter({ platformType: 'express' })`; with `'bun'` your own code can tell this adapter apart, but `@nestjs/apollo` does not start.
 
@@ -13,6 +13,39 @@ Most packages of the Nest ecosystem need nothing special: GraphQL with Apollo, P
 `@sentry/nestjs` works as its guide for Nest shows, with `import './instrument.ts'` first in `main.ts`. Start with `bun --preload @sentry/bun/import src/main.ts`, with `@sentry/bun` of the same version installed, 11.15 or newer: without it, traces have no names of routes, controllers and filters. A bundle or an executable needs the plugin of `@sentry/bun/plugin` when it is built instead. Do not add `bunServerIntegration()` nor call `init()` of `@sentry/bun`, or each request is traced twice.
 
 It works because the server tells of each request on the channel `http.server.request.start` of `node:diagnostics_channel`, as a server of `node:http` does on Node, polling of Socket.IO included. As there, messages on a WebSocket have no request of their own: use `Sentry.withIsolationScope()` before `setUser()` in a gateway. Other tools that follow it work too, when they subscribe before `app.listen()`.
+
+## Traces
+
+OpenTelemetry and Datadog watch servers of `node:http` or `Bun.serve`, and learn little of our requests. Middleware that opens a span for each brings them back with OpenTelemetry, and joins the trace of the caller:
+
+```ts
+import { context, propagation, SpanKind, trace } from '@opentelemetry/api';
+import type { BunHttpRequest, BunHttpResponse, NextFunction } from '@nestjs-bun/platform';
+
+export function traceRequest(
+  request: BunHttpRequest,
+  response: BunHttpResponse,
+  next: NextFunction,
+): void {
+  const parent = propagation.extract(context.active(), request.headers);
+  const span = trace
+    .getTracer('http')
+    .startSpan(request.method, { kind: SpanKind.SERVER }, parent);
+
+  response.once('close', () => {
+    const route = request.route?.path;
+
+    if (route !== undefined) span.updateName(`${request.method} ${route}`);
+
+    span.setAttribute('http.response.status_code', response.statusCode);
+    span.end();
+  });
+
+  context.with(trace.setSpan(parent, span), next);
+}
+```
+
+Add it first of all: `app.use(traceRequest)`. Spans for `fetch` need nothing. Datadog names each request by a pattern of ours, such as `/:p1/:p2`: set `resource.name` of the active span in an interceptor, from `request.route.path`.
 
 ## Another server in front
 

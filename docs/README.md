@@ -31,7 +31,8 @@ Each note states what you have to know about one subject, and why.
 | [Order of middleware](notes/middleware-order.md)     | Which routes middleware runs for, and how to protect the documentation of Swagger           |
 | [Static files](notes/static-files.md)                | How to serve a folder, and how to protect a part of it                                      |
 | [Views](notes/views.md)                              | Which template engines work, and what a view gets                                           |
-| [Integrations](notes/integrations.md)                | What GraphQL and tools that watch the server need                                           |
+| [Packages of the ecosystem](notes/ecosystem.md)      | Which packages work, which need a step, and what to take instead                            |
+| [Integrations](notes/integrations.md)                | What GraphQL, Sentry and tools that watch the server need                                   |
 | [Errors to catch](notes/errors.md)                   | Which errors the packages export                                                            |
 | [Data of the current request](notes/request-data.md) | Why to prefer `AsyncLocalStorage` to request-scoped providers, and how to set up nestjs-cls |
 | [Testing](notes/testing.md)                          | How to answer requests without a server, and what `app.inject()` leaves out                 |

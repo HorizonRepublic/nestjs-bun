@@ -17,6 +17,13 @@ Move to NestJS 12.7 or newer first, on the platform you have, and let the tests 
 
 With Socket.IO and `ioredis`, wait until both clients are ready before `app.listen()`, or messages between processes get lost without an error: see [the example](../notes/socket-io.md#your-own-adapter).
 
+### What Bun does differently
+
+- **It reads `.env` files itself**, before Nest does: `.env`, `.env.local` and that of `NODE_ENV`. `@nestjs/config` takes their values for those of the shell, so `envFilePath` loses against them, and `PASSWORD=pa$word` becomes `pa`, as Bun fills in `$word`. Start with `bun --no-env-file src/main.ts`, or write `env = false` in `bunfig.toml`.
+- **It looks for `tsconfig.json` in the folder where it starts**, not beside the file. From elsewhere, as in a monorepo or a service of systemd, the start fails with `undefined is not an object (evaluating 'descriptor.value')`. Use `bun --cwd=apps/api src/main.ts`.
+- **Files are ES modules.** Two entities that name each other fail with `Cannot access 'User' before initialization` in a project that was compiled to CommonJS. Write `author: Relation<User>` with TypeORM, `Rel<User>` with MikroORM.
+- **Enums stay texts in parameters.** `@Query('level') level: Level` gives `'2'` for a numeric enum, as Bun does not tell Nest that it is a number. Write `@Query('level', ParseIntPipe)`, and `@Type(() => Number)` in a DTO.
+
 ## 2. Change the start
 
 ```sh
@@ -45,7 +52,7 @@ There is no build step any more:
 | `start:prod` | `node dist/main`     | `bun src/main.ts`         |
 | `build`      | `nest build`         | `tsc --noEmit`            |
 
-The plugins of `@nestjs/swagger` and `@nestjs/graphql` in `nest-cli.json` ran inside `nest build`, so they no longer run: without them the documentation of a DTO is empty where it has no decorators. Write `@ApiProperty()` or `@Field()` yourself, or generate the metadata with the `PluginMetadataGenerator` of `@nestjs/cli` and load it, as Nest describes for SWC.
+The plugins of `@nestjs/swagger` and `@nestjs/graphql` in `nest-cli.json` run inside `nest build`, so `bun src/main.ts` goes without them: the documentation of a DTO is then empty where it has no decorators. To keep them, start with `nest start --exec bun`, also with `--watch`, or run what is built: `nest build && bun dist/main.js`.
 
 Options of `NestFactory.create()` such as `cors`, `bodyParser`, `rawBody` and `logger` work as before. Of `httpsOptions` Bun knows the usual ones, such as `key`, `cert` and `ca`, but no `pfx` and no `SNICallback`: [HTTPS](../notes/https.md).
 
@@ -112,6 +119,8 @@ Functions `(req, res, next)` run as before, with `app.use()` and `consumer.apply
 
 ## 6. What Nest packages need
 
+More than a hundred packages, and what some of them need, are listed in [Packages of the ecosystem](../notes/ecosystem.md).
+
 | Package                                                                                                | What to do                                                                                                      |
 | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
 | `@nestjs/swagger`, `@nestjs/passport`, `@nestjs/throttler`, `@nestjs/terminus`, `@nestjs/serve-static` | nothing                                                                                                         |
@@ -124,6 +133,7 @@ A package that asks Nest for the name of the platform is told `node`. For one th
 ## 7. Behaviour to test
 
 - **Limits.** A body above 100 KB gets a 413, as on Express. New are the limits on paths: a parameter above 100 characters is a 414, so raise `maxParamLength` for tokens in links; more than 32 segments are a 404, see `maxPathSegments`. New are the time limits too: 10 seconds for a silent client, 60 for a body, 10 for running requests after `app.close()`. `server.setTimeout()` works; `maxConnections` throws, as Bun has no such limit. See [Limits and timeouts](../notes/limits.md).
+- **The order of routes.** Of two routes for one path the more specific one wins, as on `platform-node`; Express takes the first. With `@Get(':id')` before `@Get('me')`, Express answers `/me` with the first, we with the second, which may have other guards. While you are on Express, `routeConflictPolicy: { shadow: 'warn' }` in `NestFactory.create()` lists such pairs.
 - **Paths are case-sensitive**, as on `platform-node`: `/API/Products` is a 404 when the route is `/api/products`. Express finds it.
 - **No `ETag` on what handlers return**, so no 304 either. Express adds one to JSON and texts; set it yourself, or let the proxy do it. Files have theirs.
 - **Texts are `text/plain`**, also a 404 outside of the global prefix; Express says `text/html`. Set the type for HTML.

@@ -21,7 +21,7 @@ CMD ["bun", "src/main.ts"]
 - **Start `bun` itself, not `bun run start`**: one process less, and the container ends with the exit code of the application.
 - **The user `bun` may not write to `/app`.** Give it the folders it needs before `USER bun`: `RUN mkdir uploads && chown bun:bun uploads`. Copy others that the application reads, such as `public`.
 - A health check without other tools: `HEALTHCHECK CMD ["bun", "-e", "process.exit((await fetch('http://127.0.0.1:3000/health')).ok ? 0 : 1)"]`.
-- **Keep `tsconfig.json` in the image**: without its decorator options the start fails with an error such as `undefined is not an object (evaluating 'descriptor.value')`.
+- **Keep `tsconfig.json` in the image**: without its decorator options the start fails with an error such as `undefined is not an object (evaluating 'descriptor.value')`. Bun reads it from the folder where it starts.
 - `app.listen(3000)` listens on all addresses. For one machine only, name it: `app.listen(3000, '127.0.0.1')`.
 - An executable instead of the sources starts faster and needs less memory, but answers no faster: [AOT and JIT](../notes/aot-and-jit.md).
 
