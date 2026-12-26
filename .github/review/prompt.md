@@ -14,8 +14,9 @@ This review covers `{{RANGE}}`. When it does not begin with `{{BASE}}`, the comm
 1. Read the files above.
 2. Check each open finding of `comments.json` and `summary.md` against the code: is it fixed, still open, or declined by a maintainer for a reason that holds? Look at the fixes themselves as closely as at new code.
 3. Run the code-review skill with `high --include-nits --include-pre-existing {{RANGE}}`. The packages we replace are in `node_modules`: compare with their code.
-4. Drop what an earlier finding says already.
-5. Return the result:
+4. Go over each finding once more: who meets it, by the table of `rules.md`? Look for the package, the page or the client that shows it. Drop what nobody meets, also when it is true, and set the severity by the table; it does not apply to tests, texts, types, speed, workflows, scripts and releases. Grep in `node_modules` itself finds nothing: give it the folder of a package, such as `libs/platform/node_modules/@nestjs/core`, or its `dist` when it has one. Found nothing? Read its files by their path.
+5. Drop what an earlier finding says already.
+6. Return the result:
    - `findings`: the new ones only, with the next free numbers. `path` and `line` are a line that this pull request adds or changes: the one that causes the mistake; so is `startLine`, when there are several. When there is none, leave `line` null; the finding then goes into the summary. `body` is the whole comment in its form.
    - `closed`: the earlier findings that are fixed or declined and whose thread is not resolved, also when the last summary has them as fixed already. `note` is one short sentence: what fixes it, or the reason it was declined for. Their threads are resolved, so close one only when the code shows it, never on a doubt.
    - `summary`: the whole summary in its form, about the whole pull request, with every open finding. Link a new one as `[title]({{R3}})` with its number: the address is filled in. For an earlier one take `html_url` from `comments.json`; one that is not there stands below the last summary and keeps its text, so its row needs no link.

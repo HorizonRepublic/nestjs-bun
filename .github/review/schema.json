@@ -8,7 +8,17 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "severity", "category", "existing", "path", "line", "title", "body"],
+        "required": [
+          "id",
+          "severity",
+          "metBy",
+          "category",
+          "existing",
+          "path",
+          "line",
+          "title",
+          "body"
+        ],
         "properties": {
           "id": {
             "type": "string",
@@ -16,6 +26,10 @@
           },
           "severity": {
             "enum": ["critical", "major", "minor"]
+          },
+          "metBy": {
+            "type": ["string", "null"],
+            "enum": ["anybody", "usual", "unusual", null]
           },
           "category": {
             "enum": [

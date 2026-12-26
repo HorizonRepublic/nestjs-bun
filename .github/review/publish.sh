@@ -87,7 +87,7 @@ elsewhere=''
 while IFS= read -r finding; do
   # The facts for tools, invisible to readers
   finding=$(jq --compact-output --arg commit "$COMMIT" '.body += "\n\n<!-- finding "
-      + ({id, severity, category, existing, path, line, commit: $commit} | tojson) + " -->"' <<< "$finding")
+      + ({id, severity, metBy, category, existing, path, line, commit: $commit} | tojson) + " -->"' <<< "$finding")
 
   id=$(jq --raw-output .id <<< "$finding")
 
