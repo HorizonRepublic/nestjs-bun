@@ -55,7 +55,9 @@ describe('Gateways of an application that listens already', () => {
   @Module({})
   class EmptyModule {}
 
-  it.each<[string, BunWsAdapterOptions, BunGatewayOptions, BunGatewayOptions, boolean]>([
+  it.each<[string, BunWsAdapterOptions, BunGatewayOptions | null, BunGatewayOptions, boolean]>([
+    ['as the first, with the default', {}, null, { maxPayload: 2 ** 20 }, true],
+    ['as the first, with more', {}, null, { maxPayload: 2 ** 20 + 1 }, false],
     ['with a larger maxPayload', {}, { maxPayload: 100 }, { maxPayload: 101 }, false],
     ['with a larger one of the adapter', { maxPayload: 5e6 }, { maxPayload: 100 }, {}, false],
     ['with an equal one', {}, { maxPayload: 100 }, { maxPayload: 100 }, true],
@@ -67,7 +69,7 @@ describe('Gateways of an application that listens already', () => {
     const adapter = new BunWsAdapter(app, options);
 
     app.useWebSocketAdapter(adapter);
-    adapter.create(0, { path: '/first', ...first });
+    if (first !== null) adapter.create(0, { path: '/first', ...first });
     await app.listen(0, host);
 
     // When
