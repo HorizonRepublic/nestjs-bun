@@ -24,6 +24,14 @@ export abstract class RoutePath {
     return isAlone && token?.type === 'wildcard' ? token.name : null;
   }
 
+  /** Whether a path begins with text or a param, but no "/"; a wildcard takes the first one itself. */
+  public static lacksSlash(path: string): boolean {
+    const [first] = parse(path).tokens;
+    const isText = first?.type === 'text';
+
+    return isText ? !first.value.startsWith(RoutePath.separator) : first?.type === 'param';
+  }
+
   /** Every path a pattern stands for, optional groups expanded, one per shape; each starts with "/". */
   public static expand(path: string): TokenData[] {
     const variants = RoutePath.expandTokens(parse(path).tokens);
