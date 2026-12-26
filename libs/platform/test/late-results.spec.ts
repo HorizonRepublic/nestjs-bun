@@ -116,6 +116,43 @@ describe('What a handler returns when something else has answered', () => {
     expect(await released.promise).toBe(kind);
   });
 
+  it('is released when it comes late and an earlier listener has gone', async () => {
+    // Given: as on-finished does for a log of requests
+    const origin = await start(true, ({ socket }, response) => {
+      const note = jest.fn();
+
+      socket.on('close', note);
+      response.on('finish', () => socket.off('close', note));
+      response.status(503).send('too slow');
+    });
+
+    Reflect.set(ClientConnection, 'idleMs', 10);
+
+    // When
+    await fetch(`${origin}/late-observable`);
+
+    // Then
+    expect(await released.promise).toBe('observable');
+    Reflect.set(ClientConnection, 'idleMs', 100);
+  });
+
+  it('leaves the signal of an answered request alone', async () => {
+    // Given
+    const seen = Promise.withResolvers<boolean>();
+
+    const origin = await start(true, (request) => {
+      request.socket.on('close', () => {
+        seen.resolve(request.signal.aborted);
+      });
+    });
+
+    // When
+    await fetch(`${origin}/text`);
+
+    // Then
+    expect(await seen.promise).toBeFalse();
+  });
+
   it('gives "close" of the socket some time after the answer, and then shows it as destroyed', async () => {
     // Given
     const seen = Promise.withResolvers<boolean[]>();

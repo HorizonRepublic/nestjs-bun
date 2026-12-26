@@ -507,7 +507,8 @@ export class BunHttpRequest extends RequestStream {
   private followAnswer(): AbortSignal {
     const leaving = new AbortController();
 
-    if (this.socket.destroyed) leaving.abort();
+    // After a complete answer the socket may end by itself, which cuts nothing
+    if (this.socket.destroyed && !this.res.writableFinished) leaving.abort();
     else {
       this.res.once('close', () => {
         if (!this.res.writableFinished) leaving.abort();

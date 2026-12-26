@@ -401,6 +401,20 @@ describe('app.useStaticAssets()', () => {
     expect(actual?.status).not.toBe(404);
   });
 
+  it('goes on after a link that leads nowhere, as serve-static', async () => {
+    // Given
+    await symlink('circle.txt', join(folder, 'circle.txt'));
+    await Bun.write(join(folder, 'circle.html'), 'circle');
+    await listen({ extensions: ['txt', 'html'] });
+
+    // When
+    const [actual, expected] = await Promise.all([bun, node].map((app) => ask(app, '/circle')));
+
+    // Then
+    expect(actual).toEqual(expected ?? {});
+    expect(actual).toHaveProperty('status', 200);
+  });
+
   it('tries the extensions in turn', async () => {
     // Given
     bun.useStaticAssets(folder, { extensions: ['htm', 'html'] });

@@ -56,10 +56,20 @@ export abstract class FileFinder {
     try {
       return await FileFinder.inspect(path);
     } catch (error) {
+      if (others.length === 0) throw error;
+
       // One that is there and cannot be read is not missing
-      if (others.length === 0 || !FileFinder.isMissing(error)) throw error;
+      if (!FileFinder.isMissing(error) && (await FileFinder.isFile(path))) throw error;
 
       return FileFinder.findFirst(others);
+    }
+  }
+
+  private static async isFile(path: string): Promise<boolean> {
+    try {
+      return (await Bun.file(path).stat()).isFile();
+    } catch {
+      return false;
     }
   }
 

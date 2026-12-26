@@ -48,6 +48,7 @@ export class ClientConnection extends WatchedEmitter {
   private isCut = false;
   private isAnnounced = false;
   private isIdle = false;
+  private isEnding = false;
 
   // Out of sight of JSON and logs, which would print the whole application with a request
   readonly #server: BunHttpServer | null;
@@ -215,9 +216,12 @@ export class ClientConnection extends WatchedEmitter {
   // Whoever still listens after the answer, as Nest does for what a handler returned too late, would
   // never hear of an end: Bun forgets a request that it has answered
   private endWhenIdle(): void {
-    if (!this.#owner.writableFinished) return;
+    if (!this.#owner.writableFinished || this.isEnding) return;
+
+    this.isEnding = true;
 
     setTimeout(() => {
+      this.isEnding = false;
       if (this.listenerCount(ClientConnection.closeEvent) === 0) return;
 
       this.isIdle = true;
@@ -235,17 +239,17 @@ export class ClientConnection extends WatchedEmitter {
       throw new UnsupportedFeatureError(`The "${String(event)}" event of request.socket`);
     }
 
+    // Each time: an earlier listener may be gone by now
+    if (this.#owner.closed) this.endWhenIdle();
+
     if (this.isFollowed) return;
 
     this.isFollowed = true;
 
-    if (this.#owner.closed) this.endWhenIdle();
-    else {
-      this.#owner.once(ClientConnection.closeEvent, () => {
-        if (this.hasLostAnswer) this.announceClose();
-        else this.endWhenIdle();
-      });
-    }
+    this.#owner.once(ClientConnection.closeEvent, () => {
+      if (this.hasLostAnswer) this.announceClose();
+      else if (this.listenerCount(ClientConnection.closeEvent) > 0) this.endWhenIdle();
+    });
 
     this.request.signal.addEventListener(
       ClientConnection.abortEvent,
