@@ -55,35 +55,34 @@ describe('Gateways of an application that listens already', () => {
   @Module({})
   class EmptyModule {}
 
-  it('are refused also for the maxPayload of the adapter', async () => {
+  it.each<[string, BunWsAdapterOptions, BunGatewayOptions, BunGatewayOptions, boolean]>([
+    ['with a larger maxPayload', {}, { maxPayload: 100 }, { maxPayload: 101 }, false],
+    ['with a larger one of the adapter', { maxPayload: 5e6 }, { maxPayload: 100 }, {}, false],
+    ['with an equal one', {}, { maxPayload: 100 }, { maxPayload: 100 }, true],
+    ['without one', {}, { maxPayload: 100 }, {}, true],
+    ['with as much as there is', { maxPayload: Infinity }, {}, {}, true],
+  ])('open unless Bun was told of less: %s', async (_name, options, first, late, isOpen) => {
     // Given
     const app = await NestFactory.create(EmptyModule, new BunAdapter(), { logger: false });
-    const adapter = new BunWsAdapter(app, { maxPayload: 5e6 });
+    const adapter = new BunWsAdapter(app, options);
 
     app.useWebSocketAdapter(adapter);
-    adapter.create(0, { path: '/small', maxPayload: 100 });
+    adapter.create(0, { path: '/first', ...first });
     await app.listen(0, host);
 
-    // Then
-    expect(() => adapter.create(0, { path: '/late' })).toThrow('maxPayload');
+    // When
+    const outcome = ((): unknown => {
+      try {
+        return adapter.create(0, { path: '/late', ...late });
+      } catch (error) {
+        return error;
+      }
+    })();
+
     await app.close();
-  });
-
-  it('are refused when they take larger messages than Bun was told', async () => {
-    // Given
-    const app = await NestFactory.create(EmptyModule, new BunAdapter(), { logger: false });
-    const adapter = new BunWsAdapter(app);
-
-    app.useWebSocketAdapter(adapter);
-    await app.listen(0, host);
 
     // Then
-    expect(() => adapter.create(0, { path: '/late', maxPayload: 5e6 })).toThrow(
-      expect.objectContaining({ name: 'GatewayConflictError' }),
-    );
-
-    expect(() => adapter.create(0, { path: '/late' })).not.toThrow();
-    await app.close();
+    expect(outcome).toMatchObject(isOpen ? { path: '/late' } : { name: 'GatewayConflictError' });
   });
 });
 

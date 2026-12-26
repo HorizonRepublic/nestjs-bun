@@ -140,7 +140,7 @@ export class BunWsAdapter extends AbstractWsAdapter {
     // Bun takes the limit once, when the application begins to listen
     const taken = BunServerGuard.accepts(this.httpServer) ? this.httpServer.gatewayLimits : null;
 
-    if (taken && maxPayload !== undefined && maxPayload > taken.maxPayload) {
+    if (taken && maxPayload !== undefined && server.maxPayload > taken.maxPayload) {
       throw new GatewayConflictError(
         'Declare the gateway with the largest "maxPayload" before the application listens.',
       );
