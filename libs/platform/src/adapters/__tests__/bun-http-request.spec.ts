@@ -136,11 +136,7 @@ describe('BunHttpRequest', () => {
 
     // Then
     expect(sut.get('set-cookie')).toEqual(['a=1']);
-
-    // The types know the usual spelling alone
-    const listed: unknown = sut.get('Set-Cookie');
-
-    expect(listed).toEqual(['a=1']);
+    expect(sut.get('Set-Cookie')).toEqual(['a=1']);
   });
 
   it('skips an empty referrer header', () => {
