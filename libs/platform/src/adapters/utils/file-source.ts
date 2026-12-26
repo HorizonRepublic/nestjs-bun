@@ -16,9 +16,6 @@ export abstract class FileSource {
 
   private static readonly fileSystemSymbol = 'kFs';
 
-  // Replaced on the stream itself, one of them may change what is read
-  private static readonly readingMethods = ['_read', 'pipe', 'push', 'read'];
-
   /** Whether the bytes of a stream are those of a file, and nobody waits for them. */
   public static isUntouched(source: Readable): source is FileStream {
     return (
@@ -56,7 +53,14 @@ export abstract class FileSource {
       fileSystem !== null &&
       Reflect.get(fileSystem, 'read') === read &&
       Object.getPrototypeOf(source) === ReadStream.prototype &&
-      !FileSource.readingMethods.some((name) => Object.hasOwn(source, name))
+      !FileSource.hasOwnMethods(source)
+    );
+  }
+
+  // Replaced on the stream itself, any of them may change what is read
+  private static hasOwnMethods(source: ReadStream): boolean {
+    return Object.getOwnPropertyNames(source).some(
+      (name) => typeof Reflect.get(source, name) === 'function',
     );
   }
 

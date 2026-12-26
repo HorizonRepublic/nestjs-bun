@@ -57,6 +57,15 @@ describe('A stream of the application that is an answer', () => {
         });
       },
     ],
+    [
+      'emit',
+      (source): void => {
+        const emit = source.emit.bind(source);
+
+        source.emit = (event: string, ...values: unknown[]): boolean =>
+          Reflect.apply(emit, undefined, [event, ...(event === 'data' ? ['masked'] : values)]);
+      },
+    ],
   ])('goes out as its own %s() gives it', async (_name, replace) => {
     // Given
     const url = await answerWith((response) => {
