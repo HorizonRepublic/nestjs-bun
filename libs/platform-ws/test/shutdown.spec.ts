@@ -76,6 +76,10 @@ describe('app.close() with BunWsAdapter', () => {
     SlowGateway.release = Promise.withResolvers();
   });
 
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   it('says goodbye to the clients, without waiting for handlers', async () => {
     // Given
     await start();
@@ -236,7 +240,6 @@ describe('app.close() with BunWsAdapter', () => {
     expect(performance.now() - startedAt).toBeLessThan(1000);
     expect(performance.now() - startedAt).toBeGreaterThan(45);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('1 clients'));
-    warn.mockRestore();
     SlowGateway.release.resolve();
   });
 
@@ -288,6 +291,5 @@ describe('app.close() with BunWsAdapter', () => {
 
     // Then
     expect(errors).toHaveBeenCalledWith(expect.objectContaining({ message: 'of the application' }));
-    errors.mockRestore();
   });
 });
