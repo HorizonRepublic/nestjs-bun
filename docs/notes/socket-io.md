@@ -65,6 +65,19 @@ export class RedisIoAdapter extends BunIoAdapter {
 }
 ```
 
+With `ioredis`, wait until both clients are ready before `app.listen()`. A subscription that is sent between "connect" and "ready" is lost without an error, and the process hears nothing from the others:
+
+```ts
+import { once } from 'node:events';
+
+const publisher = new Redis(process.env.REDIS_URL);
+const subscriber = publisher.duplicate();
+
+await Promise.all([once(publisher, 'ready'), once(subscriber, 'ready')]);
+
+const adapterConstructor = createAdapter(publisher, subscriber);
+```
+
 ## Coming from `IoAdapter`
 
 - An option that would do nothing throws at startup, among them `allowEIO3`, `serveClient: true` and, in `perMessageDeflate`, all but `threshold`.
