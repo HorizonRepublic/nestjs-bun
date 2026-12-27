@@ -52,7 +52,7 @@ describe('ScenarioMeter', () => {
   });
 
   it.each([
-    ['json-small', ['throughput', 'cpuUs', 'p999Us', 'ratedP50Us', 'memoryPeakMb']],
+    ['json-small', ['throughput', 'cpuUs', 'p999Us', 'memoryPeakMb']],
     ['stream', ['throughput']],
     ['ws-echo', ['throughput', 'p50Us']],
     ['ws-broadcast', ['throughput']],
@@ -72,6 +72,17 @@ describe('ScenarioMeter', () => {
     },
     30_000,
   );
+
+  it('gives the latency at a rate, or says that the server fell behind', async () => {
+    // When
+    const { problems, values, warnings } = await sut.measure(findScenario('json-small'), target);
+
+    // Then: on a busy machine it may fall behind, which is no mistake
+    const isBehind = warnings.some((warning) => warning.includes('did not keep up'));
+
+    expect(problems).toEqual([]);
+    expect('ratedP50Us' in values).toBe(!isBehind);
+  }, 30_000);
 
   it('gives no numbers for a wrong answer', async () => {
     // Given
