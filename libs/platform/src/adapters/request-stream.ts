@@ -10,6 +10,7 @@ import type { AnyListener } from '../types/response.ts';
 import type { BunHttpResponse } from './bun-http-response.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { LazyBase } from './utils/lazy-base.ts';
+import { PartSearch } from './utils/part-search.ts';
 import { TimeLimits } from './utils/time-limits.ts';
 
 const LazyReadable: typeof Readable = LazyBase.skipConstructor(Readable);
@@ -395,6 +396,15 @@ export abstract class RequestStream extends LazyReadable {
 
     // Sets the stream up, by which parsers see that nothing is left
     Reflect.get(this, RequestStream.stateProperty);
+  }
+
+  public override pipe<Target extends NodeJS.WritableStream>(
+    target: Target,
+    options?: { end?: boolean },
+  ): Target {
+    PartSearch.improve(target);
+
+    return super.pipe(target, options);
   }
 
   public override on(event: string | symbol, listener: AnyListener): this {

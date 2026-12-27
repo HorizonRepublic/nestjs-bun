@@ -230,10 +230,13 @@ export class SentFile {
 
     if (response.forbidsBody()) {
       response.end();
-    } else if (response.isReplaced || (range === undefined && this.wouldBunSplit())) {
+    } else if (response.isWatchedByPart || (range === undefined && this.wouldBunSplit())) {
       this.sendParts(found, { start, end });
     } else {
       const file = Bun.file(found.path);
+
+      // For whoever reads the headers as they leave, such as a log
+      if (response.isWrapped()) response.setHeader(HttpHeader.contentLength, end - start + 1);
 
       response.sendBlob(this.isWhole(range) ? file : file.slice(start, end + 1));
     }
@@ -271,7 +274,7 @@ export class SentFile {
     );
   }
 
-  // For libraries that replaced a method to see the parts, such as compression
+  // For libraries that replaced write() to see the parts, such as compression
   private sendParts({ path, isEmbedded }: FoundFile, { start, end }: ByteRange): void {
     const { response } = this;
 

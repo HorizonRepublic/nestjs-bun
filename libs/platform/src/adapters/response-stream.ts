@@ -100,6 +100,9 @@ export abstract class ResponseStream extends WatchedEmitter {
   /** The status and headers, which can no longer change. */
   protected abstract prepareHead(): ResponseInit;
 
+  /** Whether a file is ready, and waits only for the end: nothing may come before it. */
+  protected abstract get hasHeldFile(): boolean;
+
   /**
    * Whether the status is one that carries no body.
    *
@@ -121,6 +124,15 @@ export abstract class ResponseStream extends WatchedEmitter {
 
     // Before the headers leave, or the filters could not answer
     Reply.assertChunk(part);
+
+    // Its length has been told, so there is no room for more
+    if (this.hasHeldFile) {
+      const done = typeof encoding === 'function' ? encoding : callback;
+
+      if (done !== undefined) queueMicrotask(done);
+
+      return true;
+    }
 
     const parts = this.bodyParts ?? this.openParts();
 

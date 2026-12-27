@@ -94,6 +94,9 @@ export class BunHttpResponse extends ResponseStream {
   private sentHead: Response | null = null;
   private hasJsonPassedSend = false;
 
+  // It goes out once middleware that replaced end() calls the one it has replaced
+  private heldFile: Blob | null = null;
+
   /** True after writeHead() too, as in Node: the headers can no longer change. */
   public get headersSent(): boolean {
     return (this.sentResponse !== null && !this.isCut) || this.headStatus !== null;
@@ -519,6 +522,30 @@ export class BunHttpResponse extends ResponseStream {
       this.setHeader(HttpHeader.contentDisposition, BunHttpResponse.unnamedFile);
     }
 
+    if (this.end === BunHttpResponse.prototype.end) {
+      this.answerWithFile(file);
+
+      return;
+    }
+
+    // As on Node, where the head leaves with the first part
+    if (this.headStatus === null) this.callWriteHead();
+
+    this.heldFile = file;
+
+    try {
+      this.callReplacedEnd();
+    } catch (error) {
+      // The head is out, so nobody else can answer any more
+      if (this.hasHeldFile) this.answerWithFile(file);
+
+      throw error;
+    }
+  }
+
+  private answerWithFile(file: Blob): void {
+    this.heldFile = null;
+
     // A small one leaves at once
     if (TimeLimits.isLargeSize(file.size)) this.req.noteLargeAnswer();
 
@@ -551,6 +578,7 @@ export class BunHttpResponse extends ResponseStream {
     if (last !== null) Reply.assertChunk(last);
 
     if (this.isStreaming) this.endParts(last, lastEncoding);
+    else if (this.heldFile !== null) this.answerWithFile(this.heldFile);
     else this.sendLast(last, lastEncoding);
 
     return this;
@@ -747,12 +775,21 @@ export class BunHttpResponse extends ResponseStream {
    *
    * @internal
    */
-  public get isReplaced(): boolean {
-    return this.isWrapped() || this.write !== BunHttpResponse.prototype.write;
+  public get isWatchedByPart(): boolean {
+    return this.write !== BunHttpResponse.prototype.write;
   }
 
-  // Libraries such as compression replace these to change or delay the answer
-  private isWrapped(): boolean {
+  /** @internal */
+  protected override get hasHeldFile(): boolean {
+    return this.heldFile !== null;
+  }
+
+  /**
+   * Whether a library, such as compression, replaced a method to change or delay the answer.
+   *
+   * @internal
+   */
+  public isWrapped(): boolean {
     return (
       this.end !== BunHttpResponse.prototype.end ||
       this.writeHead !== BunHttpResponse.prototype.writeHead
