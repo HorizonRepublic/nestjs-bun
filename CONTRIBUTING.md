@@ -23,19 +23,20 @@ Each project is an Nx project. `bunx nx show projects` lists them, `bunx nx grap
 
 Every command runs through `bun run`. Per-project work (tests, builds, package checks) goes through Nx, which caches it and runs projects in dependency order; repository-wide tools (formatting, lint, type-check) run once over the whole tree.
 
-| Command                                      | What it does                                                                                                                     |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `bun run verify`                             | What the `Check` job runs: `lint`, `typecheck`, then `test`, `build`, `check-package` and `check-aot`                            |
-| `bun run lint`                               | Check formatting (oxfmt), lint (oxlint, type-aware) and unused code (knip)                                                       |
-| `bun run lint:fix`                           | Format and apply lint fixes                                                                                                      |
-| `bun run typecheck`                          | Type-check every project with `bun check`                                                                                        |
-| `bun run test`                               | Run tests in every project                                                                                                       |
-| `bun run build`                              | Build every project                                                                                                              |
-| `bun run check-package`                      | Build every package and check it with publint and `attw --profile esm-only`                                                      |
-| `bunx nx run-many -t check-aot`              | Check that applications with our packages can be compiled ahead of time                                                          |
-| `bunx nx run platform:bench`                 | Run the micro benchmarks                                                                                                         |
-| `bunx nx run platform-bench:bench-ecosystem` | Load applications with popular packages on our adapter, `NodeAdapter` and Express; needs `wrk`, `PACKAGES=helmet,zod` picks some |
-| `bunx nx run nest-conformance:baseline`      | Run Nest's own suite against the recorded baseline, a separate required check                                                    |
+| Command                                         | What it does                                                                                                                     |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `bun run verify`                                | What the `Check` job runs: `lint`, `typecheck`, then `test`, `build`, `check-package` and `check-aot`                            |
+| `bun run lint`                                  | Check formatting (oxfmt), lint (oxlint, type-aware) and unused code (knip)                                                       |
+| `bun run lint:fix`                              | Format and apply lint fixes                                                                                                      |
+| `bun run typecheck`                             | Type-check every project with `bun check`                                                                                        |
+| `bun run test`                                  | Run tests in every project                                                                                                       |
+| `bun run build`                                 | Build every project                                                                                                              |
+| `bun run check-package`                         | Build every package and check it with publint and `attw --profile esm-only`                                                      |
+| `bunx nx run-many -t check-aot`                 | Check that applications with our packages can be compiled ahead of time                                                          |
+| `bunx nx run platform:bench`                    | Run the micro benchmarks                                                                                                         |
+| `bunx nx run platform-bench:bench-ecosystem`    | Load applications with popular packages on our adapter, `NodeAdapter` and Express; needs `wrk`, `PACKAGES=helmet,zod` picks some |
+| `bun apps/platform-bench/src/lab/main.ts quick` | Prove that every scenario of the [benchmark suite](apps/platform-bench/METHOD.md) works; `run` measures them, which takes hours  |
+| `bunx nx run nest-conformance:baseline`         | Run Nest's own suite against the recorded baseline, a separate required check                                                    |
 
 Before opening a pull request, `bun run verify` must pass.
 

@@ -145,7 +145,15 @@ describe('LabComparison.write', () => {
     // Given
     const builtIn = { name: 'built-in', version: '1' };
     const echo = LabResults.buildMeasurement({ scenario: 'ws-echo', generator: builtIn });
-    const more = { ...before, measurements: [...before.measurements, echo] };
+
+    const more = {
+      ...before,
+      scenarios: before.scenarios.flatMap((scenario) => [
+        scenario,
+        { ...scenario, name: 'ws-echo' },
+      ]),
+      measurements: [...before.measurements, echo],
+    };
 
     const other = {
       ...after,

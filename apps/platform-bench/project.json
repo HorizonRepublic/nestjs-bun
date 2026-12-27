@@ -22,6 +22,14 @@
         "cwd": "{projectRoot}",
         "command": "bun src/ecosystem.ts"
       }
+    },
+    "lab": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "bun src/lab/main.ts"
+      }
     }
   }
 }
