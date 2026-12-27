@@ -77,7 +77,7 @@ export interface SideReport {
 }
 
 /** A scenario as it was run, for a report that needs nothing but the file. */
-interface ScenarioRecord {
+export interface ScenarioRecord {
   readonly name: string;
   readonly group: string;
   readonly about: string;
@@ -86,7 +86,7 @@ interface ScenarioRecord {
 }
 
 /** A pair of scenario and target that was not measured. */
-interface SkippedPair {
+export interface SkippedPair {
   readonly scenario: string;
   readonly target: string;
   readonly reason: string;
@@ -112,3 +112,6 @@ interface TargetRecord {
   readonly name: string;
   readonly about: string;
 }
+
+/** Both machines as they are now. */
+export type RunSides = Pick<LabResult, 'server' | 'load'>;

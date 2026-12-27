@@ -8,3 +8,6 @@ export interface MeterReading {
   readonly problems: readonly string[];
   readonly warnings: readonly string[];
 }
+
+/** Why a run ended. */
+export type RunEnd = 'complete' | 'out of time' | 'too little free memory' | 'too many failures';
