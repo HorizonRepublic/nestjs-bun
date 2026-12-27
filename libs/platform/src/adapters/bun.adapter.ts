@@ -43,6 +43,7 @@ import { RequestTarget } from '../router/request-target.ts';
 import { RouteLadder } from '../router/route-ladder.ts';
 import { RoutePath } from '../router/route-path.ts';
 import { VersionFilter } from '../router/version-filter.ts';
+import type { NestBunApplication } from '../types/application.ts';
 import type { BunBodyParserOptionsMap, BunBodyParserType } from '../types/body-parser.ts';
 import type { Callback } from '../types/callback.ts';
 import type { GatewayHandler, ListenCallback } from '../types/http-server.ts';
@@ -100,7 +101,8 @@ import { TlsSettings } from './utils/tls-settings.ts';
 export class BunAdapter extends AbstractHttpAdapter<
   BunHttpServer,
   BunHttpRequest,
-  BunHttpResponse
+  BunHttpResponse,
+  NestBunApplication
 > {
   // Where a handler registered without a path is mounted, as in Express
   private static readonly rootPath = '/';
