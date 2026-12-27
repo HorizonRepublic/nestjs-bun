@@ -10,7 +10,7 @@ export interface GeneratorInfo {
 }
 
 /** What else the machine did during a round. */
-interface RoundNoise {
+export interface RoundNoise {
   /** CPU time that the hypervisor gave to others; null where the system does not tell. */
   readonly stealPercent: number | null;
 
@@ -44,7 +44,7 @@ export interface Measurement {
 }
 
 /** The hardware and the system of one side. */
-interface MachineReport {
+export interface MachineReport {
   readonly system: string;
   readonly kernel: string;
   readonly architecture: string;
@@ -59,7 +59,7 @@ interface MachineReport {
 }
 
 /** The software of one side. */
-interface SoftwareReport {
+export interface SoftwareReport {
   readonly commit: string;
   readonly hasLocalChanges: boolean;
 

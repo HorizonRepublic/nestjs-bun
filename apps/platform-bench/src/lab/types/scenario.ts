@@ -47,7 +47,7 @@ export interface HttpScenario extends ScenarioBase {
 }
 
 /** The time from the start of the process to its first right answer. */
-interface StartScenario extends ScenarioBase {
+export interface StartScenario extends ScenarioBase {
   readonly kind: 'start';
   readonly request: LabRequest;
   readonly expected: LabExpectation;
