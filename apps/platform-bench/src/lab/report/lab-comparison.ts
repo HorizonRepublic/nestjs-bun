@@ -43,7 +43,7 @@ export abstract class LabComparison {
     );
   }
 
-  /** Numbers that only one of the runs has, such as those of a server that fails now. */
+  /** Targets, scenarios and numbers of only one run, such as those of a server that fails now. */
   public static listLost(before: LabResult, after: LabResult): string[] {
     const [earlier, later] = [new ResultTable(before), new ResultTable(after)];
     const names = new Set(after.targets.map(({ name }) => name));
@@ -216,16 +216,21 @@ export abstract class LabComparison {
     return { ...machine, bun: software.bun, node: software.node, ...software.packages };
   }
 
+  /** By scenario, as the clients of gateways always come from the built-in one. */
   private static compareGenerators(before: LabResult, after: LabResult): string[] {
-    const old = LabComparison.listGenerators(before);
-    const current = LabComparison.listGenerators(after);
+    return before.scenarios.flatMap(({ name }) => {
+      const old = LabComparison.listGenerators(before, name);
+      const current = LabComparison.listGenerators(after, name);
 
-    return old === current ? [] : [`generators: ${old} and ${current}`];
+      return old === '' || current === '' || old === current
+        ? []
+        : [`the generator of ${name}: ${old} and ${current}`];
+    });
   }
 
-  private static listGenerators({ measurements }: LabResult): string {
+  private static listGenerators({ measurements }: LabResult, name: string): string {
     const names = measurements
-      .filter(({ problems }) => problems.length === 0)
+      .filter(({ problems, scenario }) => problems.length === 0 && scenario === name)
       .map(({ generator }) => `${generator.name} ${generator.version}`);
 
     return [...new Set(names)].toSorted().join(', ');

@@ -141,6 +141,25 @@ describe('LabComparison.write', () => {
     expect(report).toContain('the scenario text, only after');
   });
 
+  it('compares the generators of the scenarios that both have', () => {
+    // Given
+    const builtIn = { name: 'built-in', version: '1' };
+    const echo = LabResults.buildMeasurement({ scenario: 'ws-echo', generator: builtIn });
+    const more = { ...before, measurements: [...before.measurements, echo] };
+
+    const other = {
+      ...after,
+      measurements: after.measurements.map((made) => ({ ...made, generator: builtIn })),
+    };
+
+    // When / Then
+    expect(LabComparison.write(more, after, false)).not.toContain('the generator of');
+
+    expect(LabComparison.write(more, other, false)).toContain(
+      'the generator of json-small: wrk 4 and built-in 1',
+    );
+  });
+
   it('claims nothing of too few rounds', () => {
     // Given
     const slow = LabResults.build({ [target]: givenRounds('throughput', [50, 51, 52]) });
