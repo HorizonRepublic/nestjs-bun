@@ -1,4 +1,4 @@
-import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.error.ts';
+import { InvalidParserOptionError } from '../errors/invalid-parser-option.error.ts';
 import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts';
 import type { BodyMatcher, BunBodyParserOptions } from '../types/body-parser.ts';
 import { ByteSize } from './byte-size.ts';
@@ -53,7 +53,7 @@ export abstract class BodyParser {
   // Without types, "false" as a text would turn the option on
   protected static assertSwitch(name: string, value: unknown): asserts value is boolean {
     if (typeof value !== 'boolean') {
-      throw new InvalidAdapterOptionError(name, value, 'true or false');
+      throw new InvalidParserOptionError(name, value, 'true or false');
     }
   }
 

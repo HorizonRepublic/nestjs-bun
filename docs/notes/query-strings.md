@@ -18,5 +18,6 @@ const adapter = new BunAdapter({ querystringParser: (query) => qs.parse(query) }
 ```
 
 - The function gets the query without the `?`, and its result becomes `req.query`.
+- A `SyntaxError`, `RangeError` or `URIError` it throws is a 400, as with `strictDepth` of `qs`; filters find it as the `cause`. An error with a status of its own keeps it, and any other is a 500.
 - The limits on depth, array size and number of parameters are then those of the parser you pass; check its defaults.
 - It replaces the built-in parser for every request, so flat queries go through it too, and `qs` is slower on them.

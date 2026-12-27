@@ -2,8 +2,7 @@ import { MicroBench } from '@repo/micro-bench';
 
 import { BunHttpRequest } from '../src/adapters/bun-http-request.ts';
 import { ProxyTrust } from '../src/adapters/proxy-trust.ts';
-import { QueryString } from '../src/adapters/utils/query.ts';
-import { TimeLimits } from '../src/adapters/utils/time-limits.ts';
+import { AdapterSettings } from '../src/adapters/utils/adapter-settings.ts';
 
 // Each iteration gets a new Web request, because Bun caches its url and headers after the first read
 const url = 'http://localhost:3000/users/42?q=abc&page=2';
@@ -14,10 +13,12 @@ const init = {
 
 const params = { id: '42' };
 
+const { parseQuery, limits, proxies } = new AdapterSettings({});
+
 const settings = {
-  parseQuery: (query: string): Record<string, unknown> => QueryString.parse(query),
-  limits: new TimeLimits(),
-  proxies: ProxyTrust.fromOption(),
+  parseQuery,
+  limits,
+  proxies,
   getServer: (): null => null,
   reportError: (): void => {},
 };

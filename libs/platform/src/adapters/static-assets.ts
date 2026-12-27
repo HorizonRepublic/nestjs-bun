@@ -1,3 +1,6 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { HttpStatus, Logger } from '@nestjs/common';
 
 import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.error.ts';
@@ -17,6 +20,7 @@ import { HttpErrors } from './utils/http-errors.ts';
 import { HttpHeader } from './utils/http-header.ts';
 import { HttpMethod } from './utils/http-method.ts';
 import { MediaType } from './utils/media-type.ts';
+import { OptionNames } from './utils/option-names.ts';
 import { RedirectUrl } from './utils/redirect-url.ts';
 
 type SetHeadersArguments = Parameters<NonNullable<BunStaticAssetsOptions['setHeaders']>>;
@@ -27,6 +31,30 @@ type SetHeadersArguments = Parameters<NonNullable<BunStaticAssetsOptions['setHea
  * Why not Bun's own folder routes: they come before Nest, and show files that start with a dot.
  */
 export class StaticAssets {
+  private static readonly owner = 'useStaticAssets()';
+
+  private static readonly names = new OptionNames<BunStaticAssetsOptions>(
+    StaticAssets.owner,
+    {
+      prefix: true,
+      fallthrough: true,
+      redirect: true,
+      setHeaders: true,
+      dotfiles: true,
+      maxAge: true,
+      immutable: true,
+      cacheControl: true,
+      lastModified: true,
+      etag: true,
+      acceptRanges: true,
+      index: true,
+      extensions: true,
+      start: true,
+      end: true,
+    },
+    { headers: 'use "setHeaders"', root: 'give the folder first' },
+  );
+
   private static readonly folderEnd = '/';
 
   private static readonly hiddenSeparator = /\\|%2f/i;
@@ -41,14 +69,16 @@ export class StaticAssets {
   private readonly logger = new Logger(StaticAssets.name);
 
   public constructor(folder: string, options: BunStaticAssetsOptions) {
+    StaticAssets.names.assertKnown(options);
+
     const { prefix: _prefix, fallthrough, redirect, setHeaders: hook, ...fileOptions } = options;
 
     if (typeof folder !== 'string' || folder === '') {
-      throw new InvalidAdapterOptionError('path', folder, 'the folder of the static assets');
+      throw new InvalidAdapterOptionError('path', folder, 'a folder or a file', StaticAssets.owner);
     }
 
     if (hook !== undefined && typeof hook !== 'function') {
-      throw new InvalidAdapterOptionError('setHeaders', hook, 'a function');
+      throw new InvalidAdapterOptionError('setHeaders', hook, 'a function', StaticAssets.owner);
     }
 
     this.settings = FileOptions.read({ ...fileOptions, root: folder });
@@ -57,6 +87,16 @@ export class StaticAssets {
     this.fallsThrough = fallthrough !== false;
     this.redirects = redirect !== false;
     this.setHeaders = hook;
+    this.warnOfMissing(folder);
+  }
+
+  // No error, as the application may still create it
+  private warnOfMissing(folder: string): void {
+    if (existsSync(folder)) return;
+
+    this.logger.warn(
+      `"${resolve(folder)}" of ${StaticAssets.owner} does not exist; check the path, which starts from the working directory. Its files are answered with a 404 until it is there.`,
+    );
   }
 
   /** The promise is for what goes wrong: the caller takes it to the exception filters. */

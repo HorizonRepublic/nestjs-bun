@@ -83,6 +83,8 @@ export class BunIoAdapter extends IoAdapter {
   ) {
     super(app, options);
     BunIoAdapter.names.assertKnown(options);
+    EngineSettings.assertCount('maxConcurrentMessages', options.maxConcurrentMessages, 1);
+    EngineSettings.assertCount('maxWaitingMessages', options.maxWaitingMessages, 0);
 
     // Now, not when a gateway needs it: a wrong one has to stop the start
     ProxyTrust.assertValid(options.trustProxy, BunIoAdapter.name);
