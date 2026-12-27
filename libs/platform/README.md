@@ -17,12 +17,9 @@ app.enableShutdownHooks([], { useProcessExit: true });
 await app.listen(3000);
 ```
 
-Run it with `bun src/main.ts`. Controllers, providers, guards, pipes, interceptors, filters and middleware work as on Nest's own adapters.
+Run it with `bun src/main.ts`. Controllers, providers, guards, pipes, interceptors, filters and middleware work as they do on Nest's own adapters.
 
-- [Getting started](https://github.com/HorizonRepublic/nestjs-bun/blob/main/docs/guides/getting-started.md)
-- [Moving an application](https://github.com/HorizonRepublic/nestjs-bun/blob/main/docs/guides/migration.md) from Express, Fastify or Node
-- [Limits and timeouts](https://github.com/HorizonRepublic/nestjs-bun/blob/main/docs/notes/limits.md): what is refused by default
-- [All guides and notes](https://github.com/HorizonRepublic/nestjs-bun/blob/main/docs/README.md)
+The [documentation](https://github.com/HorizonRepublic/nestjs-bun/tree/main/apps/docs) covers the first steps, moving from the Express, Fastify or Node adapter, and all the options.
 
 ## Requirements
 

@@ -1,0 +1,30 @@
+---
+// What a chart shows, in one line for each comparison, also when we lose it
+import type { ScenarioNumbers } from '../site/benchmark-data.ts';
+import { Benchmark } from '../site/benchmark.ts';
+
+interface Props {
+  scenario: ScenarioNumbers;
+}
+
+const claims = Benchmark.listClaims(Astro.props.scenario);
+---
+
+<div class="claims">
+  {claims.map(({ comparison: { other, ratio, verdict }, role }) => (
+    <p class="claim">
+      {verdict === 'even' ? (
+        <span>
+          No clear difference from {other.name} on {other.runtime}, {role}
+        </span>
+      ) : (
+        <>
+          <strong>{Benchmark.formatRatio(ratio)}</strong>{' '}
+          <span>
+            as fast as {other.name} on {other.runtime}, {role}
+          </span>
+        </>
+      )}
+    </p>
+  ))}
+</div>

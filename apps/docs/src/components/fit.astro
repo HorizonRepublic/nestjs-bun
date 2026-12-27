@@ -1,0 +1,10 @@
+---
+// Whether a package works; only a "No" catches the eye
+interface Props {
+  state: 'fits' | 'no';
+}
+
+const { state } = Astro.props;
+---
+
+{state === 'fits' ? 'Yes' : <strong class="fit-no">No</strong>}

@@ -1,0 +1,47 @@
+---
+// What the numbers were made with
+import { Benchmark } from '../site/benchmark.ts';
+
+const { data } = Benchmark;
+const { machine, loadMachine } = data;
+const generators = data.generators.map(({ name, version }) => `${name} (${version})`).join(', ');
+
+const versions = [
+  ['Bun', data.bun],
+  ['Node.js', data.node],
+  ['NestJS', data.nest],
+  ['Express', data.express],
+  ['Fastify', data.fastify],
+].flatMap(([name, version]) => (version === null ? [] : [`${name} ${version}`]));
+
+const cores =
+  data.serverCores === null
+    ? ''
+    : `. Server on cores ${data.serverCores}, load on ${data.loadCores ?? 'all'}`;
+
+const facts = [
+  { name: 'Machine', value: Benchmark.describeMachine(machine) + cores },
+  ...(loadMachine === null
+    ? []
+    : [{ name: 'Load machine', value: Benchmark.describeMachine(loadMachine) }]),
+  { name: 'System', value: `${machine.system}, kernel ${machine.kernel}` },
+  { name: 'Date', value: `${data.startedAt.slice(0, 10)}, commit ${data.commit.slice(0, 7)}` },
+  { name: 'Versions', value: versions.join(', ') },
+  {
+    name: 'Rounds',
+    value: `${data.rounds}, each ${data.warmupSeconds} s warm-up and ${data.loadSeconds} s load`,
+  },
+  { name: 'Load generator', value: generators },
+];
+---
+
+<div class="charts facts not-content">
+  <dl>
+    {facts.map(({ name, value }) => (
+      <div>
+        <dt>{name}</dt>
+        <dd>{value}</dd>
+      </div>
+    ))}
+  </dl>
+</div>

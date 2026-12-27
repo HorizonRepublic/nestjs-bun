@@ -1,0 +1,2079 @@
+{
+  "isSample": true,
+  "startedAt": "2026-12-27T13:11:03.671Z",
+  "rounds": 3,
+  "warmupSeconds": 0.2,
+  "loadSeconds": 0.3,
+  "machine": {
+    "cpu": "Apple M4 Pro",
+    "cores": 14,
+    "memoryMb": 24576,
+    "system": "darwin",
+    "kernel": "25.3.0"
+  },
+  "loadMachine": null,
+  "serverCores": null,
+  "loadCores": null,
+  "generators": [
+    {
+      "name": "built-in",
+      "version": "Bun 1.5.0"
+    }
+  ],
+  "commit": "edfb564357ce640ea69268fb5198feb03d81834b",
+  "bun": "1.5.0",
+  "node": "24.22.1",
+  "nest": "12.7.6",
+  "express": "5.3.0",
+  "fastify": "5.12.10",
+  "scenarios": [
+    {
+      "name": "text",
+      "group": "basics",
+      "about": "GET, a short text",
+      "load": "64 connections at full load, then 1000 requests per second",
+      "targets": {
+        "fastify": {
+          "throughput": [124400, 114800, 125300],
+          "cpuUs": [8.304, 8.247, 9.002],
+          "ratedP50Us": [64, 64, 66],
+          "ratedP99Us": [176, 165, 264],
+          "memoryAfterMb": [125.6, 125.5, 126.5]
+        },
+        "express-nodejs": {
+          "throughput": [63590, 63450, 63590],
+          "cpuUs": [19.92, 19.92, 19.96],
+          "ratedP50Us": [77, 73, 79],
+          "ratedP99Us": [245, 237, 276],
+          "memoryAfterMb": [141.4, 141.2, 141.8]
+        },
+        "bun-adapter": {
+          "throughput": [165900, 152800, 168900],
+          "cpuUs": [6.119, 6.027, 6.763],
+          "ratedP50Us": [65, 62, 67],
+          "ratedP99Us": [212, 197, 232],
+          "memoryAfterMb": [99.66, 99.3, 101.3]
+        },
+        "node-adapter": {
+          "throughput": [122800, 119000, 127900],
+          "cpuUs": [8.406, 8.342, 8.412],
+          "ratedP50Us": [63, 63, 64],
+          "ratedP99Us": [183, 153, 238],
+          "memoryAfterMb": [119.4, 118, 124]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [102200, 100200, 106200],
+          "cpuUs": [10.12, 9.729, 10.31],
+          "ratedP50Us": [70, 68, 72],
+          "ratedP99Us": [216, 181, 264],
+          "memoryAfterMb": [138.5, 138.4, 139]
+        },
+        "fastify-nodejs": {
+          "throughput": [100400, 99590, 104500],
+          "cpuUs": [10.3, 9.573, 10.38],
+          "ratedP50Us": [69, 64, 70],
+          "ratedP99Us": [215, 183, 250],
+          "memoryAfterMb": [144.5, 144.4, 144.6]
+        },
+        "express": {
+          "throughput": [99770, 95760, 100200],
+          "cpuUs": [11.69, 11.31, 12.18],
+          "ratedP50Us": [66, 64, 70],
+          "ratedP99Us": [260, 183, 330],
+          "memoryAfterMb": [127, 126.6, 127.7]
+        },
+        "bun-serve": {
+          "throughput": [206500, 201400, 210300],
+          "cpuUs": [4.966, 4.914, 5.003],
+          "ratedP50Us": [64, 64, 65],
+          "ratedP99Us": [234, 175, 250],
+          "memoryAfterMb": [41.92, 41.45, 42.67]
+        }
+      }
+    },
+    {
+      "name": "text-pipelined",
+      "group": "basics",
+      "about": "GET, a short text, 16 requests at once on each connection",
+      "load": "64 connections at full load",
+      "targets": {
+        "bun-serve": {
+          "throughput": [307400, 302800, 312200],
+          "cpuUs": [3.412, 3.31, 3.469],
+          "memoryAfterMb": [42.03, 41.22, 42.91]
+        },
+        "express-nodejs": {
+          "throughput": [104600, 102600, 106600],
+          "cpuUs": [10.08, 10.01, 10.2],
+          "memoryAfterMb": [143.2, 142.5, 143.7]
+        },
+        "express": {
+          "throughput": [121400, 119400, 124000],
+          "cpuUs": [9.333, 9.141, 9.494],
+          "memoryAfterMb": [129.9, 129.6, 130.9]
+        },
+        "bun-adapter": {
+          "throughput": [217600, 215200, 227300],
+          "cpuUs": [4.802, 4.546, 4.901],
+          "memoryAfterMb": [102.4, 101.9, 103.3]
+        },
+        "node-adapter": {
+          "throughput": [164400, 164100, 164900],
+          "cpuUs": [6.284, 6.265, 6.502],
+          "memoryAfterMb": [123.9, 123.8, 124.5]
+        },
+        "fastify-nodejs": {
+          "throughput": [177800, 175400, 179100],
+          "cpuUs": [5.811, 5.77, 5.892],
+          "memoryAfterMb": [148, 147.4, 148.1]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [174100, 172700, 182300],
+          "cpuUs": [5.936, 5.668, 5.982],
+          "memoryAfterMb": [141.6, 141.3, 142.8]
+        },
+        "fastify": {
+          "throughput": [146000, 133300, 149400],
+          "cpuUs": [7.306, 6.915, 7.754],
+          "memoryAfterMb": [126.2, 126.2, 126.4]
+        }
+      }
+    },
+    {
+      "name": "json-small",
+      "group": "basics",
+      "about": "GET, an object with one field",
+      "load": "64 connections at full load, then 1000 requests per second",
+      "targets": {
+        "bun-serve": {
+          "throughput": [201800, 154200, 215400],
+          "cpuUs": [5.12, 4.797, 6.485],
+          "ratedP50Us": [67, 61, 67],
+          "ratedP99Us": [206, 123, 256],
+          "memoryAfterMb": [40.94, 40.89, 42.08]
+        },
+        "express": {
+          "throughput": [93280, 92180, 97610],
+          "cpuUs": [12.86, 11.61, 13.02],
+          "ratedP50Us": [67, 65, 73],
+          "ratedP99Us": [179, 162, 241],
+          "memoryAfterMb": [127.2, 125.9, 128.4]
+        },
+        "express-nodejs": {
+          "throughput": [60270, 57930, 60700],
+          "cpuUs": [21.02, 20.87, 21.87],
+          "ratedP50Us": [77, 75, 77],
+          "ratedP99Us": [232, 220, 276],
+          "memoryAfterMb": [141.8, 141.2, 142]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [105000, 104800, 106300],
+          "cpuUs": [9.841, 9.407, 9.863],
+          "ratedP50Us": [68, 67, 70],
+          "ratedP99Us": [156, 125, 186],
+          "memoryAfterMb": [138.2, 137.8, 138.4]
+        },
+        "bun-adapter": {
+          "throughput": [167300, 128300, 183400],
+          "cpuUs": [5.978, 5.635, 8.052],
+          "ratedP50Us": [71, 67, 74],
+          "ratedP99Us": [198, 192, 267],
+          "memoryAfterMb": [97.94, 77.47, 99.34]
+        },
+        "fastify": {
+          "throughput": [117100, 115300, 119300],
+          "cpuUs": [8.821, 8.658, 8.965],
+          "ratedP50Us": [66, 64, 66],
+          "ratedP99Us": [228, 195, 246],
+          "memoryAfterMb": [125.7, 125.6, 127.1]
+        },
+        "node-adapter": {
+          "throughput": [129800, 126500, 130000],
+          "cpuUs": [8.221, 7.948, 8.698],
+          "ratedP50Us": [69, 67, 70],
+          "ratedP99Us": [209, 158, 270],
+          "memoryAfterMb": [119.1, 118.8, 119.2]
+        },
+        "fastify-nodejs": {
+          "throughput": [97580, 95510, 101900],
+          "cpuUs": [10.59, 9.816, 10.82],
+          "ratedP50Us": [68, 65, 72],
+          "ratedP99Us": [180, 169, 185],
+          "memoryAfterMb": [144.7, 144.5, 145.2]
+        }
+      }
+    },
+    {
+      "name": "json-10kb",
+      "group": "basics",
+      "about": "GET, a list of about 10 KB",
+      "load": "64 connections at full load, then 1000 requests per second",
+      "targets": {
+        "bun-adapter": {
+          "throughput": [105900, 102500, 109000],
+          "cpuUs": [10.07, 9.788, 10.08],
+          "ratedP50Us": [77, 67, 79],
+          "ratedP99Us": [208, 201, 276],
+          "memoryAfterMb": [105.8, 104.3, 106.7]
+        },
+        "fastify": {
+          "throughput": [82830, 82690, 85350],
+          "cpuUs": [13.3, 13.28, 14.08],
+          "ratedP50Us": [72, 70, 73],
+          "ratedP99Us": [178, 166, 184],
+          "memoryAfterMb": [139.3, 139.3, 143.9]
+        },
+        "bun-serve": {
+          "throughput": [126900, 118400, 129400],
+          "cpuUs": [8.406, 8.246, 9.294],
+          "ratedP50Us": [64, 64, 67],
+          "ratedP99Us": [178, 169, 194],
+          "memoryAfterMb": [36.52, 36.5, 37.05]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [37800, 37710, 37860],
+          "cpuUs": [33.45, 32.71, 33.51],
+          "ratedP50Us": [86, 83, 89],
+          "ratedP99Us": [225, 218, 233],
+          "memoryAfterMb": [141.1, 141, 141.5]
+        },
+        "fastify-nodejs": {
+          "throughput": [36080, 35840, 36160],
+          "cpuUs": [35.95, 35.11, 36.27],
+          "ratedP50Us": [88, 82, 90],
+          "ratedP99Us": [316, 255, 329],
+          "memoryAfterMb": [147.2, 146.8, 147.4]
+        },
+        "express": {
+          "throughput": [57420, 54700, 57490],
+          "cpuUs": [24.38, 23.77, 24.38],
+          "ratedP50Us": [75, 53, 79],
+          "ratedP99Us": [330, 262, 8911],
+          "memoryAfterMb": [135.8, 132.9, 136.9]
+        },
+        "express-nodejs": {
+          "throughput": [26230, 26010, 26950],
+          "cpuUs": [51.26, 48.24, 52.1],
+          "ratedP50Us": [97, 95, 97],
+          "ratedP99Us": [241, 240, 249],
+          "memoryAfterMb": [151, 149.7, 155.3]
+        },
+        "node-adapter": {
+          "throughput": [87570, 86190, 87830],
+          "cpuUs": [13.15, 12.9, 13.32],
+          "ratedP50Us": [68, 66, 72],
+          "ratedP99Us": [251, 232, 6219],
+          "memoryAfterMb": [137.9, 135.1, 138.6]
+        }
+      }
+    },
+    {
+      "name": "params-query",
+      "group": "basics",
+      "about": "GET with a parameter in the path and one in the query",
+      "load": "64 connections at full load, then 1000 requests per second",
+      "targets": {
+        "bun-serve": {
+          "throughput": [195300, 187800, 198700],
+          "cpuUs": [5.292, 5.2, 5.502],
+          "ratedP50Us": [65, 60, 67],
+          "ratedP99Us": [225, 200, 239],
+          "memoryAfterMb": [43.55, 43.11, 43.81]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [103300, 101200, 106500],
+          "cpuUs": [9.701, 9.681, 10.21],
+          "ratedP50Us": [72, 67, 72],
+          "ratedP99Us": [248, 215, 6403],
+          "memoryAfterMb": [139.1, 138.1, 139.2]
+        },
+        "fastify": {
+          "throughput": [115000, 106000, 118000],
+          "cpuUs": [9.271, 9.038, 10.06],
+          "ratedP50Us": [65, 65, 69],
+          "ratedP99Us": [314, 285, 7303],
+          "memoryAfterMb": [127.6, 125, 128.8]
+        },
+        "node-adapter": {
+          "throughput": [123100, 118700, 127000],
+          "cpuUs": [8.937, 8.658, 9.268],
+          "ratedP50Us": [68, 64, 69],
+          "ratedP99Us": [210, 198, 279],
+          "memoryAfterMb": [123.9, 123.3, 124]
+        },
+        "fastify-nodejs": {
+          "throughput": [94090, 88690, 97110],
+          "cpuUs": [10.63, 10.3, 11.65],
+          "ratedP50Us": [71, 70, 73],
+          "ratedP99Us": [239, 209, 302],
+          "memoryAfterMb": [145, 144.6, 145.1]
+        },
+        "bun-adapter": {
+          "throughput": [168500, 167300, 169900],
+          "cpuUs": [6.131, 6.081, 6.177],
+          "ratedP50Us": [62, 61, 66],
+          "ratedP99Us": [292, 180, 10030],
+          "memoryAfterMb": [103.8, 102.2, 103.9]
+        },
+        "express": {
+          "throughput": [91880, 91230, 92430],
+          "cpuUs": [12.79, 12.26, 13.06],
+          "ratedP50Us": [70, 64, 70],
+          "ratedP99Us": [186, 176, 218],
+          "memoryAfterMb": [129.2, 127.2, 129.4]
+        },
+        "express-nodejs": {
+          "throughput": [59240, 58590, 59890],
+          "cpuUs": [21.62, 21.15, 21.94],
+          "ratedP50Us": [75, 72, 81],
+          "ratedP99Us": [306, 225, 7239],
+          "memoryAfterMb": [142.7, 142.4, 142.8]
+        }
+      }
+    },
+    {
+      "name": "not-found",
+      "group": "basics",
+      "about": "GET, a path without a route, which returns a 404",
+      "load": "64 connections at full load",
+      "targets": {
+        "node-adapter-nodejs": {
+          "throughput": [102200, 91650, 102600],
+          "cpuUs": [10.11, 10.07, 11.27],
+          "memoryAfterMb": [137.7, 137.5, 138]
+        },
+        "node-adapter": {
+          "throughput": [131700, 126700, 132000],
+          "cpuUs": [8.331, 8.101, 8.681],
+          "memoryAfterMb": [120.1, 119.7, 121]
+        },
+        "fastify": {
+          "throughput": [114500, 114400, 115300],
+          "cpuUs": [9.254, 9.023, 9.326],
+          "memoryAfterMb": [123.8, 123.4, 125.2]
+        },
+        "bun-adapter": {
+          "throughput": [144800, 144500, 150200],
+          "cpuUs": [7.138, 6.881, 7.15],
+          "memoryAfterMb": [99.7, 96.88, 99.94]
+        },
+        "express-nodejs": {
+          "throughput": [60680, 59060, 60870],
+          "cpuUs": [20.26, 19.78, 20.88],
+          "memoryAfterMb": [141.1, 141, 141.3]
+        },
+        "bun-serve": {
+          "throughput": [206100, 194300, 206700],
+          "cpuUs": [5.013, 5, 5.319],
+          "memoryAfterMb": [44, 43.14, 44.05]
+        },
+        "fastify-nodejs": {
+          "throughput": [92800, 89720, 94600],
+          "cpuUs": [10.78, 10.57, 11.15],
+          "memoryAfterMb": [143.7, 143.5, 143.9]
+        },
+        "express": {
+          "throughput": [96360, 96080, 96530],
+          "cpuUs": [11.8, 11.76, 12.09],
+          "memoryAfterMb": [123.3, 123, 124.8]
+        }
+      }
+    },
+    {
+      "name": "routes-200",
+      "group": "basics",
+      "about": "GET with a parameter, the last of 200 routes in 200 controllers",
+      "load": "64 connections at full load",
+      "targets": {
+        "express": {
+          "throughput": [54080, 53820, 54330],
+          "cpuUs": [24.77, 24.66, 25.77],
+          "memoryAfterMb": [136.3, 136, 136.8]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [101900, 101000, 106300],
+          "cpuUs": [10.14, 9.724, 10.56],
+          "memoryAfterMb": [143.5, 143.2, 144]
+        },
+        "node-adapter": {
+          "throughput": [122500, 122500, 123100],
+          "cpuUs": [8.432, 8.393, 8.705],
+          "memoryAfterMb": [138, 136.4, 138.7]
+        },
+        "fastify": {
+          "throughput": [115100, 114500, 115500],
+          "cpuUs": [9.319, 9.237, 9.556],
+          "memoryAfterMb": [139.6, 138.2, 141.2]
+        },
+        "bun-adapter": {
+          "throughput": [163800, 162900, 183900],
+          "cpuUs": [6.31, 5.437, 6.342],
+          "memoryAfterMb": [114.6, 114.5, 115.3]
+        },
+        "bun-serve": {
+          "throughput": [213700, 212900, 216300],
+          "cpuUs": [4.835, 4.622, 4.853],
+          "memoryAfterMb": [42.56, 42.45, 43.06]
+        },
+        "express-nodejs": {
+          "throughput": [38720, 36400, 38910],
+          "cpuUs": [34.26, 33.57, 35.71],
+          "memoryAfterMb": [145.6, 145.4, 145.9]
+        },
+        "fastify-nodejs": {
+          "throughput": [92380, 88460, 97380],
+          "cpuUs": [10.83, 10.27, 11.3],
+          "memoryAfterMb": [151.2, 151.2, 151.8]
+        }
+      }
+    },
+    {
+      "name": "post-small",
+      "group": "bodies",
+      "about": "POST, a small JSON object that is sent back",
+      "load": "64 connections at full load, then 1000 requests per second",
+      "targets": {
+        "node-adapter-nodejs": {
+          "throughput": [81750, 81000, 86930],
+          "cpuUs": [13.05, 12.27, 13.99],
+          "ratedP50Us": [75, 75, 76],
+          "ratedP99Us": [223, 198, 295],
+          "memoryAfterMb": [140.5, 140.4, 140.7]
+        },
+        "fastify": {
+          "throughput": [94180, 92520, 95550],
+          "cpuUs": [11.89, 11.86, 12.03],
+          "ratedP50Us": [69, 69, 70],
+          "ratedP99Us": [187, 184, 189],
+          "memoryAfterMb": [131.3, 131.1, 131.3]
+        },
+        "fastify-nodejs": {
+          "throughput": [77350, 75150, 78060],
+          "cpuUs": [15.51, 15.37, 15.97],
+          "ratedP50Us": [73, 70, 75],
+          "ratedP99Us": [229, 215, 239],
+          "memoryAfterMb": [146.9, 146.5, 147]
+        },
+        "bun-adapter": {
+          "throughput": [125900, 123700, 132700],
+          "cpuUs": [8.207, 7.536, 8.356],
+          "ratedP50Us": [66, 62, 71],
+          "ratedP99Us": [159, 155, 7875],
+          "memoryAfterMb": [103.4, 103, 103.5]
+        },
+        "node-adapter": {
+          "throughput": [101800, 101300, 104500],
+          "cpuUs": [10.8, 10.53, 10.86],
+          "ratedP50Us": [67, 66, 67],
+          "ratedP99Us": [226, 210, 333],
+          "memoryAfterMb": [125, 124.1, 126.7]
+        },
+        "express": {
+          "throughput": [75250, 74850, 75770],
+          "cpuUs": [16.72, 16.03, 17.72],
+          "ratedP50Us": [75, 74, 79],
+          "ratedP99Us": [260, 186, 331],
+          "memoryAfterMb": [131.6, 130.8, 134.6]
+        },
+        "express-nodejs": {
+          "throughput": [48980, 48250, 49040],
+          "cpuUs": [29.02, 28.58, 29.23],
+          "ratedP50Us": [82, 78, 82],
+          "ratedP99Us": [239, 237, 6695],
+          "memoryAfterMb": [147.3, 146.6, 147.3]
+        },
+        "bun-serve": {
+          "throughput": [170900, 170100, 177600],
+          "cpuUs": [5.879, 5.631, 6.046],
+          "ratedP50Us": [66, 63, 67],
+          "ratedP99Us": [188, 130, 188],
+          "memoryAfterMb": [44.42, 44.28, 44.77]
+        }
+      }
+    },
+    {
+      "name": "post-100kb",
+      "group": "bodies",
+      "about": "POST, almost 100 KB of JSON that is sent back",
+      "load": "64 connections at full load",
+      "targets": {
+        "bun-serve": {
+          "throughput": [6137, 6090, 6207],
+          "cpuUs": [202.5, 198.7, 206.4],
+          "memoryAfterMb": [47.23, 47.16, 47.77]
+        },
+        "bun-adapter": {
+          "throughput": [5097, 5073, 5183],
+          "cpuUs": [228.9, 225.1, 230],
+          "memoryAfterMb": [113.4, 113.3, 113.5]
+        },
+        "fastify": {
+          "throughput": [4913, 4900, 4957],
+          "cpuUs": [251.7, 248.8, 257.8],
+          "memoryAfterMb": [143.1, 141, 144.6]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [2450, 2450, 2453],
+          "cpuUs": [462, 449, 462.6],
+          "memoryAfterMb": [143, 141.6, 148.1]
+        },
+        "node-adapter": {
+          "throughput": [5010, 4933, 5020],
+          "cpuUs": [239.5, 239, 250],
+          "memoryAfterMb": [130.2, 128.5, 130.3]
+        },
+        "fastify-nodejs": {
+          "throughput": [2443, 2430, 2490],
+          "cpuUs": [463.8, 455.2, 466.4],
+          "memoryAfterMb": [149.6, 148.6, 154.3]
+        },
+        "express": {
+          "throughput": [4387, 4383, 4393],
+          "cpuUs": [289, 288.8, 295.9],
+          "memoryAfterMb": [135.3, 134.7, 140.8]
+        },
+        "express-nodejs": {
+          "throughput": [2350, 2330, 2383],
+          "cpuUs": [489.5, 486.4, 496.5],
+          "memoryAfterMb": [147.7, 147.6, 149.1]
+        }
+      }
+    },
+    {
+      "name": "file-1mb",
+      "group": "bodies",
+      "about": "GET, a 1 MB file from disk",
+      "load": "16 connections at full load",
+      "targets": {
+        "express": {
+          "throughput": [4217, 4133, 4303],
+          "cpuUs": [557.7, 548.4, 561.3],
+          "memoryAfterMb": [158.4, 153.4, 164]
+        },
+        "express-nodejs": {
+          "throughput": [3567, 3520, 3680],
+          "cpuUs": [710.3, 697.5, 729.2],
+          "memoryAfterMb": [248.8, 242, 262.7]
+        },
+        "bun-adapter": {
+          "throughput": [5960, 5913, 6300],
+          "cpuUs": [223.7, 222.2, 231.1],
+          "memoryAfterMb": [93.45, 92.69, 93.56]
+        },
+        "bun-serve": {
+          "throughput": [7400, 7253, 7447],
+          "cpuUs": [147.1, 144.1, 147.7],
+          "memoryAfterMb": [39.75, 39.61, 42.53]
+        },
+        "fastify": {
+          "throughput": [4223, 4163, 4300],
+          "cpuUs": [560.4, 558.1, 568.5],
+          "memoryAfterMb": [163.7, 161.8, 167.9]
+        },
+        "node-adapter": {
+          "throughput": [4393, 4023, 4467],
+          "cpuUs": [538.7, 537.3, 588.2],
+          "memoryAfterMb": [158.1, 157.2, 160]
+        },
+        "fastify-nodejs": {
+          "throughput": [3667, 3627, 3733],
+          "cpuUs": [709.1, 660.7, 726.1],
+          "memoryAfterMb": [266.8, 264.7, 269]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [3733, 3733, 3840],
+          "cpuUs": [677.1, 669.6, 723.2],
+          "memoryAfterMb": [247.8, 244.1, 280.4]
+        }
+      }
+    },
+    {
+      "name": "stream",
+      "group": "bodies",
+      "about": "GET, eight 4 KB chunks, one per turn of the event loop",
+      "load": "64 connections at full load",
+      "targets": {
+        "express-nodejs": {
+          "throughput": [16150, 16000, 16200],
+          "cpuUs": [80.51, 80.25, 81.27],
+          "memoryAfterMb": [253.4, 249.7, 255.9]
+        },
+        "bun-adapter": {
+          "throughput": [19860, 19850, 20720],
+          "cpuUs": [75.53, 72.39, 77.26],
+          "memoryAfterMb": [125.4, 124.3, 129.2]
+        },
+        "fastify-nodejs": {
+          "throughput": [14850, 14610, 15000],
+          "cpuUs": [92.05, 91.09, 93.52],
+          "memoryAfterMb": [272.5, 271.9, 276.9]
+        },
+        "fastify": {
+          "throughput": [20050, 19740, 20270],
+          "cpuUs": [74.8, 74.01, 76],
+          "memoryAfterMb": [138.3, 137.8, 138.8]
+        },
+        "express": {
+          "throughput": [20300, 20050, 20610],
+          "cpuUs": [73.14, 72.79, 73.89],
+          "memoryAfterMb": [130.9, 130, 131.9]
+        },
+        "node-adapter": {
+          "throughput": [21160, 20000, 21740],
+          "cpuUs": [67.74, 67.45, 68.32],
+          "memoryAfterMb": [125.9, 123.6, 128.6]
+        },
+        "bun-serve": {
+          "throughput": [26550, 26530, 27220],
+          "cpuUs": [38.95, 38.93, 39.19],
+          "memoryAfterMb": [50.25, 49.88, 50.83]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [16020, 15920, 16430],
+          "cpuUs": [77.11, 77, 81.64],
+          "memoryAfterMb": [253, 237.9, 253.2]
+        }
+      }
+    },
+    {
+      "name": "upload-1mb",
+      "group": "bodies",
+      "about": "POST, a form with a 1 MB file, kept in memory",
+      "load": "16 connections at full load",
+      "targets": {
+        "bun-adapter": {
+          "throughput": [5220, 5067, 5433],
+          "cpuUs": [306.5, 294.5, 309.2],
+          "memoryAfterMb": [274.2, 261.6, 284.9]
+        },
+        "express": {
+          "throughput": [1660, 1653, 1693],
+          "cpuUs": [763.1, 728.3, 766.1],
+          "memoryAfterMb": [239.1, 229.8, 239.5]
+        },
+        "express-nodejs": {
+          "throughput": [1503, 1483, 1573],
+          "cpuUs": [1081, 1056, 1109],
+          "memoryAfterMb": [333.2, 328.2, 398]
+        },
+        "bun-serve": {
+          "throughput": [2563, 2507, 3213],
+          "cpuUs": [228.2, 226.1, 260.1],
+          "memoryAfterMb": [445.5, 433.6, 806.4]
+        },
+        "fastify": {
+          "throughput": [5150, 5070, 5230],
+          "cpuUs": [297.7, 293.2, 302.4],
+          "memoryAfterMb": [188.1, 185.6, 195.2]
+        },
+        "fastify-nodejs": {
+          "throughput": [2667, 2543, 2687],
+          "cpuUs": [700, 694.8, 707.7],
+          "memoryAfterMb": [496.9, 493, 516.5]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [1570, 1537, 1580],
+          "cpuUs": [1055, 1019, 1063],
+          "memoryAfterMb": [336.3, 325.7, 347.7]
+        },
+        "node-adapter": {
+          "throughput": [1667, 1653, 1673],
+          "cpuUs": [766.1, 760, 776.9],
+          "memoryAfterMb": [214.6, 207.1, 226.6]
+        }
+      }
+    },
+    {
+      "name": "enhancers",
+      "group": "framework",
+      "about": "GET through a guard, an interceptor and a pipe",
+      "load": "64 connections at full load, then 1000 requests per second",
+      "targets": {
+        "express": {
+          "throughput": [80410, 80400, 84760],
+          "cpuUs": [14.55, 14.51, 15.34],
+          "ratedP50Us": [68, 65, 69],
+          "ratedP99Us": [228, 225, 252],
+          "memoryAfterMb": [134.3, 133.1, 134.8]
+        },
+        "bun-adapter": {
+          "throughput": [128100, 127100, 132100],
+          "cpuUs": [8.067, 7.823, 8.131],
+          "ratedP50Us": [67, 66, 70],
+          "ratedP99Us": [192, 183, 217],
+          "memoryAfterMb": [110, 109.9, 111.5]
+        },
+        "fastify-nodejs": {
+          "throughput": [74690, 74500, 74770],
+          "cpuUs": [18.79, 17.85, 19.17],
+          "ratedP50Us": [75, 66, 76],
+          "ratedP99Us": [191, 185, 317],
+          "memoryAfterMb": [153.9, 153.7, 154.4]
+        },
+        "fastify": {
+          "throughput": [88870, 87790, 90370],
+          "cpuUs": [13.29, 12.54, 13.5],
+          "ratedP50Us": [66, 63, 69],
+          "ratedP99Us": [209, 180, 259],
+          "memoryAfterMb": [129, 128.5, 132]
+        },
+        "express-nodejs": {
+          "throughput": [50240, 50050, 51220],
+          "cpuUs": [29.29, 29.2, 29.31],
+          "ratedP50Us": [79, 73, 80],
+          "ratedP99Us": [300, 289, 3755],
+          "memoryAfterMb": [149.7, 149.5, 150.7]
+        },
+        "node-adapter": {
+          "throughput": [96410, 92760, 99890],
+          "cpuUs": [11.86, 11.68, 12.45],
+          "ratedP50Us": [68, 67, 70],
+          "ratedP99Us": [224, 193, 247],
+          "memoryAfterMb": [127.3, 126, 128.6]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [82390, 81380, 83440],
+          "cpuUs": [13.35, 13.18, 13.93],
+          "ratedP50Us": [70, 70, 72],
+          "ratedP99Us": [207, 193, 283],
+          "memoryAfterMb": [148.1, 147.8, 148.4]
+        }
+      }
+    },
+    {
+      "name": "class-validator",
+      "group": "framework",
+      "about": "POST, a small object checked by ValidationPipe",
+      "load": "64 connections at full load, then 1000 requests per second",
+      "targets": {
+        "node-adapter-nodejs": {
+          "throughput": [53740, 53460, 54250],
+          "cpuUs": [28.27, 27.29, 28.68],
+          "ratedP50Us": [78, 78, 80],
+          "ratedP99Us": [237, 192, 240],
+          "memoryAfterMb": [154.8, 154.5, 155]
+        },
+        "fastify-nodejs": {
+          "throughput": [51630, 51480, 52230],
+          "cpuUs": [30, 29.79, 30.35],
+          "ratedP50Us": [77, 62, 78],
+          "ratedP99Us": [288, 235, 3919],
+          "memoryAfterMb": [161.2, 160.7, 161.3]
+        },
+        "express": {
+          "throughput": [55770, 55670, 55840],
+          "cpuUs": [28.09, 28.05, 28.14],
+          "ratedP50Us": [77, 76, 78],
+          "ratedP99Us": [281, 240, 285],
+          "memoryAfterMb": [153.2, 152.3, 154.9]
+        },
+        "fastify": {
+          "throughput": [65770, 64600, 66160],
+          "cpuUs": [22.19, 21.67, 22.3],
+          "ratedP50Us": [76, 74, 79],
+          "ratedP99Us": [218, 188, 218],
+          "memoryAfterMb": [155.5, 151.8, 157.4]
+        },
+        "express-nodejs": {
+          "throughput": [36600, 36400, 37330],
+          "cpuUs": [43.96, 42.86, 45.54],
+          "ratedP50Us": [84, 82, 85],
+          "ratedP99Us": [250, 235, 255],
+          "memoryAfterMb": [158.3, 158, 158.5]
+        },
+        "bun-adapter": {
+          "throughput": [78570, 78180, 78930],
+          "cpuUs": [13.58, 13.51, 13.64],
+          "ratedP50Us": [75, 73, 79],
+          "ratedP99Us": [214, 192, 240],
+          "memoryAfterMb": [131.5, 129.6, 132.4]
+        },
+        "node-adapter": {
+          "throughput": [69990, 67230, 70100],
+          "cpuUs": [18.1, 17.59, 18.34],
+          "ratedP50Us": [73, 70, 74],
+          "ratedP99Us": [241, 229, 6211],
+          "memoryAfterMb": [154.6, 153.5, 155.8]
+        }
+      }
+    },
+    {
+      "name": "zod",
+      "group": "framework",
+      "about": "POST, a small object checked against a Zod schema",
+      "load": "64 connections at full load, then 1000 requests per second",
+      "targets": {
+        "bun-serve": {
+          "throughput": [155400, 150200, 163300],
+          "cpuUs": [6.649, 6.326, 6.88],
+          "ratedP50Us": [62, 61, 67],
+          "ratedP99Us": [162, 141, 216],
+          "memoryAfterMb": [52.08, 51.28, 52.13]
+        },
+        "express-nodejs": {
+          "throughput": [45050, 43620, 46420],
+          "cpuUs": [32.09, 30.88, 32.56],
+          "ratedP50Us": [78, 76, 84],
+          "ratedP99Us": [308, 213, 5355],
+          "memoryAfterMb": [153.4, 153.2, 153.9]
+        },
+        "node-adapter": {
+          "throughput": [91140, 88100, 91930],
+          "cpuUs": [12.11, 12.07, 12.33],
+          "ratedP50Us": [67, 67, 71],
+          "ratedP99Us": [188, 186, 302],
+          "memoryAfterMb": [130.3, 130.2, 131.2]
+        },
+        "bun-adapter": {
+          "throughput": [119200, 107800, 119400],
+          "cpuUs": [8.668, 8.653, 9.586],
+          "ratedP50Us": [68, 67, 75],
+          "ratedP99Us": [212, 211, 292],
+          "memoryAfterMb": [111.8, 111.6, 112.6]
+        },
+        "fastify": {
+          "throughput": [87090, 86440, 89180],
+          "cpuUs": [13.46, 13.4, 13.5],
+          "ratedP50Us": [68, 66, 69],
+          "ratedP99Us": [208, 191, 254],
+          "memoryAfterMb": [136.9, 132.1, 137.8]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [75540, 73920, 76460],
+          "cpuUs": [16.13, 15, 16.23],
+          "ratedP50Us": [75, 72, 76],
+          "ratedP99Us": [202, 116, 222],
+          "memoryAfterMb": [147.8, 147.4, 148.3]
+        },
+        "express": {
+          "throughput": [72330, 72180, 75420],
+          "cpuUs": [17.24, 17.09, 17.97],
+          "ratedP50Us": [76, 76, 76],
+          "ratedP99Us": [194, 174, 238],
+          "memoryAfterMb": [135.9, 135.7, 140.3]
+        },
+        "fastify-nodejs": {
+          "throughput": [68870, 68100, 70030],
+          "cpuUs": [19.04, 18.88, 19.58],
+          "ratedP50Us": [76, 75, 77],
+          "ratedP99Us": [225, 209, 5435],
+          "memoryAfterMb": [154.2, 154.2, 154.8]
+        }
+      }
+    },
+    {
+      "name": "graphql",
+      "group": "framework",
+      "about": "POST, a query for three fields of ten objects, with Apollo",
+      "load": "64 connections at full load, then 200 requests per second",
+      "targets": {
+        "fastify": {
+          "throughput": [33950, 33420, 35850],
+          "cpuUs": [52.87, 50.2, 54],
+          "ratedP50Us": [120, 117, 121],
+          "ratedP99Us": [376, 369, 1036],
+          "memoryAfterMb": [176.4, 175.4, 177.6]
+        },
+        "bun-adapter": {
+          "throughput": [33720, 33570, 33870],
+          "cpuUs": [50.42, 50.2, 50.65],
+          "ratedP50Us": [115, 114, 116],
+          "ratedP99Us": [303, 285, 719],
+          "memoryAfterMb": [168.3, 167.2, 168.3]
+        },
+        "express-nodejs": {
+          "throughput": [19540, 18390, 20430],
+          "cpuUs": [63.13, 60.38, 65.25],
+          "ratedP50Us": [148, 142, 153],
+          "ratedP99Us": [389, 386, 451],
+          "memoryAfterMb": [196.9, 196.6, 197]
+        },
+        "fastify-nodejs": {
+          "throughput": [24830, 24340, 25040],
+          "cpuUs": [61.75, 58.89, 62.57],
+          "ratedP50Us": [130, 126, 138],
+          "ratedP99Us": [283, 267, 359],
+          "memoryAfterMb": [203, 202.7, 203.3]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [23130, 22910, 23790],
+          "cpuUs": [57.64, 55.29, 60.26],
+          "ratedP50Us": [149, 137, 164],
+          "ratedP99Us": [399, 381, 7899],
+          "memoryAfterMb": [196.6, 195.3, 197.6]
+        },
+        "express": {
+          "throughput": [28900, 28890, 28930],
+          "cpuUs": [65.77, 65.68, 66.91],
+          "ratedP50Us": [123, 118, 124],
+          "ratedP99Us": [379, 285, 810],
+          "memoryAfterMb": [177.8, 174.5, 178.8]
+        },
+        "node-adapter": {
+          "throughput": [32620, 32620, 33250],
+          "cpuUs": [55.19, 55.18, 56.13],
+          "ratedP50Us": [127, 121, 137],
+          "ratedP99Us": [310, 260, 2149],
+          "memoryAfterMb": [176.1, 173.3, 177.6]
+        }
+      }
+    },
+    {
+      "name": "sqlite-read",
+      "group": "framework",
+      "about": "GET, one of 10,000 rows from an in-memory SQLite database, by key",
+      "load": "64 connections at full load, then 1000 requests per second",
+      "targets": {
+        "fastify": {
+          "throughput": [100100, 97830, 104200],
+          "cpuUs": [10.99, 10.56, 11.24],
+          "ratedP50Us": [71, 67, 74],
+          "ratedP99Us": [194, 135, 239],
+          "memoryAfterMb": [128.9, 128.1, 129.1]
+        },
+        "node-adapter": {
+          "throughput": [107000, 106700, 107700],
+          "cpuUs": [10.21, 9.966, 10.62],
+          "ratedP50Us": [69, 65, 70],
+          "ratedP99Us": [220, 219, 221],
+          "memoryAfterMb": [121, 120.1, 123.5]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [84710, 83590, 86550],
+          "cpuUs": [12.36, 11.94, 12.59],
+          "ratedP50Us": [71, 67, 75],
+          "ratedP99Us": [202, 146, 221],
+          "memoryAfterMb": [144.7, 144.4, 145.6]
+        },
+        "express-nodejs": {
+          "throughput": [51690, 51670, 52400],
+          "cpuUs": [25.8, 25.44, 25.81],
+          "ratedP50Us": [80, 78, 81],
+          "ratedP99Us": [308, 246, 383],
+          "memoryAfterMb": [147.8, 147.4, 148.1]
+        },
+        "fastify-nodejs": {
+          "throughput": [75950, 74630, 76500],
+          "cpuUs": [15.19, 14.81, 15.36],
+          "ratedP50Us": [74, 71, 74],
+          "ratedP99Us": [238, 182, 254],
+          "memoryAfterMb": [154.3, 154.3, 154.5]
+        },
+        "bun-serve": {
+          "throughput": [180900, 179600, 189200],
+          "cpuUs": [5.344, 5.286, 5.755],
+          "ratedP50Us": [62, 61, 63],
+          "ratedP99Us": [168, 165, 173],
+          "memoryAfterMb": [43.8, 43.58, 44.39]
+        },
+        "bun-adapter": {
+          "throughput": [129000, 123800, 130700],
+          "cpuUs": [8.012, 7.909, 8.074],
+          "ratedP50Us": [67, 65, 75],
+          "ratedP99Us": [205, 195, 269],
+          "memoryAfterMb": [104.1, 103.5, 106.2]
+        },
+        "express": {
+          "throughput": [87580, 75930, 89000],
+          "cpuUs": [13.7, 13.11, 16.24],
+          "ratedP50Us": [71, 64, 81],
+          "ratedP99Us": [195, 187, 347],
+          "memoryAfterMb": [127.1, 84.2, 128.5]
+        }
+      }
+    },
+    {
+      "name": "middleware-1",
+      "group": "middleware",
+      "about": "json-small behind one middleware that only calls next()",
+      "load": "64 connections at full load",
+      "targets": {
+        "node-adapter": {
+          "throughput": [126300, 126200, 128300],
+          "cpuUs": [8.443, 8.314, 8.717],
+          "memoryAfterMb": [120.8, 120.7, 121.5]
+        },
+        "fastify-nodejs": {
+          "throughput": [95280, 93300, 96470],
+          "cpuUs": [10.71, 10.5, 11.08],
+          "memoryAfterMb": [146.5, 146, 147.3]
+        },
+        "fastify": {
+          "throughput": [110600, 109500, 111900],
+          "cpuUs": [9.737, 9.536, 9.943],
+          "memoryAfterMb": [126.2, 126, 128.5]
+        },
+        "express": {
+          "throughput": [91170, 87930, 95180],
+          "cpuUs": [13.16, 12.61, 13.65],
+          "memoryAfterMb": [125.7, 125.1, 128]
+        },
+        "express-nodejs": {
+          "throughput": [58820, 55420, 60630],
+          "cpuUs": [21.53, 20.89, 23.46],
+          "memoryAfterMb": [142.6, 136.8, 142.8]
+        },
+        "bun-adapter": {
+          "throughput": [158100, 157500, 161600],
+          "cpuUs": [6.393, 6.326, 6.562],
+          "memoryAfterMb": [99.97, 99.95, 100.6]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [109300, 104800, 109800],
+          "cpuUs": [9.41, 9.151, 9.861],
+          "memoryAfterMb": [138.6, 138.3, 138.8]
+        }
+      }
+    },
+    {
+      "name": "middleware-10",
+      "group": "middleware",
+      "about": "json-small behind ten such middleware",
+      "load": "64 connections at full load",
+      "targets": {
+        "express-nodejs": {
+          "throughput": [56170, 55600, 57780],
+          "cpuUs": [23.14, 21.92, 23.38],
+          "memoryAfterMb": [144.2, 143.5, 144.5]
+        },
+        "express": {
+          "throughput": [85260, 81090, 85730],
+          "cpuUs": [14.07, 13.22, 14.8],
+          "memoryAfterMb": [127.4, 127.3, 129.4]
+        },
+        "bun-adapter": {
+          "throughput": [152800, 146500, 163000],
+          "cpuUs": [6.763, 6.338, 7.053],
+          "memoryAfterMb": [99.69, 98.31, 101.4]
+        },
+        "fastify-nodejs": {
+          "throughput": [94600, 94260, 95300],
+          "cpuUs": [10.92, 10.84, 10.96],
+          "memoryAfterMb": [147.1, 146, 147.4]
+        },
+        "fastify": {
+          "throughput": [106400, 105700, 109100],
+          "cpuUs": [10.02, 9.773, 10.41],
+          "memoryAfterMb": [126.7, 125.9, 128.7]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [105300, 104500, 106600],
+          "cpuUs": [9.811, 9.383, 9.887],
+          "memoryAfterMb": [138.6, 138.2, 138.9]
+        },
+        "node-adapter": {
+          "throughput": [128000, 116800, 129400],
+          "cpuUs": [8.593, 8.499, 9.417],
+          "memoryAfterMb": [120.3, 119.8, 121.9]
+        }
+      }
+    },
+    {
+      "name": "cors",
+      "group": "middleware",
+      "about": "json-small with enableCors() and an Origin",
+      "load": "64 connections at full load",
+      "targets": {
+        "express": {
+          "throughput": [85850, 84680, 93020],
+          "cpuUs": [13.38, 12.9, 13.98],
+          "memoryAfterMb": [128.4, 128, 129]
+        },
+        "express-nodejs": {
+          "throughput": [55900, 55810, 56540],
+          "cpuUs": [23.26, 22.99, 23.29],
+          "memoryAfterMb": [144.4, 144, 144.4]
+        },
+        "fastify-nodejs": {
+          "throughput": [82910, 81200, 86700],
+          "cpuUs": [12.87, 12.3, 13.14],
+          "memoryAfterMb": [146, 145.5, 146]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [87810, 85460, 93830],
+          "cpuUs": [11.7, 10.66, 11.77],
+          "memoryAfterMb": [139.5, 138.8, 140.2]
+        },
+        "bun-adapter": {
+          "throughput": [144900, 144100, 145900],
+          "cpuUs": [7.132, 6.853, 7.173],
+          "memoryAfterMb": [104.3, 104, 105.1]
+        },
+        "fastify": {
+          "throughput": [106200, 103000, 107800],
+          "cpuUs": [10.52, 10.36, 10.68],
+          "memoryAfterMb": [125.9, 124.2, 127.4]
+        },
+        "node-adapter": {
+          "throughput": [114600, 110600, 116100],
+          "cpuUs": [9.595, 9.471, 10.24],
+          "memoryAfterMb": [121.4, 120.3, 122.3]
+        }
+      }
+    },
+    {
+      "name": "helmet",
+      "group": "middleware",
+      "about": "json-small behind helmet",
+      "load": "64 connections at full load",
+      "targets": {
+        "node-adapter": {
+          "throughput": [108200, 97230, 117200],
+          "cpuUs": [10.17, 9.666, 11.31],
+          "memoryAfterMb": [121.1, 120.5, 124.7]
+        },
+        "express": {
+          "throughput": [81890, 81380, 84740],
+          "cpuUs": [13.93, 13.77, 14.25],
+          "memoryAfterMb": [129.6, 126.1, 131.1]
+        },
+        "bun-adapter": {
+          "throughput": [136600, 136100, 137500],
+          "cpuUs": [7.566, 7.514, 7.592],
+          "memoryAfterMb": [106.5, 105, 106.6]
+        },
+        "fastify": {
+          "throughput": [96790, 95710, 97210],
+          "cpuUs": [11.49, 11.32, 11.71],
+          "memoryAfterMb": [130.3, 128.1, 131.3]
+        },
+        "express-nodejs": {
+          "throughput": [50770, 49900, 50920],
+          "cpuUs": [26.92, 26.84, 27.39],
+          "memoryAfterMb": [145.1, 144.7, 145.4]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [80650, 79440, 81730],
+          "cpuUs": [13.23, 12.64, 13.85],
+          "memoryAfterMb": [140.6, 140.4, 141]
+        },
+        "fastify-nodejs": {
+          "throughput": [72730, 67580, 75220],
+          "cpuUs": [18.79, 18.17, 20.22],
+          "memoryAfterMb": [148.4, 148.1, 148.9]
+        }
+      }
+    },
+    {
+      "name": "cookie-parser",
+      "group": "middleware",
+      "about": "GET, two cookies returned as JSON",
+      "load": "64 connections at full load",
+      "targets": {
+        "node-adapter": {
+          "throughput": [119000, 117900, 124100],
+          "cpuUs": [8.966, 8.865, 9.045],
+          "memoryAfterMb": [119.3, 116.3, 121.3]
+        },
+        "bun-adapter": {
+          "throughput": [153900, 150900, 158100],
+          "cpuUs": [6.716, 6.535, 6.849],
+          "memoryAfterMb": [101.7, 100.9, 102.3]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [99250, 98040, 103300],
+          "cpuUs": [10.2, 10.01, 10.41],
+          "memoryAfterMb": [138.8, 138.5, 138.9]
+        },
+        "fastify-nodejs": {
+          "throughput": [90990, 87710, 95710],
+          "cpuUs": [11.36, 10.8, 12.16],
+          "memoryAfterMb": [146.9, 146.3, 146.9]
+        },
+        "express": {
+          "throughput": [95620, 93060, 99190],
+          "cpuUs": [12.55, 12.1, 12.89],
+          "memoryAfterMb": [128.3, 125.9, 129.7]
+        },
+        "fastify": {
+          "throughput": [104800, 102200, 110600],
+          "cpuUs": [9.944, 9.861, 11.09],
+          "memoryAfterMb": [124.8, 124.1, 128.9]
+        },
+        "express-nodejs": {
+          "throughput": [58700, 57610, 59940],
+          "cpuUs": [22.14, 21.13, 22.56],
+          "memoryAfterMb": [143.1, 142.6, 143.5]
+        }
+      }
+    },
+    {
+      "name": "compression",
+      "group": "middleware",
+      "about": "GET, a 2 KB list compressed with gzip",
+      "load": "64 connections at full load",
+      "targets": {
+        "express-nodejs": {
+          "throughput": [21250, 21210, 21360],
+          "cpuUs": [87.86, 85.83, 87.99],
+          "memoryAfterMb": [316.8, 305, 322.8]
+        },
+        "express": {
+          "throughput": [35890, 35310, 36750],
+          "cpuUs": [50.03, 49.88, 52.01],
+          "memoryAfterMb": [155.2, 148.2, 155.7]
+        },
+        "fastify-nodejs": {
+          "throughput": [23100, 22630, 23300],
+          "cpuUs": [87.26, 83.95, 89.47],
+          "memoryAfterMb": [325.8, 324.5, 334.9]
+        },
+        "node-adapter": {
+          "throughput": [42830, 42620, 43210],
+          "cpuUs": [38.14, 37.8, 38.32],
+          "memoryAfterMb": [145.7, 142.3, 147.8]
+        },
+        "bun-adapter": {
+          "throughput": [48710, 48310, 49870],
+          "cpuUs": [27.37, 26.07, 28.98],
+          "memoryAfterMb": [133.9, 131.9, 135.2]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [24610, 24510, 24920],
+          "cpuUs": [89.41, 88.39, 89.61],
+          "memoryAfterMb": [294.1, 290.4, 299.9]
+        },
+        "fastify": {
+          "throughput": [38390, 37630, 38880],
+          "cpuUs": [49.49, 48.87, 49.6],
+          "memoryAfterMb": [153.4, 153, 154]
+        }
+      }
+    },
+    {
+      "name": "express-session",
+      "group": "middleware",
+      "about": "json-small behind an existing in-memory session",
+      "load": "64 connections at full load",
+      "targets": {
+        "fastify": {
+          "throughput": [57550, 57090, 57740],
+          "cpuUs": [24.91, 24.82, 25.11],
+          "memoryAfterMb": [133.5, 132.6, 135.7]
+        },
+        "bun-adapter": {
+          "throughput": [78690, 77510, 79060],
+          "cpuUs": [13.76, 13.55, 13.91],
+          "memoryAfterMb": [123.1, 121.8, 123.1]
+        },
+        "express-nodejs": {
+          "throughput": [30550, 30530, 30710],
+          "cpuUs": [51.01, 50.19, 51.32],
+          "memoryAfterMb": [264.1, 261.8, 264.8]
+        },
+        "fastify-nodejs": {
+          "throughput": [35000, 34590, 35110],
+          "cpuUs": [46.66, 46.52, 47.22],
+          "memoryAfterMb": [282.3, 282.2, 283.2]
+        },
+        "express": {
+          "throughput": [53240, 52080, 54930],
+          "cpuUs": [27.55, 26.09, 29.44],
+          "memoryAfterMb": [132.7, 129, 136.3]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [40890, 40110, 41570],
+          "cpuUs": [34.24, 33.68, 34.9],
+          "memoryAfterMb": [263.6, 261.5, 264.3]
+        },
+        "node-adapter": {
+          "throughput": [63680, 61860, 65050],
+          "cpuUs": [20.42, 19.47, 20.48],
+          "memoryAfterMb": [127.6, 122.6, 130]
+        }
+      }
+    },
+    {
+      "name": "middleware-stack",
+      "group": "middleware",
+      "about": "json-10kb behind helmet, CORS, compression, cookie-parser and express-session",
+      "load": "64 connections at full load, then 200 requests per second",
+      "targets": {
+        "express-nodejs": {
+          "throughput": [12830, 12610, 13020],
+          "cpuUs": [142.9, 140.8, 148.1],
+          "ratedP50Us": [224, 196, 355],
+          "ratedP99Us": [590, 455, 874],
+          "memoryAfterMb": [337.2, 330.8, 356.9]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [14330, 14260, 15070],
+          "cpuUs": [132.6, 130.5, 133.2],
+          "ratedP50Us": [224, 197, 225],
+          "ratedP99Us": [489, 443, 543],
+          "memoryAfterMb": [318.7, 315.9, 320.4]
+        },
+        "fastify": {
+          "throughput": [28020, 27760, 28270],
+          "cpuUs": [94.34, 92.79, 96.07],
+          "ratedP50Us": [167, 165, 173],
+          "ratedP99Us": [357, 334, 10790],
+          "memoryAfterMb": [202, 193.7, 202.8]
+        },
+        "express": {
+          "throughput": [23920, 22920, 25580],
+          "cpuUs": [105.9, 97.73, 109.1],
+          "ratedP50Us": [180, 175, 181],
+          "ratedP99Us": [764, 381, 1796],
+          "memoryAfterMb": [182.6, 182.5, 188.9]
+        },
+        "fastify-nodejs": {
+          "throughput": [13260, 13230, 13730],
+          "cpuUs": [141.1, 140.8, 145.8],
+          "ratedP50Us": [209, 206, 223],
+          "ratedP99Us": [421, 404, 1154],
+          "memoryAfterMb": [354.3, 342, 354.3]
+        },
+        "bun-adapter": {
+          "throughput": [26740, 26690, 26930],
+          "cpuUs": [84.78, 82.93, 84.94],
+          "ratedP50Us": [152, 149, 153],
+          "ratedP99Us": [1855, 888, 1872],
+          "memoryAfterMb": [185.8, 185.4, 186.7]
+        },
+        "node-adapter": {
+          "throughput": [31040, 29730, 31230],
+          "cpuUs": [77.91, 77.32, 82.97],
+          "ratedP50Us": [165, 153, 205],
+          "ratedP99Us": [1919, 591, 2273],
+          "memoryAfterMb": [188.4, 182.4, 188.6]
+        }
+      }
+    },
+    {
+      "name": "passport-jwt",
+      "group": "packages",
+      "about": "GET, the user from a signed token, through Passport",
+      "load": "64 connections at full load",
+      "targets": {
+        "node-adapter": {
+          "throughput": [66130, 65830, 69310],
+          "cpuUs": [17.31, 17.22, 18.15],
+          "memoryAfterMb": [127.5, 125.4, 130]
+        },
+        "express": {
+          "throughput": [58160, 56930, 58420],
+          "cpuUs": [23.96, 23.42, 24.07],
+          "memoryAfterMb": [134.4, 134.1, 136.4]
+        },
+        "express-nodejs": {
+          "throughput": [23350, 22560, 23370],
+          "cpuUs": [64.25, 62.05, 65.62],
+          "memoryAfterMb": [276.9, 276.7, 276.9]
+        },
+        "fastify": {
+          "throughput": [62380, 61080, 63110],
+          "cpuUs": [20.19, 19.54, 20.31],
+          "memoryAfterMb": [135.2, 134.2, 135.7]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [29080, 28580, 29200],
+          "cpuUs": [52.73, 51.36, 53.64],
+          "memoryAfterMb": [267.3, 266.3, 267.9]
+        },
+        "fastify-nodejs": {
+          "throughput": [27340, 27190, 27770],
+          "cpuUs": [57.63, 56.42, 58.52],
+          "memoryAfterMb": [278.3, 278.2, 279.4]
+        },
+        "bun-adapter": {
+          "throughput": [76290, 75250, 78210],
+          "cpuUs": [13.54, 13.21, 13.73],
+          "memoryAfterMb": [108.5, 104.7, 110.7]
+        }
+      }
+    },
+    {
+      "name": "throttler",
+      "group": "packages",
+      "about": "json-small behind ThrottlerGuard, which counts 10,000 clients",
+      "load": "64 connections at full load",
+      "targets": {
+        "node-adapter": {
+          "throughput": [84820, 79580, 86370],
+          "cpuUs": [13.82, 13.12, 14.15],
+          "memoryAfterMb": [137.3, 135.7, 138.9]
+        },
+        "fastify": {
+          "throughput": [78330, 77870, 79080],
+          "cpuUs": [15.32, 15.18, 16.27],
+          "memoryAfterMb": [142.9, 142.2, 144.2]
+        },
+        "fastify-nodejs": {
+          "throughput": [60190, 60130, 60230],
+          "cpuUs": [22.7, 22.69, 22.73],
+          "memoryAfterMb": [188.5, 188.4, 189.4]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [62030, 61510, 62510],
+          "cpuUs": [21.49, 20.8, 21.68],
+          "memoryAfterMb": [182.2, 181.3, 182.5]
+        },
+        "express": {
+          "throughput": [66200, 66050, 67460],
+          "cpuUs": [20.14, 19.27, 20.19],
+          "memoryAfterMb": [143.7, 138.1, 146.5]
+        },
+        "express-nodejs": {
+          "throughput": [41940, 41910, 42320],
+          "cpuUs": [33.87, 33.38, 34.2],
+          "memoryAfterMb": [182.7, 182.5, 182.9]
+        },
+        "bun-adapter": {
+          "throughput": [94910, 94900, 96450],
+          "cpuUs": [11.24, 11.06, 11.24],
+          "memoryAfterMb": [129.5, 129.1, 130.3]
+        }
+      }
+    },
+    {
+      "name": "nestjs-cls",
+      "group": "packages",
+      "about": "json-small inside a context that holds an id",
+      "load": "64 connections at full load",
+      "targets": {
+        "fastify": {
+          "throughput": [77120, 75440, 77130],
+          "cpuUs": [15.99, 15.56, 16.35],
+          "memoryAfterMb": [133.4, 133.4, 134.1]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [53570, 52730, 56600],
+          "cpuUs": [30.34, 27.68, 30.49],
+          "memoryAfterMb": [273.4, 273.1, 274]
+        },
+        "fastify-nodejs": {
+          "throughput": [51450, 50780, 52100],
+          "cpuUs": [30.2, 29.43, 30.45],
+          "memoryAfterMb": [219.4, 218.6, 225.1]
+        },
+        "bun-adapter": {
+          "throughput": [110600, 104700, 111600],
+          "cpuUs": [9.342, 9.263, 9.872],
+          "memoryAfterMb": [106.8, 105.5, 107.7]
+        },
+        "node-adapter": {
+          "throughput": [83890, 83180, 85770],
+          "cpuUs": [14.3, 13.99, 14.43],
+          "memoryAfterMb": [129.4, 125.6, 129.7]
+        },
+        "express": {
+          "throughput": [68090, 66470, 69180],
+          "cpuUs": [18.6, 18.31, 20.06],
+          "memoryAfterMb": [136, 131, 136.8]
+        },
+        "express-nodejs": {
+          "throughput": [36150, 35520, 36170],
+          "cpuUs": [46.1, 46.08, 46.93],
+          "memoryAfterMb": [279.9, 278.8, 283.6]
+        }
+      }
+    },
+    {
+      "name": "nestjs-pino",
+      "group": "packages",
+      "about": "json-small with one log line per request, which is discarded",
+      "load": "64 connections at full load",
+      "targets": {
+        "fastify-nodejs": {
+          "throughput": [54510, 51510, 54640],
+          "cpuUs": [26.9, 26.84, 27.83],
+          "memoryAfterMb": [190.3, 189.6, 190.8]
+        },
+        "fastify": {
+          "throughput": [73470, 73410, 74410],
+          "cpuUs": [17.24, 17.02, 17.26],
+          "memoryAfterMb": [134.3, 133.6, 135.8]
+        },
+        "node-adapter": {
+          "throughput": [81200, 78800, 82640],
+          "cpuUs": [15.19, 14.12, 15.23],
+          "memoryAfterMb": [127.2, 126.7, 129.6]
+        },
+        "express-nodejs": {
+          "throughput": [38070, 36360, 38320],
+          "cpuUs": [38.52, 37.4, 39.42],
+          "memoryAfterMb": [183.3, 182.9, 185.4]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [62170, 61770, 62500],
+          "cpuUs": [21.86, 21.44, 22.12],
+          "memoryAfterMb": [180.9, 180.2, 182]
+        },
+        "bun-adapter": {
+          "throughput": [85120, 84550, 88580],
+          "cpuUs": [12.92, 12.42, 13.01],
+          "memoryAfterMb": [122.3, 118.9, 124.1]
+        },
+        "express": {
+          "throughput": [62340, 61810, 62860],
+          "cpuUs": [22.27, 22.11, 22.46],
+          "memoryAfterMb": [136.7, 135.3, 140.2]
+        }
+      }
+    },
+    {
+      "name": "sentry",
+      "group": "packages",
+      "about": "json-small with Sentry, tracing a tenth of the requests and sending nothing",
+      "load": "64 connections at full load",
+      "targets": {
+        "node-adapter": {
+          "throughput": [23420, 23400, 23520],
+          "cpuUs": [105.4, 103.9, 106.3],
+          "memoryAfterMb": [212.3, 211.3, 212.4]
+        },
+        "fastify": {
+          "throughput": [18070, 17260, 18310],
+          "cpuUs": [123.6, 122, 125.5],
+          "memoryAfterMb": [222.6, 220.8, 223.8]
+        },
+        "fastify-nodejs": {
+          "throughput": [11620, 11390, 11960],
+          "cpuUs": [129.1, 125.5, 131.7],
+          "memoryAfterMb": [322.3, 321, 324]
+        },
+        "bun-adapter": {
+          "throughput": [22980, 22790, 23300],
+          "cpuUs": [108.8, 104.4, 111.2],
+          "memoryAfterMb": [204.8, 203.8, 205.7]
+        },
+        "express": {
+          "throughput": [15100, 14920, 15170],
+          "cpuUs": [125.8, 125.1, 131.8],
+          "memoryAfterMb": [203.4, 202, 208.2]
+        },
+        "express-nodejs": {
+          "throughput": [9247, 9210, 9527],
+          "cpuUs": [176.6, 167.9, 177.3],
+          "memoryAfterMb": [307, 305.9, 307.5]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [14180, 13740, 14630],
+          "cpuUs": [105.8, 102.5, 106.8],
+          "memoryAfterMb": [314.8, 314.6, 316.7]
+        }
+      }
+    },
+    {
+      "name": "ws-echo",
+      "group": "ws",
+      "about": "64 clients, each sending its next message when the last one comes back",
+      "load": "64 clients",
+      "targets": {
+        "express": {
+          "throughput": [142100, 141500, 147100],
+          "cpuUs": [7.269, 7.027, 7.3],
+          "memoryAfterMb": [113.1, 112.6, 113.5]
+        },
+        "fastify": {
+          "throughput": [140600, 139400, 144800],
+          "cpuUs": [7.138, 7.114, 7.175],
+          "memoryAfterMb": [117.2, 116.1, 118.6]
+        },
+        "fastify-nodejs": {
+          "throughput": [89210, 86960, 90140],
+          "cpuUs": [15.69, 15.53, 15.72],
+          "memoryAfterMb": [264.3, 264.3, 264.7]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [89990, 88270, 91580],
+          "cpuUs": [15.56, 15.29, 15.86],
+          "memoryAfterMb": [274.3, 263.2, 274.5]
+        },
+        "bun-serve": {
+          "throughput": [232000, 229400, 235900],
+          "cpuUs": [4.311, 4.239, 4.359],
+          "memoryAfterMb": [46.86, 46.86, 47.77]
+        },
+        "express-nodejs": {
+          "throughput": [88640, 88550, 89950],
+          "cpuUs": [15.42, 15.19, 15.81],
+          "memoryAfterMb": [263.3, 263.1, 263.4]
+        },
+        "node-adapter": {
+          "throughput": [148900, 139100, 153900],
+          "cpuUs": [6.941, 6.716, 7.666],
+          "memoryAfterMb": [114.2, 114.2, 115.8]
+        },
+        "bun-adapter": {
+          "throughput": [216500, 201500, 222100],
+          "cpuUs": [4.618, 4.503, 4.962],
+          "memoryAfterMb": [91.41, 90.98, 91.52]
+        }
+      }
+    },
+    {
+      "name": "ws-broadcast",
+      "group": "ws",
+      "about": "a message to 100 clients, the next one when all have received it",
+      "load": "100 clients",
+      "targets": {
+        "bun-adapter": {
+          "throughput": [487500, 339500, 501000],
+          "cpuUs": [1.846, 1.729, 2.552],
+          "memoryAfterMb": [84, 79.92, 87.59]
+        },
+        "fastify": {
+          "throughput": [489900, 488300, 494400],
+          "cpuUs": [1.905, 1.887, 1.91],
+          "memoryAfterMb": [105, 101.5, 105.8]
+        },
+        "express": {
+          "throughput": [492800, 491800, 503900],
+          "cpuUs": [1.893, 1.852, 1.897],
+          "memoryAfterMb": [94.48, 94.38, 96.58]
+        },
+        "node-adapter": {
+          "throughput": [489000, 482900, 500800],
+          "cpuUs": [1.929, 1.909, 1.932],
+          "memoryAfterMb": [96.05, 95.56, 97.5]
+        },
+        "fastify-nodejs": {
+          "throughput": [418200, 416600, 420000],
+          "cpuUs": [2.47, 2.458, 2.48],
+          "memoryAfterMb": [135, 135, 135.2]
+        },
+        "express-nodejs": {
+          "throughput": [423300, 417900, 424500],
+          "cpuUs": [2.313, 2.276, 2.362],
+          "memoryAfterMb": [131.4, 131.3, 131.5]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [425600, 422900, 434900],
+          "cpuUs": [2.364, 2.349, 2.37],
+          "memoryAfterMb": [131.5, 130.9, 134.5]
+        },
+        "bun-serve": {
+          "throughput": [507100, 494700, 508500],
+          "cpuUs": [1.704, 1.643, 1.751],
+          "memoryAfterMb": [35.42, 35.41, 35.47]
+        }
+      }
+    },
+    {
+      "name": "ws-connect",
+      "group": "ws",
+      "about": "32 clients at a time connect, get one answer and disconnect",
+      "load": "32 clients",
+      "targets": {
+        "express-nodejs": {
+          "throughput": [9880, 9843, 10310],
+          "cpuUs": [150, 100, 150],
+          "memoryAfterMb": [122.1, 122.1, 123.8]
+        },
+        "fastify": {
+          "throughput": [12170, 11000, 12370],
+          "cpuUs": [100, 100, 150],
+          "memoryAfterMb": [97.02, 95.91, 97.58]
+        },
+        "fastify-nodejs": {
+          "throughput": [9355, 9164, 10320],
+          "cpuUs": [150, 150, 150],
+          "memoryAfterMb": [127.6, 126.6, 127.8]
+        },
+        "node-adapter": {
+          "throughput": [10960, 10690, 11070],
+          "cpuUs": [100, 100, 150],
+          "memoryAfterMb": [94.25, 93.97, 94.72]
+        },
+        "express": {
+          "throughput": [10660, 10650, 11220],
+          "cpuUs": [150, 100, 150],
+          "memoryAfterMb": [95.31, 94.84, 95.66]
+        },
+        "bun-serve": {
+          "throughput": [12530, 12490, 15070],
+          "cpuUs": [50, 50, 50],
+          "memoryAfterMb": [35.72, 34.89, 35.78]
+        },
+        "bun-adapter": {
+          "throughput": [12470, 10760, 15690],
+          "cpuUs": [50, 50, 50],
+          "memoryAfterMb": [75.31, 75.17, 76.06]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [9777, 9591, 10100],
+          "cpuUs": [150, 150, 150],
+          "memoryAfterMb": [124, 122.2, 125.8]
+        }
+      }
+    },
+    {
+      "name": "ws-idle-1000",
+      "group": "ws",
+      "about": "1,000 clients that send nothing",
+      "load": "100 clients",
+      "targets": {
+        "node-adapter": {
+          "clientKb": [69.28, 68.96, 69.76],
+          "memoryAfterMb": [79.13, 78.73, 79.22]
+        },
+        "express-nodejs": {
+          "clientKb": [28.32, 27.52, 32.8],
+          "memoryAfterMb": [112.7, 112.5, 112.8]
+        },
+        "fastify-nodejs": {
+          "clientKb": [7.36, 7.2, 7.68],
+          "memoryAfterMb": [114, 113.5, 114.4]
+        },
+        "bun-adapter": {
+          "clientKb": [33.44, 32.64, 34.56],
+          "memoryAfterMb": [70.63, 70.44, 70.66]
+        },
+        "node-adapter-nodejs": {
+          "clientKb": [29.76, 27.84, 30.88],
+          "memoryAfterMb": [113, 112.5, 113.5]
+        },
+        "bun-serve": {
+          "clientKb": [5.12, 4.96, 6.56],
+          "memoryAfterMb": [34.86, 34.3, 35.3]
+        },
+        "express": {
+          "clientKb": [68.48, 68, 70.24],
+          "memoryAfterMb": [79.19, 79.13, 79.47]
+        },
+        "fastify": {
+          "clientKb": [66.4, 62.56, 67.52],
+          "memoryAfterMb": [81.34, 81.3, 82.64]
+        }
+      }
+    },
+    {
+      "name": "ws-idle-10000",
+      "group": "ws",
+      "about": "10,000 clients that send nothing",
+      "load": "100 clients",
+      "targets": {
+        "node-adapter-nodejs": {
+          "clientKb": [30.88, 28.64, 31.2],
+          "memoryAfterMb": [113.2, 113, 113.6]
+        },
+        "node-adapter": {
+          "clientKb": [69.28, 65.6, 73.92],
+          "memoryAfterMb": [78.83, 78.67, 79.83]
+        },
+        "bun-adapter": {
+          "clientKb": [31.84, 31.52, 33.12],
+          "memoryAfterMb": [70.58, 70.36, 70.8]
+        },
+        "fastify-nodejs": {
+          "clientKb": [6.88, 6.72, 7.04],
+          "memoryAfterMb": [114.2, 113.9, 114.2]
+        },
+        "fastify": {
+          "clientKb": [64.8, 54.4, 71.04],
+          "memoryAfterMb": [82.34, 80.97, 82.47]
+        },
+        "express": {
+          "clientKb": [70.72, 70.4, 72.32],
+          "memoryAfterMb": [79.56, 79.52, 80.05]
+        },
+        "bun-serve": {
+          "clientKb": [5.12, 5.12, 6.88],
+          "memoryAfterMb": [34.78, 33.5, 34.94]
+        },
+        "express-nodejs": {
+          "clientKb": [28.64, 28.48, 30.4],
+          "memoryAfterMb": [112.6, 112.2, 112.8]
+        }
+      }
+    },
+    {
+      "name": "socket.io-echo",
+      "group": "socket.io",
+      "about": "64 clients, each sending its next message when the last one comes back",
+      "load": "64 clients",
+      "targets": {
+        "express": {
+          "throughput": [119400, 119000, 123900],
+          "cpuUs": [8.653, 8.338, 8.68],
+          "memoryAfterMb": [125.9, 123, 126]
+        },
+        "node-adapter": {
+          "throughput": [124500, 122400, 124700],
+          "cpuUs": [8.297, 8.287, 8.44],
+          "memoryAfterMb": [126, 123.4, 126.7]
+        },
+        "fastify-nodejs": {
+          "throughput": [80720, 72970, 80900],
+          "cpuUs": [17.31, 16.93, 18.73],
+          "memoryAfterMb": [273.4, 272.8, 274]
+        },
+        "bun-adapter": {
+          "throughput": [157300, 154800, 164800],
+          "cpuUs": [6.357, 6.269, 6.673],
+          "memoryAfterMb": [113.4, 112.4, 114.7]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [77750, 76380, 79600],
+          "cpuUs": [18.01, 17.59, 20.95],
+          "memoryAfterMb": [271, 266.3, 298.3]
+        },
+        "fastify": {
+          "throughput": [119900, 119900, 124100],
+          "cpuUs": [8.615, 8.324, 8.619],
+          "memoryAfterMb": [131.1, 130.9, 131.7]
+        },
+        "express-nodejs": {
+          "throughput": [78150, 77190, 79890],
+          "cpuUs": [18.34, 17.52, 19.43],
+          "memoryAfterMb": [271.3, 265.1, 272.7]
+        },
+        "bun-serve": {
+          "throughput": [190400, 186100, 208700],
+          "cpuUs": [5.253, 4.952, 5.551],
+          "memoryAfterMb": [73.92, 73.55, 75.5]
+        }
+      }
+    },
+    {
+      "name": "socket.io-broadcast",
+      "group": "socket.io",
+      "about": "a message to 100 clients, the next one when all have received it",
+      "load": "100 clients",
+      "targets": {
+        "express": {
+          "throughput": [429000, 394800, 438700],
+          "cpuUs": [2.354, 2.331, 2.363],
+          "memoryAfterMb": [111, 109.8, 112.9]
+        },
+        "bun-adapter": {
+          "throughput": [429800, 427500, 439600],
+          "cpuUs": [2.248, 2.199, 2.336],
+          "memoryAfterMb": [103.2, 100.9, 103.2]
+        },
+        "node-adapter-nodejs": {
+          "throughput": [407700, 387800, 411100],
+          "cpuUs": [2.696, 2.593, 2.749],
+          "memoryAfterMb": [159.2, 158.7, 159.6]
+        },
+        "node-adapter": {
+          "throughput": [424200, 403300, 426800],
+          "cpuUs": [2.42, 2.357, 2.479],
+          "memoryAfterMb": [113.4, 110.3, 113.7]
+        },
+        "bun-serve": {
+          "throughput": [468600, 459900, 469000],
+          "cpuUs": [1.991, 1.989, 2.028],
+          "memoryAfterMb": [68.02, 66.94, 69.41]
+        },
+        "fastify-nodejs": {
+          "throughput": [383800, 376600, 386800],
+          "cpuUs": [2.842, 2.778, 2.92],
+          "memoryAfterMb": [160.1, 159.8, 160.5]
+        },
+        "express-nodejs": {
+          "throughput": [393600, 392700, 398700],
+          "cpuUs": [2.71, 2.673, 2.714],
+          "memoryAfterMb": [158.5, 158.5, 158.7]
+        },
+        "fastify": {
+          "throughput": [431000, 422300, 433200],
+          "cpuUs": [2.385, 2.368, 2.398],
+          "memoryAfterMb": [116.1, 114.1, 117.5]
+        }
+      }
+    },
+    {
+      "name": "socket.io-connect",
+      "group": "socket.io",
+      "about": "32 clients at a time connect, get one answer and disconnect",
+      "load": "32 clients",
+      "targets": {
+        "node-adapter-nodejs": {
+          "throughput": [6337, 6078, 6749],
+          "cpuUs": [250, 250, 250],
+          "memoryAfterMb": [133.6, 133.3, 134.7]
+        },
+        "node-adapter": {
+          "throughput": [8883, 8840, 10320],
+          "cpuUs": [250, 200, 250],
+          "memoryAfterMb": [108.2, 107.1, 108.2]
+        },
+        "bun-serve": {
+          "throughput": [13270, 10750, 20640],
+          "cpuUs": [50, 50, 50],
+          "memoryAfterMb": [60.14, 59.77, 60.52]
+        },
+        "fastify-nodejs": {
+          "throughput": [6093, 6014, 6101],
+          "cpuUs": [250, 250, 250],
+          "memoryAfterMb": [138.6, 138.1, 139.2]
+        },
+        "bun-adapter": {
+          "throughput": [12670, 12550, 18540],
+          "cpuUs": [100, 100, 100],
+          "memoryAfterMb": [95.92, 93.59, 95.98]
+        },
+        "express": {
+          "throughput": [10290, 8705, 10790],
+          "cpuUs": [200, 150, 250],
+          "memoryAfterMb": [107.3, 106.6, 109.7]
+        },
+        "express-nodejs": {
+          "throughput": [6040, 5985, 6115],
+          "cpuUs": [250, 250, 250],
+          "memoryAfterMb": [134, 133, 134.2]
+        },
+        "fastify": {
+          "throughput": [9373, 8691, 9439],
+          "cpuUs": [200, 200, 200],
+          "memoryAfterMb": [115.9, 115.2, 118.3]
+        }
+      }
+    },
+    {
+      "name": "socket.io-idle-1000",
+      "group": "socket.io",
+      "about": "1,000 clients that send nothing",
+      "load": "100 clients",
+      "targets": {
+        "bun-serve": {
+          "clientKb": [74.88, 73.44, 75.68],
+          "memoryAfterMb": [51.73, 51.34, 52.02]
+        },
+        "bun-adapter": {
+          "clientKb": [84.64, 81.92, 86.24],
+          "memoryAfterMb": [80.38, 79.7, 80.55]
+        },
+        "express-nodejs": {
+          "clientKb": [24.8, 24.16, 24.96],
+          "memoryAfterMb": [115.7, 115.5, 115.7]
+        },
+        "fastify-nodejs": {
+          "clientKb": [29.76, 28.96, 30.56],
+          "memoryAfterMb": [119.8, 119.8, 119.8]
+        },
+        "node-adapter-nodejs": {
+          "clientKb": [26.56, 25.6, 27.36],
+          "memoryAfterMb": [116.2, 116, 116.4]
+        },
+        "fastify": {
+          "clientKb": [98.24, 95.04, 101.4],
+          "memoryAfterMb": [89.19, 89.14, 89.22]
+        },
+        "node-adapter": {
+          "clientKb": [99.68, 97.28, 107.4],
+          "memoryAfterMb": [85.22, 85, 85.36]
+        },
+        "express": {
+          "clientKb": [107.8, 107.5, 108.5],
+          "memoryAfterMb": [85.86, 85.72, 85.88]
+        }
+      }
+    },
+    {
+      "name": "socket.io-idle-10000",
+      "group": "socket.io",
+      "about": "10,000 clients that send nothing",
+      "load": "100 clients",
+      "targets": {
+        "express": {
+          "clientKb": [104.5, 93.6, 105.6],
+          "memoryAfterMb": [85, 84.55, 85.2]
+        },
+        "node-adapter": {
+          "clientKb": [106.9, 102.2, 110.1],
+          "memoryAfterMb": [85.33, 84.97, 85.42]
+        },
+        "bun-adapter": {
+          "clientKb": [86.4, 83.2, 87.04],
+          "memoryAfterMb": [80.25, 80.02, 80.47]
+        },
+        "bun-serve": {
+          "clientKb": [69.76, 68, 72.32],
+          "memoryAfterMb": [51.47, 51.25, 52.42]
+        },
+        "express-nodejs": {
+          "clientKb": [24.96, 24.48, 26.08],
+          "memoryAfterMb": [115.6, 115.4, 116.5]
+        },
+        "node-adapter-nodejs": {
+          "clientKb": [26.24, 25.92, 27.2],
+          "memoryAfterMb": [116.4, 115.9, 116.9]
+        },
+        "fastify": {
+          "clientKb": [99.36, 96.8, 103.2],
+          "memoryAfterMb": [89.11, 88.81, 89.34]
+        },
+        "fastify-nodejs": {
+          "clientKb": [30.56, 29.44, 43.52],
+          "memoryAfterMb": [119.8, 119.3, 120.5]
+        }
+      }
+    },
+    {
+      "name": "events-idle-1000",
+      "group": "events",
+      "about": "1,000 clients of server-sent events, each getting one event a second",
+      "load": "100 clients",
+      "targets": {
+        "node-adapter-nodejs": {
+          "clientKb": [75.84, 72.64, 76.96],
+          "memoryAfterMb": [114.3, 114.1, 115.2]
+        },
+        "bun-serve": {
+          "clientKb": [8.96, 8.64, 13.76],
+          "memoryAfterMb": [35.52, 34.7, 35.8]
+        },
+        "fastify": {
+          "clientKb": [89.28, 86.24, 90.88],
+          "memoryAfterMb": [81.47, 81.27, 81.75]
+        },
+        "fastify-nodejs": {
+          "clientKb": [62.4, 57.44, 72],
+          "memoryAfterMb": [114.5, 114.2, 116]
+        },
+        "express-nodejs": {
+          "clientKb": [70.4, 69.44, 73.28],
+          "memoryAfterMb": [113.1, 113.1, 113.4]
+        },
+        "express": {
+          "clientKb": [95.52, 93.44, 95.68],
+          "memoryAfterMb": [80.16, 79.8, 80.52]
+        },
+        "bun-adapter": {
+          "clientKb": [92.96, 92.96, 93.12],
+          "memoryAfterMb": [75.5, 75.14, 75.63]
+        },
+        "node-adapter": {
+          "clientKb": [88.64, 88.64, 88.8],
+          "memoryAfterMb": [79.25, 78.09, 79.41]
+        }
+      }
+    },
+    {
+      "name": "start",
+      "group": "process",
+      "about": "from process start until json-small is answered, and the memory at that point",
+      "load": "1 starts in each round",
+      "targets": {
+        "bun-adapter": {
+          "startMs": [85.35, 84, 86.79]
+        },
+        "fastify": {
+          "startMs": [119.1, 117.7, 125.4]
+        },
+        "express-nodejs": {
+          "startMs": [179.1, 178.2, 184.9]
+        },
+        "node-adapter-nodejs": {
+          "startMs": [184.2, 178.1, 184.9]
+        },
+        "node-adapter": {
+          "startMs": [102.9, 102.5, 109.4]
+        },
+        "bun-serve": {
+          "startMs": [24.46, 24.38, 25.12]
+        },
+        "fastify-nodejs": {
+          "startMs": [192.3, 190.6, 197.2]
+        },
+        "express": {
+          "startMs": [106.1, 105.2, 107.5]
+        }
+      }
+    }
+  ]
+}

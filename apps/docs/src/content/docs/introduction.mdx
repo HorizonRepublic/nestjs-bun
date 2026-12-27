@@ -1,0 +1,57 @@
+---
+title: Introduction
+searchTitle: 'Introduction to NestJS on Bun'
+description: What the NestJS adapters for Bun's HTTP and WebSocket server do, how fast they are, what they need, and when to stay with Express or Fastify.
+---
+
+import BenchmarkHook from '../../components/benchmark-hook.astro';
+
+These packages run your NestJS application on the server built into [Bun](https://bun.com). Your controllers, providers, guards and pipes don't change. You only have to pass an adapter:
+
+```ts file="introduction/main.ts" {3,7}
+
+```
+
+Express and Fastify run on Bun too, but they go through its implementation of `node:http`. `BunAdapter` skips that and talks to Bun's server directly.
+
+:::note[Notice]
+The packages aren't published yet, so the commands that install them won't work until the first release.
+:::
+
+## How fast it is
+
+Here is the same application on every HTTP adapter for NestJS, on Bun and on Node.js:
+
+<BenchmarkHook />
+
+## Packages
+
+| Package                          | What it does                                                                    |
+| -------------------------------- | ------------------------------------------------------------------------------- |
+| `@nestjs-bun/platform`           | HTTP. Every application needs this one                                          |
+| `@nestjs-bun/platform-ws`        | [Gateways](/websockets/gateways/) for plain WebSocket clients, such as browsers |
+| `@nestjs-bun/platform-socket.io` | Gateways for [Socket.IO](/websockets/socket-io/) clients                        |
+
+Express middleware works too, and [Package compatibility](/package-compatibility/) lists the packages we have tried. Begin with [First steps](/first-steps/), or move an existing application [from Express](/coming-to-bun/from-express/) or [from Fastify](/coming-to-bun/from-fastify/).
+
+## When to stay where you are
+
+- **Your application has to run on Node.js.** These adapters only start on Bun.
+- **It's built on Fastify plugins.** There is no equivalent of `app.register()`, hooks or decorators here.
+- **It mounts a whole Express application.** You can only mount an Express `Router`.
+
+## Requirements
+
+- Bun 1.5 or newer
+- NestJS 12.7 or newer, but not 13
+- RxJS 7.5.5 or newer
+
+If you use several `@nestjs-bun` packages, keep them all on the same version.
+
+## Status and support
+
+This is a community project, not affiliated with NestJS or Bun. Until 1.0, a minor version may change behavior, but a patch never will. Changes will be listed in the [releases](https://github.com/HorizonRepublic/nestjs-bun/releases), and only the latest minor version gets fixes.
+
+- Ask questions in [Discussions](https://github.com/HorizonRepublic/nestjs-bun/discussions) and report bugs as [issues](https://github.com/HorizonRepublic/nestjs-bun/issues).
+- If you find a vulnerability, please report it [privately](https://github.com/HorizonRepublic/nestjs-bun/security/advisories/new).
+- The code on these pages comes from [examples](https://github.com/HorizonRepublic/nestjs-bun/tree/main/apps/docs/examples) that we test with every change.

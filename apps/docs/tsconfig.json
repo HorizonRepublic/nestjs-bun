@@ -1,0 +1,10 @@
+{
+  "extends": "astro/tsconfigs/strictest",
+  "compilerOptions": {
+    "types": ["bun-types", "bun-types/test-globals"],
+    "noEmit": true,
+    "allowImportingTsExtensions": true
+  },
+  "include": [".astro/types.d.ts", "src", "tools", "*.ts"],
+  "exclude": ["dist", "examples"]
+}

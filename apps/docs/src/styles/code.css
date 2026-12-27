@@ -1,0 +1,82 @@
+/* Filled is what you write; outlined is what you get */
+
+.sl-markdown-content .expressive-code {
+  max-width: var(--wide-width);
+}
+
+.expressive-code .frame.has-title:not(.is-terminal) .header .title {
+  display: block;
+  margin: 0;
+  padding: 0.75rem 1.25rem 0;
+  border: 0;
+  background: var(--code-page);
+  color: var(--soft);
+  font-size: 1rem;
+}
+
+.expressive-code .frame .header::before,
+.expressive-code .frame .header .title::after {
+  display: none;
+}
+
+.expressive-code .frame.has-title .header {
+  display: block;
+  overflow: hidden;
+  margin: 0;
+  border-radius: var(--corner-large) var(--corner-large) 0 0;
+  background: var(--code-page);
+}
+
+.expressive-code .frame.is-terminal .header {
+  display: none;
+}
+
+.expressive-code pre {
+  border: 0;
+  border-radius: var(--corner-large);
+  background: var(--code-page);
+}
+
+.expressive-code
+  .frame:not(.has-title)
+  pre:is([data-language='text'], [data-language='http'], [data-language='json']) {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+
+.expressive-code
+  .frame:not(.has-title):has(
+    pre:is([data-language='text'], [data-language='http'], [data-language='json'])
+  )
+  .copy {
+  display: none;
+}
+
+.expressive-code .copy .feedback {
+  border-radius: var(--corner);
+  background: var(--ink);
+  color: var(--page);
+  font-size: 0.9375rem;
+}
+
+.expressive-code .copy .feedback::after {
+  display: none;
+}
+
+.expressive-code .copy {
+  inset-block-start: 0.5rem;
+  inset-inline-end: 0.5rem;
+}
+
+.expressive-code .copy button {
+  width: 2rem;
+  height: 2rem;
+  border-radius: var(--corner);
+  background: var(--code-page);
+  opacity: 1;
+}
+
+.expressive-code .frame.has-title pre {
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}

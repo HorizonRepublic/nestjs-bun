@@ -1,0 +1,13 @@
+---
+// Two parts that fit: a block with a round seat, and the pale part that sits in it
+interface Props {
+  size?: number;
+}
+
+const { size = 32 } = Astro.props;
+---
+
+<svg class="mark" width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
+  <path class="mark-seat" d="M0 0H64V64H0Z"></path>
+  <path class="mark-part" d="M64 0H48V12A20 20 0 0 0 48 52V64H64Z"></path>
+</svg>

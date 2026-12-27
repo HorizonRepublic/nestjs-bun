@@ -1,0 +1,9 @@
+cats.example.com {
+  reverse_proxy cats-1:3000 cats-2:3000 {
+    health_uri /health
+    health_interval 1s
+    transport http {
+      keepalive 60s
+    }
+  }
+}

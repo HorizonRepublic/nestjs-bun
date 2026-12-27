@@ -1,0 +1,72 @@
+---
+import ContentsList from './contents-list.astro';
+
+const { id, toc } = Astro.locals.starlightRoute;
+const hasContents = (toc?.items.length ?? 0) > 2;
+---
+
+{id === '' ? (
+  <slot />
+) : (
+  <div class="columns">
+    <div class="sheet">
+      <slot />
+    </div>
+    {hasContents && (
+      <nav class="contents" aria-labelledby="contents-title">
+        <h2 id="contents-title">On this page</h2>
+        <ContentsList />
+      </nav>
+    )}
+  </div>
+)}
+
+<script>
+  let list: HTMLElement | null = null;
+  let links = new Map<string, HTMLAnchorElement>();
+  let headings: HTMLElement[] = [];
+
+  // Not scrollIntoView(), which would move the page as well
+  const follow = (link: HTMLElement): void => {
+    if (list === null) return;
+
+    const seen = list.getBoundingClientRect();
+    const place = link.getBoundingClientRect();
+
+    if (place.top < seen.top || place.bottom > seen.bottom) {
+      list.scrollTop += place.top - seen.top - seen.height / 2;
+    }
+  };
+
+  const mark = (): void => {
+    const passed = headings.filter((heading) => heading.getBoundingClientRect().top < 140);
+
+    const isAtEnd = innerHeight + scrollY >= document.documentElement.scrollHeight - 2;
+    const current = isAtEnd && scrollY > 0 ? headings.at(-1) : passed.at(-1);
+
+    for (const [id, link] of links) {
+      const isCurrent = id === current?.id;
+
+      if (isCurrent && !link.hasAttribute('data-current')) follow(link);
+
+      link.toggleAttribute('data-current', isCurrent);
+    }
+  };
+
+  // For each page, as they come without a load
+  document.addEventListener('astro:page-load', () => {
+    list = document.querySelector('.contents');
+
+    links = new Map(
+      [...(list?.querySelectorAll('a') ?? [])].map((link) => [
+        decodeURIComponent(link.hash.slice(1)),
+        link,
+      ]),
+    );
+
+    headings = [...links.keys()].flatMap((id) => document.getElementById(id) ?? []);
+    mark();
+  });
+
+  addEventListener('scroll', mark, { passive: true });
+</script>

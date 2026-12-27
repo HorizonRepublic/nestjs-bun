@@ -6,7 +6,7 @@ NestJS adapters for Bun-native APIs, built for performance: HTTP on `Bun.serve`,
 
 ## Packages
 
-Packages are published under the `@nestjs-bun` scope.
+All packages use the `@nestjs-bun` scope.
 
 | Package                                                     | Description                       | Coverage                                                                                                                                                                  |
 | ----------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -16,10 +16,7 @@ Packages are published under the `@nestjs-bun` scope.
 
 ## Documentation
 
-- [Getting started](docs/guides/getting-started.md)
-- [Moving an application](docs/guides/migration.md) from Express, Fastify or Node
-- [Deployment](docs/guides/deployment.md) and [performance](docs/guides/performance.md)
-- [All guides and notes](docs/README.md)
+The documentation site is in [`apps/docs`](apps/docs) and is not online yet. To read it locally, run `bun install`, then `bun run dev` in that folder.
 
 ## Requirements
 
@@ -28,7 +25,7 @@ Packages are published under the `@nestjs-bun` scope.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and workflow and [CONVENTIONS.md](CONVENTIONS.md) for code rules. Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and workflow, and [CONVENTIONS.md](CONVENTIONS.md) for the code rules. Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 
 ## License
 

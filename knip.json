@@ -59,6 +59,16 @@
       "bun": {
         "entry": ["**/*.spec.ts"]
       }
+    },
+    "apps/docs": {
+      "entry": [
+        "examples/**/*.ts",
+        "src/content/docs/**/*.mdx",
+        "src/**/__tests__/*.spec.ts",
+        "src/components/*.astro",
+        "tools/*.ts"
+      ],
+      "ignoreDependencies": ["@astrojs/ts-content-mapper", "@fontsource/*"]
     }
   },
   "ignore": ["**/test/conformance/**"]

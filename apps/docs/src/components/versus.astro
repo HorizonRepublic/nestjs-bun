@@ -1,0 +1,194 @@
+---
+// Our adapter against one other in every scenario; each opens to the numbers of all adapters
+import type { Comparison, Verdict } from '../site/benchmark-data.ts';
+import { Benchmark } from '../site/benchmark.ts';
+import Bars from './bars.astro';
+import SampleNotice from './sample-notice.astro';
+
+const { others, usual, own } = Benchmark;
+const all = others.map((other) => ({ other, comparisons: Benchmark.compare(other) }));
+const ratios = all.flatMap(({ comparisons }) => comparisons.map(({ ratio }) => ratio));
+const most = Math.ceil(Math.max(...ratios));
+const step = Math.ceil(most / 6);
+const ticks = Array.from({ length: Math.floor(most / step) }, (_, index) => 1 + index * step);
+const place = (ratio: number): string => `${((ratio / most) * 100).toFixed(2)}%`;
+
+const words: Readonly<Record<Verdict, string>> = {
+  faster: 'faster',
+  slower: 'slower',
+  even: 'no clear difference',
+};
+
+const groups = Benchmark.listGroups().map(({ id, title }) => ({
+  title,
+  scenarios: Benchmark.compare(usual)
+    .map(({ scenario }) => scenario)
+    .filter(({ group }) => group === id),
+  means: all.map(({ other, comparisons }) => ({
+    other,
+    mean: Benchmark.averageRatio(comparisons.filter(({ scenario }) => scenario.group === id)),
+  })),
+}));
+
+const find = (name: string): readonly Comparison[] =>
+  all.flatMap(({ comparisons }) => comparisons.filter(({ scenario }) => scenario.name === name));
+
+const summaries = all.map(({ other, comparisons }) => ({
+  other,
+  total: comparisons.length,
+  faster: Benchmark.count(comparisons, 'faster'),
+  slower: Benchmark.count(comparisons, 'slower'),
+  even: Benchmark.count(comparisons, 'even'),
+}));
+
+// Shows the reader that a line opens
+const opened = 'json-small';
+---
+
+<div class="charts versus not-content" style={`--one: ${place(1)}`}>
+  <fieldset class="switch" data-twin="skip" data-pagefind-ignore>
+    <legend>Compare {own.name} with</legend>
+    {others.map((other) => (
+      <label>
+        <input type="radio" name="versus" value={other.id} checked={other === usual} />
+        <span>
+          {other.name} <small>{other.runtime}</small>
+        </span>
+      </label>
+    ))}
+  </fieldset>
+  <div data-twin="skip" data-pagefind-ignore aria-live="polite">
+    {summaries.map(({ other, total, faster, slower, even }) => (
+      <div data-other={other.id}>
+        <p class="versus-sum">
+          Faster in {faster} of {total} scenarios, slower in {slower}, no clear difference in {even}
+          .
+        </p>
+        <p class="versus-how">
+          The bars show how fast {own.name} is, and the line at 1x is {other.name} on{' '}
+          {other.runtime}. Open a scenario to see all adapters. <SampleNotice isShort />
+        </p>
+      </div>
+    ))}
+  </div>
+  <div class="versus-line versus-head" data-twin="skip" data-pagefind-ignore aria-hidden="true">
+    <span>Scenario</span>
+    <span class="versus-ticks">
+      {ticks.map((tick) => (
+        <span style={`left: ${place(tick)}`}>{tick}x</span>
+      ))}
+    </span>
+    <span>Speed</span>
+    <span>{own.name}</span>
+    <span>
+      {others.map((other) => (
+        <span data-other={other.id}>{other.name}</span>
+      ))}
+    </span>
+  </div>
+  {groups.map(({ title, scenarios, means }) => (
+    <section>
+      <div class="versus-line versus-group">
+        <h3>{title}</h3>
+        <p data-twin="skip" data-pagefind-ignore>
+          geometric mean of {scenarios.length}
+        </p>
+        <p data-twin="skip" data-pagefind-ignore>
+          {means.map(({ other, mean }) => (
+            <span data-other={other.id}>{Benchmark.formatRatio(mean)}</span>
+          ))}
+        </p>
+      </div>
+      {scenarios.map((scenario) => (
+        <details open={scenario.name === opened}>
+          <summary class="versus-line" data-twin="skip">
+            <span class="versus-name">{Benchmark.readTitle(scenario)}</span>
+            <span class="versus-lane" aria-hidden="true">
+              {find(scenario.name).map(({ other, ratio, verdict }) => (
+                <span
+                  class="versus-bar"
+                  data-other={other.id}
+                  data-verdict={verdict}
+                  data-over={ratio > 1.03 ? '' : undefined}
+                  style={`width: ${place(ratio)}; --line: ${(100 / ratio).toFixed(2)}%`}
+                />
+              ))}
+            </span>
+            <span class="versus-ratio" data-pagefind-ignore>
+              {find(scenario.name).map(({ other, ratio, verdict }) => (
+                <span data-other={other.id} data-verdict={verdict}>
+                  {Benchmark.formatRatio(ratio)}
+                  <span class="sr-only"> as fast, {words[verdict]},</span>
+                </span>
+              ))}
+            </span>
+            <span class="versus-number" data-pagefind-ignore>
+              {find(scenario.name)
+                .slice(0, 1)
+                .map((one) => Benchmark.format(one.own, 'throughput'))}
+            </span>
+            <span class="versus-number" data-pagefind-ignore>
+              <span class="versus-against">against </span>
+              {find(scenario.name).map(({ other, theirs }) => (
+                <span data-other={other.id}>{Benchmark.format(theirs, 'throughput')}</span>
+              ))}
+            </span>
+          </summary>
+          <div class="versus-more">
+            <Bars
+              scenario={scenario}
+              columns={['cpuUs', 'memoryAfterMb']}
+              isRanged
+              hasCeiling
+              isNamed
+            />
+          </div>
+        </details>
+      ))}
+    </section>
+  ))}
+  <p class="versus-key" data-twin="skip" data-pagefind-ignore>
+    <span data-verdict="faster">{words.faster}</span>
+    <span data-verdict="slower">{words.slower}</span>
+    <span data-verdict="even">
+      {words.even}: the rounds overlap, or the medians differ by less than{' '}
+      {Benchmark.smallestDifference} %
+    </span>
+  </p>
+
+  {/* The same as text for the Markdown copy, which has no switch */}
+  <div hidden data-pagefind-ignore>
+    <p>
+      Speed of {own.name} as a multiple of each other adapter: in how many scenarios it is faster or
+      slower, and the geometric mean of each group.
+    </p>
+    <table>
+      <thead>
+        <tr>
+          <th>Against</th>
+          <th>Faster</th>
+          <th>Slower</th>
+          <th>No clear difference</th>
+          {groups.map(({ title }) => (
+            <th>{title}</th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {summaries.map(({ other, faster, slower, even }, index) => (
+          <tr>
+            <td>
+              {other.name} on {other.runtime}
+            </td>
+            <td>{faster}</td>
+            <td>{slower}</td>
+            <td>{even}</td>
+            {groups.map(({ means }) => (
+              <td>{Benchmark.formatRatio(means[index]?.mean ?? 1)}</td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+</div>

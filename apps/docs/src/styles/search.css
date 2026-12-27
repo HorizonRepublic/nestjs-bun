@@ -1,0 +1,95 @@
+/* The search window: a list of answers, not a stack of cards */
+
+site-search dialog {
+  border: 0;
+  border-radius: 1.75rem;
+  background: var(--page);
+  box-shadow: none;
+  color: var(--ink);
+}
+
+site-search dialog::backdrop {
+  background: rgb(23 20 22 / 50%);
+  backdrop-filter: none;
+}
+
+.seat site-search dialog :focus-visible {
+  outline-color: var(--link);
+}
+
+#starlight__search {
+  --pagefind-ui-border-radius: var(--corner);
+  --pagefind-ui-font: var(--font-text);
+}
+
+#starlight__search :is(a, p, input, button, div, li) {
+  border-radius: var(--corner);
+}
+
+#starlight__search .pagefind-ui__search-input {
+  background: var(--tint);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+#starlight__search .pagefind-ui__message {
+  height: auto;
+  padding: 1rem 0 0.25rem;
+  color: var(--soft);
+  font-size: 1.0625rem;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+#starlight__search .pagefind-ui__result {
+  border-radius: 0;
+  padding: 1rem 0;
+  border-top: 1px solid var(--rule);
+}
+
+#starlight__search .pagefind-ui__result-title,
+#starlight__search .pagefind-ui__result-nested {
+  position: relative;
+  padding: 0.35rem 0;
+  background: none;
+}
+
+#starlight__search .pagefind-ui__result-title:not(:where(.pagefind-ui__result-nested *)) {
+  font-size: 1.1875rem;
+  font-weight: 700;
+}
+
+#starlight__search .pagefind-ui__result-nested {
+  padding-inline-start: 1.1rem;
+}
+
+#starlight__search :is(.pagefind-ui__result-title, .pagefind-ui__result-nested)::before,
+#starlight__search .pagefind-ui__result-nested::after {
+  display: none;
+}
+
+#starlight__search .pagefind-ui__result-inner {
+  gap: 0;
+}
+
+#starlight__search .pagefind-ui__result-link {
+  color: var(--ink);
+}
+
+#starlight__search .pagefind-ui__result-excerpt {
+  color: var(--soft);
+  font-size: 0.9875rem;
+  line-height: 1.4;
+}
+
+#starlight__search mark {
+  background: none;
+  color: var(--ink);
+  font-weight: 700;
+}
+
+#starlight__search
+  :is(.pagefind-ui__result-title, .pagefind-ui__result-nested):is(:hover, :focus-within) {
+  outline: none;
+  background: var(--tint);
+}

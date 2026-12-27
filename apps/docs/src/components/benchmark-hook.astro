@@ -1,0 +1,49 @@
+---
+// The first chart that a visitor sees: a few scenarios, one of them weak
+import { Benchmark } from '../site/benchmark.ts';
+import Bars from './bars.astro';
+import Claims from './claims.astro';
+import SampleNotice from './sample-notice.astro';
+
+const shown = [
+  { name: 'json-small', label: 'JSON' },
+  { name: 'class-validator', label: 'Validation' },
+  { name: 'file-1mb', label: 'Files' },
+  { name: 'ws-echo', label: 'WebSocket' },
+  { name: 'upload-1mb', label: 'Uploads' },
+].map(({ name, label }) => ({ label, scenario: Benchmark.find(name) }));
+
+const { data } = Benchmark;
+const node = data.node === null ? '' : `, Node.js ${data.node}`;
+---
+
+<div class="charts hook not-content">
+  <SampleNotice />
+  <fieldset class="switch" data-twin="skip" data-pagefind-ignore>
+    <legend class="sr-only">Scenario</legend>
+    {shown.map(({ scenario, label }, index) => (
+      <label>
+        <input type="radio" name="hook" value={scenario.name} checked={index === 0} />
+        <span>{label}</span>
+      </label>
+    ))}
+  </fieldset>
+  {shown.map(({ scenario }) => (
+    <div class="hook-chart" data-scenario={scenario.name} data-pagefind-ignore>
+      <Claims scenario={scenario} />
+      <Bars scenario={scenario} columns={['memoryAfterMb']} isSampleSaid />
+      <p class="hook-load">
+        {Benchmark.readLoad(scenario, 'throughput')}. Median of {data.rounds} rounds, all within{' '}
+        {Benchmark.readDeviation(scenario, 'throughput')} % of it.
+      </p>
+    </div>
+  ))}
+  <p class="hook-run">
+    Bun {data.bun}
+    {node}, NestJS {data.nest}, {data.machine.cpu}, {data.startedAt.slice(0, 10)}.{' '}
+    <a href="/benchmarks/#run-it-yourself">Run it yourself</a>
+  </p>
+</div>
+<p class="hook-more">
+  <a href="/benchmarks/">All {data.scenarios.length} scenarios</a>, including the ones we don't win.
+</p>

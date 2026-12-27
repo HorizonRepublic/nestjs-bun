@@ -2,6 +2,9 @@
   "files": [],
   "references": [
     {
+      "path": "./apps/docs/examples"
+    },
+    {
       "path": "./apps/ecosystem"
     },
     {

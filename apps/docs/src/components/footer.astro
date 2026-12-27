@@ -1,0 +1,38 @@
+---
+import PackageName from './package-name.astro';
+
+const { id, pagination, editUrl, lastUpdated } = Astro.locals.starlightRoute;
+const { prev, next } = pagination;
+const day = new Intl.DateTimeFormat('en', { dateStyle: 'long', timeZone: 'UTC' });
+---
+
+{id !== '' && (
+  <footer class="end">
+    {(prev || next) && (
+      <nav class="turn" aria-label="Previous and next page">
+        {next && (
+          <a class="turn-next" rel="next" href={next.href}>
+            <span>Next</span>
+            <PackageName text={next.label} />
+          </a>
+        )}
+        {prev && (
+          <a class="turn-back" rel="prev" href={prev.href}>
+            <span>Previous</span>
+            <PackageName text={prev.label} />
+          </a>
+        )}
+      </nav>
+    )}
+    <p class="about-page">
+      {editUrl && <a href={editUrl}>Edit this page</a>}
+      {id !== '404' && <a href={`/${id === '' ? 'index' : id}.md`}>View as Markdown</a>}
+      {lastUpdated && (
+        <span>
+          Last changed on{' '}
+          <time datetime={lastUpdated.toISOString()}>{day.format(lastUpdated)}</time>
+        </span>
+      )}
+    </p>
+  </footer>
+)}

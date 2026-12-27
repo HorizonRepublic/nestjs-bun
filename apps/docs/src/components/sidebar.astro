@@ -1,0 +1,36 @@
+---
+import PackageName from './package-name.astro';
+
+const { sidebar } = Astro.locals.starlightRoute;
+
+type Entry = (typeof sidebar)[number];
+
+const hasCurrent = (entry: Entry): boolean =>
+  entry.type === 'link' ? entry.isCurrent : entry.entries.some(hasCurrent);
+---
+
+<nav class="pages" aria-label="Pages">
+  {sidebar.map((entry, index) =>
+    entry.type === 'link' ? (
+      <a class="pages-top" href={entry.href} aria-current={entry.isCurrent ? 'page' : undefined}>
+        {entry.label}
+      </a>
+    ) : (
+      <details open={index === 1 || hasCurrent(entry)}>
+        <summary>{entry.label}</summary>
+        <ul>
+          {entry.entries.map(
+            (page) =>
+              page.type === 'link' && (
+                <li>
+                  <a href={page.href} aria-current={page.isCurrent ? 'page' : undefined}>
+                    <PackageName text={page.label} />
+                  </a>
+                </li>
+              ),
+          )}
+        </ul>
+      </details>
+    ),
+  )}
+</nav>

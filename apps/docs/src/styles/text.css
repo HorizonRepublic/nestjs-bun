@@ -1,0 +1,341 @@
+/* The text: about 70 characters wide; code, tables and pictures are wider */
+
+.sheet .content-panel {
+  padding: 0;
+  border: 0;
+}
+
+.sheet .sl-container {
+  max-width: none;
+  margin: 0;
+}
+
+.sheet {
+  font-size: 1.125rem;
+  line-height: 1.55;
+}
+
+.title {
+  margin-bottom: 1.6rem;
+}
+
+.title h1 {
+  margin: 0;
+  max-width: 22ch;
+  color: var(--title);
+  font-size: clamp(2.25rem, 1.6rem + 2.4vw, 3.25rem);
+  font-weight: 750;
+  letter-spacing: -0.022em;
+  line-height: 1.05;
+  text-wrap: balance;
+}
+
+.unbroken {
+  white-space: nowrap;
+}
+
+.title-tools {
+  display: flex;
+  gap: 1.25rem;
+  margin: 0.9rem 0 0;
+  font-size: 1rem;
+}
+
+.title-tools button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.title-tools :is(a, button) {
+  color: var(--soft);
+  text-decoration: underline;
+  text-decoration-color: var(--rule);
+  text-underline-offset: 0.22em;
+}
+
+.title-tools :is(a, button):hover {
+  color: var(--ink);
+  text-decoration-color: currentcolor;
+}
+
+.sl-markdown-content > :is(p, ul, ol, h2, h3, h4, .sl-heading-wrapper) {
+  max-width: var(--text-width);
+}
+
+.sl-markdown-content :is(p, ul, ol, figure, table, .table, aside, .expressive-code) {
+  margin-block: 0 1.15rem;
+}
+
+.sl-markdown-content :is(ul, ol) {
+  padding-inline-start: 1.25rem;
+}
+
+.sl-markdown-content li {
+  margin-block: 0.3rem;
+}
+
+.sl-markdown-content li::marker {
+  color: var(--soft);
+}
+
+.sl-markdown-content :is(h2, h3, h4) {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 720;
+  letter-spacing: -0.012em;
+  line-height: 1.18;
+  text-wrap: balance;
+}
+
+.sl-markdown-content h2 {
+  font-size: 1.75rem;
+}
+
+.sl-markdown-content h3 {
+  font-size: 1.3125rem;
+}
+
+.sl-markdown-content .sl-heading-wrapper {
+  position: relative;
+  margin-block: 2.6rem 0.75rem;
+}
+
+.sl-markdown-content .sl-heading-wrapper.level-h3 {
+  margin-block: 1.9rem 0.55rem;
+}
+
+/* The link to a heading hangs in the margin and comes when it is wanted */
+.sl-markdown-content .sl-anchor-link {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: -1.5rem;
+  color: var(--soft);
+  opacity: 0;
+}
+
+.sl-markdown-content .sl-heading-wrapper:hover .sl-anchor-link,
+.sl-markdown-content .sl-anchor-link:focus-visible {
+  opacity: 1;
+}
+
+.sl-markdown-content a:not([class]) {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+
+.sl-markdown-content a:not([class]):hover {
+  text-decoration-thickness: 2px;
+}
+
+.sl-markdown-content strong {
+  font-weight: 700;
+}
+
+.sl-markdown-content :not(pre) > code {
+  padding: 0.08em 0.3em;
+  border-radius: var(--corner-small);
+  background: var(--code-inline);
+  font-family: var(--font-code);
+  font-size: 0.86em;
+  overflow-wrap: anywhere;
+}
+
+/* A name in a heading is text enough */
+.sl-markdown-content :is(h2, h3, h4) code {
+  padding: 0;
+  background: none;
+  font-size: 0.92em;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+/* Tables */
+
+.sl-markdown-content .table {
+  overflow-x: auto;
+}
+
+.sl-markdown-content table {
+  display: table;
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 1.0625rem;
+  line-height: 1.42;
+}
+
+.sl-markdown-content :not(h2, h3, h4) > code.whole {
+  white-space: nowrap;
+}
+
+.sl-markdown-content :is(th, td) {
+  padding: 0.55rem 1.25rem 0.55rem 0;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  text-align: start;
+  vertical-align: baseline;
+}
+
+.sl-markdown-content th {
+  border-bottom: 0;
+  background: var(--table-head);
+  color: var(--on-table-head);
+  font-weight: 700;
+}
+
+.sl-markdown-content :is(th, td):first-child {
+  padding-inline-start: 0.9rem;
+}
+
+.sl-markdown-content thead th:first-child {
+  border-start-start-radius: var(--corner);
+  border-end-start-radius: var(--corner);
+}
+
+.sl-markdown-content thead th:last-child {
+  border-start-end-radius: var(--corner);
+  border-end-end-radius: var(--corner);
+}
+
+.sl-markdown-content tr {
+  background: none;
+}
+
+/* A column of names needs no boxes, which would move them off the edge */
+.sl-markdown-content td:first-child code {
+  padding: 0;
+  background: none;
+}
+
+/* The row that an address leads to */
+.sl-markdown-content tr:target {
+  background: var(--accent-tint);
+}
+
+/* Hint, Warning, Notice: the round part of the mark sits in the edge of the block */
+
+.sl-markdown-content .starlight-aside {
+  --part: var(--hint-part);
+  position: relative;
+  overflow: hidden;
+  max-width: var(--wide-width);
+  margin-block: 1.6rem;
+  padding: 0.95rem 1.5rem 1rem 2.1rem;
+  border: 0;
+  border-radius: var(--corner-large);
+  background: var(--hint);
+  color: var(--on-hint);
+}
+
+.sl-markdown-content .starlight-aside::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 1.15rem;
+  background: radial-gradient(circle at 0 1.62rem, var(--part) 0.62rem, transparent 0.66rem);
+  content: '';
+}
+
+.sl-markdown-content .starlight-aside--note {
+  --part: var(--notice-part);
+
+  background: var(--notice);
+  color: var(--on-notice);
+}
+
+.sl-markdown-content .starlight-aside--danger {
+  --part: var(--warning-part);
+
+  background: var(--warning);
+  color: var(--on-warning);
+}
+
+.sl-markdown-content .starlight-aside__title {
+  margin: 0 0 0.15rem;
+  color: inherit;
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.sl-markdown-content .starlight-aside__icon {
+  display: none;
+}
+
+.sl-markdown-content .starlight-aside__content {
+  max-width: var(--text-width);
+}
+
+.sl-markdown-content .starlight-aside__content > :last-child {
+  margin-bottom: 0;
+}
+
+.sl-markdown-content .starlight-aside :not(pre) > code {
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+}
+
+.sl-markdown-content .fit-no {
+  color: var(--alarm);
+}
+
+/* The end of a page */
+
+.end {
+  max-width: var(--wide-width);
+  margin-top: 3.5rem;
+}
+
+.turn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1rem 2rem;
+  padding-top: 1.4rem;
+  border-top: 1px solid var(--rule);
+}
+
+.turn a {
+  color: var(--soft);
+  text-decoration: none;
+}
+
+.turn span {
+  display: block;
+  color: var(--soft);
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+.turn .turn-next {
+  order: 2;
+  margin-inline-start: auto;
+  text-align: end;
+  color: var(--link);
+  font-size: 1.75rem;
+  font-weight: 720;
+  letter-spacing: -0.012em;
+  line-height: 1.2;
+}
+
+.turn a:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.15em;
+}
+
+.about-page {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin: 2rem 0 0;
+  color: var(--soft);
+  font-size: 1rem;
+}
+
+.about-page a {
+  color: inherit;
+}

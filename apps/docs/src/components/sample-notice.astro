@@ -1,0 +1,23 @@
+---
+import { Benchmark } from '../site/benchmark.ts';
+
+interface Props {
+  /** Two words for a chart, so that a picture of it says them too. */
+  isShort?: boolean;
+}
+
+const { isShort } = Astro.props;
+const { isSample } = Benchmark.data;
+---
+
+{isSample && isShort && (
+  <span class="sample-mark" data-twin="skip">
+    Sample numbers
+  </span>
+)}
+{isSample && !isShort && (
+  <p class="sample">
+    <strong>Sample numbers.</strong> They come from a very short test on a laptop, only to show what
+    this page will look like.
+  </p>
+)}
