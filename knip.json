@@ -19,6 +19,7 @@
         "src/raw.ts",
         "src/ecosystem-main.ts",
         "src/ecosystem/*.app.ts",
+        "src/lab/load/worker-main.ts",
         "src/lab/servers/*-main.ts"
       ],
       "bun": { "entry": ["**/*.spec.ts"] }
