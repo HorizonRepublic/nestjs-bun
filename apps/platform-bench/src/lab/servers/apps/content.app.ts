@@ -9,9 +9,11 @@ import { LabFiles } from '../lab-files.ts';
 
 @Controller()
 class ContentController {
+  private readonly largePath = LabFiles.readLargePath();
+
   @Get('file')
   public file(): StreamableFile {
-    return new StreamableFile(createReadStream(LabFiles.largePath), {
+    return new StreamableFile(createReadStream(this.largePath), {
       length: LabContent.fileSize,
     });
   }
