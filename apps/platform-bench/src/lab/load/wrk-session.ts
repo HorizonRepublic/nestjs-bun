@@ -52,7 +52,10 @@ export class WrkSession implements LoadSession {
   public async run(durationMs: number): Promise<LoadOutcome> {
     const { children, limits } = this.place;
     const command = ChildProcesses.limit(this.buildCommand(durationMs), limits);
-    const child = children.track(Bun.spawn(command, { stdout: 'pipe', stderr: 'pipe' }));
+    // With the environment as it is now, by which findVersion() looks for wrk too
+    const child = children.track(
+      Bun.spawn(command, { env: process.env, stdout: 'pipe', stderr: 'pipe' }),
+    );
 
     const [output, errors] = await Promise.all([
       new Response(child.stdout).text(),
@@ -91,9 +94,14 @@ export class WrkSession implements LoadSession {
     return join(this.folder, 'scenario.lua');
   }
 
-  /** wrk takes at least one connection for each thread. */
+  /** wrk gives every thread the same number of connections, and drops what is left over. */
   private get threads(): number {
-    return Math.min(this.place.threads, this.job.connections);
+    const { connections } = this.job;
+    let threads = Math.min(this.place.threads, connections);
+
+    while (connections % threads !== 0) threads--;
+
+    return threads;
   }
 
   private buildCommand(durationMs: number): string[] {
@@ -122,7 +130,7 @@ export class WrkSession implements LoadSession {
     const wrongStatuses = isErrorExpected ? requests - statusErrors : statusErrors;
 
     return {
-      operations: requests,
+      operations: requests - wrongStatuses,
       seconds: microseconds / WrkSession.microsecondsPerSecond,
       errors: socketErrors + wrongStatuses,
       problems: [

@@ -5,7 +5,7 @@ import type { WrkSummary } from '../types/wrk.ts';
  * The script that wrk runs for a scenario, and the numbers it prints.
  *
  * Why: the text report of wrk rounds its numbers and has no p99.9. The script is called only
- * before and after the load, so it costs nothing in between.
+ * before and after the load, so it costs nothing in between; with pipelining, once per batch too.
  */
 export abstract class WrkScript {
   private static readonly marker = 'BENCH_SUMMARY';

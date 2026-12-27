@@ -1,3 +1,7 @@
+import { chmod, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+
 import type { Server } from 'bun';
 
 import { ChildProcesses } from '../../process/child-processes.ts';
@@ -44,4 +48,92 @@ describe('WrkSession.finish', () => {
     // When / Then
     expect(await sut.finish()).toEqual(['2 requests got no answer']);
   }, 20_000);
+});
+
+describe('WrkSession.run', () => {
+  const children = new ChildProcesses();
+  const systemPath = process.env['PATH'];
+  let folder: string;
+
+  const summary = {
+    requests: 1000,
+    bytes: 5000,
+    microseconds: 2_000_000,
+    socketErrors: 0,
+    statusErrors: 400,
+    p50: 1,
+    p90: 2,
+    p99: 3,
+    p999: 4,
+  };
+
+  // Stands in for wrk, which CI does not have
+  const installWrk = async (script: string): Promise<void> => {
+    const stub = join(folder, 'wrk');
+
+    await Bun.write(stub, `#!/bin/sh\necho "$*" > "${folder}/arguments"\n${script}\n`);
+    await chmod(stub, 0o755);
+  };
+
+  const build = (expectedStatus: number, connections = 100): WrkSession =>
+    new WrkSession(
+      { method: 'GET', path: '/json', headers: {} },
+      {
+        kind: 'http',
+        host,
+        port: 1,
+        request: Buffer.from(''),
+        expectedStatus,
+        expectedBody: Buffer.from(text),
+        connections,
+        pipelining: 1,
+        rate: null,
+      },
+      { children, limits: { cores: null, nice: null, memoryMb: null }, threads: 8 },
+    );
+
+  beforeEach(async () => {
+    folder = await mkdtemp(join(tmpdir(), 'bench-wrk-stub-'));
+    process.env['PATH'] = `${folder}${delimiter}${systemPath}`;
+  });
+
+  afterEach(async () => {
+    process.env['PATH'] = systemPath;
+    await rm(folder, { recursive: true });
+  });
+
+  it('asks for threads that share the connections without a rest', async () => {
+    // Given
+    await installWrk(`echo 'BENCH_SUMMARY ${JSON.stringify(summary)}'`);
+
+    // When
+    await build(200).run(2000);
+
+    // Then
+    expect(await Bun.file(join(folder, 'arguments')).text()).toContain('-t5 -c100 -d2s');
+  });
+
+  it.each([
+    [200, 600, 400],
+    [404, 400, 600],
+  ])('with an expected %i counts %i right answers', async (status, operations, errors) => {
+    // Given
+    await installWrk(`echo 'BENCH_SUMMARY ${JSON.stringify(summary)}'`);
+
+    // When / Then
+    expect(await build(status).run(1000)).toMatchObject({
+      operations,
+      errors,
+      problems: [`${errors} answers had a wrong status`],
+      seconds: 2,
+    });
+  });
+
+  it('fails with the words of wrk when there is no report', async () => {
+    // Given
+    await installWrk('echo "unable to connect" >&2; exit 1');
+
+    // When / Then
+    await expect(build(200).run(1000)).rejects.toThrow('unable to connect');
+  });
 });
