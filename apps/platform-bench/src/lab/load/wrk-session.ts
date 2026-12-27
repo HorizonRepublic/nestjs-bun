@@ -29,9 +29,12 @@ export class WrkSession implements LoadSession {
 
   /** The version line of the wrk that is installed, or null when there is none. */
   public static async findVersion(): Promise<string | null> {
-    if (Bun.which('wrk') === null) return null;
+    // Bun would look on the PATH that the process has begun with
+    const path = Bun.which('wrk', { PATH: process.env['PATH'] ?? '' });
 
-    const run = await Bun.$`wrk -v`.nothrow().quiet();
+    if (path === null) return null;
+
+    const run = await Bun.$`${path} -v`.nothrow().quiet();
     const [line = ''] = `${run.stdout.toString()}${run.stderr.toString()}`.split('\n');
 
     return /^wrk (?<version>.+?) \[/.exec(line)?.groups?.['version'] ?? line;

@@ -29,7 +29,7 @@ export class LabCli {
   private static readonly failure = 1;
 
   // Addresses and folders of the user have no place in a file that gets published
-  private static readonly privateValue = /(--(?:agent|output)[= ])\S+/g;
+  private static readonly privateOptions: readonly string[] = ['--agent', '--output'];
 
   private readonly children = new ChildProcesses();
   private command: RunCommand | null = null;
@@ -65,20 +65,29 @@ export class LabCli {
 
   private async run(name: string, args: readonly string[]): Promise<number> {
     const runArguments = LabArguments.parse(name, args);
-    const line = [LabCli.program, name, ...args].join(' ').replace(LabCli.privateValue, '$1...');
+    const line = [LabCli.program, name, ...LabCli.hidePrivate(args)].join(' ');
 
     this.command = new RunCommand(this.children, runArguments.place, this.print);
 
-    const { end, invalid } = await this.command.run(runArguments, line);
+    const { end, invalid, count } = await this.command.run(runArguments, line);
 
     // A quick run is there to prove that all works
-    const isProven = name !== LabArguments.quickCommand || invalid === 0;
+    const isProven = name !== LabArguments.quickCommand || (invalid === 0 && count > 0);
 
     return end === 'complete' && isProven ? 0 : LabCli.failure;
   }
 
   private async plan(args: readonly string[]): Promise<number> {
-    const { options } = LabArguments.parse('run', args);
+    const { options, place } = LabArguments.parse('run', args);
+
+    if (place.resumes || place.agentUrl !== null) {
+      throw new InvalidLabOptionError(
+        '--resume or --agent',
+        'no effect on a plan',
+        'the options of a new run on this machine',
+      );
+    }
+
     const input = RunCommand.buildInput(options, { server: await SideInspector.inspect() });
     const plan = RunPlan.build(input);
     const minutes = Math.ceil(RunEstimate.sum(plan, options) / LabCli.msPerMinute);
@@ -185,6 +194,17 @@ export class LabCli {
     }
 
     return 0;
+  }
+
+  /** Before the arguments are joined, as a folder may have spaces in its name. */
+  private static hidePrivate(args: readonly string[]): string[] {
+    return args.map((arg, index) => {
+      const option = LabCli.privateOptions.find((name) => arg.startsWith(`${name}=`));
+
+      if (option !== undefined) return `${option}=...`;
+
+      return LabCli.privateOptions.includes(args[index - 1] ?? '') ? '...' : arg;
+    });
   }
 
   private static requireFiles(paths: readonly string[], count: number): readonly string[] {

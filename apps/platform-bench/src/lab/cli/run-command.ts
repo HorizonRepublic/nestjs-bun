@@ -49,21 +49,19 @@ export class RunCommand {
     if (this.place.agentUrl === null) ChildProcesses.limit([], options.serverLimits);
 
     const sides = await this.inspectSides();
+
+    // Without wrk this fails, which must leave no file of a new run behind
+    const early = this.place.resumes ? null : await this.openSessions(options);
     const store = await this.openStore(options, commandLine, sides);
 
     // A resumed run follows the options that it began with
     const current = store.current.options;
+    const sessions = early ?? (await this.openSessions(current));
+
+    RunRecord.checkGenerators(this.place.outputPath, store.current, sessions);
 
     this.print('Building the servers...');
     await this.host.prepare();
-
-    const sessions = await LoadSessions.create(current.generator, {
-      children: this.children,
-      limits: current.loadLimits,
-      threads: current.loadThreads,
-    });
-
-    RunRecord.checkGenerators(this.place.outputPath, store.current, sessions);
 
     const isTogether = this.place.agentUrl === null;
     const meter = new ScenarioMeter(this.host, sessions, current, isTogether);
@@ -86,7 +84,15 @@ export class RunCommand {
     this.print(`The run ended: ${end}. ${measurements.length} measurements, ${invalid} invalid.`);
     this.printPlaces(end);
 
-    return { end, invalid };
+    return { end, invalid, count: measurements.length };
+  }
+
+  private async openSessions(options: LabOptions): Promise<LoadSessions> {
+    return LoadSessions.create(options.generator, {
+      children: this.children,
+      limits: options.loadLimits,
+      threads: options.loadThreads,
+    });
   }
 
   private async inspectSides(): Promise<RunSides> {

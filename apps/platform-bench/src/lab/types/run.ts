@@ -21,4 +21,7 @@ export interface RunOutcome {
 
   /** Measurements without numbers. */
   readonly invalid: number;
+
+  /** All measurements in the file. */
+  readonly count: number;
 }

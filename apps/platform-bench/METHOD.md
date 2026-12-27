@@ -19,7 +19,7 @@ The numbers go to `results/<time>.json`, which is saved after each measurement. 
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `list`                             | lists every scenario, group and target                                                                                       |
 | `run --resume <file>`              | continues an interrupted run, then repeats invalid rounds; the only other options it takes are `--agent` and `--max-minutes` |
-| `report <file> --baseline <name>`  | writes the report again, compared against another target                                                                     |
+| `report <file> --baseline <name>`  | prints the report, compared against another target; add `> <file>.md` to keep it                                             |
 | `compare <before> <after> [--all]` | shows which differences are larger than the spread                                                                           |
 | `agent`                            | starts and measures servers for the load side on [another machine](#two-machines)                                            |
 

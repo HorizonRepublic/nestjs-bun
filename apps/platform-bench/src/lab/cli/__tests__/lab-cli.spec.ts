@@ -2,6 +2,7 @@ import { chmod, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 
+import { InvalidLabOptionError } from '../../errors/invalid-lab-option.error.ts';
 import { ResultStore } from '../../run/result-store.ts';
 import { LabCli } from '../lab-cli.ts';
 
@@ -56,6 +57,43 @@ describe('LabCli', () => {
     expect((await ResultStore.read(output)).measurements).toHaveLength(1);
     expect(lines.join('\n')).toContain('1 measurements, 0 invalid');
   }, 60_000);
+
+  it('fails when nothing was there to prove', async () => {
+    expect(await runQuick('ws-echo', join(folder, 'empty.json'))).toBe(1);
+    expect(lines.join('\n')).toContain('0 measurements');
+  }, 60_000);
+
+  it('writes no folder of the user into the file', async () => {
+    // Given
+    const output = join(folder, 'My Disk', 'run.json');
+
+    // When
+    await runQuick('ws-echo', output);
+
+    // Then
+    const { commandLine } = await ResultStore.read(output);
+
+    expect(commandLine).toEndWith('--output ...');
+    expect(commandLine).not.toContain('Disk');
+  }, 60_000);
+
+  it('leaves no file behind when the generator is missing', async () => {
+    // Given: a PATH without wrk
+    const output = join(folder, 'run.json');
+
+    process.env['PATH'] = folder;
+
+    // When / Then
+    await expect(runQuick('start', output, '--generator', 'wrk')).rejects.toThrow(/wrk/);
+    expect(await Bun.file(output).exists()).toBe(false);
+  }, 60_000);
+
+  it.each([
+    ['--resume', 'run.json'],
+    ['--agent', 'http://10.0.0.2:4500'],
+  ])('refuses a plan with %s, which it would ignore', async (name, value) => {
+    await expect(sut.execute(['plan', name, value])).rejects.toThrow(InvalidLabOptionError);
+  });
 
   it('fails when a scenario does not work', async () => {
     // Given: no server lives with so little memory until the end of the load
