@@ -29,3 +29,7 @@ echo "$lowest"
 
 package=$(jq --argjson lowest "$lowest" '.overrides = $lowest' package.json)
 echo "$package" > package.json
+
+# The examples of the documentation show the newest versions, also of plugins that need them
+references=$(jq 'del(.references[] | select(.path == "./apps/docs/examples"))' tsconfig.json)
+echo "$references" > tsconfig.json

@@ -10,5 +10,5 @@ export const readSession: ReturnType<typeof session> = session({
   secret: SESSION_SECRET,
   resave: false,
   saveUninitialized: false,
-  cookie: { sameSite: 'lax' },
+  cookie: { sameSite: 'lax', secure: 'auto' },
 });

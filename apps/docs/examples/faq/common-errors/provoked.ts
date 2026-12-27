@@ -23,12 +23,15 @@ export abstract class Provoked {
     cwd: string,
     input = '',
   ): Promise<string> {
+    const { HOME, PATH } = Bun.env;
+
     const process = Bun.spawn(command, {
       cwd,
       stdin: new Blob([input]),
       stdout: 'pipe',
       stderr: 'pipe',
-      env: { ...Bun.env, NO_COLOR: '1' },
+      // Nothing else of this shell: by some variables Bun words its errors for tools
+      env: { HOME, PATH, NO_COLOR: '1' },
     });
 
     const outputs = await Promise.all([

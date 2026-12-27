@@ -334,7 +334,7 @@ describe('FAQ / Common errors', () => {
     ): Promise<string> =>
       Provoked.byCommand([bun, 'test', ...files], folder.path);
 
-    expect(await run(one)).toContain('error: 0 test files matching');
+    expect(await run(one)).toContain('No tests found!');
     expect(await run(both)).toContain('Ran 1 test across 1 file.');
     expect(await run(both, './cats.e2e-spec.ts', './cats.spec.ts')).toContain(
       'across 2 files.',

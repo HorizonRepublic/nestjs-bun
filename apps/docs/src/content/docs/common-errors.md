@@ -42,5 +42,5 @@ The line `"fastRoutes" is off: not for this version of Nest, or a tool changed i
 
 | Error                                    | Cause                                                                      | Fix                                           |
 | ---------------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------- |
-| `0 test files matching`                  | `bun test` doesn't look for `*.e2e-spec.ts`.                               | [Rename the files](/testing/#test-file-names) |
+| `No tests found!`                        | `bun test` doesn't look for `*.e2e-spec.ts`.                               | [Rename the files](/testing/#test-file-names) |
 | `callSite.getFileName is not a function` | Jest is running on Bun and loads `express`, `express-session` or `morgan`. | Use [`bun test`](/testing/#jest-and-vitest)   |
