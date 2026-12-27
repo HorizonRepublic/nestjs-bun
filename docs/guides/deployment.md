@@ -28,10 +28,12 @@ CMD ["bun", "src/main.ts"]
 ## Stopping
 
 ```ts
-app.enableShutdownHooks();
+app.enableShutdownHooks([], { useProcessExit: true });
 ```
 
-Without this line a container that is stopped drops the requests that run. With it, SIGTERM calls `app.close()`: no new connections, up to `shutdownTimeout` (10 seconds) for running requests, then the `onApplicationShutdown()` hooks. Give the container longer than that; Kubernetes waits 30 seconds by default.
+Without this line process 1 of a container ignores SIGTERM: it goes on until it is killed, with the requests that run. With it, SIGTERM calls `app.close()`: no new connections, up to `shutdownTimeout` (10 seconds) for running requests, then the `onApplicationShutdown()` hooks. `useProcessExit` ends the process after them; otherwise a timer or a connection that is still open holds it until it is killed.
+
+**Give the container longer than `shutdownTimeout`.** Docker waits just as long, 10 seconds, so set `docker stop -t 30` or `stop_grace_period: 30s` in Compose. Kubernetes waits 30 seconds by default.
 
 An open `@Sse()` stream counts as a running request, so `app.close()` waits the whole `shutdownTimeout` for it.
 

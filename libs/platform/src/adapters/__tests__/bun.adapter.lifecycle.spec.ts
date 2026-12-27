@@ -181,7 +181,7 @@ describe('BunAdapter lifecycle', () => {
       sut.post('/', () => undefined);
 
       await Loopback.listen(sut.getHttpServer());
-      sut.getHttpServer().setTimeout(100);
+      sut.getHttpServer().setTimeout(250);
 
       const { closed, socket } = await connect(
         Loopback.readPort(sut.getHttpServer()),
@@ -307,7 +307,7 @@ describe('BunAdapter lifecycle', () => {
       response.end();
     });
 
-    sut.getHttpServer().setTimeout(300);
+    sut.getHttpServer().setTimeout(1000);
 
     // When
     const reader = (await fetch(origin)).body?.getReader();

@@ -35,6 +35,7 @@ import { UnsupportedFeatureError } from '../errors/unsupported-feature.error.ts'
 import { InjectChain } from '../inject/inject-chain.ts';
 import { CorsPolicy } from '../middleware/cors-policy.ts';
 import { AdapterMethods } from '../nest/adapter-methods.ts';
+import { FastifyDecorators } from '../nest/fastify-decorators.ts';
 import { RouteFactory } from '../nest/route-factory.ts';
 import { NextSignal } from '../router/next-signal.ts';
 import { PathMatcher } from '../router/path-matcher.ts';
@@ -130,6 +131,7 @@ export class BunAdapter extends AbstractHttpAdapter<
   // In the order of the middleware, which may stand between them
   private readonly bodyParsers: BodyParsers[] = [];
   private readonly views = new ViewRenderer();
+  private readonly fastifyDecorators = new FastifyDecorators();
   private readonly platformType: PlatformType;
   private readonly maxPathSegments: number;
   private readonly shutdownTimeout: number;
@@ -351,6 +353,9 @@ export class BunAdapter extends AbstractHttpAdapter<
 
     this.notFoundHandlers.add(handler, NotFoundScope.create(prefix, excludedPaths));
     this.router.seal();
+
+    // Nest calls it once all routes are there
+    this.fastifyDecorators.warn(this.logger);
   }
 
   public override registerParserMiddleware(_prefix?: string, rawBody = false): void {
@@ -724,6 +729,8 @@ export class BunAdapter extends AbstractHttpAdapter<
       wildcard === null ? handler : BunAdapter.keepFirstSlash(wildcard, handler),
       description,
     );
+
+    this.fastifyDecorators.inspect(handler);
   }
 
   // Without a slash before it, a wildcard takes the first one too, as an empty segment

@@ -104,7 +104,7 @@ Search the project for `@Req()`, `@Res()`, `app.use(`, `getHttpAdapter()` and `g
 
 - An Express application cannot be mounted: turn its routes into controllers. A `Router` can, by `app.use('/path', router)`, as long as its handlers need only what the table above lists.
 
-**From Fastify.** Hooks, decorators and plugins (`app.register()`) have no counterpart: use middleware, guards and interceptors of Nest. `reply.code()` is `response.status()`, and `request.raw` is the request itself.
+**From Fastify.** Hooks, decorators and plugins (`app.register()`) have no counterpart: use middleware, guards and interceptors of Nest. `reply.code()` is `response.status()`, and `request.raw` is the request itself. `@RouteSchema()` and `@RouteConstraints()` do nothing here, which a warning at the start tells with their routes: a response schema no longer leaves fields out of answers, so do that in the handler or with `ClassSerializerInterceptor`.
 
 **From `platform-node`.** Little changes; what may be noticed is in [Differences from Node](../notes/node-differences.md).
 

@@ -14,6 +14,6 @@ A new certificate needs a restart: the server has no `setSecureContext()`.
 
 The server agrees on no protocol by ALPN and speaks HTTP/1.1 with everybody, which only clients that insist on ALPN notice.
 
-# Closing
+## Closing
 
 With `return503OnClosing: true` new requests get a 503 and a closed connection as soon as `app.close()` is called, while the shutdown hooks run. Requests that already run are answered and open WebSockets go on, but Socket.IO clients that poll get the 503 too.
