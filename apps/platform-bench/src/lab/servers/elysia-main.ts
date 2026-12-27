@@ -4,11 +4,10 @@ import { ListenAddressArgs } from '../../listen-address.ts';
 import { LabContent } from '../content/lab-content.ts';
 import { UnknownLabNameError } from '../errors/unknown-lab-name.error.ts';
 import { BareContent } from './bare-content.ts';
-import { CatStore } from './cat-store.ts';
 import { LabFiles } from './lab-files.ts';
 import { ParentWatch } from './parent-watch.ts';
 
-const { created, itemSchema, notFound } = BareContent;
+const { created, notFound } = BareContent;
 
 const addCore = (app: Elysia): void => {
   const list = LabContent.buildList();
@@ -29,7 +28,7 @@ const addPassing = (app: Elysia, count: number): void => {
   addCore(app);
 };
 
-const builders: Readonly<Record<string, (app: Elysia) => void>> = {
+const builders: Readonly<Record<string, (app: Elysia) => void | Promise<void>>> = {
   core: addCore,
   noop: (app) => {
     addPassing(app, 1);
@@ -38,8 +37,10 @@ const builders: Readonly<Record<string, (app: Elysia) => void>> = {
     addPassing(app, 10);
   },
   content: (app) => {
+    const largePath = LabFiles.readLargePath();
+
     app
-      .get('/file', () => Bun.file(LabFiles.readLargePath()))
+      .get('/file', () => Bun.file(largePath))
       .get(
         '/stream',
         () =>
@@ -70,10 +71,13 @@ const builders: Readonly<Record<string, (app: Elysia) => void>> = {
       { parse: 'none' },
     );
   },
-  zod: (app) => {
+  zod: async (app) => {
+    const { itemSchema } = await import('./item-schema.ts');
+
     app.post('/items', ({ body, status }) => status(created, body), { body: itemSchema });
   },
-  sqlite: (app) => {
+  sqlite: async (app) => {
+    const { CatStore } = await import('./cat-store.ts');
     const store = new CatStore();
 
     app.get('/cats/:id', ({ params }) => store.find(Number(params.id)));
@@ -97,6 +101,6 @@ app.onError(({ code, request, status }) =>
     : undefined,
 );
 
-addRoutes(app);
+await addRoutes(app);
 ParentWatch.start();
 app.listen({ hostname: host, port, development: false });

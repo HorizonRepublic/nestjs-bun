@@ -1,7 +1,4 @@
-import * as z from 'zod';
-
 import { LabContent } from '../content/lab-content.ts';
-import type { ItemInput } from '../types/content.ts';
 
 /** The types of Bun and Node.js know two different forms; this is what both have. */
 interface SentForm {
@@ -10,12 +7,6 @@ interface SentForm {
 
 /** What servers without Nest share: the same answers as those of the applications of Nest. */
 export abstract class BareContent {
-  public static readonly itemSchema: z.ZodType<ItemInput> = z.object({
-    name: z.string(),
-    tags: z.array(z.string()),
-    n: z.int(),
-  });
-
   public static readonly created = 201;
   public static readonly notFound = 404;
   public static readonly eventHeaders: Readonly<Record<string, string>> = {

@@ -30,12 +30,7 @@ export abstract class BareApps {
           BareApps.create(await BareContent.describeUpload(request.formData())),
       },
     }),
-    zod: () => ({
-      '/items': {
-        POST: async (request) =>
-          BareApps.create(BareContent.itemSchema.parse(await request.json())),
-      },
-    }),
+    zod: async () => BareApps.buildItems(),
     sqlite: async () => BareApps.buildStore(),
   };
 
@@ -84,15 +79,17 @@ export abstract class BareApps {
       '/list': { GET: () => Response.json(list) },
       '/users/:id': {
         GET: ({ params, url }) =>
-          Response.json({ id: params['id'], q: new URL(url).searchParams.get('q') }),
+          Response.json({ id: params['id'], q: new URL(url).searchParams.get('q') ?? undefined }),
       },
       '/echo': { POST: async (request) => BareApps.create(await request.json()) },
     };
   }
 
   private static buildContent(): BareRoutes {
+    const largePath = LabFiles.readLargePath();
+
     return {
-      '/file': { GET: () => new Response(Bun.file(LabFiles.readLargePath())) },
+      '/file': { GET: () => new Response(Bun.file(largePath)) },
       '/stream': {
         GET: () =>
           new Response(BareContent.openParts(), {
@@ -110,6 +107,16 @@ export abstract class BareApps {
     });
 
     return Object.fromEntries(entries);
+  }
+
+  private static async buildItems(): Promise<BareRoutes> {
+    const { itemSchema } = await import('./item-schema.ts');
+
+    return {
+      '/items': {
+        POST: async (request) => BareApps.create(itemSchema.parse(await request.json())),
+      },
+    };
   }
 
   private static async buildStore(): Promise<BareRoutes> {

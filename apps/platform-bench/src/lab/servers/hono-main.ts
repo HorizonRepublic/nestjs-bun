@@ -5,15 +5,14 @@ import { ListenAddressArgs } from '../../listen-address.ts';
 import { LabContent } from '../content/lab-content.ts';
 import { UnknownLabNameError } from '../errors/unknown-lab-name.error.ts';
 import { BareContent } from './bare-content.ts';
-import { CatStore } from './cat-store.ts';
 import { LabFiles } from './lab-files.ts';
 import { ParentWatch } from './parent-watch.ts';
 
-type AppBuilder = (app: Hono) => void;
+type AppBuilder = (app: Hono) => void | Promise<void>;
 
 const { created, notFound } = BareContent;
 
-const addCore: AppBuilder = (app) => {
+const addCore = (app: Hono): void => {
   const list = LabContent.buildList();
 
   app.get('/text', (context) => context.text(LabContent.text));
@@ -48,7 +47,9 @@ const builders: Readonly<Record<string, AppBuilder>> = {
     addPassing(app, 10);
   },
   content: (app) => {
-    app.get('/file', () => new Response(Bun.file(LabFiles.readLargePath())));
+    const largePath = LabFiles.readLargePath();
+
+    app.get('/file', () => new Response(Bun.file(largePath)));
 
     app.get('/stream', (context) =>
       context.body(BareContent.openParts(), {
@@ -58,7 +59,7 @@ const builders: Readonly<Record<string, AppBuilder>> = {
   },
   events: (app) => {
     app.get('/events', (context) =>
-      context.body(BareContent.openEvents().pipeThrough(new TextEncoderStream()), {
+      context.body(BareContent.openEvents(), {
         headers: BareContent.eventHeaders,
       }),
     );
@@ -75,12 +76,15 @@ const builders: Readonly<Record<string, AppBuilder>> = {
       context.json(await BareContent.describeUpload(context.req.formData()), created),
     );
   },
-  zod: (app) => {
+  zod: async (app) => {
+    const { itemSchema } = await import('./item-schema.ts');
+
     app.post('/items', async (context) =>
-      context.json(BareContent.itemSchema.parse(await context.req.json()), created),
+      context.json(itemSchema.parse(await context.req.json()), created),
     );
   },
-  sqlite: (app) => {
+  sqlite: async (app) => {
+    const { CatStore } = await import('./cat-store.ts');
     const store = new CatStore();
 
     app.get('/cats/:id', (context) => context.json(store.find(Number(context.req.param('id')))));
@@ -98,7 +102,7 @@ if (addRoutes === undefined) {
 
 const app = new Hono();
 
-addRoutes(app);
+await addRoutes(app);
 
 app.notFound((context) =>
   context.json(BareContent.describeMissing(context.req.method, context.req.path), notFound),
