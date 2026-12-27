@@ -6,7 +6,7 @@
 - Files and folders whose name starts with a dot are not served, unless `dotfiles` is `'allow'`. The folder or file you name yourself always is.
 - Every GET and HEAD below the prefix looks at the disk first, and once more for each of the `extensions` when there is no file. Give the folder a prefix of its own when the application also has an API.
 - A folder that does not exist gets a warning at the start, and a 404 for its files until it is there.
-- `bun build --compile --asset=public` puts the folder into the executable: `app.useStaticAssets(join(import.meta.dir, 'public'))` serves it from there. For the same path without a build, the folder has to lie next to the file with that line. `Last-Modified` and `ETag` then go by the time of the executable, or with `--aot` by that of the file.
+- `bun build --compile --asset=public` puts the folder into the executable: `app.useStaticAssets(join(import.meta.dir, 'public'))` serves it from there. For the same path without a build, the folder has to lie next to the file with that line. `Last-Modified` and `ETag` then go by the time of the executable, or with `--aot` by that of the file. With `--aot` a packed folder keeps its place on disk: for `src/main.ts` with `public` beside `src`, write `join(import.meta.dir, '../public')`. Behind middleware that replaces methods of the response, such as `compression`, an embedded file is read into memory as a whole.
 - In front of many visitors, let a CDN or a proxy serve the files.
 
 ## Guards
