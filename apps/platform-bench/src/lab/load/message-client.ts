@@ -22,6 +22,9 @@ export class MessageClient {
   private readonly socket: WebSocket;
   private isClosing = false;
 
+  /** Why the connection ended too early, or null while it is open. */
+  public lossReason: string | null = null;
+
   /** Gets every message with an event. */
   public listener: MessageListener = () => undefined;
 
@@ -85,6 +88,7 @@ export class MessageClient {
   private lose(reason: string): void {
     if (this.isClosing) return;
 
+    this.lossReason = reason;
     this.opened.reject(new Error(reason));
     this.onLoss(reason);
   }

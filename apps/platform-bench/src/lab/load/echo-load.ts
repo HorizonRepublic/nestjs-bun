@@ -33,6 +33,13 @@ export class EchoLoad extends LoadDriver {
 
   /** Talks until `deadline`, at least once. */
   protected async talk(client: MessageClient, deadline: number, tally: LoadTally): Promise<void> {
+    // Its close event has passed, so nothing would end the wait
+    if (client.lossReason !== null) {
+      tally.fail(client.lossReason);
+
+      return;
+    }
+
     const { promise, resolve } = Promise.withResolvers<void>();
     let expected = '';
     let sentAt = 0;

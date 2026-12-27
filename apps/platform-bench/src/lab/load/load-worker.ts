@@ -47,7 +47,10 @@ export class LoadWorker {
   }
 
   public async open(job: LoadJob): Promise<void> {
-    await this.ready.promise;
+    const first = await this.ready.promise;
+
+    if (first.type === 'failed') throw new LoadFailedError(LoadWorker.name, first.reason);
+
     await this.ask({ type: 'open', job });
   }
 
@@ -79,14 +82,17 @@ export class LoadWorker {
     });
 
     this.answer = answer;
-    this.child.send(order);
 
-    const reply = await answer.promise;
+    try {
+      this.child.send(order);
 
-    clearTimeout(timer);
+      const reply = await answer.promise;
 
-    if (reply.type === 'failed') throw new LoadFailedError(LoadWorker.name, reply.reason);
+      if (reply.type === 'failed') throw new LoadFailedError(LoadWorker.name, reply.reason);
 
-    return reply;
+      return reply;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 }
