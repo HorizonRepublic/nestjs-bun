@@ -70,7 +70,7 @@ describe('BunIoAdapter', () => {
     ['maxConcurrentMessages', 'x'],
     ['maxWaitingMessages', -1],
     ['maxWaitingMessages', 'x'],
-  ])('refuses %s %p, by which messages would be lost', (name, value) => {
+  ])('refuses %s %p, which loses messages or is no number', (name, value) => {
     // Given
     const options: object = { [name]: value };
 

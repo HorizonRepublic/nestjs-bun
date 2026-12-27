@@ -173,7 +173,7 @@ export class EngineSettings {
     throw new InvalidIoOptionError(option, value, 'milliseconds from 1000, or 0 to switch it off');
   }
 
-  /** Refuses only what loses messages: IoAdapter takes NaN, as of an unset variable, for its default. */
+  /** NaN, as of an unset variable, means the default, as with IoAdapter; a text that is no number does not. */
   public static assertCount(option: string, value: unknown, lowest: number): void {
     if (value === undefined || value === null || Number.isNaN(value) || Number(value) >= lowest) {
       return;
