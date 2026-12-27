@@ -7,6 +7,7 @@ import { LoadSessions } from '../../load/load-sessions.ts';
 import { ChildProcesses } from '../../process/child-processes.ts';
 import { GreetingServer } from '../../testing/greeting-server.ts';
 import type { HostSample } from '../../types/host.ts';
+import type { LoadOutcome, LoadSession } from '../../types/load.ts';
 import type { HttpScenario, LabScenario } from '../../types/scenario.ts';
 import { ScenarioMeter } from '../scenario-meter.ts';
 
@@ -20,6 +21,36 @@ const findScenario = (name: string): LabScenario => {
 
   return scenario;
 };
+
+/** A load that ends with the same numbers every time. */
+class FixedSession implements LoadSession {
+  public constructor(private readonly operationsPerSecond: number) {}
+
+  public async open(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  public async run(): Promise<LoadOutcome> {
+    return Promise.resolve({
+      operations: this.operationsPerSecond,
+      seconds: 1,
+      errors: 0,
+      problems: [],
+      latency: { p50: 1, p90: 2, p99: 3, p999: 4 },
+      cpuSeconds: 0,
+      threads: 1,
+      receivedBytes: null,
+    });
+  }
+
+  public async finish(): Promise<readonly string[]> {
+    return Promise.resolve([]);
+  }
+
+  public async close(): Promise<void> {
+    return Promise.resolve();
+  }
+}
 
 /** Its servers are gone whenever somebody looks. */
 class LosingHost extends LocalHost {
@@ -73,16 +104,29 @@ describe('ScenarioMeter', () => {
     30_000,
   );
 
-  it('gives the latency at a rate, or says that the server fell behind', async () => {
-    // When
-    const { problems, values, warnings } = await sut.measure(findScenario('json-small'), target);
+  it.each([
+    ['gives the latency of a server that keeps the rate', 1, true],
+    ['gives none when the server falls behind the rate', 0.9, false],
+  ])(
+    '%s',
+    async (_name, keptPart, isKept) => {
+      // Given: the outcome of the rated part, whatever this machine can do
+      const opening = jest
+        .spyOn(sessions, 'openRated')
+        .mockImplementation((_job, rate) => new FixedSession(rate * keptPart));
 
-    // Then: on a busy machine it may fall behind, which is no mistake
-    const isBehind = warnings.some((warning) => warning.includes('did not keep up'));
+      // When
+      const { values, warnings } = await sut.measure(findScenario('json-small'), target);
 
-    expect(problems).toEqual([]);
-    expect('ratedP50Us' in values).toBe(!isBehind);
-  }, 30_000);
+      // Then
+      const isWarned = warnings.some((warning) => warning.includes('did not keep up'));
+
+      expect('ratedP50Us' in values).toBe(isKept);
+      expect(isWarned).toBe(!isKept);
+      opening.mockRestore();
+    },
+    30_000,
+  );
 
   it('gives no numbers for a wrong answer', async () => {
     // Given
