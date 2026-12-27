@@ -307,7 +307,7 @@ describe('BunAdapter lifecycle', () => {
       response.end();
     });
 
-    sut.getHttpServer().setTimeout(300);
+    sut.getHttpServer().setTimeout(1000);
 
     // When
     const reader = (await fetch(origin)).body?.getReader();

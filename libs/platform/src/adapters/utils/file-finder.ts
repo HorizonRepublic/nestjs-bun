@@ -6,6 +6,7 @@ import { HttpStatus } from '@nestjs/common';
 import { SendFileError } from '../../errors/send-file.error.ts';
 import type { FoundFile } from '../../types/found-file.ts';
 import type { SendFileSettings } from '../../types/send-file.ts';
+import { EmbeddedFile } from './embedded-file.ts';
 import { FileAccess } from './file-access.ts';
 import { FilePath } from './file-path.ts';
 import { HttpErrors } from './http-errors.ts';
@@ -98,7 +99,8 @@ export abstract class FileFinder {
   }
 
   private static async inspect(path: string): Promise<FoundFile> {
-    const stats = await FileFinder.readStats(path);
+    const file = await FileFinder.open(path);
+    const { stats } = file;
 
     if (stats.isDirectory()) {
       throw new SendFileError(
@@ -113,17 +115,22 @@ export abstract class FileFinder {
       throw new SendFileError(HttpStatus.NOT_FOUND, 'The file to send is no plain file');
     }
 
-    return { path, stats };
+    return file;
   }
 
-  private static async readStats(path: string): Promise<Stats> {
+  private static async open(path: string): Promise<FoundFile> {
     try {
-      const stats = await Bun.file(path).stat();
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- none for an embedded file
+      const stats = (await Bun.file(path).stat()) as Stats | undefined;
+
+      if (stats === undefined) {
+        return { path, stats: await EmbeddedFile.readStats(path), isEmbedded: true };
+      }
 
       // Nobody reads a folder, and one that cannot be listed may still be entered
       if (stats.isFile()) await FileAccess.assertReadable(path, stats);
 
-      return stats;
+      return { path, stats, isEmbedded: false };
     } catch (error) {
       const code = error instanceof Error && 'code' in error ? String(error.code) : undefined;
 

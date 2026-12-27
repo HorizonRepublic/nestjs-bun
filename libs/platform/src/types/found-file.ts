@@ -4,4 +4,7 @@ import type { Stats } from 'node:fs';
 export interface FoundFile {
   readonly path: string;
   readonly stats: Stats;
+
+  /** Whether it is part of the executable, not of a disk. */
+  readonly isEmbedded: boolean;
 }

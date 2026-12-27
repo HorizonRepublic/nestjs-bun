@@ -16,6 +16,7 @@ import type {
   SendFileSettings,
 } from '../types/send-file.ts';
 import type { BunHttpResponse } from './bun-http-response.ts';
+import { EmbeddedFile } from './utils/embedded-file.ts';
 import { FileConditions } from './utils/file-conditions.ts';
 import { FileFinder } from './utils/file-finder.ts';
 import { HttpHeader } from './utils/http-header.ts';
@@ -110,7 +111,8 @@ export class SentFile {
     }
   }
 
-  private answer({ path, stats }: FoundFile): void {
+  private answer(file: FoundFile): void {
+    const { path, stats } = file;
     const { response } = this;
     const { headers } = response.req;
     const fields = this.describe(path, stats);
@@ -148,7 +150,7 @@ export class SentFile {
     }
 
     this.setFields(fields);
-    this.sendContent(path, part, range);
+    this.sendContent(file, part, range);
   }
 
   // The file may be shorter than what "start" and "end" ask for
@@ -222,16 +224,16 @@ export class SentFile {
     response.status(HttpStatus.NOT_MODIFIED).end();
   }
 
-  private sendContent(path: string, part: ByteRange, range: ByteRange | undefined): void {
+  private sendContent(found: FoundFile, part: ByteRange, range: ByteRange | undefined): void {
     const { response } = this;
     const { start, end } = range === undefined ? part : this.pickRange(part, range);
 
     if (response.forbidsBody()) {
       response.end();
     } else if (response.isReplaced || (range === undefined && this.wouldBunSplit())) {
-      this.sendParts(path, { start, end });
+      this.sendParts(found, { start, end });
     } else {
-      const file = Bun.file(path);
+      const file = Bun.file(found.path);
 
       response.sendBlob(this.isWhole(range) ? file : file.slice(start, end + 1));
     }
@@ -270,13 +272,19 @@ export class SentFile {
   }
 
   // For libraries that replaced a method to see the parts, such as compression
-  private sendParts(path: string, { start, end }: ByteRange): void {
+  private sendParts({ path, isEmbedded }: FoundFile, { start, end }: ByteRange): void {
     const { response } = this;
 
     response.setHeader(HttpHeader.contentLength, end - start + 1);
 
     if (response.isHead() || end < start) {
       response.end();
+
+      return;
+    }
+
+    if (isEmbedded) {
+      response.end(EmbeddedFile.read(path, start, end));
 
       return;
     }

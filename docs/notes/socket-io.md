@@ -26,15 +26,18 @@ export class ChatGateway implements OnGatewayInit {
 - **Pages of the own host may always connect**, on any port, and without `cors` nobody else. `cors: true`, or `cors` without an `origin`, lets every page in, as in the `cors` package. A `cors` function that calls back with `callback(null)` lets in only the own host, where that package lets in everybody. `callback(null, {})` lets every page in, here too.
 - **Pages on another port need `cors` for polling**, or `transports: ['websocket']` in the client.
 - **Behind a proxy that changes `Host`**, set [`trustProxy`](proxies.md) or list the origin. A gateway on a port of its own takes it from `new BunIoAdapter(app, { trustProxy })`.
-- **`allowRequest` runs once for each client**, before it connects; `server.use()` runs for each namespace and sees `handshake.auth`.
+- **`allowRequest` runs once for each client**, before it connects, for all namespaces. **`server.use()` guards only its own namespace** and sees `handshake.auth`: that of the gateway, or `/` without one. A client may join any other, so each gateway with a `namespace` needs a check in its own `afterInit()`.
 
 ## Sessions and Passport
 
 Express middleware runs for a client as on Node, before `allowRequest`. What it leaves on the request is on `socket.request`:
 
 ```ts
+// Once, for app.use(sessions) too
+export const sessions = session(options);
+
 afterInit(server: Server) {
-  server.engine.use(session(options)); // the same options as for app.use()
+  server.engine.use(sessions);
   server.engine.use(passport.initialize());
   server.engine.use(passport.session());
 }
@@ -44,6 +47,7 @@ handleConnection({ request }: Socket) {
 }
 ```
 
+- **Share one `session()`**: each call without a `store` makes a memory store of its own, in which the sessions of the other are missing.
 - It runs for **every request**, so for each poll too. To check only new clients, skip those that have `request._query.sid`; the engine refuses an id it does not know.
 - Preflights of browsers are answered before it, as they carry no cookie.
 - A page of a forbidden origin is refused before any middleware runs.

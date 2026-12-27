@@ -45,7 +45,7 @@ class AppModule {}
 
 const app = await NestFactory.create<NestBunApplication>(AppModule, new BunAdapter());
 
-app.enableShutdownHooks();
+app.enableShutdownHooks([], { useProcessExit: true });
 await app.listen(3000);
 ```
 

@@ -13,7 +13,7 @@ import { AppModule } from './app.module.ts';
 
 const app = await NestFactory.create<NestBunApplication>(AppModule, new BunAdapter());
 
-app.enableShutdownHooks();
+app.enableShutdownHooks([], { useProcessExit: true });
 await app.listen(3000);
 ```
 
