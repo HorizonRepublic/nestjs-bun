@@ -52,6 +52,7 @@ export class WrkSession implements LoadSession {
   public async run(durationMs: number): Promise<LoadOutcome> {
     const { children, limits } = this.place;
     const command = ChildProcesses.limit(this.buildCommand(durationMs), limits);
+
     // With the environment as it is now, by which findVersion() looks for wrk too
     const child = children.track(
       Bun.spawn(command, { env: process.env, stdout: 'pipe', stderr: 'pipe' }),
