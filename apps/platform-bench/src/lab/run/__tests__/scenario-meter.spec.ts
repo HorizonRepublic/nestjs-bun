@@ -78,6 +78,10 @@ describe('ScenarioMeter', () => {
     sut = new ScenarioMeter(host, sessions, options, true);
   }, 60_000);
 
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   afterAll(() => {
     children.killAll();
   });
@@ -111,7 +115,7 @@ describe('ScenarioMeter', () => {
     '%s',
     async (_name, keptPart, isKept) => {
       // Given: the outcome of the rated part, whatever this machine can do
-      const opening = jest
+      jest
         .spyOn(sessions, 'openRated')
         .mockImplementation((_job, rate) => new FixedSession(rate * keptPart));
 
@@ -123,7 +127,6 @@ describe('ScenarioMeter', () => {
 
       expect('ratedP50Us' in values).toBe(isKept);
       expect(isWarned).toBe(!isKept);
-      opening.mockRestore();
     },
     30_000,
   );
