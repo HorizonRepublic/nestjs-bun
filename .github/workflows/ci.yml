@@ -91,7 +91,7 @@ jobs:
 
       - run: bun run typecheck
 
-      - run: bunx nx run-many -t test --projects='libs/*,apps/*'
+      - run: bunx nx run-many -t test --projects='libs/*,apps/*' --exclude=docs
 
   coverage:
     name: Coverage

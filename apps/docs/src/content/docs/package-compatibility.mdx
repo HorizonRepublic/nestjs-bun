@@ -1,0 +1,185 @@
+---
+title: Package compatibility
+searchTitle: NestJS packages that work on Bun
+description: Which NestJS and Express packages work with BunAdapter on Bun, which don't, and what to use instead.
+---
+
+import Fit from '../../components/fit.astro';
+
+We tried these packages in December 2026 with NestJS 12.7 and Bun 1.5.0, and compared the results with the same application on Express and Node.js. Packages that are not listed here have not been tried.
+
+## Nest packages
+
+| Package                                                   | Works                | Note                                                                                                      |
+| --------------------------------------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------- |
+| `@nestjs/mercurius`                                       | <Fit state="no" />   | Needs Fastify. Use `@nestjs/apollo` or `@graphql-yoga/nestjs`.                                            |
+| `@nestjs/platform-ws`                                     | <Fit state="no" />   | Use [`@nestjs-bun/platform-ws`](/websockets/gateways/).                                                   |
+| `@nestjs/platform-socket.io`                              | <Fit state="no" />   | Use [`@nestjs-bun/platform-socket.io`](/websockets/socket-io/), but keep this package installed.          |
+| `@nestjs/microservices`: TCP, Redis, NATS, MQTT, RabbitMQ | <Fit state="fits" /> | Also works in hybrid applications.                                                                        |
+| `@nestjs/microservices`: gRPC, Kafka                      | <Fit state="fits" /> | Import `ClientGrpc` and `ClientKafkaProxy` with `import type`.                                            |
+| `@nestjs/graphql` with `@nestjs/apollo`                   | <Fit state="fits" /> | Install `@as-integrations/express5`. Subscriptions need [our server](/websockets/graphql-subscriptions/). |
+| `@nestjs/config`                                          | <Fit state="fits" /> | Start with [`--no-env-file`](/running-on-bun/#environment-files), because Bun reads `.env` first.         |
+| `@nestjs/swagger`                                         | <Fit state="fits" /> | The [CLI plugin](/running-on-bun/#nest-cli-plugins) only runs in `nest build`.                            |
+| `@nestjs/throttler`                                       | <Fit state="fits" /> | Behind a proxy, set [`trustProxy`](/http/proxies/), or all clients share one limit.                       |
+| `@nestjs/bull`                                            | <Fit state="fits" /> | Import `Job` and `Queue` with `import type`.                                                              |
+| `@nestjs/http-client`                                     | <Fit state="fits" /> | `dispatcher` has no effect. For a proxy or certificate, pass your own `fetch`.                            |
+| `@nestjs/elasticsearch`                                   | <Fit state="fits" /> | Pass `Connection: HttpConnection` to `register()`.                                                        |
+| `@nestjs/bullmq`                                          | <Fit state="fits" /> |                                                                                                           |
+| `@nestjs/passport`                                        | <Fit state="fits" /> |                                                                                                           |
+| `@nestjs/jwt`                                             | <Fit state="fits" /> |                                                                                                           |
+| `@nestjs/terminus`                                        | <Fit state="fits" /> |                                                                                                           |
+| `@nestjs/serve-static`                                    | <Fit state="fits" /> |                                                                                                           |
+| `@nestjs/schedule`                                        | <Fit state="fits" /> |                                                                                                           |
+| `@nestjs/event-emitter`                                   | <Fit state="fits" /> |                                                                                                           |
+| `@nestjs/cqrs`                                            | <Fit state="fits" /> |                                                                                                           |
+| `@nestjs/cache-manager`                                   | <Fit state="fits" /> |                                                                                                           |
+| `@nestjs/axios`                                           | <Fit state="fits" /> |                                                                                                           |
+| `@nestjs/mapped-types`                                    | <Fit state="fits" /> |                                                                                                           |
+| `@nestjs/testing`                                         | <Fit state="fits" /> |                                                                                                           |
+| `@nestjs/devtools-integration`                            | <Fit state="fits" /> |                                                                                                           |
+| `@nestjs/authentication`                                  | <Fit state="fits" /> |                                                                                                           |
+| `@nestjs/authorization`                                   | <Fit state="fits" /> |                                                                                                           |
+| `@nestjs/idempotency`                                     | <Fit state="fits" /> |                                                                                                           |
+| `@nestjs/webhooks`                                        | <Fit state="fits" /> |                                                                                                           |
+| `@nestjs/storage`                                         | <Fit state="fits" /> |                                                                                                           |
+| `@nestjs/i18n`                                            | <Fit state="fits" /> |                                                                                                           |
+| `@nestjs/mail`                                            | <Fit state="fits" /> |                                                                                                           |
+| `@nestjs/mcp`                                             | <Fit state="fits" /> |                                                                                                           |
+| `@nestjs/ai`                                              | <Fit state="fits" /> |                                                                                                           |
+| `@nestjs/locks`                                           | <Fit state="fits" /> |                                                                                                           |
+| `@nestjs/outbox`                                          | <Fit state="fits" /> |                                                                                                           |
+| `@nestjs/workflows`                                       | <Fit state="fits" /> |                                                                                                           |
+| `@nestjs/resilience`                                      | <Fit state="fits" /> |                                                                                                           |
+
+## Databases
+
+| Package                                            | Works                | Note                                                                                                    |
+| -------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------- |
+| `drizzle-orm` 0.45 with `bun-sql`                  | <Fit state="no" />   | Stores JSON as a string, so queries into it find nothing. Use `node-postgres`.                          |
+| TypeORM with `@nestjs/typeorm`                     | <Fit state="fits" /> | Entities that reference each other need [`Relation`](/running-on-bun/#entities-that-import-each-other). |
+| MikroORM                                           | <Fit state="fits" /> | Entities that reference each other need [`Rel`](/running-on-bun/#entities-that-import-each-other).      |
+| `sequelize-typescript`                             | <Fit state="fits" /> | Set the type of each column: `@Column(DataType.STRING)`.                                                |
+| `Bun.sql`                                          | <Fit state="fits" /> | The Postgres error code is in `errno`, not in `code`.                                                   |
+| `better-sqlite3`                                   | <Fit state="fits" /> | Version 13 or newer. Version 12 does not run on Bun.                                                    |
+| Drizzle with `pg` or `postgres`, `@nestjs/drizzle` | <Fit state="fits" /> |                                                                                                         |
+| Prisma                                             | <Fit state="fits" /> |                                                                                                         |
+| Kysely                                             | <Fit state="fits" /> |                                                                                                         |
+| Mongoose with `@nestjs/mongoose`                   | <Fit state="fits" /> |                                                                                                         |
+| `typeorm-transactional`                            | <Fit state="fits" /> |                                                                                                         |
+| `@nestjs-cls/transactional`                        | <Fit state="fits" /> |                                                                                                         |
+| `nestjs-paginate`                                  | <Fit state="fits" /> |                                                                                                         |
+| `nestjs-typeorm-paginate`                          | <Fit state="fits" /> |                                                                                                         |
+| `@dataui/crud`                                     | <Fit state="fits" /> |                                                                                                         |
+
+## Validation and context
+
+| Package                                                   | Works                | Note                                                                                         |
+| --------------------------------------------------------- | -------------------- | -------------------------------------------------------------------------------------------- |
+| `class-validator`, `class-transformer`                    | <Fit state="fits" /> | Import DTO classes with `import`, [never with `import type`](/running-on-bun/#type-imports). |
+| `nestjs-cls`                                              | <Fit state="fits" /> | In gateways, use `ClsInterceptor`.                                                           |
+| `@nestia/core`                                            | <Fit state="fits" /> | Set `@ttsc/unplugin/bun-register` as `preload` in `bunfig.toml`.                             |
+| Zod, ArkType, Valibot with Nest's Standard Schema support | <Fit state="fits" /> |                                                                                              |
+| `nestjs-zod`                                              | <Fit state="fits" /> |                                                                                              |
+| `nestjs-i18n`                                             | <Fit state="fits" /> |                                                                                              |
+| `nestjs-request-context`                                  | <Fit state="fits" /> |                                                                                              |
+| `@ts-rest/nest`                                           | <Fit state="fits" /> |                                                                                              |
+| `@orpc/nest`                                              | <Fit state="fits" /> |                                                                                              |
+| `nestjs-trpc`                                             | <Fit state="fits" /> |                                                                                              |
+
+## Middleware
+
+| Package                                                    | Works                | Note                                                                                               |
+| ---------------------------------------------------------- | -------------------- | -------------------------------------------------------------------------------------------------- |
+| A whole Express application, such as `@bull-board/express` | <Fit state="no" />   | Run it on its own port.                                                                            |
+| `http-proxy-middleware` for WebSocket                      | <Fit state="no" />   | Bun does not expose the raw socket. Put a proxy in front.                                          |
+| Fastify plugins                                            | <Fit state="no" />   | See [From Fastify](/coming-to-bun/from-fastify/#plugins).                                          |
+| `express-session` with `connect-redis`                     | <Fit state="fits" /> | Behind a proxy, `secure` cookies need [`trustProxy`](/request-and-response/#cookies-and-sessions). |
+| `compression`                                              | <Fit state="fits" /> | Exclude [routes with files](/http/sending-files/#compression) and streams.                         |
+| `cors`                                                     | <Fit state="fits" /> | Not needed: [`app.enableCors()`](/middleware/#cors) does the same.                                 |
+| `http-proxy-middleware` for HTTP                           | <Fit state="fits" /> | Add it with `app.use()` [before any body parser](/middleware/#order).                              |
+| Express `Router`                                           | <Fit state="fits" /> |                                                                                                    |
+| `helmet`                                                   | <Fit state="fits" /> |                                                                                                    |
+| `cookie-parser`                                            | <Fit state="fits" /> |                                                                                                    |
+| `cookie-session`                                           | <Fit state="fits" /> |                                                                                                    |
+| `morgan`                                                   | <Fit state="fits" /> |                                                                                                    |
+| `hpp`                                                      | <Fit state="fits" /> |                                                                                                    |
+| `csrf-csrf`                                                | <Fit state="fits" /> |                                                                                                    |
+| `express-rate-limit`                                       | <Fit state="fits" /> |                                                                                                    |
+| `connect-timeout`                                          | <Fit state="fits" /> |                                                                                                    |
+| `express-basic-auth`                                       | <Fit state="fits" /> |                                                                                                    |
+
+## Signing in
+
+| Package                                                                                               | Works                | Note                                                                          |
+| ----------------------------------------------------------------------------------------------------- | -------------------- | ----------------------------------------------------------------------------- |
+| `express-openid-connect`                                                                              | <Fit state="fits" /> | In middleware before it, add `request.accepts()` using the `accepts` package. |
+| `passport` with `local`, `jwt`, `custom`, `http-bearer`, `google-oauth20`, `github2`, `openidconnect` | <Fit state="fits" /> |                                                                               |
+| `better-auth` with `@thallesp/nestjs-better-auth`                                                     | <Fit state="fits" /> |                                                                               |
+| `bcrypt`, `argon2`                                                                                    | <Fit state="fits" /> |                                                                               |
+| `openid-client`                                                                                       | <Fit state="fits" /> |                                                                               |
+| `jwks-rsa`                                                                                            | <Fit state="fits" /> |                                                                               |
+| `@casl/ability`                                                                                       | <Fit state="fits" /> |                                                                               |
+| `nest-keycloak-connect`                                                                               | <Fit state="fits" /> |                                                                               |
+
+## Files, pages and mail
+
+| Package                                  | Works                | Note                                                              |
+| ---------------------------------------- | -------------------- | ----------------------------------------------------------------- |
+| `multer`, `multer-s3`                    | <Fit state="fits" /> | Files over 128 MB need [a setting](/http/file-upload/).           |
+| `ejs`, `hbs`, `handlebars`, `pug`, `eta` | <Fit state="fits" /> | See [Views](/reference/platform/#views).                          |
+| `nunjucks`                               | <Fit state="fits" /> | Needs [a function](/reference/platform/#views) instead of a name. |
+| `react-dom/server`                       | <Fit state="fits" /> |                                                                   |
+| `nestjs-form-data`                       | <Fit state="fits" /> |                                                                   |
+| `formidable`                             | <Fit state="fits" /> |                                                                   |
+| `sharp`                                  | <Fit state="fits" /> |                                                                   |
+| `@scalar/nestjs-api-reference`           | <Fit state="fits" /> |                                                                   |
+| `@nestjs-modules/mailer`                 | <Fit state="fits" /> |                                                                   |
+
+## Logs and traces
+
+| Package                                      | Works                | Note                                                                   |
+| -------------------------------------------- | -------------------- | ---------------------------------------------------------------------- |
+| `@opentelemetry/instrumentation-nestjs-core` | <Fit state="no" />   | Create the spans yourself.                                             |
+| `nestjs-pino`                                | <Fit state="fits" /> | Logs all headers. Set [`redact`](/production/observability/).          |
+| `@sentry/nestjs`                             | <Fit state="fits" /> | Start with [a preload](/production/observability/).                    |
+| OpenTelemetry                                | <Fit state="fits" /> | Sees no requests without [our middleware](/production/observability/). |
+| `dd-trace`                                   | <Fit state="fits" /> | You have to name the routes [yourself](/production/observability/).    |
+| `nest-winston`                               | <Fit state="fits" /> |                                                                        |
+| `@willsoto/nestjs-prometheus`                | <Fit state="fits" /> |                                                                        |
+
+## Queues, APIs and tools
+
+| Package                                       | Works                | Note                                                                                         |
+| --------------------------------------------- | -------------------- | -------------------------------------------------------------------------------------------- |
+| `ws`                                          | <Fit state="no" />   | Cannot share the application's port. Use [`@nestjs-bun/platform-ws`](/websockets/gateways/). |
+| `stripe`, webhooks                            | <Fit state="fits" /> | Use `constructEventAsync()`, because `constructEvent()` always throws.                       |
+| `nestjs-command`                              | <Fit state="fits" /> | Has no entry for `import`. Load it with `createRequire()`.                                   |
+| `bullmq` with `ioredis` or Bun's Redis client | <Fit state="fits" /> |                                                                                              |
+| `@golevelup/nestjs-rabbitmq`                  | <Fit state="fits" /> |                                                                                              |
+| `@nest-lab/throttler-storage-redis`           | <Fit state="fits" /> |                                                                                              |
+| `ai`                                          | <Fit state="fits" /> |                                                                                              |
+| `@modelcontextprotocol/sdk`                   | <Fit state="fits" /> |                                                                                              |
+| `@rekog/mcp-nest`                             | <Fit state="fits" /> |                                                                                              |
+| `@graphql-yoga/nestjs`                        | <Fit state="fits" /> |                                                                                              |
+| `dataloader`                                  | <Fit state="fits" /> |                                                                                              |
+
+## Tests
+
+| Package                              | Works                | Note                                                                                                                      |
+| ------------------------------------ | -------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `nock`, `msw`                        | <Fit state="no" />   | Do not intercept Bun's `fetch`: [requests go to the real service](/testing/#requests-to-other-services) without an error. |
+| Jest                                 | <Fit state="fits" /> | Cannot load `express`, `express-session` or `morgan`: [use `bun test`](/testing/#jest-and-vitest).                        |
+| Vitest                               | <Fit state="fits" /> | Run it on Bun: [`bunx --bun vitest`](/testing/#jest-and-vitest).                                                          |
+| `@golevelup/ts-jest`, `@suites/unit` | <Fit state="fits" /> | Only with Jest or Vitest, not in `bun test`.                                                                              |
+| `supertest`                          | <Fit state="fits" /> |                                                                                                                           |
+
+## Native addons
+
+`bcrypt`, `argon2`, `sharp` and `better-sqlite3` 13 ship with prebuilt binaries for macOS and Linux, including Alpine. You don't need a compiler or any extra settings, even in the `oven/bun` image. Install the packages inside the image, though, because some of the binaries only work on one system.
+
+Other packages may compile or download their binaries in an install script. Bun only [runs these scripts](https://bun.com/docs/install/lifecycle) for packages on its built-in list and for those you trust. `bun pm untrusted` lists what was blocked, and `bun pm trust <package>` runs the script and adds the package to `trustedDependencies` in `package.json`.
+
+## When a package does not start
+
+- **It checks the platform** and only accepts Express. Create the adapter with `new BunAdapter({ platformType: 'express' })`.
+- **It lists only NestJS 11** in its peer dependencies. Many of these packages run on NestJS 12 anyway.

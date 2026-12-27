@@ -1,0 +1,77 @@
+---
+// The mark, as large as the window: the application on one side, and the part that fits into it
+import { Benchmark } from '../site/benchmark.ts';
+import Bars from './bars.astro';
+import Claims from './claims.astro';
+
+const scenario = Benchmark.find('json-small');
+const count = Benchmark.data.scenarios.length;
+---
+
+<div class="landing not-content">
+  <section class="hero">
+    <div class="hero-seat" aria-hidden="true"></div>
+    <div class="hero-part" aria-hidden="true"></div>
+    <h1 id="_top" data-twin="skip">
+      Run NestJS on Bun's native server
+    </h1>
+    <p class="hero-code">
+      <code>
+        <span>NestFactory.create(AppModule,</span> <span class="hero-new">new BunAdapter())</span>
+      </code>
+    </p>
+    <div class="hero-text">
+      <p>
+        On Bun, Express and Fastify still go through <code>node:http</code>. BunAdapter skips it and
+        talks to Bun's server directly. Your controllers, providers, guards and pipes don't change.
+      </p>
+      <p class="hero-ways">
+        <a class="hero-start" href="/first-steps/">
+          Get started
+        </a>
+        <a href="/introduction/">Read the introduction</a>
+      </p>
+      <p class="hero-state">
+        The packages aren't on npm yet. They'll be there with the first release.
+      </p>
+    </div>
+  </section>
+
+  <section class="pace charts">
+    <div class="pace-text">
+      <h2>How it compares with Express and Fastify</h2>
+      <Claims scenario={scenario} />
+      <p>
+        <a href="/benchmarks/">See all {count} scenarios</a>, including the ones we don't win.
+      </p>
+    </div>
+    <Bars scenario={scenario} />
+  </section>
+
+  <section class="expect">
+    <h2>Before you switch</h2>
+    <ul>
+      <li>
+        <a href="/package-compatibility/">Express middleware works</a>
+        <span>
+          Helmet, sessions and Passport run unchanged. The table lists every package we've tried.
+        </span>
+      </li>
+      <li>
+        <a href="/websockets/gateways/">WebSocket and Socket.IO gateways</a>
+        <span>Each has its own package, and both run on your application's port.</span>
+      </li>
+      <li>
+        <a href="/coming-to-bun/from-express/">Moving from Express</a>
+        <span>
+          The guide covers what to replace and what changes without an error. There is one{' '}
+          <a href="/coming-to-bun/from-fastify/">for Fastify</a>, too.
+        </span>
+      </li>
+      <li>
+        <a href="/introduction/#when-to-stay-where-you-are">When not to switch</a>
+        <span>If you have to run on Node.js, or your code relies on Fastify plugins.</span>
+      </li>
+    </ul>
+  </section>
+</div>

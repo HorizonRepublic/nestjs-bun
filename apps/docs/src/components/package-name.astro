@@ -1,0 +1,19 @@
+---
+// A name such as "@nestjs-bun/platform-ws" may break behind its slash, and not at a hyphen
+interface Props {
+  text: string;
+}
+
+const { text } = Astro.props;
+const [scope, name] = text.startsWith('@') ? text.split('/') : [];
+---
+
+{name === undefined ? (
+  text
+) : (
+  <>
+    <span class="unbroken">{scope}/</span>
+    <wbr />
+    <span class="unbroken">{name}</span>
+  </>
+)}

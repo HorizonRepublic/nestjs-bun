@@ -26,7 +26,7 @@ Depth before breadth: one finding in the ordinary use of a feature is worth more
 - a dead process, an unhandled rejection, a leak that grows with requests;
 - data of one request or client in another;
 - a way past middleware, a guard, an origin check or a limit;
-- a difference from the reference that an application meets and `docs/` does not list;
+- a difference from the reference that an application meets, and that neither the documentation in `apps/docs/` nor `.github/review/differences.md` lists;
 - a page of the docs that leads a reader to broken or unsafe code.
 
 Of these, **critical** is what lets somebody past a check, gives data of one client to another, loses data, or lets one client stop or block the whole process. The others are major.
@@ -61,7 +61,7 @@ What can go wrong and what will go wrong are two things. For each finding, name 
 **Do not report:**
 
 - what CI catches already: format, lint, compiler errors, coverage thresholds, unused code. Do report a change that makes those checks miss a defect;
-- differences that `docs/` lists as accepted, and features that are refused on purpose. Check that the documented boundary still holds. A difference that this change brings and documents itself needs a stated reason;
+- differences that `apps/docs/` or `.github/review/differences.md` lists as accepted, and features that are refused on purpose. Check that the documented boundary still holds. A difference that this change brings and documents itself needs a stated reason;
 - the contents of `bun.lock` and `dist/`, and the vendored suite in `test/conformance/`. Do review their inputs, how they are made and how they are used, when that affects what is shipped or tested;
 - how code could be written otherwise, without a mistake in it.
 
@@ -197,7 +197,7 @@ Views, static files, `inject()` and HTTPS have been looked at less than the rest
 
 ## Documentation
 
-Covers every text that users read, wherever it lives: `docs/`, the folder of the documentation site, the READMEs, CONTRIBUTING.md, and the TSDoc of what a package exports. A wrong sentence is a bug of the package: people build on it. What only reads badly is minor.
+Covers every text that users read, wherever it lives: the documentation site in `apps/docs/`, the READMEs, CONTRIBUTING.md, and the TSDoc of what a package exports. A wrong sentence is a bug of the package: people build on it. What only reads badly is minor.
 
 **From the code to the docs**, for every change of a package
 
@@ -257,7 +257,7 @@ Covers every text that users read, wherever it lives: `docs/`, the folder of the
 
 **Not to report**
 
-- The pages in `docs/notes/` are short on purpose and are no guide: do not ask for setup steps or a reference there.
+- The pages in `apps/docs/` are short on purpose and leave to the documentation of Nest and Bun what those explain: do not ask for it there.
 
 ## How to report
 

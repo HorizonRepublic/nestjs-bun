@@ -11,7 +11,7 @@ app.useWebSocketAdapter(new BunWsAdapter(app));
 await app.listen(3000);
 ```
 
-Gateways, guards, pipes, interceptors and filters work as with Nest's `WsAdapter`. Options, broadcasts and authorization are described in [WebSocket gateways](https://github.com/HorizonRepublic/nestjs-bun/blob/main/docs/notes/websockets.md).
+Gateways, guards, pipes, interceptors and filters work as they do with Nest's `WsAdapter`. The [documentation](https://github.com/HorizonRepublic/nestjs-bun/tree/main/apps/docs) covers options, broadcasting and authorization.
 
 ## Requirements
 

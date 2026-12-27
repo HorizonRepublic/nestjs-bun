@@ -1,0 +1,172 @@
+---
+// No bar on top: the side holds the name, the search and the menu
+import { Site } from '../site/site.ts';
+import Mark from './mark.astro';
+import ThemeSelect from './theme-select.astro';
+
+const isLanding = Astro.locals.starlightRoute.id === '';
+---
+
+{isLanding ? (
+  <div class="front">
+    <header class="front-top">
+      <a class="brand" href="/">
+        <Mark size={34} />
+        <span>{Site.name}</span>
+      </a>
+      <nav aria-label="Site">
+        <a href="/introduction/">Docs</a>
+        <a href="/benchmarks/">Benchmarks</a>
+        <a href={Site.repository}>GitHub</a>
+      </nav>
+    </header>
+    <slot />
+    <footer class="front-end">
+      <p>A community project, not affiliated with NestJS or Bun.</p>
+      <a href={Site.repository}>GitHub</a>
+      <ThemeSelect />
+    </footer>
+  </div>
+) : (
+  <div class="fitting">
+    <header class="seat">
+      <div class="seat-top">
+        <slot name="header" />
+        <button class="menu-button" type="button" aria-expanded="false" aria-controls="menu">
+          Menu
+        </button>
+      </div>
+      <div class="menu" id="menu">
+        <slot name="sidebar" />
+        <div class="seat-end">
+          <a href={Site.repository}>GitHub</a>
+          <ThemeSelect />
+        </div>
+      </div>
+    </header>
+    <script is:inline>
+      // oxlint-disable typescript/explicit-function-return-type -- plain JavaScript, which takes no types
+      // Before the first paint: the menu stays where the reader has left it
+      (() => {
+        const menu = document.querySelector('.pages');
+        const key = 'menu';
+
+        if (menu === null) return;
+
+        const saved = JSON.parse(sessionStorage.getItem(key) ?? 'null');
+        const groups = [...menu.querySelectorAll('details')];
+
+        if (saved !== null) {
+          groups.forEach((group, index) => {
+            if (group.querySelector('[aria-current]') === null) {
+              group.open = saved.open[index] ?? group.open;
+            }
+          });
+
+          menu.scrollTop = saved.top;
+        }
+
+        const current = menu.querySelector('[aria-current]');
+        const seen = menu.getBoundingClientRect();
+        const place = current?.getBoundingClientRect();
+
+        if (place !== undefined && (place.top < seen.top || place.bottom > seen.bottom)) {
+          menu.scrollTop += place.top - seen.top - seen.height / 3;
+        }
+
+        addEventListener('pagehide', () => {
+          sessionStorage.setItem(
+            key,
+            JSON.stringify({ top: menu.scrollTop, open: groups.map((group) => group.open) }),
+          );
+        });
+      })();
+    </script>
+    <div class="page">
+      <slot />
+    </div>
+  </div>
+)}
+
+<script>
+  import { swapFunctions } from 'astro:transitions/client';
+
+  // Looked up each time: the first page has no menu, and the next one brings another
+  const findMenu = (): HTMLElement | null => document.querySelector('.pages');
+  const findButton = (): HTMLButtonElement | null => document.querySelector('.menu-button');
+  const isShown = (): boolean => findButton()?.getAttribute('aria-expanded') === 'true';
+
+  const show = (isOpen: boolean): void => {
+    const button = findButton();
+
+    button?.setAttribute('aria-expanded', String(isOpen));
+    if (button !== null) button.textContent = isOpen ? 'Close' : 'Menu';
+    document.documentElement.toggleAttribute('data-menu-open', isOpen);
+  };
+
+  // Only as far as it takes to see it: the menu must not move under the pointer
+  const reveal = (menu: HTMLElement, link: HTMLElement): void => {
+    const seen = menu.getBoundingClientRect();
+    const place = link.getBoundingClientRect();
+
+    if (place.top < seen.top) menu.scrollTop += place.top - seen.top - place.height;
+    else if (place.bottom > seen.bottom) {
+      menu.scrollTop += place.bottom - seen.bottom + place.height;
+    }
+  };
+
+  const choose = (path: string): void => {
+    const menu = findMenu();
+
+    for (const link of menu?.querySelectorAll('a') ?? []) {
+      const isCurrent = link.pathname === path;
+
+      if (!isCurrent) link.removeAttribute('aria-current');
+      else if (menu !== null && !link.hasAttribute('aria-current')) {
+        const group = link.closest('details');
+
+        if (group !== null) group.open = true;
+
+        link.setAttribute('aria-current', 'page');
+        reveal(menu, link);
+      }
+    }
+  };
+
+  document.addEventListener('click', ({ target }) => {
+    if (target instanceof Element && target.closest('.menu-button') !== null) show(!isShown());
+  });
+
+  document.addEventListener('keydown', ({ key }) => {
+    if (key !== 'Escape' || !isShown()) return;
+
+    show(false);
+    findButton()?.focus();
+  });
+
+  // At once, not when the page has come
+  document.addEventListener('astro:before-preparation', ({ to }) => {
+    choose(to.pathname);
+  });
+
+  // The side stays as it is, with its scroll and its open groups: only the page is another
+  document.addEventListener('astro:before-swap', (event) => {
+    const { newDocument } = event;
+
+    event.swap = (): void => {
+      const page = document.querySelector('.page');
+      const next = newDocument.querySelector('.page');
+
+      swapFunctions.deselectScripts(newDocument);
+      swapFunctions.swapHeadElements(newDocument);
+
+      if (page !== null && next !== null) page.replaceWith(next);
+      else swapFunctions.swapBodyElement(newDocument.body, document.body);
+    };
+  });
+
+  document.addEventListener('astro:after-swap', () => {
+    choose(location.pathname);
+    show(false);
+  });
+</script>

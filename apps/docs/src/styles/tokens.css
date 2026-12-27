@@ -1,0 +1,134 @@
+/* Roles of Material Design 3, from the indigo and the ice blue of the mark */
+:root,
+:root[data-theme='light'] {
+  --page: #fffcfd;
+  --tint: #f4eff7;
+  --rule: #d5cfdf;
+  --ink: #1c1b20;
+  --soft: #4a4755;
+  --link: #5139a7;
+  --side: #f3eef4;
+  --side-field: #e3dee5;
+  --brand: #402b8a;
+  --accent: #b4e4f5;
+  --accent-tint: #cdf1ff;
+  --mark-seat: #402b8a;
+  --alarm: #ba1a1a;
+  --alarm-tint: #ffe0d6;
+  --bar-own: #4a329f;
+  --bar-rest: #cac3df;
+  --bar-worse: #e4701f;
+  --title: #3c2291;
+  --focus: #624cb8;
+  --select: #b4e4f5;
+  --on-select: #001f28;
+  --code-page: #f6f1f8;
+  --code-new: #eef4ef;
+  --code-new-edge: #7fc784;
+  --code-inline: #f1ecf4;
+  --hint: #cdf1ff;
+  --on-hint: #001f28;
+  --hint-part: #376474;
+  --notice: #eae4f7;
+  --on-notice: #1d025f;
+  --notice-part: #402b8a;
+  --warning: #ffe0d6;
+  --on-warning: #410002;
+  --warning-part: #ba1a1a;
+  --switch: #402b8a;
+  --on-switch: #ffffff;
+  --switch-rest: #eee9f1;
+  --table-head: #eee9f1;
+  --on-table-head: #1c1b20;
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --page: #16151a;
+  --tint: #201f24;
+  --rule: #44414d;
+  --ink: #e9e4ea;
+  --soft: #cac4d4;
+  --link: #b4e4f5;
+  --side: #201f24;
+  --side-field: #313035;
+  --brand: #bdb1eb;
+  --accent: #b4e4f5;
+  --accent-tint: #083f4d;
+  --mark-seat: #7660ce;
+  --alarm: #ffb4ab;
+  --alarm-tint: #5c2b1f;
+  --bar-own: #b4e4f5;
+  --bar-rest: #656073;
+  --bar-worse: #f87f2f;
+  --title: #f4eff7;
+  --focus: #b4e4f5;
+  --select: #b4e4f5;
+  --on-select: #001f28;
+  --code-page: #1e1d22;
+  --code-new: #24292a;
+  --code-new-edge: #549159;
+  --code-inline: #2a292e;
+  --hint: #083f4d;
+  --on-hint: #dcf5ff;
+  --hint-part: #b4e4f5;
+  --notice: #3c306a;
+  --on-notice: #f4effb;
+  --notice-part: #bdb1eb;
+  --warning: #5c2b1f;
+  --on-warning: #ffedea;
+  --warning-part: #ffb4ab;
+  --switch: #b4e4f5;
+  --on-switch: #001f28;
+  --switch-rest: #2a292e;
+  --table-head: #2a292e;
+  --on-table-head: #e6e1e7;
+  color-scheme: dark;
+}
+
+:root {
+  --font-text: 'Sofia Sans Variable', 'Sofia Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-code: 'Commit Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  --text-width: 35.5rem;
+  --wide-width: 47.5rem;
+  --seat-width: 18rem;
+  --corner-small: 0.25rem;
+  --corner: 0.5rem;
+  --corner-large: 0.75rem;
+  --corner-full: 62.5rem;
+
+  /* What Starlight's own parts, such as the search window, read */
+  --sl-font: var(--font-text);
+  --sl-font-mono: var(--font-code);
+  --sl-color-bg: var(--page);
+  --sl-color-bg-nav: var(--page);
+  --sl-color-text: var(--ink);
+  --sl-color-white: var(--ink);
+  --sl-color-black: var(--page);
+  --sl-color-text-accent: var(--link);
+  --sl-color-accent: var(--brand);
+  --sl-color-accent-low: var(--tint);
+  --sl-color-accent-high: var(--link);
+  --sl-color-hairline: var(--rule);
+  --sl-color-gray-1: var(--ink);
+  --sl-color-gray-2: var(--soft);
+  --sl-color-gray-3: var(--soft);
+  --sl-color-gray-4: var(--rule);
+  --sl-color-gray-5: var(--rule);
+  --sl-color-gray-6: var(--tint);
+  --sl-color-gray-7: var(--tint);
+  --sl-color-backdrop-overlay: rgb(23 20 22 / 50%);
+  --sl-shadow-lg: none;
+}
+
+.mark-seat {
+  fill: var(--mark-seat);
+}
+
+.mark-part {
+  fill: var(--accent);
+}
+
+svg.mark {
+  border-radius: 0.5rem;
+}

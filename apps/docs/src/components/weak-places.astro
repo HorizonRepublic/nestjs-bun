@@ -1,0 +1,55 @@
+---
+import { Benchmark } from '../site/benchmark.ts';
+import SampleNotice from './sample-notice.astro';
+
+const weak = Benchmark.listWeak();
+const slower = weak.filter(({ verdict }) => verdict === 'slower');
+const even = weak.filter(({ verdict }) => verdict === 'even');
+const show = (value: number): string => Benchmark.format(value, 'throughput');
+---
+
+{slower.length > 0 && (
+  <div class="charts weak">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Scenario</th>
+          <th scope="col">Faster adapter</th>
+          <th scope="col" class="weak-number" data-twin="skip">
+            Per second
+          </th>
+          <th scope="col" class="weak-number" data-twin="skip">
+            {Benchmark.own.name}
+          </th>
+          <th scope="col">{Benchmark.own.name} is</th>
+        </tr>
+      </thead>
+      <tbody>
+        {slower.map(({ title, other, own, theirs, ratio }) => (
+          <tr>
+            <td>{title}</td>
+            <td>
+              {other.name} on {other.runtime}
+            </td>
+            <td class="weak-number" data-twin="skip">
+              {show(theirs)}
+            </td>
+            <td class="weak-number" data-twin="skip">
+              {show(own)}
+            </td>
+            <td>
+              <strong>{Benchmark.formatRatio(ratio)}</strong> as fast
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+)}
+{slower.length === 0 && <p>No other adapter is clearly faster in any scenario.</p>}
+{even.length > 0 && (
+  <p>
+    In these scenarios there's no clear difference from the fastest other adapter:{' '}
+    {even.map(({ title }) => title).join('; ')}. <SampleNotice isShort />
+  </p>
+)}

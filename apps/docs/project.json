@@ -1,0 +1,22 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "docs",
+  "targets": {
+    "build": {
+      "executor": "nx:run-commands",
+      "inputs": ["production", "^production", { "env": "DOCS_URL" }, { "env": "DOCS_DRAFT" }],
+      "outputs": ["{projectRoot}/dist"],
+      "options": {
+        "cwd": "{projectRoot}",
+        "commands": ["bun --bun astro build --force", "bun tools/check.ts"],
+        "parallel": false
+      }
+    },
+    "test": {
+      "options": {
+        "env": { "FORCE_COLOR": "0" },
+        "command": "bun --config={projectRoot}/bunfig.toml --tsconfig-override={projectRoot}/examples/tsconfig.json test {projectRoot}"
+      }
+    }
+  }
+}

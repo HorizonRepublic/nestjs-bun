@@ -11,7 +11,7 @@ app.useWebSocketAdapter(new BunIoAdapter(app));
 await app.listen(3000);
 ```
 
-Gateways, guards, pipes, interceptors and filters work as with Nest's `IoAdapter`, and so do rooms, namespaces, acknowledgements and adapters such as the one for Redis. Options and authorization are described in [Socket.IO gateways](https://github.com/HorizonRepublic/nestjs-bun/blob/main/docs/notes/socket-io.md).
+Gateways, guards, pipes, interceptors and filters work as they do with Nest's `IoAdapter`. So do rooms, namespaces, acknowledgements and adapters such as the Redis one. The [documentation](https://github.com/HorizonRepublic/nestjs-bun/tree/main/apps/docs) covers options and authorization.
 
 ## Requirements
 

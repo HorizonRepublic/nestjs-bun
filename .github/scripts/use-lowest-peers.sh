@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Pins every peer dependency of the packages to the lowest version its range allows, for "bun install" after it.
-# Changes package.json, so run it on a copy.
+# Changes package.json and tsconfig.json, so run it on a copy.
 set -euo pipefail
 
 lowest=$(jq --slurp --exit-status '
@@ -29,3 +29,7 @@ echo "$lowest"
 
 package=$(jq --argjson lowest "$lowest" '.overrides = $lowest' package.json)
 echo "$package" > package.json
+
+# The examples of the documentation show the newest versions, also of plugins that need them
+references=$(jq 'del(.references[] | select(.path == "./apps/docs/examples"))' tsconfig.json)
+echo "$references" > tsconfig.json

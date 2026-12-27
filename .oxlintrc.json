@@ -16,6 +16,7 @@
     "**/dist/**",
     "**/coverage/**",
     "**/.nx/**",
+    "**/.astro/**",
     "**/test/conformance/**"
   ],
   "rules": {
@@ -339,7 +340,7 @@
       }
     },
     {
-      "files": ["**/*.config.ts", "tools/**/*.ts"],
+      "files": ["**/*.config.ts", "tools/**/*.ts", "apps/docs/tools/**/*.ts"],
       "rules": {
         "eslint/no-console": "off"
       }
@@ -349,6 +350,29 @@
       "rules": {
         "jest/valid-title": "off",
         "jest/expect-expect": "off"
+      }
+    },
+    {
+      "files": ["apps/docs/examples/**/*.ts"],
+      "rules": {
+        "typescript/explicit-member-accessibility": "off",
+        "typescript/explicit-function-return-type": "off",
+        "typescript/explicit-module-boundary-types": "off",
+        "eslint/no-console": "off",
+        "eslint/class-methods-use-this": "off",
+        "@stylistic/padding-line-between-statements": "off",
+        "@stylistic/lines-around-comment": "off",
+        "@stylistic/lines-between-class-members": "off",
+        "import/no-cycle": "off",
+        "typescript/no-unnecessary-condition": "off",
+        "import/no-unassigned-import": "off",
+        "local/spec-location": "off"
+      }
+    },
+    {
+      "files": ["apps/docs/src/site/code-theme.ts"],
+      "rules": {
+        "eslint/max-lines-per-function": "off"
       }
     }
   ]

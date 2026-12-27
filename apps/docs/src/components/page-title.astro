@@ -1,0 +1,56 @@
+---
+import ContentsList from './contents-list.astro';
+import PackageName from './package-name.astro';
+
+const { id, entry, toc } = Astro.locals.starlightRoute;
+const hasContents = (toc?.items.length ?? 0) > 2;
+const markdown = `/${id === '' ? 'index' : id}.md`;
+---
+
+{id !== '' && (
+  <header class="title">
+    <h1 id="_top">
+      <PackageName text={entry.data.title} />
+    </h1>
+    {id !== '404' && (
+      <p class="title-tools" data-pagefind-ignore>
+        <button type="button" data-copy-page={markdown}>
+          Copy as Markdown
+        </button>
+      </p>
+    )}
+  </header>
+)}
+{hasContents && (
+  <details class="contents-fold" data-pagefind-ignore>
+    <summary>On this page</summary>
+    <ContentsList />
+  </details>
+)}
+
+<script>
+  const copy = async (button: HTMLButtonElement): Promise<void> => {
+    const label = button.textContent;
+
+    try {
+      const answer = await fetch(button.dataset['copyPage'] ?? '');
+
+      await navigator.clipboard.writeText(await answer.text());
+      button.textContent = 'Copied';
+    } catch {
+      button.textContent = 'Could not copy';
+    }
+
+    setTimeout(() => {
+      button.textContent = label;
+    }, 2000);
+  };
+
+  // On the document, as the button of the next page is another one
+  document.addEventListener('click', ({ target }) => {
+    const button =
+      target instanceof Element ? target.closest<HTMLButtonElement>('[data-copy-page]') : null;
+
+    if (button !== null) void copy(button);
+  });
+</script>

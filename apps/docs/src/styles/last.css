@@ -1,0 +1,60 @@
+/* After all others, as these have to win */
+
+/* Fingers need more room than a pointer */
+@media (pointer: coarse) {
+  .pages a,
+  .pages summary {
+    padding-block: 0.68rem;
+  }
+
+  .menu-button,
+  .seat site-search button[data-open-modal] {
+    min-height: 2.75rem;
+  }
+
+  .expressive-code .copy button {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+
+  .expressive-code .copy button::after {
+    margin: 0.8rem;
+  }
+
+  .title-tools :is(a, button),
+  .about-page a,
+  .theme label {
+    padding-block: 0.6rem;
+  }
+}
+
+/* With the colors of the system, the marker of the menu is an outline */
+@media (forced-colors: active) {
+  .pages a[aria-current] {
+    outline: 2px solid currentcolor;
+    outline-offset: -2px;
+  }
+}
+
+@media print {
+  .seat,
+  .contents,
+  .contents-fold,
+  .title-tools,
+  .turn,
+  .expressive-code .copy {
+    display: none;
+  }
+
+  .fitting {
+    display: block;
+  }
+
+  .columns {
+    padding: 0;
+  }
+
+  .expressive-code pre {
+    white-space: pre-wrap;
+  }
+}

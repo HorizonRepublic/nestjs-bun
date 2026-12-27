@@ -1,0 +1,25 @@
+---
+// The headings of the page, for the margin of a wide window and for the fold of a narrow one
+const { toc } = Astro.locals.starlightRoute;
+const headings = toc?.items.slice(1) ?? [];
+
+// Few parts with many headings below them, such as a list of errors, are of no use alone
+const hasNested = headings.length <= 4;
+---
+
+<ul>
+  {headings.map(({ slug, text, children }) => (
+    <li>
+      <a href={`#${slug}`}>{text}</a>
+      {hasNested && children.length > 0 && (
+        <ul>
+          {children.map((child) => (
+            <li>
+              <a href={`#${child.slug}`}>{child.text}</a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  ))}
+</ul>

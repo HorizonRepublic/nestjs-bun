@@ -1,0 +1,76 @@
+---
+title: Benchmarks
+searchTitle: NestJS benchmarks on Bun and Node.js
+description: The same NestJS application on BunAdapter, Express, Fastify and node:http, on Bun and Node.js, including the cases where BunAdapter isn't faster.
+---
+
+import BarGroup from '../../components/bar-group.astro';
+import RunFacts from '../../components/run-facts.astro';
+import SampleNotice from '../../components/sample-notice.astro';
+import Versus from '../../components/versus.astro';
+import WeakPlaces from '../../components/weak-places.astro';
+
+We ran the same NestJS application on four adapters, three of them on Node.js as well. The answers are the same everywhere. Only the adapter and the runtime differ.
+
+<SampleNotice />
+
+<RunFacts />
+
+## Speed in every scenario
+
+<Versus />
+
+## Where it isn't faster
+
+<WeakPlaces />
+
+## Latency
+
+For latency, every adapter gets the same number of requests per second, far below its limit. We measure each request from the moment it was due, so a delay in sending it counts too. If the thin lines of two adapters overlap, there's no clear difference between them.
+
+<BarGroup
+  charts={[
+    { scenario: 'json-small', metric: 'ratedP99Us' },
+    { scenario: 'sqlite-read', metric: 'ratedP99Us' },
+  ]}
+  columns={['ratedP50Us']}
+  isRanged
+/>
+
+Half of the requests are answered within the p50 time, and 99 out of 100 within the p99 time.
+
+## Memory and startup
+
+<BarGroup
+  charts={[
+    { scenario: 'json-small', metric: 'memoryAfterMb', isRepeated: true },
+    { scenario: 'start' },
+    { scenario: 'ws-idle-1000' },
+    { scenario: 'ws-idle-10000' },
+    { scenario: 'socket.io-idle-1000' },
+    { scenario: 'socket.io-idle-10000' },
+    { scenario: 'events-idle-1000' },
+  ]}
+/>
+
+## How to read the numbers
+
+- Each number is the median of all rounds, and the thin line on a bar runs from the lowest round to the highest.
+- We call something a difference only when the rounds of the two adapters don't overlap.
+- 2x means twice as many answers in the same time.
+- A group's geometric mean gives every scenario the same weight. Your application doesn't, so look at the scenarios that resemble it.
+- `Bun.serve` without NestJS does less work. It's there to show how much room is left.
+- Every answer is checked, and a measurement with a wrong or missing answer doesn't count.
+- The test applications do very little work themselves. The adapter matters less when every request waits for a database.
+
+## Run it yourself
+
+```sh
+git clone https://github.com/HorizonRepublic/nestjs-bun
+cd nestjs-bun
+bun install --frozen-lockfile
+cd apps/platform-bench
+bun src/lab/main.ts run
+```
+
+[The method](https://github.com/HorizonRepublic/nestjs-bun/blob/main/apps/platform-bench/METHOD.md) explains each number and every option of a run. All the numbers on this page, plus latency for more scenarios, are in [benchmark.json](/benchmark.json).

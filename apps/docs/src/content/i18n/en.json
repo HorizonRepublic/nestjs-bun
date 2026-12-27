@@ -1,0 +1,5 @@
+{
+  "search.label": "Search",
+  "pagefind.placeholder": "A word, an option or an error",
+  "pagefind.zero_results": "Nothing about \"[SEARCH_TERM]\". Try one word of it, the name of an option, or the first words of an error."
+}

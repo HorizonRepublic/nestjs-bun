@@ -1,0 +1,12 @@
+---
+import Search from '@astrojs/starlight/components/Search.astro';
+
+import { Site } from '../site/site.ts';
+import Mark from './mark.astro';
+---
+
+<a class="brand" href="/">
+  <Mark size={30} />
+  <span>{Site.name}</span>
+</a>
+<Search />

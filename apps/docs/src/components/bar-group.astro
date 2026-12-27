@@ -1,0 +1,35 @@
+---
+import type { Metric } from '../site/benchmark-data.ts';
+import { Benchmark } from '../site/benchmark.ts';
+import Bars from './bars.astro';
+
+interface Chart {
+  scenario: string;
+  metric?: Metric;
+
+  /** Has its numbers in another chart of the page. */
+  isRepeated?: boolean;
+}
+
+interface Props {
+  charts: readonly Chart[];
+
+  /** With the spread of the rounds, which needs the whole width. */
+  isRanged?: boolean;
+  columns?: readonly Metric[];
+}
+
+const { charts, isRanged = false, columns = [] } = Astro.props;
+---
+
+<div class:list={['charts bar-group not-content', isRanged && 'wide']}>
+  {charts.map(({ scenario, metric, isRepeated = false }) => (
+    <Bars
+      scenario={Benchmark.find(scenario)}
+      isRanged={isRanged}
+      columns={columns}
+      isRepeated={isRepeated}
+      {...(metric && { metric })}
+    />
+  ))}
+</div>

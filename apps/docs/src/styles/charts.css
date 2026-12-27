@@ -1,0 +1,685 @@
+/* Benchmarks: our bar has the color, all others are quiet */
+
+.charts {
+  container-type: inline-size;
+  max-width: var(--wide-width);
+  margin-block: 0 2rem;
+  color: var(--ink);
+}
+
+/* One number for every adapter, drawn as bars */
+
+.sl-markdown-content .bars {
+  width: 100%;
+  margin: 0;
+  border-collapse: collapse;
+  color: var(--ink);
+  font-size: 1rem;
+  line-height: 1.2;
+}
+
+.bars caption {
+  padding-bottom: 0.5rem;
+  color: var(--soft);
+  text-align: start;
+}
+
+.bars caption strong {
+  display: block;
+  margin-bottom: 0.1rem;
+  color: var(--ink);
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.sl-markdown-content .bars :is(th, td) {
+  width: 1%;
+  padding: 0.24rem 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-weight: 400;
+  text-align: start;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.sl-markdown-content .bars tr > :nth-child(2) {
+  width: auto;
+}
+
+.sl-markdown-content .bars tr > :nth-child(n + 2) {
+  text-align: end;
+}
+
+.sl-markdown-content .bars :is(.range, .extra) {
+  padding-inline-start: 1.1rem;
+  color: var(--soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.sl-markdown-content .bars thead th {
+  color: var(--soft);
+  font-size: 0.875rem;
+}
+
+.sl-markdown-content .bars tbody th {
+  padding-inline-end: 1rem;
+}
+
+.bars small,
+.switch small {
+  color: var(--soft);
+  font-size: 0.875rem;
+}
+
+.lane {
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+}
+
+.track {
+  position: relative;
+  flex: 1;
+  height: 1.15rem;
+  border-radius: 0 var(--corner-small) var(--corner-small) 0;
+}
+
+.bar {
+  display: block;
+  min-width: 2px;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--bar-rest);
+}
+
+/* The same width in all rows, or the bars would have different scales */
+.number {
+  box-sizing: border-box;
+  flex: none;
+  width: calc(var(--digits) * 1ch + 0.25rem);
+  font-variant-numeric: tabular-nums;
+}
+
+.number small {
+  display: none;
+}
+
+.sl-markdown-content .bars [data-own] :is(th, .number > span) {
+  font-weight: 700;
+}
+
+[data-own] .bar {
+  background: var(--bar-own);
+}
+
+.sl-markdown-content .bars [data-ceiling] > * {
+  padding-top: 0.75rem;
+}
+
+[data-ceiling] .bar {
+  box-sizing: border-box;
+  border: 1.5px solid var(--soft);
+  background: none;
+}
+
+:is(.ranged, .hook) tr:not([data-ceiling]) .track {
+  background: var(--tint);
+}
+
+.whisker {
+  position: absolute;
+  top: 50%;
+  height: 1px;
+  background: var(--ink);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--page) 75%, transparent);
+}
+
+.whisker::before,
+.whisker::after {
+  position: absolute;
+  top: -3px;
+  width: 1px;
+  height: 7px;
+  background: var(--ink);
+  content: '';
+}
+
+.whisker::before {
+  left: 0;
+}
+
+.whisker::after {
+  right: 0;
+}
+
+/* The round lies farther than the chart goes */
+.whisker[data-cut]::after {
+  display: none;
+}
+
+.bar-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr));
+  gap: 2.25rem 2.5rem;
+}
+
+.bar-group.wide {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.75rem;
+}
+
+.sample {
+  max-width: var(--text-width);
+  margin: 0 0 1.25rem;
+  padding: 0.6rem 0.9rem;
+  border-radius: var(--corner-large);
+  background: var(--notice);
+  color: var(--on-notice);
+  font-size: 1rem;
+  line-height: 1.4;
+}
+
+.sample-mark {
+  padding: 0.1em 0.5em;
+  border-radius: var(--corner-small);
+  background: var(--notice);
+  color: var(--on-notice);
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+/* A choice of one, without a script */
+
+.switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+  margin: 0 0 1.25rem;
+  padding: 0;
+  border: 0;
+}
+
+.switch legend {
+  padding: 0 0 0.5rem;
+  color: var(--soft);
+  font-size: 1rem;
+}
+
+.switch label {
+  position: relative;
+  cursor: pointer;
+}
+
+.switch input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.switch label > span {
+  display: block;
+  padding: 0.35rem 0.85rem;
+  border-radius: var(--corner-small);
+  background: var(--switch-rest);
+  color: var(--ink);
+  font-size: 1rem;
+  line-height: 1.35;
+}
+
+.switch label:hover > span {
+  background: color-mix(in srgb, var(--ink) 8%, var(--switch-rest));
+}
+
+.switch input:checked + span {
+  border-radius: var(--corner-full);
+  background: var(--switch);
+  color: var(--on-switch);
+}
+
+.switch input:checked + span small {
+  color: inherit;
+}
+
+.switch input:focus-visible + span {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* The panel of the first page */
+
+.hook {
+  margin-block: 1.5rem 1rem;
+  padding: 1.25rem clamp(0.9rem, 4%, 1.5rem) 1.1rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--corner-large);
+}
+
+.hook .track {
+  height: 1.4rem;
+}
+
+.claims {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem 2rem;
+  margin: 0.35rem 0 1.4rem;
+}
+
+.sl-markdown-content .claim {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  margin: 0;
+  line-height: 1.3;
+}
+
+.claim strong {
+  color: var(--title);
+  font-size: 2.5rem;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.claim span {
+  color: var(--soft);
+  font-size: 1rem;
+  text-wrap: balance;
+}
+
+.sl-markdown-content :is(.hook-load, .hook-run) {
+  margin: 0;
+  color: var(--soft);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.sl-markdown-content .hook-load {
+  margin-top: 1rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--rule);
+}
+
+.hook-run a {
+  color: var(--link);
+  white-space: nowrap;
+}
+
+.sl-markdown-content .hook-more {
+  color: var(--soft);
+}
+
+.hook-more a {
+  color: var(--link);
+}
+
+/* What the run was made with */
+
+.facts dl {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.9rem 1.5rem;
+  margin: 0;
+  padding: 1.1rem 0;
+  border-block: 1px solid var(--rule);
+  font-size: 1rem;
+  line-height: 1.35;
+}
+
+.facts dt {
+  color: var(--soft);
+  font-size: 0.9375rem;
+  font-weight: 400;
+}
+
+.facts dd {
+  margin: 0.1rem 0 0;
+}
+
+/* Every scenario against one adapter */
+
+.sl-markdown-content .versus-sum {
+  margin: 0 0 0.2rem;
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.sl-markdown-content .versus-how {
+  max-width: var(--text-width);
+  margin: 0 0 1rem;
+  color: var(--soft);
+  font-size: 1rem;
+}
+
+.versus-line {
+  display: grid;
+  grid-template-columns: 14.5rem minmax(0, 1fr) 3.5rem 5.5rem 5rem;
+  align-items: center;
+  gap: 0 0.75rem;
+  font-size: 1rem;
+  line-height: 1.35;
+}
+
+.versus-line > :nth-child(n + 3) {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.versus-head {
+  color: var(--soft);
+  font-size: 0.875rem;
+}
+
+.versus-ticks {
+  position: relative;
+  height: 1.35em;
+}
+
+.versus-ticks span {
+  position: absolute;
+  translate: -50%;
+}
+
+.versus-ticks span:first-child {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.versus-group {
+  align-items: baseline;
+  margin: 1.45rem 0 0.3rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.sl-markdown-content .versus-group p {
+  margin: 0;
+  color: var(--soft);
+  text-align: end;
+}
+
+.sl-markdown-content .versus-group h3,
+.sl-markdown-content .versus-group p:last-child {
+  color: var(--ink);
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.versus summary {
+  padding: 0.2rem 0;
+  border-radius: var(--corner-small);
+  list-style: none;
+  cursor: pointer;
+}
+
+.versus summary::-webkit-details-marker {
+  display: none;
+}
+
+.versus summary:hover .versus-name {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.versus-name {
+  display: flex;
+  align-items: center;
+}
+
+/* The same half round as in the menu */
+.versus-name::before {
+  flex: none;
+  width: 0.8rem;
+  height: 0.8rem;
+  margin-inline-end: 0.2rem;
+  background: radial-gradient(circle at 0 50%, var(--brand) 0.36rem, transparent 0.39rem);
+  content: '';
+}
+
+.versus [open] .versus-name::before {
+  transform: rotate(90deg);
+}
+
+.versus-lane {
+  height: 1.1rem;
+  background: linear-gradient(var(--ink), var(--ink)) var(--one) 0 / 1px 100% no-repeat;
+}
+
+.versus-bar {
+  position: relative;
+  display: block;
+  height: 100%;
+  border-radius: 0 var(--corner-small) var(--corner-small) 0;
+  background: var(--bar-own);
+}
+
+/* The line at 1x goes on over the bar */
+.versus-bar[data-over]::after {
+  position: absolute;
+  inset: 0 auto 0 var(--line);
+  width: 1px;
+  background: var(--page);
+  content: '';
+}
+
+.versus-ratio {
+  font-weight: 700;
+}
+
+.versus-ratio [data-verdict='even'],
+.versus-number {
+  color: var(--soft);
+  font-weight: 400;
+}
+
+.versus-against {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+:is(.versus-bar, .versus-key span)[data-verdict='slower'] {
+  --bar-own: var(--bar-worse);
+}
+
+:is(.versus-bar, .versus-key span)[data-verdict='even'] {
+  --bar-own: var(--bar-rest);
+}
+
+.versus-more {
+  margin: 0.5rem 0 1.4rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--corner-large);
+}
+
+.sl-markdown-content .versus-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  margin: 1.2rem 0 0;
+  color: var(--soft);
+  font-size: 1rem;
+}
+
+.versus-key span::before {
+  display: inline-block;
+  width: 0.8rem;
+  height: 0.8rem;
+  margin-inline-end: 0.45rem;
+  border-radius: 0.2rem;
+  background: var(--bar-own);
+  content: '';
+}
+
+.weak {
+  margin-bottom: 0;
+}
+
+.sl-markdown-content .weak :is(th, td):nth-child(n + 3) {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sl-markdown-content .weak :is(th, td):last-child {
+  padding-inline-end: 0.9rem;
+}
+
+/* All but the chosen one are hidden */
+
+.hook:has([value='json-small']:not(:checked)) [data-scenario='json-small'],
+.hook:has([value='class-validator']:not(:checked)) [data-scenario='class-validator'],
+.hook:has([value='file-1mb']:not(:checked)) [data-scenario='file-1mb'],
+.hook:has([value='ws-echo']:not(:checked)) [data-scenario='ws-echo'],
+.hook:has([value='upload-1mb']:not(:checked)) [data-scenario='upload-1mb'],
+.versus:has([value='express-nodejs']:not(:checked)) [data-other='express-nodejs'],
+.versus:has([value='fastify-nodejs']:not(:checked)) [data-other='fastify-nodejs'],
+.versus:has([value='node-adapter-nodejs']:not(:checked)) [data-other='node-adapter-nodejs'],
+.versus:has([value='express']:not(:checked)) [data-other='express'],
+.versus:has([value='fastify']:not(:checked)) [data-other='fastify'],
+.versus:has([value='node-adapter']:not(:checked)) [data-other='node-adapter'] {
+  display: none;
+}
+
+/* Phones, and the column between two menus */
+
+@container (width < 42rem) {
+  .bars small {
+    display: block;
+    font-size: 0.8125rem;
+  }
+
+  .sl-markdown-content .bars tbody th {
+    padding-inline-end: 0.7rem;
+  }
+
+  .lane {
+    gap: 0.7rem;
+  }
+
+  .sl-markdown-content :is(.hook, .speed) :is(.range, .extra),
+  .sl-markdown-content .ranged .range {
+    display: none;
+  }
+
+  .sl-markdown-content .ranged .extra {
+    padding-inline-start: 0.7rem;
+  }
+
+  .ranged .number {
+    width: max(var(--digits) * 1ch + 0.25rem, var(--range-digits) * 0.44rem);
+  }
+
+  .number small {
+    font-weight: 400;
+  }
+
+  .claims {
+    grid-template-columns: 1fr;
+    gap: 0.7rem;
+  }
+
+  .claim strong {
+    min-width: 4.6rem;
+    font-size: 2rem;
+  }
+
+  .facts dl {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .versus-head,
+  .weak-number {
+    display: none;
+  }
+
+  .versus-line {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+
+  .versus summary {
+    grid-template-columns: 1fr auto;
+    padding: 0.5rem 0;
+  }
+
+  .versus-line > .versus-lane {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    margin-top: 0.2rem;
+  }
+
+  .versus-line > .versus-number {
+    grid-row: 3;
+    font-size: 0.9375rem;
+  }
+
+  .versus-line > .versus-number:nth-child(4) {
+    text-align: start;
+  }
+
+  .versus-against {
+    position: static;
+    clip-path: none;
+  }
+
+  .versus-more {
+    padding: 0.9rem;
+  }
+}
+
+/* The bars are the content: paper and the colors of the system keep them */
+
+@media print {
+  .charts {
+    print-color-adjust: exact;
+  }
+
+  .switch label:not(:has(:checked)) {
+    display: none;
+  }
+
+  .versus-line,
+  .bars {
+    break-inside: avoid;
+  }
+}
+
+@media (forced-colors: active) {
+  .charts {
+    --ink: CanvasText;
+    --soft: CanvasText;
+    --page: Canvas;
+    --tint: Canvas;
+    --bar-own: Highlight;
+    --bar-rest: GrayText;
+    --bar-worse: LinkText;
+  }
+
+  .bar,
+  .whisker,
+  .whisker::before,
+  .whisker::after,
+  .versus-lane,
+  .versus-bar,
+  .versus-key span::before,
+  .versus-name::before {
+    forced-color-adjust: none;
+  }
+
+  .versus-name::before {
+    --brand: CanvasText;
+  }
+
+  .switch input:checked + span {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

@@ -1,0 +1,152 @@
+---
+// One number of one scenario for every adapter: a table that draws its first number as a bar
+import type { Metric, ScenarioNumbers } from '../site/benchmark-data.ts';
+import { Benchmark } from '../site/benchmark.ts';
+import SampleNotice from './sample-notice.astro';
+
+interface Props {
+  scenario: ScenarioNumbers;
+  metric?: Metric;
+
+  /** Further numbers, without bars. */
+  columns?: readonly Metric[];
+
+  /** Shows the lowest and the highest round. */
+  isRanged?: boolean;
+
+  /** Shows the server without Nest, too. */
+  hasCeiling?: boolean;
+
+  /** The name and the load of the scenario stand somewhere else. */
+  isNamed?: boolean;
+
+  /** The page has these numbers already, which one copy in the Markdown is enough for. */
+  isRepeated?: boolean;
+
+  /** The panel around it says that these are samples. */
+  isSampleSaid?: boolean;
+}
+
+const {
+  scenario,
+  metric = Benchmark.pickMetric(scenario),
+  columns = [],
+  isRanged = false,
+  hasCeiling = false,
+  isNamed = false,
+  isRepeated = false,
+  isSampleSaid = false,
+} = Astro.props;
+
+const show = (value: number, shown = metric): string => Benchmark.format(value, shown);
+
+const rows = [
+  ...Benchmark.listRows(scenario, metric),
+  ...(hasCeiling ? Benchmark.readRow(scenario, metric, Benchmark.ceiling) : []),
+];
+
+const longest = Math.max(...rows.map(({ spread: [median] }) => median));
+const farthest = Math.max(...rows.map(({ spread: [, , highest] }) => highest));
+
+// One round that stalled would make all bars short
+const end = isRanged ? Math.min(farthest, longest * 1.35) : longest;
+const place = (value: number): string => `${Math.min(100, (value / end) * 100).toFixed(1)}%`;
+
+const range = ([, lowest, highest]: readonly number[]): string =>
+  `${show(lowest ?? 0)} to ${show(highest ?? 0)}`;
+
+const digits = Math.max(...rows.map(({ spread: [median] }) => show(median).length));
+const rangeDigits = Math.max(...rows.map(({ spread }) => range(spread).length));
+const isSpeed = metric === 'throughput';
+const title = Benchmark.readTitle(scenario);
+const unit = Benchmark.readUnit(scenario, metric);
+const direction = Benchmark.readDirection(metric);
+const load = Benchmark.readLoad(scenario, metric);
+const isBare = columns.length === 0 && !isRanged;
+---
+
+<table
+  class:list={['bars', isRanged && 'ranged', isSpeed && 'speed']}
+  style={`--digits: ${digits}; --range-digits: ${rangeDigits}`}
+  data-pagefind-ignore
+  data-twin={isRepeated ? 'skip' : undefined}
+>
+  <caption>
+    {isNamed ? (
+      <strong>
+        <span class="sr-only">{title}: </span>
+        {unit}
+        <span class="sr-only">.</span>
+      </strong>
+    ) : (
+      <strong>
+        {title}
+        <span class="sr-only">.</span>
+      </strong>
+    )}{' '}
+    <span>
+      {isNamed
+        ? `${direction.charAt(0).toUpperCase()}${direction.slice(1)}. ${scenario.about}. ${load}.`
+        : `${unit}, ${direction}.${isRanged ? ` ${load}.` : ''}`}{' '}
+      {!isSampleSaid && <SampleNotice isShort />}
+    </span>
+  </caption>
+  <thead class:list={[isBare && 'sr-only']}>
+    <tr>
+      <th scope="col">
+        <span class="sr-only">Adapter</span>
+      </th>
+      <th scope="col">{Benchmark.readLabel(metric)}</th>
+      {isRanged && (
+        <th scope="col" class="range">
+          Lowest to highest
+        </th>
+      )}
+      {columns.map((column) => (
+        <th scope="col" class="extra">
+          {Benchmark.readLabel(column)}
+        </th>
+      ))}
+    </tr>
+  </thead>
+  <tbody>
+    {rows.map(({ target, spread }) => (
+      <tr
+        data-own={target === Benchmark.own ? '' : undefined}
+        data-ceiling={target === Benchmark.ceiling ? '' : undefined}
+      >
+        <th scope="row">
+          {target.name}{' '}
+          <small>
+            {target !== Benchmark.ceiling && <span class="sr-only">on </span>}
+            {target.runtime}
+          </small>
+        </th>
+        <td>
+          <span class="lane">
+            <span class="track">
+              <span class="bar" style={`width: ${place(spread[0])}`} />
+              {isRanged && (
+                <span
+                  class="whisker"
+                  data-cut={spread[2] > end ? '' : undefined}
+                  style={`left: ${place(spread[1])}; right: calc(100% - ${place(spread[2])})`}
+                />
+              )}
+            </span>
+            <span class="number">
+              <span>{show(spread[0])}</span>
+              {isRanged && <small data-twin="skip">{range(spread)}</small>}
+            </span>
+          </span>
+        </td>
+        {isRanged && <td class="range">{range(spread)}</td>}
+        {columns.map((column) => (
+          <td class="extra">
+            {Benchmark.readRow(scenario, column, target).map((row) => show(row.spread[0], column))}
+          </td>
+        ))}
+      </tr>
+    ))}
+  </tbody>
+</table>

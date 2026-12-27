@@ -1,0 +1,56 @@
+---
+import textFont from '@fontsource-variable/sofia-sans/files/sofia-sans-latin-wght-normal.woff2?url';
+import codeFont from '@fontsource/commit-mono/files/commit-mono-latin-400-normal.woff2?url';
+import { ClientRouter } from 'astro:transitions';
+
+import { Site } from '../site/site.ts';
+import { StructuredData } from '../site/structured-data.ts';
+
+const { id, entry, head, lastUpdated } = Astro.locals.starlightRoute;
+const { title, description, searchTitle } = entry.data;
+const isPage = id !== '404';
+const page = id === '' ? 'index' : id;
+const wanted = searchTitle ?? title;
+const fullTitle = wanted.includes(Site.name) ? wanted : `${wanted} | ${Site.name}`;
+
+// Starlight builds its title from the short one of the page
+const tags = head.filter(
+  ({ tag, attrs }) =>
+    tag !== 'title' &&
+    attrs?.['rel'] !== 'sitemap' &&
+    attrs?.['property'] !== 'og:title' &&
+    !(page === 'index' && attrs?.['property'] === 'og:type'),
+);
+
+const nodes =
+  page === 'index'
+    ? StructuredData.describeSite()
+    : StructuredData.describeArticle({ path: Astro.url.pathname, title, description, lastUpdated });
+---
+
+<ClientRouter fallback="swap" />
+<title>{fullTitle}</title>
+<meta property="og:title" content={wanted} />
+{tags.map(({ tag: Tag, attrs, content }) => (
+  <Tag {...attrs} set:html={content} />
+))}
+{[textFont, codeFont].map((href) => (
+  <link rel="preload" href={href} as="font" type="font/woff2" crossorigin />
+))}
+<meta name="theme-color" content="#f3eef4" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#201f24" media="(prefers-color-scheme: dark)" />
+<link rel="icon" href="/favicon.ico" sizes="32x32" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<link rel="sitemap" href="/sitemap.xml" />
+{page === 'index' && <meta property="og:type" content="website" />}
+{isPage && (
+  <>
+    <link rel="alternate" type="text/markdown" href={`/${page}.md`} />
+    <meta property="og:image" content={new URL(`/og/${page}.png`, Astro.site)} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={`${title}. ${description}`} />
+    <script is:inline type="application/ld+json" set:html={StructuredData.write(nodes)} />
+  </>
+)}
+{!isPage && <meta name="robots" content="noindex" />}

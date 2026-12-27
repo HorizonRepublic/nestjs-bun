@@ -1,0 +1,43 @@
+---
+// Three buttons say what there is to choose; the script in the head of Starlight reads the choice
+const choices = { auto: 'Auto', light: 'Light', dark: 'Dark' };
+---
+
+<fieldset class="theme">
+  <legend>Theme</legend>
+  {Object.entries(choices).map(([value, label]) => (
+    <label>
+      <input type="radio" name="theme" value={value} />
+      {label}
+    </label>
+  ))}
+</fieldset>
+
+<script>
+  const key = 'starlight-theme';
+  const system = matchMedia('(prefers-color-scheme: light)');
+
+  const readChoice = (): string => localStorage.getItem(key) || 'auto';
+
+  const show = (): void => {
+    const choice = readChoice();
+    const isLight = choice === 'auto' ? system.matches : choice === 'light';
+
+    document.documentElement.dataset['theme'] = isLight ? 'light' : 'dark';
+
+    for (const input of document.querySelectorAll<HTMLInputElement>('.theme input')) {
+      input.checked = input.value === choice;
+    }
+  };
+
+  document.addEventListener('change', ({ target }) => {
+    if (!(target instanceof HTMLInputElement) || target.name !== 'theme') return;
+
+    localStorage.setItem(key, target.value === 'auto' ? '' : target.value);
+    show();
+  });
+
+  document.addEventListener('astro:after-swap', show);
+  system.addEventListener('change', show);
+  show();
+</script>
