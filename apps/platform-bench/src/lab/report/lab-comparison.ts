@@ -7,6 +7,11 @@ import type { ValueRange } from '../types/statistics.ts';
 import { Markdown } from './markdown.ts';
 import { ResultTable } from './result-table.ts';
 
+/** A target or a scenario of a run. */
+interface Named {
+  readonly name: string;
+}
+
 /**
  * Holds two runs against each other.
  *
@@ -64,11 +69,31 @@ export abstract class LabComparison {
         : [`${scenario} on ${target}, only ${side}: ${labels.join(', ')}`];
     };
 
-    return shared.flatMap((scenario) =>
+    const numbers = shared.flatMap((scenario) =>
       targets.flatMap((target) =>
         [true, false].flatMap((isBefore) => describe(scenario, target, isBefore)),
       ),
     );
+
+    return [
+      ...LabComparison.listAlone('the target', before.targets, after.targets),
+      ...LabComparison.listAlone('the scenario', before.scenarios, after.scenarios),
+      ...numbers,
+    ];
+  }
+
+  private static listAlone(
+    kind: string,
+    before: readonly Named[],
+    after: readonly Named[],
+  ): string[] {
+    const old = new Set(before.map(({ name }) => name));
+    const current = new Set(after.map(({ name }) => name));
+
+    return [
+      ...[...old.difference(current)].map((name) => `${kind} ${name}, only before`),
+      ...[...current.difference(old)].map((name) => `${kind} ${name}, only after`),
+    ];
   }
 
   /** The findings as Markdown; `showsAll` adds the numbers without a difference. */
@@ -95,7 +120,7 @@ export abstract class LabComparison {
         : ['**The runs differ in more than one thing:**', Markdown.formatList(obstacles)]),
       ...(lost.length === 0
         ? []
-        : ['**Numbers that only one of the runs has:**', Markdown.formatList(lost)]),
+        : ['**What only one of the runs has:**', Markdown.formatList(lost)]),
       `${compared.length} numbers compared; ${counts.join(', ')}.`,
       ...(shown.length === 0
         ? [

@@ -1,6 +1,6 @@
 import { ScenarioCatalog } from '../../catalog/scenario-catalog.ts';
 import { LabResults } from '../../testing/lab-results.ts';
-import type { SideReport } from '../../types/result.ts';
+import type { GeneratorInfo, SideReport } from '../../types/result.ts';
 import { RunRecord } from '../run-record.ts';
 
 const { side } = LabResults;
@@ -64,18 +64,39 @@ describe('RunRecord', () => {
     }).toThrow(/cannot be used/);
   });
 
-  it('lets a run go on only with its generator', () => {
-    // Given
-    const file = LabResults.build({ [LabResults.target]: [{ throughput: 1 }] });
+  describe('checkGenerators', () => {
+    const wrk = { name: 'wrk', version: '4' };
+    const builtIn = { name: 'built-in', version: '1' };
 
-    // When / Then
-    expect(() => {
-      RunRecord.checkGenerators('run.json', file, [{ name: 'wrk', version: '4' }]);
-    }).not.toThrow();
+    const check = (requests: GeneratorInfo, now: GeneratorInfo): void => {
+      const measurements = [
+        LabResults.buildMeasurement({ generator: requests }),
+        LabResults.buildMeasurement({ scenario: 'ws-echo', generator: builtIn }),
+      ];
 
-    expect(() => {
-      RunRecord.checkGenerators('run.json', file, [{ name: 'built-in', version: '1' }]);
-    }).toThrow(/its load came from wrk 4/);
+      RunRecord.checkGenerators('run.json', LabResults.build({}, { measurements }), {
+        fullLoadGenerator: now,
+        clientGenerator: builtIn,
+      });
+    };
+
+    it.each([
+      ['wrk', wrk],
+      ['the built-in one', builtIn],
+    ])('lets a run go on with %s as before', (_name, generator) => {
+      expect(() => {
+        check(generator, generator);
+      }).not.toThrow();
+    });
+
+    it.each([
+      ['is gone', wrk, builtIn],
+      ['has come', builtIn, wrk],
+    ])('lets no run go on when wrk %s', (_name, before, now) => {
+      expect(() => {
+        check(before, now);
+      }).toThrow(/the load of json-small came from/);
+    });
   });
 
   it('lets a run go on only where its servers ran', () => {

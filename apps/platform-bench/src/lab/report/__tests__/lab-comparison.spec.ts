@@ -121,6 +121,26 @@ describe('LabComparison.write', () => {
     expect(report).toContain(`json-small on ${target}, only before: per second`);
   });
 
+  it('names targets and scenarios of one run', () => {
+    // Given
+    const other = LabResults.build(
+      { express: givenRounds('throughput', [50, 51, 52, 53]) },
+      {
+        scenarios: before.scenarios.flatMap((scenario) => [
+          scenario,
+          { ...scenario, name: 'text' },
+        ]),
+      },
+    );
+
+    // When
+    const report = LabComparison.write(before, other, false);
+
+    // Then
+    expect(report).toContain(`the target ${target}, only before`);
+    expect(report).toContain('the scenario text, only after');
+  });
+
   it('claims nothing of too few rounds', () => {
     // Given
     const slow = LabResults.build({ [target]: givenRounds('throughput', [50, 51, 52]) });

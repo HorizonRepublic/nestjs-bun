@@ -1,3 +1,4 @@
+import { HttpScenarios } from '../catalog/http-scenarios.ts';
 import { InvalidResultFileError } from '../errors/invalid-result-file.error.ts';
 import type { LabOptions } from '../types/options.ts';
 import type {
@@ -11,6 +12,12 @@ import type {
 import type { ClientScenario, LabScenario } from '../types/scenario.ts';
 import type { LabTarget } from '../types/target.ts';
 import { ResultStore } from './result-store.ts';
+
+/** Where the load comes from now. */
+interface RunGenerators {
+  readonly fullLoadGenerator: GeneratorInfo;
+  readonly clientGenerator: GeneratorInfo;
+}
 
 /** What is known about a run before its first measurement. */
 interface RunFacts {
@@ -69,29 +76,25 @@ export abstract class RunRecord {
     }
   }
 
-  /** Fails when the load would now come from another generator than in the file. */
+  /** Fails when a scenario would now get its load from another generator than in the file. */
   public static checkGenerators(
     path: string,
     { measurements }: LabResult,
-    present: readonly GeneratorInfo[],
+    { fullLoadGenerator, clientGenerator }: RunGenerators,
   ): void {
-    const names = new Set(present.map((info) => RunRecord.nameGenerator(info)));
+    const byRequests = new Set(HttpScenarios.all.map(({ name }) => name));
 
-    const missing = measurements
-      .filter(({ problems }) => problems.length === 0)
-      .map(({ generator }) => RunRecord.nameGenerator(generator))
-      .find((name) => !names.has(name));
+    for (const { scenario, generator, problems } of measurements) {
+      const present = byRequests.has(scenario) ? fullLoadGenerator : clientGenerator;
+      const isSame = generator.name === present.name && generator.version === present.version;
 
-    if (missing !== undefined) {
-      throw new InvalidResultFileError(
-        path,
-        `its load came from ${missing}, which is not here now`,
-      );
+      if (problems.length === 0 && !isSame) {
+        throw new InvalidResultFileError(
+          path,
+          `the load of ${scenario} came from ${generator.name} ${generator.version}, and would come from ${present.name} ${present.version} now`,
+        );
+      }
     }
-  }
-
-  private static nameGenerator({ name, version }: GeneratorInfo): string {
-    return `${name} ${version}`;
   }
 
   private static writeIdentity({ machine, software }: SideReport): string {
