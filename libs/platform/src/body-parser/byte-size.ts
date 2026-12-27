@@ -1,4 +1,4 @@
-import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.error.ts';
+import { InvalidParserOptionError } from '../errors/invalid-parser-option.error.ts';
 
 /** Reads sizes such as "100kb", in the units of the bytes package. */
 export abstract class ByteSize {
@@ -21,7 +21,7 @@ export abstract class ByteSize {
       ByteSize.pattern.exec(typeof size === 'string' ? size.trim() : '') ?? [];
 
     if (amount === undefined) {
-      throw new InvalidAdapterOptionError(option, size, 'bytes from 0, or a size such as "100kb"');
+      throw new InvalidParserOptionError(option, size, 'bytes from 0, or a size such as "100kb"');
     }
 
     return Math.floor(Number(amount) * (ByteSize.units.get(unit.toLowerCase()) ?? 1));

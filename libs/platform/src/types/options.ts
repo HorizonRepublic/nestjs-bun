@@ -60,7 +60,8 @@ export interface BunAdapterOptions extends TimeLimitOptions {
   /**
    * Proxies whose `X-Forwarded-*` headers set `req.ip`, `req.ips`, `req.protocol` and
    * `req.hostname`: addresses, subnets or "loopback", comma-separated or in an array, or a function.
-   * None by default. `true` trusts everyone, so use it only where clients cannot reach the server.
+   * None by default. `true` trusts everyone, so use it only where clients cannot reach the server
+   * and the proxy replaces `X-Forwarded-For` rather than adds to it.
    */
   trustProxy?: BunTrustProxy;
 

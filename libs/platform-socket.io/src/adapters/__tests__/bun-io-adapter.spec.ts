@@ -64,6 +64,32 @@ describe('BunIoAdapter', () => {
     );
   });
 
+  it.each<[string, unknown]>([
+    ['maxConcurrentMessages', 0],
+    ['maxConcurrentMessages', -1],
+    ['maxConcurrentMessages', 'x'],
+    ['maxWaitingMessages', -1],
+    ['maxWaitingMessages', 'x'],
+  ])('refuses %s %p, by which messages would be lost', (name, value) => {
+    // Given
+    const options: object = { [name]: value };
+
+    // When / Then
+    expect(() => new BunIoAdapter(undefined, options)).toThrow(InvalidIoOptionError);
+  });
+
+  it.each<object>([
+    { maxConcurrentMessages: 1, maxWaitingMessages: 0 },
+    { maxConcurrentMessages: Infinity, maxWaitingMessages: Infinity },
+    { maxConcurrentMessages: undefined, maxWaitingMessages: undefined },
+
+    // From an environment without the variable, and with it
+    { maxConcurrentMessages: Number.NaN, maxWaitingMessages: null },
+    { maxConcurrentMessages: '500', maxWaitingMessages: '0' },
+  ])('takes the limits %p, as IoAdapter does', (options) => {
+    expect(() => new BunIoAdapter(undefined, options)).not.toThrow();
+  });
+
   it('needs an application on BunAdapter', () => {
     const server: object = { on: jest.fn() };
 

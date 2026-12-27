@@ -632,14 +632,49 @@ describe('app.useStaticAssets()', () => {
     ['public', { setHeaders: 'x' }],
   ])('refuses the folder %j with %j', (path, options: object) => {
     expect(() => bun.useStaticAssets(path, options)).toThrow(InvalidAdapterOptionError);
+    expect(() => bun.useStaticAssets(path, options)).toThrow('of useStaticAssets()');
   });
 
-  it.each<object>([
-    // A mistyped name
-    { dotfile: 'deny' },
-    { extensions: null },
-    { extensions: [1] },
-  ])('refuses %p', (options) => {
+  it.each([
+    [
+      { dotfile: 'deny' },
+      'it takes "prefix", "fallthrough", "redirect", "setHeaders", "dotfiles", "maxAge"',
+    ],
+    [{ headers: {} }, 'use "setHeaders"'],
+    [{ root: '/' }, 'give the folder first'],
+  ])('has no option as in %p, and tells so', (options: object, hint) => {
+    // When
+    const call = (): unknown => bun.useStaticAssets(folder, options);
+
+    // Then
+    expect(call).toThrow(`useStaticAssets() has no option "${Object.keys(options).join()}"`);
+    expect(call).toThrow(hint);
+  });
+
+  it.each([
+    ['missing', 1],
+    ['app.js', 0],
+    ['docs', 0],
+  ])('given %s of the folder, warns %i times that it does not exist', (name, times) => {
+    // Given
+    const warnings = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const path = join(folder, name);
+
+    // When
+    bun.useStaticAssets(path);
+
+    // Then
+    const { calls } = warnings.mock;
+
+    warnings.mockRestore();
+    expect(calls).toHaveLength(times);
+
+    expect(calls.join()).toContain(
+      times === 0 ? '' : `"${path}" of useStaticAssets() does not exist`,
+    );
+  });
+
+  it.each<object>([{ extensions: null }, { extensions: [1] }])('refuses %p', (options) => {
     expect(() => bun.useStaticAssets(folder, options)).toThrow(InvalidSendFileError);
   });
 });

@@ -3,8 +3,8 @@ import { HttpStatus } from '@nestjs/common';
 import { HttpErrors } from '../adapters/utils/http-errors.ts';
 import { OptionNames } from '../adapters/utils/option-names.ts';
 import { QueryString } from '../adapters/utils/query.ts';
-import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.error.ts';
 import { InvalidBodyError } from '../errors/invalid-body.error.ts';
+import { InvalidParserOptionError } from '../errors/invalid-parser-option.error.ts';
 import { RequestBodyError } from '../errors/request-body.error.ts';
 import type { BunUrlencodedParserOptions, FormParser } from '../types/body-parser.ts';
 import { BodyParser } from './body-parser.ts';
@@ -32,9 +32,6 @@ export class UrlencodedBodyParser extends BodyParser {
   private static readonly defaultType = 'application/x-www-form-urlencoded';
   private static readonly defaultParameterLimit = 1000;
   private static readonly separator = '&';
-
-  // As of JSON.parse(), "strictDepth" and decodeURIComponent()
-  private static readonly inputErrors = [SyntaxError, RangeError, URIError];
   private static readonly refusal = 'The body is not a valid form';
   private static readonly latin1Escape = /%(?:([89a-f][\da-f])|(?![\da-f]{2}))/gi;
 
@@ -70,11 +67,11 @@ export class UrlencodedBodyParser extends BodyParser {
     BodyParser.assertSwitch('interpretNumericEntities', interpretNumericEntities);
 
     if (typeof parameterLimit !== 'number' || !(parameterLimit >= 1)) {
-      throw new InvalidAdapterOptionError('parameterLimit', parameterLimit, 'a number from 1');
+      throw new InvalidParserOptionError('parameterLimit', parameterLimit, 'a number from 1');
     }
 
     if (!UrlencodedBodyParser.isFormCharset(defaultCharset)) {
-      throw new InvalidAdapterOptionError(
+      throw new InvalidParserOptionError(
         'defaultCharset',
         defaultCharset,
         '"utf-8" or "iso-8859-1"',
@@ -82,7 +79,7 @@ export class UrlencodedBodyParser extends BodyParser {
     }
 
     if (typeof parser !== 'function') {
-      throw new InvalidAdapterOptionError('parser', parser, 'a function that takes the text');
+      throw new InvalidParserOptionError('parser', parser, 'a function that takes the text');
     }
 
     // Called alone, so that no object of the options becomes its "this"
@@ -97,7 +94,7 @@ export class UrlencodedBodyParser extends BodyParser {
   private static assertFlat(extended: unknown): void {
     if (!extended) return;
 
-    throw new InvalidAdapterOptionError(
+    throw new InvalidParserOptionError(
       'extended',
       extended,
       'the option "parser" for nested forms, such as (text) => qs.parse(text)',
@@ -122,11 +119,9 @@ export class UrlencodedBodyParser extends BodyParser {
       if (error instanceof InvalidBodyError) throw new InvalidBodyError(error.message, text);
 
       // Any other is a mistake in code, which has to be logged
-      const isOfInput =
-        UrlencodedBodyParser.inputErrors.some((type) => error instanceof type) &&
-        !HttpErrors.isStatus(Reflect.get(Object(error), 'statusCode'));
-
-      throw isOfInput ? new InvalidBodyError(UrlencodedBodyParser.refusal, text, error) : error;
+      throw HttpErrors.isRefusal(error)
+        ? new InvalidBodyError(UrlencodedBodyParser.refusal, text, error)
+        : error;
     }
   }
 

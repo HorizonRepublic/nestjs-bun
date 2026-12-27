@@ -1,5 +1,5 @@
 import { OptionNames } from '../adapters/utils/option-names.ts';
-import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.error.ts';
+import { InvalidParserOptionError } from '../errors/invalid-parser-option.error.ts';
 import type { BunTextParserOptions } from '../types/body-parser.ts';
 import { BodyParser } from './body-parser.ts';
 import { Charset } from './charset.ts';
@@ -26,7 +26,7 @@ export class TextBodyParser extends BodyParser {
 
     // At startup, or every body without a charset would get a 415
     if (typeof defaultCharset !== 'string' || !Charset.isKnown(defaultCharset)) {
-      throw new InvalidAdapterOptionError('defaultCharset', defaultCharset, 'a charset label');
+      throw new InvalidParserOptionError('defaultCharset', defaultCharset, 'a charset label');
     }
 
     this.defaultCharset = defaultCharset.toLowerCase();

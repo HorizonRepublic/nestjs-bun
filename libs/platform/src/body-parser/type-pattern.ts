@@ -1,6 +1,6 @@
 import { MediaType } from '../adapters/utils/media-type.ts';
 import { TypeMatch } from '../adapters/utils/type-match.ts';
-import { InvalidAdapterOptionError } from '../errors/invalid-adapter-option.error.ts';
+import { InvalidParserOptionError } from '../errors/invalid-parser-option.error.ts';
 import { ContentType } from './content-type.ts';
 
 /**
@@ -57,8 +57,8 @@ export abstract class TypePattern {
       : subtype === actualSubtype;
   }
 
-  private static buildInvalidError(type: unknown): InvalidAdapterOptionError {
-    return new InvalidAdapterOptionError(
+  private static buildInvalidError(type: unknown): InvalidParserOptionError {
+    return new InvalidParserOptionError(
       'type',
       type,
       'a media type, a known file extension, a list of them or a function',

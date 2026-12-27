@@ -181,6 +181,20 @@ describe('BodyParsers', () => {
     }).toThrow(InvalidAdapterOptionError);
   });
 
+  it.each([
+    ['json', { limit: 'much' }],
+    ['raw', { type: 'nothing-known' }],
+    ['json', { inflate: 'no' }],
+    ['text', { defaultCharset: 'x-unknown' }],
+    ['urlencoded', { parameterLimit: 0 }],
+  ])('names the method whose option is wrong (%s, %j)', (type, options: object) => {
+    const [name] = Object.keys(options);
+
+    expect(() => {
+      sut.add(type, options, false);
+    }).toThrow(`Option "${name}" of useBodyParser() is invalid`);
+  });
+
   it('keeps no bytes unless asked', async () => {
     // Given
     sut.add('json', {}, false);

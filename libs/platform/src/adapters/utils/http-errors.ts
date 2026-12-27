@@ -8,12 +8,23 @@ export abstract class HttpErrors {
   private static readonly highest = 599;
   public static readonly lowestServerError: number = HttpStatus.INTERNAL_SERVER_ERROR;
 
+  // As of JSON.parse(), "strictDepth" of qs and decodeURIComponent()
+  private static readonly refusals = [SyntaxError, RangeError, URIError];
+
   /** Whether it is the status of an error: any other would make a success of one, or cannot be sent. */
   public static isStatus(status: unknown): boolean {
     return (
       Number.isInteger(status) &&
       Number(status) >= HttpErrors.lowest &&
       Number(status) <= HttpErrors.highest
+    );
+  }
+
+  /** Whether a parser has refused what it was given; any other error is a mistake in code. */
+  public static isRefusal(error: unknown): boolean {
+    return (
+      HttpErrors.refusals.some((type) => error instanceof type) &&
+      !HttpErrors.isStatus(Reflect.get(Object(error), 'statusCode'))
     );
   }
 
