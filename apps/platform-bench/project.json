@@ -2,6 +2,11 @@
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "name": "platform-bench",
   "targets": {
+    "test": {
+      "options": {
+        "command": "bun --config={projectRoot}/bunfig.toml --tsconfig-override={projectRoot}/tsconfig.json test {projectRoot}"
+      }
+    },
     "bench": {
       "executor": "nx:run-commands",
       "cache": false,

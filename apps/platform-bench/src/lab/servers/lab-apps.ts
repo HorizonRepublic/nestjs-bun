@@ -21,6 +21,8 @@ export abstract class LabApps {
     cors: async () => (await import('./apps/cors.app.ts')).app,
     'cookie-parser': async () => (await import('./apps/cookie-parser.app.ts')).app,
     stack: async () => (await import('./apps/stack.app.ts')).app,
+    messages: async (platform) => (await import('./apps/messages.app.ts')).createApp(platform),
+    rooms: async (platform) => (await import('./apps/rooms.app.ts')).createApp(platform),
     'class-validator': async () => (await import('../../ecosystem/class-validator.app.ts')).app,
     zod: async () => (await import('../../ecosystem/zod.app.ts')).app,
     helmet: async () => (await import('../../ecosystem/helmet.app.ts')).app,
