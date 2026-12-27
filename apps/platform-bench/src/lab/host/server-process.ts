@@ -126,7 +126,10 @@ export class ServerProcess {
     const limit = this.request.limits.memoryMb;
     const reading = await this.readMemory().catch(() => null);
 
-    if (limit === null || reading === null || reading.currentMb <= limit) return;
+    if (limit === null || reading === null) return;
+
+    // NaN for a process that is just ending
+    if (Number.isNaN(reading.currentMb) || reading.currentMb <= limit) return;
 
     this.killedFor = `it took more than the ${limit} MB that it may`;
     this.child.kill('SIGKILL');

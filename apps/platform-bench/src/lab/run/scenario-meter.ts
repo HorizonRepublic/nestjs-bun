@@ -96,7 +96,10 @@ export class ScenarioMeter {
   private async measureRequests(scenario: HttpScenario, target: string): Promise<MeterReading> {
     const connections = this.options.connections ?? scenario.connections;
 
-    await this.ports.reserve(connections);
+    // As many as are released: every phase may open connections of its own
+    const ports = connections * ScenarioMeter.httpPhases;
+
+    await this.ports.reserve(ports);
 
     const server = await this.startServer(scenario, target);
     const first = await AnswerCheck.ask(scenario.request, server.host, server.port);
@@ -107,10 +110,11 @@ export class ScenarioMeter {
     if (problems.length > 0) return ScenarioMeter.refuse(problems);
 
     const job = this.buildJob(scenario, server, first);
-    const full = await this.runPhase(this.sessions.openFullLoad(scenario.request, job));
-    const rated = await this.measureAtRate(job, this.options.rate ?? scenario.rate);
 
-    this.ports.release(connections * ScenarioMeter.httpPhases);
+    const { full, rated } = await this.releaseAfter(ports, async () => ({
+      full: await this.runPhase(this.sessions.openFullLoad(scenario.request, job)),
+      rated: await this.measureAtRate(job, this.options.rate ?? scenario.rate),
+    }));
 
     const settled = await this.settle();
     const last = await AnswerCheck.ask(scenario.request, server.host, server.port);
@@ -129,8 +133,10 @@ export class ScenarioMeter {
         ...ScenarioMeter.listExit(settled),
       ],
       warnings: [
-        ...NoiseMeter.warn(noise, values[Metrics.serverCores] ?? 0, true),
-        ...rated.warnings,
+        ...new Set([
+          ...NoiseMeter.warn(noise, values[Metrics.serverCores] ?? 0, true),
+          ...rated.warnings,
+        ]),
       ],
     };
   }
@@ -140,14 +146,18 @@ export class ScenarioMeter {
     if (rate === undefined) return { values: {}, problems: [], warnings: [] };
 
     const session = this.sessions.openRated(job, rate);
-    const { outcome } = await this.runPhase(session, 2);
+    const { before, after, outcome } = await this.runPhase(session, 2);
     const { operations, seconds, latency, problems } = outcome;
+    const noise = NoiseMeter.measure(before, after, outcome, this.isTogether);
+
+    // The server rests between requests here, so only others can be too busy
+    const warnings = NoiseMeter.warn(noise, 0, false);
 
     if (operations / seconds < rate * ScenarioMeter.keptRate) {
       // Its latency would be that of a growing queue
       const warning = `the server did not keep up with ${rate} requests per second`;
 
-      return { values: {}, problems, warnings: [warning] };
+      return { values: {}, problems, warnings: [...warnings, warning] };
     }
 
     const values = {
@@ -157,7 +167,7 @@ export class ScenarioMeter {
       [Metrics.ratedP999]: latency.p999,
     };
 
-    return { values, problems, warnings: [] };
+    return { values, problems, warnings };
   }
 
   private async measureClients(scenario: ClientScenario, target: string): Promise<MeterReading> {
@@ -175,9 +185,7 @@ export class ScenarioMeter {
     const idle = await this.settle();
     const job = { protocol, action, clients, maxConnections };
     const session = this.sessions.openClients({ kind: 'clients', host, port, ...job });
-    const phase = await this.runPhase(session);
-
-    this.ports.release(ports);
+    const phase = await this.releaseAfter(ports, async () => this.runPhase(session));
 
     const settled = isQuiet ? phase.after : await this.settle();
     const noise = NoiseMeter.measure(phase.before, phase.after, phase.outcome, this.isTogether);
@@ -216,7 +224,9 @@ export class ScenarioMeter {
 
       for (const problem of AnswerCheck.compare(answer, scenario.expected)) problems.add(problem);
 
-      const { memoryMb } = await this.settle();
+      const sample = await this.settle();
+
+      for (const problem of ScenarioMeter.listExit(sample)) problems.add(problem);
 
       await this.host.stop();
       // oxlint-enable no-await-in-loop
@@ -224,7 +234,7 @@ export class ScenarioMeter {
       if (index === 0) continue;
 
       starts.push(server.startMs);
-      memory.push(memoryMb);
+      memory.push(sample.memoryMb);
     }
 
     return {
@@ -245,6 +255,15 @@ export class ScenarioMeter {
     probePath = ScenarioMeter.probePath,
   ): Promise<StartedServer> {
     return this.host.start({ target, app, probePath, limits: this.options.serverLimits });
+  }
+
+  /** Also when the load fails, as its connections keep their ports all the same. */
+  private async releaseAfter<Result>(ports: number, load: () => Promise<Result>): Promise<Result> {
+    try {
+      return await load();
+    } finally {
+      this.ports.release(ports);
+    }
   }
 
   /** Lets the server rest, then looks at it. */

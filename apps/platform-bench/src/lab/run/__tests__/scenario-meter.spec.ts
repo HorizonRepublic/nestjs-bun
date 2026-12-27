@@ -6,6 +6,7 @@ import { LocalHost } from '../../host/local-host.ts';
 import { LoadSessions } from '../../load/load-sessions.ts';
 import { ChildProcesses } from '../../process/child-processes.ts';
 import { GreetingServer } from '../../testing/greeting-server.ts';
+import type { HostSample } from '../../types/host.ts';
 import type { HttpScenario, LabScenario } from '../../types/scenario.ts';
 import { ScenarioMeter } from '../scenario-meter.ts';
 
@@ -20,16 +21,24 @@ const findScenario = (name: string): LabScenario => {
   return scenario;
 };
 
+/** Its servers are gone whenever somebody looks. */
+class LosingHost extends LocalHost {
+  public override async sample(): Promise<HostSample> {
+    return { ...(await super.sample()), exitReason: 'it ended with the code 1' };
+  }
+}
+
 // Real processes on both sides, as only they show that the parts fit together
 describe('ScenarioMeter', () => {
   const children = new ChildProcesses();
   const host = new LocalHost(children, GreetingServer.host);
+  let sessions: LoadSessions;
   let sut: ScenarioMeter;
 
   beforeAll(async () => {
     await ServerBuild.run(false);
 
-    const sessions = await LoadSessions.create('built-in', {
+    sessions = await LoadSessions.create('built-in', {
       children,
       limits: options.loadLimits,
       threads: 2,
@@ -81,6 +90,18 @@ describe('ScenarioMeter', () => {
     // Then
     expect(problems).toEqual([expect.stringContaining('the body')]);
     expect(values).toEqual({});
+  }, 30_000);
+
+  it('tells of a server that is gone after its first answer', async () => {
+    // Given
+    const losing = new LosingHost(children, GreetingServer.host);
+    const meter = new ScenarioMeter(losing, sessions, options, true);
+
+    // When
+    const { problems } = await meter.measure(findScenario('start'), target);
+
+    // Then
+    expect(problems).toEqual(['the server is gone: it ended with the code 1']);
   }, 30_000);
 
   it('tells why a server does not start', async () => {

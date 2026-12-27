@@ -1,4 +1,4 @@
-import { delimiter, join } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 
 /** The real Node.js of a machine. */
 interface NodeInstallation {
@@ -27,7 +27,8 @@ export abstract class NodeBinary {
       // oxlint-disable-next-line no-await-in-loop -- the first one on the PATH wins
       const version = await NodeBinary.readVersion(path);
 
-      if (version !== '') return { path, version };
+      // Absolute, as servers start in another folder
+      if (version !== '') return { path: resolve(path), version };
     }
 
     return null;
