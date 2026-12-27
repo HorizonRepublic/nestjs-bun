@@ -14,6 +14,7 @@
       }
     },
     "apps/platform-bench": {
+      "ignoreDependencies": ["@sentry/node"],
       "entry": [
         "src/main.ts",
         "src/raw.ts",

@@ -9,6 +9,9 @@ dist/
 # Tests
 coverage/
 
+# Numbers of the benchmark suite
+apps/platform-bench/results/
+
 # Nx
 .nx/cache/
 .nx/workspace-data/
