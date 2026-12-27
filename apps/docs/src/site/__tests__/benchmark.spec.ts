@@ -24,6 +24,23 @@ const readRatios = (ratios: readonly number[]): readonly Comparison[] =>
   );
 
 describe('Benchmark', () => {
+  describe('listWeak', () => {
+    it('finds a loss also when the best other adapter overlaps with ours', () => {
+      // Given
+      const scenario = buildScenario({
+        'bun-adapter': [90, 89, 91],
+        express: [100, 88, 110],
+        fastify: [97, 96, 98],
+      });
+
+      // When
+      const sut = Benchmark.listWeak([scenario]);
+
+      // Then
+      expect(sut).toEqual([expect.objectContaining({ verdict: 'slower', theirs: 97 })]);
+    });
+  });
+
   describe('averageRatio', () => {
     it('takes the geometric mean, so that twice and half as fast are even', () => {
       // Given

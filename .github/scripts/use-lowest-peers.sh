@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Pins every peer dependency of the packages to the lowest version its range allows, for "bun install" after it.
-# Changes package.json, so run it on a copy.
+# Changes package.json and tsconfig.json, so run it on a copy.
 set -euo pipefail
 
 lowest=$(jq --slurp --exit-status '

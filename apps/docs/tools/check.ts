@@ -17,15 +17,22 @@ const report = (where: string, what: string): void => {
 const count = (text: string, pattern: RegExp): number => text.match(pattern)?.length ?? 0;
 
 const checkTypes = async (): Promise<void> => {
-  const output = await $`bunx tsc -p tsconfig.astro.json --pretty false --runExternalCode`
+  const result = await $`bunx tsc -p tsconfig.astro.json --pretty false --runExternalCode`
     .cwd(root)
     .nothrow()
-    .quiet()
-    .text();
+    .quiet();
+
+  const output = result.stdout.toString();
+
+  if (result.exitCode !== 0 && !output.includes('error TS')) {
+    report('types', `tsc has failed: ${result.stderr.toString()}${output}`);
+  }
 
   for (const block of output.split(/\n(?=\S)/)) {
+    const [place = '', message] = block.split('error TS');
+
     // Sources of packages, which the checker follows from our components
-    if (block.includes('error TS') && !block.includes('node_modules/')) report('types', block);
+    if (message !== undefined && !place.includes('node_modules/')) report('types', block);
   }
 };
 

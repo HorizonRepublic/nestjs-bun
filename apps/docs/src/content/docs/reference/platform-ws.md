@@ -41,15 +41,15 @@ To turn off either of the last two, set it to `false` or `null`.
 
 ## Handshake responses
 
-| Status | Why                                                                                                  |
-| ------ | ---------------------------------------------------------------------------------------------------- |
-| `400`  | The client requests the same subprotocol twice, or one with an invalid name                          |
-| `401`  | `verifyClient` returned `false`. With a callback, you can choose another status                      |
-| `403`  | The page comes from an origin that is not allowed                                                    |
-| `404`  | There is no gateway on this path                                                                     |
-| `426`  | On a gateway's own port: there is no gateway on this path, or the client did not request a WebSocket |
-| `500`  | `verifyClient` failed. The error is logged                                                           |
-| `503`  | The gateway is closing                                                                               |
+| Status | Why                                                                                                                                    |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `400`  | The client requests the same subprotocol twice, or one with an invalid name                                                            |
+| `401`  | `verifyClient` returned `false`. With a callback, you can choose another status                                                        |
+| `403`  | The page comes from an origin that is not allowed                                                                                      |
+| `404`  | There is no gateway on this path                                                                                                       |
+| `426`  | On a gateway's own port: there is no gateway on this path, or the client did not request a WebSocket                                   |
+| `500`  | `verifyClient` or an `allowedOrigins` function failed, or a gateway and the GraphQL subscriptions share this path. The error is logged |
+| `503`  | The gateway is closing                                                                                                                 |
 
 ## `BunSubscriptionServer`
 

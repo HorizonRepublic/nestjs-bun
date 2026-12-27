@@ -282,11 +282,23 @@ export abstract class Benchmark {
   }
 
   /** Scenarios in which some other adapter is as fast as ours or faster, with the best of them. */
-  public static listWeak(): readonly Comparison[] {
-    return Benchmark.data.scenarios
-      .flatMap((scenario) => Benchmark.compareWithBest(scenario) ?? [])
+  public static listWeak(
+    scenarios: readonly ScenarioNumbers[] = Benchmark.data.scenarios,
+  ): readonly Comparison[] {
+    return scenarios
+      .flatMap(
+        (scenario) => Benchmark.findLoss(scenario) ?? Benchmark.compareWithBest(scenario) ?? [],
+      )
       .filter(({ verdict }) => verdict !== 'faster')
       .toSorted((one, other) => one.ratio - other.ratio);
+  }
+
+  /** The best one may overlap with ours while the next one, whose rounds differ less, does not. */
+  private static findLoss(scenario: ScenarioNumbers): Comparison | undefined {
+    return Benchmark.others
+      .flatMap((other) => Benchmark.compareIn(scenario, other))
+      .filter(({ verdict }) => verdict === 'slower')
+      .toSorted((one, other) => one.ratio - other.ratio)[0];
   }
 
   private static compareWithBest(scenario: ScenarioNumbers): Comparison | undefined {
