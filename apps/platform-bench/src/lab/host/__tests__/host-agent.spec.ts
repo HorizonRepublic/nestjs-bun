@@ -71,6 +71,21 @@ describe('RemoteHost with a HostAgent', () => {
     await expect(sut.start({ ...order, target: 'rm -rf' })).rejects.toThrow(/Unknown target/);
   });
 
+  it('does not show itself alive after a start that failed', async () => {
+    // Given
+    const sut = new RemoteHost(server.url.href, token, 5);
+
+    await expect(sut.start({ ...order, target: 'unknown' })).rejects.toThrow(AgentFailedError);
+
+    // When
+    const before = host.memoryQuestions;
+
+    await Bun.sleep(50);
+
+    // Then
+    expect(host.memoryQuestions).toBe(before);
+  });
+
   it('needs no token on the own machine', async () => {
     // Given
     const agent = new HostAgent(host).listen({ hostname: '127.0.0.1', port: 0, token: '' });

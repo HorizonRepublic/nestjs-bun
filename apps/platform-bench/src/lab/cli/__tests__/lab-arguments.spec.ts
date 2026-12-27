@@ -14,6 +14,14 @@ describe('LabArguments.parse', () => {
     expect(place.outputPath).toMatch(/results\/.+\.json$/);
   });
 
+  it('takes a warm-up of nothing and parts of a second', () => {
+    // When
+    const { options } = LabArguments.parse('run', ['--warmup', '0', '--duration', '0.3']);
+
+    // Then
+    expect(options).toMatchObject({ warmupMs: 0, durationMs: 300 });
+  });
+
   it('makes a quick run short', () => {
     expect(LabArguments.parse('quick', []).options).toMatchObject({
       isQuick: true,
@@ -82,6 +90,8 @@ describe('LabArguments.parse', () => {
     ['--rounds', '0'],
     ['--rounds', '1.5'],
     ['--duration', 'long'],
+    ['--duration', '0'],
+    ['--memory-limit', '0'],
     ['--nice', '20'],
     ['--server-cores', '0; reboot'],
     ['--generator', 'ab'],

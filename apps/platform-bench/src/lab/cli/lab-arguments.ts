@@ -97,10 +97,10 @@ export abstract class LabArguments {
   private static readOptions(raw: RawValues, isQuick: boolean): LabOptions {
     const usual = LabArguments.usual[isQuick ? 'quick' : 'full'];
 
-    const readSeconds = (name: 'warmup' | 'duration'): number =>
-      (LabArguments.readNumber(raw, name) ?? usual[name]) * LabArguments.msPerSecond;
+    const warmup = LabArguments.readNumber(raw, 'warmup') ?? usual.warmup;
+    const duration = LabArguments.readPositive(raw, 'duration') ?? usual.duration;
 
-    const memoryMb = LabArguments.readNumber(raw, 'memory-limit');
+    const memoryMb = LabArguments.readPositive(raw, 'memory-limit');
     const nice = LabArguments.readNice(raw);
 
     const limitTo = (option: string, limitMb: number | null): ProcessLimits => ({
@@ -117,8 +117,8 @@ export abstract class LabArguments {
       targets: LabArguments.readTargets(raw),
       rounds: LabArguments.readCount(raw, 'rounds') ?? usual.rounds,
       seed: LabArguments.readCount(raw, 'seed') ?? 1,
-      warmupMs: readSeconds('warmup'),
-      durationMs: readSeconds('duration'),
+      warmupMs: warmup * LabArguments.msPerSecond,
+      durationMs: duration * LabArguments.msPerSecond,
       settleMs: usual.settleMs,
       generator: LabArguments.readGenerator(raw, usual.generator),
       loadThreads: LabArguments.readCount(raw, 'load-threads') ?? 2,
@@ -164,6 +164,14 @@ export abstract class LabArguments {
     if (!Number.isFinite(value) || value < 0) {
       throw new InvalidLabOptionError(`--${name}`, `"${text}"`, 'a number of 0 or more');
     }
+
+    return value;
+  }
+
+  private static readPositive(raw: RawValues, name: string): number | null {
+    const value = LabArguments.readNumber(raw, name);
+
+    if (value === 0) throw new InvalidLabOptionError(`--${name}`, '"0"', 'a number above 0');
 
     return value;
   }

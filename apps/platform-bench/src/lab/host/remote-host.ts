@@ -38,7 +38,14 @@ export class RemoteHost implements ServerHost {
       void this.readFreeMemoryMb().catch(() => null);
     }, this.aliveMs);
 
-    return this.order<StartedServer>('start', request);
+    try {
+      return await this.order<StartedServer>('start', request);
+    } catch (error) {
+      // It would keep the lease of an agent whose server nobody uses
+      clearInterval(this.alive);
+
+      throw error;
+    }
   }
 
   public async sample(): Promise<HostSample> {
