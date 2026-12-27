@@ -42,9 +42,9 @@ export class FileReply {
 
     this.followSource();
 
-    // A head that is out has no length, and libraries that replaced a method want to see the parts
-    if (response.isReplaced || response.headersSent) this.sendParts();
-    else if (this.isBuffered()) response.end(source.read());
+    // A head that is out has no length, and libraries that replaced write() want to see the parts
+    if (response.isWatchedByPart || response.headersSent) this.sendParts();
+    else if (this.isBuffered() && !response.isWrapped()) response.end(source.read());
     else if (isFile) void this.sendFile(source);
     else this.sendParts();
   }
