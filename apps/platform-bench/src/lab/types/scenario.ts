@@ -16,3 +16,7 @@ export interface LabExpectation {
   /** The whole body after decompression, byte for byte. */
   readonly body: string | Uint8Array;
 }
+
+export type ClientProtocol = 'websocket' | 'socket.io' | 'events';
+
+export type ClientAction = 'echo' | 'broadcast' | 'connect' | 'idle';
