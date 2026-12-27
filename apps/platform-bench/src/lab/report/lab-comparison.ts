@@ -38,6 +38,39 @@ export abstract class LabComparison {
     );
   }
 
+  /** Numbers that only one of the runs has, such as those of a server that fails now. */
+  public static listLost(before: LabResult, after: LabResult): string[] {
+    const [earlier, later] = [new ResultTable(before), new ResultTable(after)];
+    const names = new Set(after.targets.map(({ name }) => name));
+    const targets = before.targets.map(({ name }) => name).filter((name) => names.has(name));
+    const scenarios = new Set(after.scenarios.map(({ name }) => name));
+    const shared = before.scenarios.map(({ name }) => name).filter((name) => scenarios.has(name));
+
+    const describe = (scenario: string, target: string, isBefore: boolean): string[] => {
+      const [own, other] = isBefore ? [earlier, later] : [later, earlier];
+
+      const labels = Metrics.all
+        .filter(
+          ({ key }) =>
+            own.summarize(scenario, target, key) !== null &&
+            other.summarize(scenario, target, key) === null,
+        )
+        .map(({ label }) => label);
+
+      const side = isBefore ? 'before' : 'after';
+
+      return labels.length === 0
+        ? []
+        : [`${scenario} on ${target}, only ${side}: ${labels.join(', ')}`];
+    };
+
+    return shared.flatMap((scenario) =>
+      targets.flatMap((target) =>
+        [true, false].flatMap((isBefore) => describe(scenario, target, isBefore)),
+      ),
+    );
+  }
+
   /** The findings as Markdown; `showsAll` adds the numbers without a difference. */
   public static write(before: LabResult, after: LabResult, showsAll: boolean): string {
     const compared = LabComparison.compare(before, after);
@@ -51,6 +84,8 @@ export abstract class LabComparison {
     );
 
     const obstacles = LabComparison.listObstacles(before, after);
+    const lost = LabComparison.listLost(before, after);
+    const isJudged = compared.some(({ verdict }) => verdict !== 'too few rounds');
 
     return [
       `# ${before.startedAt} against ${after.startedAt}`,
@@ -58,9 +93,16 @@ export abstract class LabComparison {
       ...(obstacles.length === 0
         ? []
         : ['**The runs differ in more than one thing:**', Markdown.formatList(obstacles)]),
+      ...(lost.length === 0
+        ? []
+        : ['**Numbers that only one of the runs has:**', Markdown.formatList(lost)]),
       `${compared.length} numbers compared; ${counts.join(', ')}.`,
       ...(shown.length === 0
-        ? ['No difference is larger than the spread.']
+        ? [
+            isJudged
+              ? 'No difference of the numbers compared is larger than the spread.'
+              : 'No number has enough rounds to be judged.',
+          ]
         : [
             Markdown.formatTable(
               ['scenario', 'target', 'number', 'before', 'after', 'change', 'verdict'],
@@ -120,10 +162,19 @@ export abstract class LabComparison {
       (name) => JSON.stringify(before.options[name]) !== JSON.stringify(after.options[name]),
     );
 
+    const loads = new Map(before.scenarios.map(({ name, load }) => [name, load]));
+
+    const changedLoads = after.scenarios.flatMap(({ name, load }) => {
+      const old = loads.get(name);
+
+      return old === undefined || old === load ? [] : [`the load of ${name}: ${old} and ${load}`];
+    });
+
     return [
       ...LabComparison.compareSides('servers', before.server, after.server),
       ...LabComparison.compareSides('load', before.load, after.load),
       ...changedOptions.map((name) => `the option ${name}`),
+      ...changedLoads,
       ...LabComparison.compareGenerators(before, after),
     ];
   }

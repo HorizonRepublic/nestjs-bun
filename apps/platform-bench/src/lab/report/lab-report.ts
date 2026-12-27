@@ -146,8 +146,10 @@ export class LabReport {
   private buildRow(scenario: string, target: string, metrics: readonly MetricInfo[]): string[] {
     const hasRatio = metrics.some(({ key }) => key === Metrics.throughput);
 
+    const valid = this.table.listValid(scenario, target).length;
+
     const cells = metrics.map((metric) =>
-      LabReport.formatRange(this.table.summarize(scenario, target, metric.key), metric),
+      LabReport.formatRange(this.table.summarize(scenario, target, metric.key), metric, valid),
     );
 
     return [
@@ -175,14 +177,21 @@ export class LabReport {
     return `${valid}/${this.result.options.rounds}`;
   }
 
-  private static formatRange(range: ValueRange | null, { digits }: MetricInfo): string {
+  /** A server that fell behind the rate has no latency in that round, though the round counts. */
+  private static formatRange(
+    range: ValueRange | null,
+    { digits }: MetricInfo,
+    valid: number,
+  ): string {
     if (range === null) return LabReport.none;
 
     const [median, min, max] = [range.median, range.min, range.max].map((value) =>
       value.toFixed(digits),
     );
 
-    return range.count === 1 ? `${median}` : `${median} (${min}-${max})`;
+    const value = range.count === 1 ? `${median}` : `${median} (${min}-${max})`;
+
+    return range.count < valid ? `${value}, ${range.count} of ${valid} rounds` : value;
   }
 
   private writeInvalid(): string[] {

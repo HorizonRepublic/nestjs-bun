@@ -21,6 +21,20 @@ describe('LabReport', () => {
     expect(report).toContain('With helmet 9.0.0.');
   });
 
+  it('tells when a number comes from a part of the rounds', () => {
+    // Given
+    const result = LabResults.build({
+      [target]: [
+        { throughput: 1, ratedP99Us: 10 },
+        { throughput: 1, ratedP99Us: 20 },
+        { throughput: 1 },
+      ],
+    });
+
+    // When / Then
+    expect(new LabReport(result, 'express').write()).toContain('15 (10-20), 2 of 3 rounds |');
+  });
+
   it('marks a ratio that the spread explains', () => {
     // Given
     const result = LabResults.build({

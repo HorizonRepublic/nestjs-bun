@@ -119,6 +119,46 @@ describe('LabRunner', () => {
     expect(store.current.measurements).toHaveLength(plan.length);
   });
 
+  it('goes on when the memory cannot be asked for', async () => {
+    // Given
+    const asking = jest.spyOn(host, 'readFreeMemoryMb').mockRejectedValueOnce(new Error('lost'));
+
+    // When / Then
+    expect(await run(async () => Promise.resolve(ScenarioMeter.refuse([])))).toBe('complete');
+    expect(store.current.measurements).toHaveLength(plan.length);
+    asking.mockRestore();
+  });
+
+  it('tries all failures again when a run goes on', async () => {
+    // Given
+    const names = ['text', 'not-found', 'json-10kb'];
+
+    const failed = RunPlan.build({
+      scenarios: ScenarioCatalog.select(names),
+      targets: [TargetCatalog.find('express')],
+      rounds: 5,
+      seed: 1,
+    });
+
+    for (const { scenario, target, round } of failed) {
+      // oxlint-disable-next-line no-await-in-loop -- the file takes one after the other
+      await store.add(
+        LabResults.buildMeasurement({
+          scenario: scenario.name,
+          target: target.name,
+          round,
+          problems: ['it does not start'],
+        }),
+      );
+    }
+
+    const measure = jest.fn(fail);
+
+    // When / Then
+    expect(await run(measure, Number.POSITIVE_INFINITY, failed)).toBe('complete');
+    expect(measure).toHaveBeenCalledTimes(15);
+  });
+
   it('stops when nothing works any more', async () => {
     // Given
     const everything = RunPlan.build({

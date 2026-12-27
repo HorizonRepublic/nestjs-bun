@@ -98,7 +98,52 @@ describe('LabComparison.write', () => {
   });
 
   it('says so when nothing differs', () => {
-    expect(LabComparison.write(before, before, false)).toContain('No difference is larger');
+    expect(LabComparison.write(before, before, false)).toContain(
+      'No difference of the numbers compared is larger',
+    );
+  });
+
+  it('names the numbers of a target that fails now', () => {
+    // Given
+    const failing = LabResults.build(
+      { [target]: [], express: givenRounds('throughput', [50, 51, 52, 53]) },
+      {
+        measurements: [
+          LabResults.buildMeasurement({ values: { throughput: 9 }, problems: ['wrong'] }),
+        ],
+      },
+    );
+
+    // When
+    const report = LabComparison.write(before, failing, false);
+
+    // Then
+    expect(report).toContain(`json-small on ${target}, only before: per second`);
+  });
+
+  it('claims nothing of too few rounds', () => {
+    // Given
+    const slow = LabResults.build({ [target]: givenRounds('throughput', [50, 51, 52]) });
+
+    // When
+    const report = LabComparison.write(before, slow, false);
+
+    // Then
+    expect(report).toContain('No number has enough rounds to be judged.');
+    expect(report).not.toContain('No difference');
+  });
+
+  it('names a scenario with another load', () => {
+    // Given
+    const scenarios = after.scenarios.map((scenario) => ({
+      ...scenario,
+      load: '128 connections',
+    }));
+
+    // When / Then
+    expect(LabComparison.write(before, { ...after, scenarios }, false)).toContain(
+      'the load of json-small: 64 connections and 128 connections',
+    );
   });
 
   it('names what else is different', () => {

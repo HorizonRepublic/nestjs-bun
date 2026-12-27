@@ -45,6 +45,39 @@ describe('RunRecord', () => {
     }).toThrow(/cannot be used/);
   });
 
+  it.each([
+    ['governor', { governor: 'powersave' }],
+    ['limit of the CPU', { cpuLimit: '100000 100000' }],
+    ['limit of the memory', { memoryLimit: '1073741824' }],
+  ])('lets no run go on with another %s', (_name, changes) => {
+    // Given
+    const other: SideReport = { ...side, machine: { ...side.machine, ...changes } };
+
+    // When / Then
+    expect(() => {
+      RunRecord.checkResumable(
+        'run.json',
+        LabResults.build({}),
+        { server: other, load: side },
+        false,
+      );
+    }).toThrow(/cannot be used/);
+  });
+
+  it('lets a run go on only with its generator', () => {
+    // Given
+    const file = LabResults.build({ [LabResults.target]: [{ throughput: 1 }] });
+
+    // When / Then
+    expect(() => {
+      RunRecord.checkGenerators('run.json', file, [{ name: 'wrk', version: '4' }]);
+    }).not.toThrow();
+
+    expect(() => {
+      RunRecord.checkGenerators('run.json', file, [{ name: 'built-in', version: '1' }]);
+    }).toThrow(/its load came from wrk 4/);
+  });
+
   it('lets a run go on only where its servers ran', () => {
     // Given
     const sides = { server: side, load: side };

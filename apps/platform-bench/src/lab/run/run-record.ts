@@ -1,6 +1,7 @@
 import { InvalidResultFileError } from '../errors/invalid-result-file.error.ts';
 import type { LabOptions } from '../types/options.ts';
 import type {
+  GeneratorInfo,
   LabResult,
   RunSides,
   ScenarioRecord,
@@ -68,8 +69,33 @@ export abstract class RunRecord {
     }
   }
 
+  /** Fails when the load would now come from another generator than in the file. */
+  public static checkGenerators(
+    path: string,
+    { measurements }: LabResult,
+    present: readonly GeneratorInfo[],
+  ): void {
+    const names = new Set(present.map((info) => RunRecord.nameGenerator(info)));
+
+    const missing = measurements
+      .filter(({ problems }) => problems.length === 0)
+      .map(({ generator }) => RunRecord.nameGenerator(generator))
+      .find((name) => !names.has(name));
+
+    if (missing !== undefined) {
+      throw new InvalidResultFileError(
+        path,
+        `its load came from ${missing}, which is not here now`,
+      );
+    }
+  }
+
+  private static nameGenerator({ name, version }: GeneratorInfo): string {
+    return `${name} ${version}`;
+  }
+
   private static writeIdentity({ machine, software }: SideReport): string {
-    return JSON.stringify([machine.cpu, machine.logicalCores, machine.kernel, software]);
+    return JSON.stringify([machine, software]);
   }
 
   private static describe(scenario: LabScenario, options: LabOptions): ScenarioRecord {

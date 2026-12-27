@@ -29,12 +29,22 @@ export class LabRunner {
 
   private failures: string[] = [];
 
+  // They come one after the other when a run goes on, so they say nothing about the machine
+  private knownFailures: ReadonlySet<string> = new Set();
+
   public constructor(private readonly parts: RunnerParts) {}
 
   public async run(plan: readonly PlannedMeasurement[], maxMinutes: number): Promise<RunEnd> {
     const { store } = this.parts;
-    const missing = RunPlan.listMissing(plan, store.current.measurements);
+    const { measurements } = store.current;
+    const missing = RunPlan.listMissing(plan, measurements);
     const deadline = Date.now() + maxMinutes * LabRunner.msPerMinute;
+
+    this.knownFailures = new Set(
+      measurements
+        .filter(({ problems }) => problems.length > 0)
+        .map(({ scenario, target }) => LabRunner.writeKey(scenario, target)),
+    );
 
     for (const [index, planned] of missing.entries()) {
       // oxlint-disable no-await-in-loop -- one at a time, or they would skew each other
@@ -69,7 +79,8 @@ export class LabRunner {
 
     if (Date.now() + RunEstimate.calculate(scenario, options) > deadline) return 'out of time';
 
-    const freeMemoryMb = await host.readFreeMemoryMb();
+    // One lost question to an agent must not end the night
+    const freeMemoryMb = await host.readFreeMemoryMb().catch(() => null);
     const isShort = freeMemoryMb !== null && freeMemoryMb < options.minFreeMemoryMb;
 
     return isShort ? 'too little free memory' : null;
@@ -96,7 +107,11 @@ export class LabRunner {
       .measure(scenario, target.name)
       .catch((error: unknown) => ScenarioMeter.refuse([String(error)]));
 
-    this.failures = reading.problems.length === 0 ? [] : [...this.failures, scenario.name];
+    if (reading.problems.length === 0) {
+      this.failures = [];
+    } else if (!this.knownFailures.has(LabRunner.writeKey(scenario.name, target.name))) {
+      this.failures.push(scenario.name);
+    }
 
     return {
       scenario: scenario.name,
@@ -107,6 +122,10 @@ export class LabRunner {
       tookMs: Date.now() - startedAt.getTime(),
       ...reading,
     };
+  }
+
+  private static writeKey(scenario: string, target: string): string {
+    return `${scenario} ${target}`;
   }
 
   private static describe(made: Measurement, index: number, count: number): string {
