@@ -7,6 +7,7 @@ import { LoadSessions } from '../../load/load-sessions.ts';
 import { ChildProcesses } from '../../process/child-processes.ts';
 import { GreetingServer } from '../../testing/greeting-server.ts';
 import type { HostSample } from '../../types/host.ts';
+import type { LoadOutcome, LoadSession } from '../../types/load.ts';
 import type { HttpScenario, LabScenario } from '../../types/scenario.ts';
 import { ScenarioMeter } from '../scenario-meter.ts';
 
@@ -20,6 +21,36 @@ const findScenario = (name: string): LabScenario => {
 
   return scenario;
 };
+
+/** A load that ends with the same numbers every time. */
+class FixedSession implements LoadSession {
+  public constructor(private readonly operationsPerSecond: number) {}
+
+  public async open(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  public async run(): Promise<LoadOutcome> {
+    return Promise.resolve({
+      operations: this.operationsPerSecond,
+      seconds: 1,
+      errors: 0,
+      problems: [],
+      latency: { p50: 1, p90: 2, p99: 3, p999: 4 },
+      cpuSeconds: 0,
+      threads: 1,
+      receivedBytes: null,
+    });
+  }
+
+  public async finish(): Promise<readonly string[]> {
+    return Promise.resolve([]);
+  }
+
+  public async close(): Promise<void> {
+    return Promise.resolve();
+  }
+}
 
 /** Its servers are gone whenever somebody looks. */
 class LosingHost extends LocalHost {
@@ -47,12 +78,16 @@ describe('ScenarioMeter', () => {
     sut = new ScenarioMeter(host, sessions, options, true);
   }, 60_000);
 
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   afterAll(() => {
     children.killAll();
   });
 
   it.each([
-    ['json-small', ['throughput', 'cpuUs', 'p999Us', 'ratedP50Us', 'memoryPeakMb']],
+    ['json-small', ['throughput', 'cpuUs', 'p999Us', 'memoryPeakMb']],
     ['stream', ['throughput']],
     ['ws-echo', ['throughput', 'p50Us']],
     ['ws-broadcast', ['throughput']],
@@ -69,6 +104,29 @@ describe('ScenarioMeter', () => {
       // Then
       expect(problems).toEqual([]);
       expect(Object.keys(values)).toEqual(expect.arrayContaining(metrics));
+    },
+    30_000,
+  );
+
+  it.each([
+    ['gives the latency of a server that keeps the rate', 1, true],
+    ['gives none when the server falls behind the rate', 0.9, false],
+  ])(
+    '%s',
+    async (_name, keptPart, isKept) => {
+      // Given: the outcome of the rated part, whatever this machine can do
+      jest
+        .spyOn(sessions, 'openRated')
+        .mockImplementation((_job, rate) => new FixedSession(rate * keptPart));
+
+      // When
+      const { values, warnings } = await sut.measure(findScenario('json-small'), target);
+
+      // Then
+      const isWarned = warnings.some((warning) => warning.includes('did not keep up'));
+
+      expect('ratedP50Us' in values).toBe(isKept);
+      expect(isWarned).toBe(!isKept);
     },
     30_000,
   );
