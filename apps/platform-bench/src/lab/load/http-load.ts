@@ -47,6 +47,7 @@ export class HttpLoad extends LoadDriver {
     this.settled = Promise.withResolvers();
     this.openRequests = 0;
     this.deadline = performance.now() + durationMs;
+    this.reportMissing();
 
     if (rate === null) {
       for (const lane of this.lanes) {
@@ -65,12 +66,23 @@ export class HttpLoad extends LoadDriver {
       this.deadline - performance.now() + LoadDriver.graceMs,
     );
 
-    if (!isInTime) this.tally.fail(`${this.openRequests} requests got no answer`);
+    if (!isInTime) {
+      const unanswered = this.openRequests + this.waiting.length;
+
+      this.tally.fail(`${unanswered} requests got no answer`, unanswered);
+    }
 
     this.idleLanes.length = 0;
     this.waiting.length = 0;
 
     return this.tally.export(this.deadline);
+  }
+
+  /** With fewer connections than asked for, a phase would show a slower server than there is. */
+  private reportMissing(): void {
+    const missing = this.job.connections - this.lanes.length;
+
+    if (missing > 0) this.tally.fail(`${missing} connections were lost before the load`, missing);
   }
 
   private async openLane(): Promise<Lane> {
@@ -177,10 +189,16 @@ export class HttpLoad extends LoadDriver {
   }
 
   private lose(lane: Lane, reason: string): void {
-    this.openRequests -= lane.since.length;
+    const lost = lane.since.length;
+    const idleAt = this.idleLanes.indexOf(lane);
+
+    this.openRequests -= lost;
     lane.since.length = 0;
     this.lanes = this.lanes.filter((other) => other !== lane);
-    this.tally.fail(reason);
+
+    if (idleAt !== -1) this.idleLanes.splice(idleAt, 1);
+
+    this.tally.fail(reason, Math.max(1, lost));
     this.settleWhenDone();
   }
 

@@ -23,8 +23,9 @@ export class LoadTally {
     this.histogram.record((performance.now() - since) * LoadTally.microsecondsPerMs);
   }
 
-  public fail(problem: string): void {
-    this.errors++;
+  /** Counts `lost` operations that one problem has cost. */
+  public fail(problem: string, lost = 1): void {
+    this.errors += lost;
 
     if (this.problems.size < LoadTally.keptProblems) this.problems.add(problem);
   }

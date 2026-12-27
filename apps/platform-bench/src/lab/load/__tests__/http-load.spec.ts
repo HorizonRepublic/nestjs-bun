@@ -1,5 +1,6 @@
 import type { Server } from 'bun';
 
+import { LatencyHistogram } from '../../math/latency-histogram.ts';
 import { GreetingServer } from '../../testing/greeting-server.ts';
 import type { HttpJob } from '../../types/load.ts';
 import { HttpLoad } from '../http-load.ts';
@@ -102,10 +103,13 @@ describe('HttpLoad', () => {
     const { histogram } = await sut.run(150);
 
     // Then: those due during the pause were late as well, though each was answered at once
-    const lateMicroseconds = 40_000;
-    const lateBuckets = histogram.filter(([bucket]) => bucket > 6000);
+    const limit = new LatencyHistogram();
 
-    expect(lateMicroseconds).toBeGreaterThan(0);
+    limit.record(40_000);
+
+    const [[lateBucket] = [Number.NaN]] = limit.export();
+    const lateBuckets = histogram.filter(([bucket]) => bucket >= lateBucket);
+
     expect(lateBuckets.reduce((sum, [, count]) => sum + count, 0)).toBeGreaterThanOrEqual(4);
   });
 
@@ -125,6 +129,63 @@ describe('HttpLoad', () => {
     expect(operations).toBe(0);
     expect(errors).toBeGreaterThan(0);
     expect(problems.join()).toContain(problem);
+  });
+
+  it('counts every request that a silent server owes', async () => {
+    // Given
+    server = GreetingServer.start(async () => {
+      await Bun.sleep(20_000);
+
+      return new Response(text);
+    });
+
+    const sut = await givenLoad(server, { rate: 100, connections: 1 });
+
+    // When
+    const { errors, problems } = await sut.run(200);
+
+    // Then
+    expect(errors).toBe(20);
+    expect(problems).toEqual(['20 requests got no answer']);
+  }, 10_000);
+
+  it('gives nothing to an idle connection that the server has closed', async () => {
+    // Given: the first request ends its connection, and the others go on
+    let answered = 0;
+
+    server = GreetingServer.start((count) => {
+      answered++;
+
+      return new Response(text, count === 1 ? { headers: { Connection: 'close' } } : {});
+    });
+
+    const sut = await givenLoad(server, { rate: 100, connections: 4 });
+
+    // When
+    const { errors, problems } = await sut.run(200);
+
+    // Then
+    expect(errors).toBe(1);
+    expect(problems).toEqual(['the server closed the connection']);
+    expect(answered).toBe(20);
+  });
+
+  it('reports connections that were lost between two phases', async () => {
+    // Given
+    server = GreetingServer.start(
+      (count) => new Response(text, count === 1 ? { headers: { Connection: 'close' } } : {}),
+    );
+
+    const sut = await givenLoad(server, { rate: 100, connections: 4 });
+
+    await sut.run(10);
+    await Bun.sleep(50);
+
+    // When
+    const { problems } = await sut.run(50);
+
+    // Then
+    expect(problems).toEqual(['1 connections were lost before the load']);
   });
 
   it('tells when the server goes away', async () => {
