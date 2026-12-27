@@ -20,7 +20,8 @@
         "src/ecosystem-main.ts",
         "src/ecosystem/*.app.ts",
         "src/lab/servers/*-main.ts"
-      ]
+      ],
+      "bun": { "entry": ["**/*.spec.ts"] }
     },
     "tools/nest-conformance": {
       "entry": ["src/main.ts", "src/preload.ts", "src/baseline-main.ts"],
