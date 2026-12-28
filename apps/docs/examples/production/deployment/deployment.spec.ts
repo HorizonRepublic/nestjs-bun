@@ -74,9 +74,9 @@ describe('Production / Deployment', () => {
     await Bun.write(parent, Bun.file(`${folder}cluster.ts`));
     await Bun.write(
       worker,
-      `console.log('ready ' + process.pid);
-      process.on('SIGTERM', () => setTimeout(() => process.exit(0), 50));
-      setInterval(() => undefined, 1000);`,
+      `process.on('SIGTERM', () => setTimeout(() => process.exit(0), 50));
+      setInterval(() => undefined, 1000);
+      console.log('ready ' + process.pid);`,
     );
 
     const run = async (
