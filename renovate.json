@@ -76,10 +76,9 @@
       "groupName": "mikro-orm"
     },
     {
-      "description": "The docs need the satteri that Astro uses: its minors are raised by hand together with @astrojs/markdown-satteri",
-      "matchPackageNames": ["satteri"],
-      "matchUpdateTypes": ["minor", "major"],
-      "enabled": false
+      "description": "The docs need the satteri that Astro uses: a group of its own waits for Astro without holding up other updates",
+      "matchPackageNames": ["satteri", "@astrojs/markdown-satteri"],
+      "groupName": "satteri"
     }
   ]
 }
