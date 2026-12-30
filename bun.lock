@@ -81,7 +81,7 @@
         "hast-util-to-string": "3.0.1",
         "hbs": "^4.4.0",
         "helmet": "^9.0.0",
-        "nunjucks": "^3.2.4",
+        "nunjucks": "^3.2.5",
         "qs": "^6.17.2",
         "redis": "^6.4.0",
         "reflect-metadata": "^0.2.2",
