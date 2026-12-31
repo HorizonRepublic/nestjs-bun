@@ -32,7 +32,7 @@
         "@fastify/cookie": "^11.1.6",
         "@fastify/helmet": "^13.2.1",
         "@fontsource-variable/sofia-sans": "6.0.0",
-        "@fontsource/commit-mono": "6.0.0",
+        "@fontsource/commit-mono": "6.0.1",
         "@fontsource/sofia-sans": "6.0.0",
         "@nestjs-bun/platform": "workspace:*",
         "@nestjs-bun/platform-socket.io": "workspace:*",
@@ -601,7 +601,7 @@
 
     "@fontsource-variable/sofia-sans": ["@fontsource-variable/sofia-sans@6.0.0", "", {}, "sha512-7kKGeGHo5G6UldDBR0lgQ1DQKLRevh4ZfyMJetU85D+COhSg/ioyD6cNLg32lnohe5VHugK1Ib9+OQRsAskJGw=="],
 
-    "@fontsource/commit-mono": ["@fontsource/commit-mono@6.0.0", "", {}, "sha512-Df2a69CZS0NWTxty6SVwZu5a9uNYCf1zyWapTcnkCOBTE2LI6RyzClT4TPMx20QPOHsUUqGZw7jIY+VxEXIN2Q=="],
+    "@fontsource/commit-mono": ["@fontsource/commit-mono@6.0.1", "", {}, "sha512-8Bsii8Ucxuw9tz9WaT1dLNSj57I9qIWy5vUJv/gtypzFHZqM2oPV9Tc5nyx7BepcG1WfL3iESAVvJlfcjvsPCA=="],
 
     "@fontsource/sofia-sans": ["@fontsource/sofia-sans@6.0.0", "", {}, "sha512-0CHXBXYoqKrxVhtdB7gZeQpEKUVr68hUQ9AVHJUw3eaAa1m65zPj2IvqFEDxb25ea/QB0BnHWigvx6UHc6v1nw=="],
 
