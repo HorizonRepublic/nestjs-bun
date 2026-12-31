@@ -19,7 +19,7 @@
     "@fastify/cookie": "^11.1.6",
     "@fastify/helmet": "^13.2.1",
     "@fontsource-variable/sofia-sans": "6.0.0",
-    "@fontsource/commit-mono": "6.0.0",
+    "@fontsource/commit-mono": "6.0.1",
     "@fontsource/sofia-sans": "6.0.0",
     "@nestjs-bun/platform": "workspace:*",
     "@nestjs-bun/platform-socket.io": "workspace:*",
